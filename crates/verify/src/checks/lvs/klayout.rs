@@ -106,7 +106,7 @@ pub fn run_klayout_lvs(
         ("PDK".to_owned(), pdk.name.clone()),
     ]
     .into();
-    request.links = vec![("design.gds".to_owned(), source.path.clone())];
+    source.hand_to(&mut request);
     request.files.push((
         "schematic.spice".to_owned(),
         netlist.text.clone().into_bytes(),

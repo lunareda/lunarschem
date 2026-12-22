@@ -105,10 +105,7 @@ pub(crate) fn run(
     .map(|(k, v)| (k.to_owned(), v))
     .into();
     request.files = vec![("run.tcl".to_owned(), script.into_bytes())];
-    request.links = vec![match source.format {
-        LayoutFormat::Gds => ("design.gds".to_owned(), source.path.clone()),
-        LayoutFormat::Mag => ("design".to_owned(), source.dir.clone()),
-    }];
+    source.hand_to(&mut request);
     request.outputs = std::iter::once(RESULT)
         .chain(outputs.iter().copied())
         .map(str::to_owned)

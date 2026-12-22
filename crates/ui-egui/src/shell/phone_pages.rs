@@ -91,7 +91,7 @@ pub(crate) fn show_page_tabs(
                                 ui.scroll_to_rect(file.tab.rect, None);
                             }
                             if file.close.is_some_and(|close| close.clicked()) {
-                                ui_state.close_file_tab(*id);
+                                ui_state.request_close_file_tab(*id);
                             } else if file.tab.clicked() && !selected {
                                 ui_state.show_file_tab(*id);
                             }

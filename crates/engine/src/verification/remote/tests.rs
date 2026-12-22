@@ -57,6 +57,7 @@ fn bridge(request: &str, stored: &Mutex<Vec<(String, String)>>) -> String {
         layout: gds_with_layers(METAL),
         netlist: b".subckt top a b\nR1 a b rpoly w=1 l=2\n.ends\n".to_vec(),
         two_pdks: false,
+        ..FakeTools::default()
     });
     answer_remote_check(host, request.as_bytes(), Some("/pdk"), &store)
 }

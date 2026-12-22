@@ -328,8 +328,9 @@ pub struct LayoutChecksState {
     pub view: ferrolayout_egui::LayoutViewState,
     /// The Layout panel lists the layers beside the view.
     pub show_layers: bool,
-    /// The cell the Layout panel shows; empty for the layout's top cell.
-    pub view_cell: String,
+    /// The Layout panel has the drawing tools out. Off, it is a viewer in which nothing can be
+    /// moved by accident.
+    pub editing: bool,
 }
 
 impl Default for LayoutChecksState {
@@ -360,7 +361,7 @@ impl Default for LayoutChecksState {
             focus: None,
             view: ferrolayout_egui::LayoutViewState::new(),
             show_layers: false,
-            view_cell: String::new(),
+            editing: false,
         }
     }
 }

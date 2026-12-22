@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Content of a layout tab, and of the Layout panel beside the schematic: the current layout,
-//! read-only, with the markers of the last DRC over it. The drawing itself is the standalone layout viewer widget.
+//! with the markers of the last DRC over it, and the tools to change it when Edit is on. The
+//! drawing itself and its tools are FerroLayout's widget.
 
 use egui::{RichText, Ui};
 use ferrolayout_egui::overlay::format_um;
 use ferrolayout_egui::{
-    ControlSink, LayoutView, LayoutViewStyle, cell_tree, layer_list_with_counts, view_tools,
+    ControlSink, LayoutCommand, LayoutView, LayoutViewStyle, cell_tools, cell_tree, edit_tools,
+    item_panel, layer_list_with_counts, view_tools,
 };
+use serde_json::json;
 
 use crate::app::FerroSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::button::UiButton;
 use crate::components::panel::{PanelFrame, PanelId, PanelView};
 use crate::components::select::Select;
+use crate::layout_checks::open_layouts::LayoutOwner;
 use crate::style::icons::IconId;
 
 impl ControlSink for ShellLayoutSnapshot {
@@ -20,6 +24,10 @@ impl ControlSink for ShellLayoutSnapshot {
         ShellLayoutSnapshot::register_rect(self, id, rect);
     }
 }
+
+/// Why Edit is greyed out.
+const NO_MAGIC_EDITS: &str = "Magic layouts can be viewed and checked here, not changed: their \
+                              layers have no GDSII numbers. Export the layout as GDSII to edit it";
 
 pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
     document: |_| String::new(),
@@ -33,7 +41,7 @@ fn caption(ui_state: &FerroSchemUi) -> String {
     ui_state
         .session
         .loaded_layout()
-        .map_or_else(|| "No layout".to_owned(), |l| l.layout.name.clone())
+        .map_or_else(|| "No layout".to_owned(), |l| l.layout().name.clone())
 }
 
 /// Most cells offered in the cell list; a library can hold thousands.
@@ -58,7 +66,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         let hint = ui.add(
             egui::Label::new(
                 RichText::new(
-                    "Open a .gds or .mag layout, or run a check, to see the layout here.",
+                    "Open a .gds or .mag layout, or run a check, to see the layout here. Or draw a new one.",
                 )
                 .color(theme.text_muted),
             )
@@ -73,6 +81,14 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         if button.clicked() {
             ui_state.request_open_layout();
         }
+        let button = UiButton::new()
+            .icon(IconId::Plus)
+            .label("New Layout")
+            .show(ui, theme);
+        frame.layout.register_rect("layout.new", button.rect);
+        if button.clicked() {
+            ui_state.new_layout();
+        }
         return;
     };
     let state = &mut ui_state.layout_checks;
@@ -81,11 +97,12 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         state.view.zoom_to_um(place);
     }
     let top = loaded.top.clone();
-    let cell = if state.view_cell.is_empty() || loaded.layout.cell(&state.view_cell).is_none() {
-        top.clone()
-    } else {
-        state.view_cell.clone()
-    };
+    let editor = &loaded.editor;
+    let (chip, hierarchy) = (loaded.layout(), loaded.hierarchy());
+    let cell = editor.cell().to_owned();
+    let mut commands = Vec::new();
+    let mut save = false;
+    let mut picked_cell: Option<String> = None;
     let mut fit = false;
     // Below this width the Cells and Layers drawers take turns. Measured once, before the toolbar
     // fills the row, so both places agree.
@@ -104,12 +121,30 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
             .show(ui, theme);
         fit = b.clicked();
         frame.layout.register_rect("layout.fit", b.rect);
-        let mut cells: Vec<String> = loaded
-            .layout
-            .top_cells()
-            .iter()
-            .map(|c| (*c).to_owned())
-            .collect();
+        let can_edit = editor.has_gds_layers();
+        state.editing &= can_edit;
+        let e = ui
+            .add_enabled_ui(can_edit, |ui| ui.toggle_value(&mut state.editing, "Edit"))
+            .inner
+            .on_hover_text(
+                "Draw and change the layout. Off, nothing in it can be moved by accident",
+            )
+            .on_disabled_hover_text(NO_MAGIC_EDITS);
+        if e.changed() {
+            state.view.cancel_interaction();
+        }
+        frame.layout.register_rect("layout.edit", e.rect);
+        if state.editing || loaded.is_modified() {
+            let b = UiButton::new()
+                .icon(IconId::Save)
+                .label("Save")
+                .tooltip("Save the layout to its file")
+                .enabled(loaded.is_modified())
+                .show(ui, theme);
+            save = b.clicked();
+            frame.layout.register_rect("layout.save", b.rect);
+        }
+        let mut cells: Vec<String> = chip.top_cells().iter().map(|c| (*c).to_owned()).collect();
         if !cells.contains(&cell) {
             cells.insert(0, cell.clone());
         }
@@ -123,7 +158,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
                 .layout
                 .register_rect("layout.cell", select.response.rect);
             if select.changed {
-                state.view_cell = if picked == top { String::new() } else { picked };
+                picked_cell = Some(picked);
             }
         } else {
             ui.label(RichText::new(&cell).strong());
@@ -157,7 +192,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         if step_delta != 0 {
             state
                 .view
-                .step_marker(&loaded.markers, step_delta, loaded.layout.dbu_um);
+                .step_marker(&loaded.markers, step_delta, chip.dbu_um);
         }
         let g = ui.checkbox(&mut state.view.show_grid, "Grid");
         frame.layout.register_rect("layout.grid", g.rect);
@@ -196,10 +231,15 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         checks = b.clicked();
         frame.layout.register_rect("layout.checks", b.rect);
     });
+    if state.editing {
+        ui.horizontal_wrapped(|ui| {
+            edit_tools(ui, editor, &loaded.styles, &mut state.view, frame.layout);
+        });
+    }
     if fit {
         state.view.fit();
     }
-    for warning in loaded.layout.warnings.iter().take(3) {
+    for warning in chip.warnings.iter().take(3) {
         ui.label(RichText::new(warning).small().color(theme.warning));
     }
     // Markers are placed in the top cell.
@@ -220,7 +260,6 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     };
     let status_h = ui.text_style_height(&egui::TextStyle::Small) + 6.0;
     let mut shown = None;
-    let mut picked_cell: Option<String> = None;
     let show_hier = state.view.show_hierarchy;
     let show_layers = state.show_layers && !(narrow && show_hier);
     ui.horizontal_top(|ui| {
@@ -234,27 +273,34 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
             let width = 200.0_f32.min(drawer_cap);
             ui.allocate_ui(egui::vec2(width, ui.available_height() - status_h), |ui| {
                 ui.set_width(width);
-                picked_cell = cell_tree(
-                    ui,
-                    &loaded.layout,
-                    &loaded.hierarchy,
-                    &cell,
-                    &mut state.view.hierarchy_panel,
-                );
+                ui.vertical(|ui| {
+                    if state.editing {
+                        cell_tools(ui, editor, &mut state.view, frame.layout);
+                    }
+                    let tree = &mut state.view.hierarchy_panel;
+                    let picked = cell_tree(ui, chip, hierarchy, &cell, tree);
+                    picked_cell = picked.or(picked_cell.take());
+                });
             });
         }
         if show_layers {
             let width = 210.0_f32.min(drawer_cap);
             ui.allocate_ui(egui::vec2(width, ui.available_height() - status_h), |ui| {
                 ui.set_width(width);
-                layer_list_with_counts(
-                    ui,
-                    &loaded.layout,
-                    &loaded.hierarchy,
-                    &cell,
-                    &loaded.styles,
-                    &mut state.view,
-                );
+                ui.vertical(|ui| {
+                    if state.editing && !editor.selection().is_empty() {
+                        item_panel(ui, editor, &loaded.styles, &mut state.view, frame.layout);
+                        ui.separator();
+                    }
+                    layer_list_with_counts(
+                        ui,
+                        chip,
+                        hierarchy,
+                        &cell,
+                        &loaded.styles,
+                        &mut state.view,
+                    );
+                });
             });
         }
         let size = egui::vec2(
@@ -262,7 +308,12 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
             (ui.available_height() - status_h).max(80.0),
         );
         ui.allocate_ui(size, |ui| {
-            let view = LayoutView::new(&loaded.layout, &loaded.hierarchy, &cell)
+            let view = if state.editing {
+                LayoutView::editing(editor)
+            } else {
+                LayoutView::viewing(editor)
+            };
+            let view = view
                 .styles(&loaded.styles)
                 .markers(markers)
                 .style(style)
@@ -275,13 +326,14 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         state.view.active_marker = marker;
     }
     if let Some(view) = shown {
+        commands = view.commands;
         let mut parts = Vec::new();
         if let Some((x, y)) = view.hover_um {
             parts.push(format!("{x:.3}, {y:.3} um"));
         }
         if let Some(sel) = &state.view.selected {
-            let w_um = sel.bbox.width() * loaded.layout.dbu_um;
-            let h_um = sel.bbox.height() * loaded.layout.dbu_um;
+            let w_um = sel.bbox.width() * chip.dbu_um;
+            let h_um = sel.bbox.height() * chip.dbu_um;
             let gds = sel
                 .gds
                 .map_or_else(String::new, |(l, d)| format!(" ({l}/{d})"));
@@ -308,8 +360,15 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
                 .color(theme.text_muted),
         );
     }
-    if let Some(picked) = picked_cell {
-        state.view_cell = if picked == top { String::new() } else { picked };
+    if let Some(name) = picked_cell.filter(|name| *name != cell) {
+        commands.push(LayoutCommand {
+            id: "layout.cell.open",
+            params: json!({ "name": name }),
+        });
+    }
+    ui_state.run_layout_commands(commands);
+    if save && let LayoutOwner::File(id) = ui_state.open_layouts.owner {
+        ui_state.save_layout(id, false, false);
     }
     if open {
         ui_state.request_open_layout();

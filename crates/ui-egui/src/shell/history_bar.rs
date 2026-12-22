@@ -19,54 +19,40 @@ use crate::style::theme::UiTheme;
 #[must_use]
 pub(crate) fn undo_tooltip(ui_state: &FerroSchemUi) -> String {
     let mod_key = primary_mod_label();
-    let hist = ui_state.session.history();
-    if hist.can_undo()
-        && let Some(cur) = hist.current()
-    {
-        format!("Undo \"{}\" [{mod_key}Z]", cur.label)
-    } else {
-        format!("Undo [{mod_key}Z]")
-    }
+    ui_state.step_label(false).map_or_else(
+        || format!("Undo [{mod_key}Z]"),
+        |step| format!("Undo \"{step}\" [{mod_key}Z]"),
+    )
 }
 
 /// Dynamic tooltip for Redo buttons, naming the step to be redone when available.
 #[must_use]
 pub(crate) fn redo_tooltip(ui_state: &FerroSchemUi) -> String {
     let shift_mod = shift_mod_label();
-    let hist = ui_state.session.history();
-    if hist.can_redo()
-        && let Some(next) = hist.entries().get(hist.cursor() + 1)
-    {
-        format!("Redo \"{}\" [{shift_mod}Z]", next.label)
-    } else {
-        format!("Redo [{shift_mod}Z]")
-    }
+    ui_state.step_label(true).map_or_else(
+        || format!("Redo [{shift_mod}Z]"),
+        |step| format!("Redo \"{step}\" [{shift_mod}Z]"),
+    )
 }
 
 /// Dynamic menu label for `Edit -> Undo`.
 #[must_use]
 pub(crate) fn undo_menu_label(ui_state: &FerroSchemUi) -> Cow<'static, str> {
-    let hist = ui_state.session.history();
-    if hist.can_undo()
-        && let Some(cur) = hist.current()
-    {
-        Cow::Owned(format!("Undo \"{}\"", cur.label))
-    } else {
-        Cow::Borrowed("Undo")
-    }
+    ui_state
+        .step_label(false)
+        .map_or(Cow::Borrowed("Undo"), |step| {
+            Cow::Owned(format!("Undo \"{step}\""))
+        })
 }
 
 /// Dynamic menu label for `Edit -> Redo`.
 #[must_use]
 pub(crate) fn redo_menu_label(ui_state: &FerroSchemUi) -> Cow<'static, str> {
-    let hist = ui_state.session.history();
-    if hist.can_redo()
-        && let Some(next) = hist.entries().get(hist.cursor() + 1)
-    {
-        Cow::Owned(format!("Redo \"{}\"", next.label))
-    } else {
-        Cow::Borrowed("Redo")
-    }
+    ui_state
+        .step_label(true)
+        .map_or(Cow::Borrowed("Redo"), |step| {
+            Cow::Owned(format!("Redo \"{step}\""))
+        })
 }
 
 struct MarkerEntry {

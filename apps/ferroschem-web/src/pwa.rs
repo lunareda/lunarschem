@@ -25,11 +25,11 @@ pub fn has_any_dirty_tab(ui: &FerroSchemUi) -> bool {
 }
 
 /// Return `true` when closing or reloading the browser tab could lose unsaved work:
-/// either any open tab is dirty relative to its saved file cursor, or `IndexedDB`
+/// any open tab is dirty relative to its saved file cursor, a layout has unsaved changes, or `IndexedDB`
 /// auto-save still has a pending debounced write.
 #[must_use]
 pub fn should_warn_before_unload(ui: &FerroSchemUi, storage_host: &WebStorageHost) -> bool {
-    has_any_dirty_tab(ui) || storage_host.has_pending_save()
+    has_any_dirty_tab(ui) || !ui.unsaved_layouts().is_empty() || storage_host.has_pending_save()
 }
 
 /// Derive the host-agnostic [`PersistenceStatus`] badge from `IndexedDB` storage state

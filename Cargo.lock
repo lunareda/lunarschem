@@ -1220,7 +1220,6 @@ dependencies = [
 [[package]]
 name = "ferrolayout"
 version = "0.1.1"
-source = "git+https://github.com/ferro-eda/ferrolayout.git?tag=v0.1.1#289758d7c51a2f00d69874ce15d4b09e5f9f4b39"
 dependencies = [
  "miniz_oxide 0.8.9",
  "serde",
@@ -1231,10 +1230,20 @@ dependencies = [
 [[package]]
 name = "ferrolayout-egui"
 version = "0.1.1"
-source = "git+https://github.com/ferro-eda/ferrolayout.git?tag=v0.1.1#289758d7c51a2f00d69874ce15d4b09e5f9f4b39"
 dependencies = [
  "egui",
  "ferrolayout",
+ "ferrolayout-engine",
+ "serde_json",
+]
+
+[[package]]
+name = "ferrolayout-engine"
+version = "0.1.1"
+dependencies = [
+ "ferrolayout",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -1306,6 +1315,7 @@ name = "ferroschem-engine"
 version = "0.1.0"
 dependencies = [
  "ferrolayout",
+ "ferrolayout-engine",
  "ferroschem-core",
  "ferroschem-format",
  "ferroschem-hdl",
@@ -1423,6 +1433,7 @@ dependencies = [
  "egui",
  "ferrolayout",
  "ferrolayout-egui",
+ "ferrolayout-engine",
  "ferroschem-assistant",
  "ferroschem-core",
  "ferroschem-engine",

@@ -2144,13 +2144,11 @@ impl Session {
             "edit.history.clear" => self.history_clearable(),
             "ai.proposal.approve" | "ai.proposal.reject" => !self.proposals.is_empty(),
             // These also take a file in place of the open schematic.
-            "layout.load"
-            | "verify.drc.klayout"
+            "verify.drc.klayout"
             | "verify.drc.magic"
             | "verify.lvs.run"
             | "verify.pex.extract"
             | "verify.pex.simulate" => true,
-            "layout.inspect" | "layout.render" | "layout.close" => self.layout.is_some(),
             "verify.pex.decks" => self.last_pex.is_some(),
             // These read the sources they are given, or a project folder.
             "hdl.sources.list"
@@ -2166,6 +2164,7 @@ impl Session {
                 self.workspace_enabled(id)
             }
             id if id.starts_with("app.update.") => self.is_app_update_enabled(id),
+            id if id.starts_with("layout.") => self.layout_enabled(id),
             _ => false,
         }
     }

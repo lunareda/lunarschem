@@ -84,7 +84,7 @@ impl FileTab {
 
     pub(crate) fn title(&self) -> InstanceTitle {
         InstanceTitle {
-            text: self.name.clone(),
+            text: self.label(),
             tooltip: self.tooltip(),
             copy: false,
         }
@@ -95,6 +95,18 @@ impl FileTab {
             FileTabKind::Layout { layout, .. } => Some(layout),
             FileTabKind::Waveforms(_) => None,
         }
+    }
+
+    /// Whether it is a layout with changes that are in no file.
+    #[must_use]
+    pub fn is_modified(&self) -> bool {
+        self.layout().is_some_and(LoadedLayout::is_modified)
+    }
+
+    /// The name as the tab shows it, marked while there are unsaved changes.
+    pub(crate) fn label(&self) -> String {
+        let mark = if self.is_modified() { "*" } else { "" };
+        format!("{}{mark}", self.name)
     }
 
     pub(crate) fn wave_mut(&mut self) -> Option<&mut WaveFile> {

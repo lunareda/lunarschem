@@ -86,6 +86,7 @@ pub use home::samples::{
 };
 pub use home::thumbs::PrefsCategory;
 pub use layout_checks::actions::{CHECKS_NEED_BRIDGE, NO_LAYOUT_YET, PreparedCheck};
+pub use layout_checks::editing::UnsavedLayout;
 pub use layout_checks::state::{CheckPage, CheckStatus, LayoutChecksState, LayoutTool, Verdict};
 pub use library::component_picker::{ComponentPickerState, PickerFilter};
 pub use library::model_import::{

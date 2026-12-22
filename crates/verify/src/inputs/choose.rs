@@ -96,6 +96,19 @@ pub fn open_layout(
         });
     }
     let layout = load_layout(host, &source, None)?;
+    with_pdk(host, source, layout, choice)
+}
+
+/// Find the PDK of a GDSII `layout` that is open already.
+///
+/// # Errors
+/// When no installed PDK, or more than one, suits it.
+pub fn with_pdk(
+    host: &dyn ToolHost,
+    source: LayoutSource,
+    layout: Layout,
+    choice: PdkChoice<'_>,
+) -> Result<OpenedLayout, VerifyError> {
     let drawn = TechMap::new(&layout, &[])
         .profile
         .map_or(DrawnFor::Unknown, DrawnFor::Family);

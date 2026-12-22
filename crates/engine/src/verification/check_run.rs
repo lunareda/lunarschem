@@ -20,7 +20,6 @@ use ferroschem_verify::{
 };
 use serde_json::Value;
 
-use crate::layout::{LayoutData, LoadedLayout};
 use crate::lvs::SchematicSide;
 use crate::verify::Job;
 use crate::{EngineError, Session};
@@ -66,27 +65,13 @@ pub struct VerifyDone {
     pub(crate) outcome: Outcome,
 }
 
-/// Which opened layout a check was about. Another one may be loaded by the time it ends.
-pub(crate) enum LayoutOrigin {
-    File(String),
-    Data(LayoutData),
-}
-
-impl LayoutOrigin {
-    pub(crate) fn is(&self, loaded: &LoadedLayout) -> bool {
-        match self {
-            Self::File(path) => loaded.path.as_deref() == Some(path),
-            Self::Data(data) => loaded.data.as_ref().is_some_and(|d| d.is(data)),
-        }
-    }
-}
-
 /// What was checked, for the result.
 pub(crate) struct Checked {
     pub pdk: String,
     /// The layout's file, or its name when it has none.
     pub layout: String,
-    pub origin: LayoutOrigin,
+    /// Which open layout it was.
+    pub open: Option<u64>,
 }
 
 impl Checked {
@@ -94,7 +79,7 @@ impl Checked {
         Self {
             pdk: job.pdk.name.clone(),
             layout: job.source.path.clone(),
-            origin: LayoutOrigin::File(job.source.path.clone()),
+            open: job.open,
         }
     }
 }

@@ -412,6 +412,34 @@ impl FerroSchemUi {
         self.exec_history_mutating("edit.redo", &Value::Null)
     }
 
+    /// Undo or redo in the document in front: a layout in its tab, else the sheet.
+    pub(crate) fn step_history(&mut self, redo: bool) {
+        if self.front_layout().is_some() {
+            self.undo_layout(redo);
+        } else {
+            let _ = if redo { self.redo() } else { self.undo() };
+        }
+    }
+
+    /// The step [`Self::step_history`] would take, if there is one.
+    pub(crate) fn step_label(&self, redo: bool) -> Option<&str> {
+        if self.front_layout().is_some() {
+            let editor = &self.session.loaded_layout()?.editor;
+            return if redo {
+                editor.redo_label()
+            } else {
+                editor.undo_label()
+            };
+        }
+        let history = self.session.history();
+        let step = if redo {
+            history.entries().get(history.cursor() + 1)
+        } else {
+            history.current().filter(|_| history.can_undo())
+        };
+        step.map(|step| step.label.as_ref())
+    }
+
     fn exec_history_mutating(&mut self, id: &str, params: &Value) -> Result<(), String> {
         self.session.execute(id, params).map(|_| ()).map_err(|e| {
             self.report_error(e.to_string());
@@ -654,6 +682,10 @@ impl FerroSchemUi {
             if !self.assistant.history.open {
                 self.toggle_chat_history();
             }
+            return;
+        }
+        if self.front_layout().is_some() && matches!(id, "edit.undo" | "edit.redo") {
+            self.undo_layout(id == "edit.redo");
             return;
         }
         // These work from a panel tab. Anything else acts on, or opens over, the

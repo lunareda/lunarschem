@@ -6,6 +6,8 @@ use serde_json::json;
 
 use super::*;
 
+mod layouts;
+
 struct MockDialogs {
     open: Option<PathBuf>,
     folder: Option<PathBuf>,
@@ -37,6 +39,10 @@ impl FileDialogProvider for MockDialogs {
         _suggested_name: &str,
     ) -> Option<PathBuf> {
         self.export_spice.clone()
+    }
+
+    fn pick_save_layout_in(&self, _name: &str, _dir: Option<&Path>) -> Option<PathBuf> {
+        self.save_as.clone()
     }
 
     fn pick_open_raw(&self) -> Option<PathBuf> {

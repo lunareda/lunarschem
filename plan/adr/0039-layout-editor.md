@@ -1,0 +1,32 @@
+# ADR 0039: Layouts are edited with FerroLayout's editor
+
+Status: Proposed (2026-12-22). FerroLayout's side is its ADR 0001.
+
+## Context
+FerroSchem showed layouts and checked them; changing one took another program. FerroLayout now has an
+editor (`ferrolayout-engine`) and the drawing tools (`ferrolayout-egui`).
+
+## Decision
+1. **One editor per open layout** (`verification/layout/edit.rs`). `LoadedLayout` holds FerroLayout's
+   `Editor`; its commands are `layout.*` commands of the session. The canvas, the CLI and agents over
+   the control port use the same ones. The canvas runs nothing itself: it asks for commands.
+2. **A layout has its own undo history,** beside the schematic's. Undo in the top bar, the menus and
+   on the keyboard acts on the document in front: a layout in its tab, else the sheet.
+3. **Checks run on what is on screen,** saved or not. An unsaved layout is written into the folder of
+   the run. The file itself is read again, and used, when nothing was changed.
+4. **A batch, a script, a proposal and the assistant cannot change a layout** (`changes_layout`):
+   they are reviewed and undone with the schematic, which knows nothing of the layout. Until review
+   covers layouts, this is refused rather than half done.
+5. **Edit is a switch, off for an opened file,** so that nothing is moved by accident while looking.
+   A new layout starts with it on. Magic layouts are only viewed and checked: their layers have no
+   GDSII numbers, so changes could not be saved.
+6. **Saving goes through the host** as for a document: a request, the contents once the file is known,
+   the answer (`layout_checks/editing.rs`). What is drawn while the file is written stays unsaved. A
+   file with unsaved changes is not read again over them, and its tab asks before it closes.
+7. **Unsaved layouts are recovered** on the desktop: a GDSII file each beside the recovery record,
+   written at most every ten seconds while drawing.
+
+## Consequences
+- Until FerroLayout has a tag with the editor, `Cargo.toml` patches it to the checkout beside this one.
+- In the browser, saving is a download. Closing the page with unsaved layouts asks first, but they are
+  not kept in browser storage.

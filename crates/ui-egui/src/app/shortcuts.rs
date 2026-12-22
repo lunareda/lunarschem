@@ -13,6 +13,7 @@ use crate::app::file_tabs::FileTab;
 use crate::app::types::{ActiveTool, AppView, WaveformViewMode};
 use crate::components::dialog::take_keys;
 use crate::components::panel::{FloatingId, PanelId};
+use crate::layout_checks::open_layouts::LayoutOwner;
 
 /// The keys pressed this frame, each with the modifiers it was pressed with.
 struct Presses(Vec<(Key, Modifiers)>);
@@ -130,6 +131,18 @@ impl FerroSchemUi {
             return true;
         }
         if ctx.wants_keyboard_input() {
+            return false;
+        }
+        if window == FloatingId::Main(PanelId::Layout)
+            && let LayoutOwner::File(id) = self.open_layouts.owner
+        {
+            if let Some(shift) = keys.command(Key::S) {
+                self.save_layout(id, false, shift);
+            } else if !(self.layout_checks.editing && self.pointer_over_layout(ctx))
+                && let Some(redo) = consume_undo_redo(ctx, &keys)
+            {
+                self.undo_layout(redo);
+            }
             return false;
         }
         // Save acts on the document; undo/redo act on the viewer when this window is a viewer.
@@ -358,6 +371,15 @@ impl FerroSchemUi {
                 return;
             }
         }
+        // The layout beside the schematic follows its own keys while the pointer is over it, as in
+        // its tab.
+        if !covered
+            && self.layout_checks.editing
+            && !self.panels.in_window(PanelId::Layout)
+            && self.pointer_over_layout(ctx)
+        {
+            return;
+        }
         // The schematic is hidden behind a panel tab or blocked by an open overlay: nothing below may edit it.
         if !covered
             && !self.command_palette_open
@@ -375,6 +397,15 @@ impl FerroSchemUi {
         }
 
         if let Some(tab) = self.active_file_tab().map(FileTab::panel).or(panel_tab) {
+            if tab == PanelId::Layout
+                && self.front_layout().is_some()
+                && !(self.layout_checks.editing && self.pointer_over_layout(ctx))
+                && let Some(redo) = consume_undo_redo(ctx, &keys)
+            {
+                // Over the drawing, the drawing takes them: there, undo first takes back a corner.
+                self.undo_layout(redo);
+                return;
+            }
             if tab == PanelId::Waveforms
                 && let Some(viewer) = self.viewer_mut(FloatingId::Main(tab))
             {

@@ -265,6 +265,8 @@ impl FerroSchemUi {
         if running != run_id {
             return;
         }
+        // What was changed while the tool ran stays.
+        self.settle_layouts();
         self.layout_checks.status = CheckStatus::Idle;
         let sheet = std::mem::take(&mut self.layout_checks.lvs_sheet);
         let owner = self.checked_layout();
@@ -360,23 +362,28 @@ impl FerroSchemUi {
     }
 
     fn load_layout_path(&mut self, path: &str) -> Option<u64> {
+        self.settle_layouts();
         let open = self
             .file_tabs
             .iter()
-            .any(|tab| tab.layout().is_some() && tab.path.as_deref() == Some(path));
-        if !open && !self.room_for_file_tab() {
+            .find(|tab| tab.layout().is_some() && tab.path.as_deref() == Some(path));
+        if let Some((id, name)) = open
+            .filter(|tab| tab.is_modified())
+            .map(|tab| (tab.id, tab.name.clone()))
+        {
+            self.show_file_tab(id);
+            self.toasts.push(
+                Severity::Info,
+                format!("{name} is open with unsaved changes, so it was not read again"),
+            );
+            return Some(id);
+        }
+        if open.is_none() && !self.room_for_file_tab() {
             return None;
         }
         self.lend_layout_tool_host();
         let mut params = serde_json::json!({ "path": path });
-        for (key, value) in [
-            ("pdk", &self.layout_checks.pdk),
-            ("pdk_root", &self.layout_checks.pdk_root),
-        ] {
-            if !value.trim().is_empty() {
-                params[key] = serde_json::json!(value.trim());
-            }
-        }
+        self.name_pdk(&mut params);
         match self.load_layout_tab(&params) {
             Ok(id) => {
                 self.record_recent(path, file_name_from_path(path));
@@ -451,7 +458,6 @@ impl FerroSchemUi {
                     self.with_layout_checks_of(owner, |state| {
                         state.forget_results();
                         state.view.reset();
-                        state.view_cell.clear();
                     });
                 }
                 Some(id)
@@ -474,7 +480,7 @@ impl FerroSchemUi {
         match place {
             Some(Some(place)) => {
                 // The places are in the checked cell, which the view then shows.
-                self.layout_checks.view_cell.clear();
+                self.open_checked_cell();
                 let marker = self
                     .session
                     .loaded_layout()

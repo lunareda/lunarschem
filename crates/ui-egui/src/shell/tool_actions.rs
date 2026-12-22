@@ -119,8 +119,8 @@ pub fn enabled(ui: &FerroSchemUi, tool: &Tool) -> Result<(), &'static str> {
     let ok = |cond: bool, reason| if cond { Ok(()) } else { Err(reason) };
     let text_percent = ui.typography.sanitized().canvas_text_percent;
     match tool.id {
-        "edit.undo" => ok(ui.session.is_enabled("edit.undo"), "Nothing to undo"),
-        "edit.redo" => ok(ui.session.is_enabled("edit.redo"), "Nothing to redo"),
+        "edit.undo" => ok(ui.step_label(false).is_some(), "Nothing to undo"),
+        "edit.redo" => ok(ui.step_label(true).is_some(), "Nothing to redo"),
         "edit.copy" | "edit.cut" | "edit.duplicate" | "edit.move" | "edit.delete" => {
             ok(has_sel, "Select something first")
         }
@@ -276,12 +276,8 @@ pub fn run(ui: &mut FerroSchemUi, ctx: &Context, tool: &Tool) {
         "view.text_reset" => ui.set_canvas_text_percent(100),
         "view.compact_helpers" => ui.set_compact_helpers(!ui.compact_helpers),
         "view.history_bar" => ui.show_history_bar = !ui.show_history_bar,
-        "edit.undo" => {
-            let _ = ui.undo();
-        }
-        "edit.redo" => {
-            let _ = ui.redo();
-        }
+        "edit.undo" => ui.step_history(false),
+        "edit.redo" => ui.step_history(true),
         "tool.components" => ui.open_component_picker(),
         "edit.copy" => {
             let _ = ui.copy_selection(Some(ctx));

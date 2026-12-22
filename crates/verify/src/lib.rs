@@ -30,7 +30,7 @@ pub use tools::native;
 pub use tools::{host, netgen};
 use tools::{lvsdb, magic};
 
-pub use choose::{OpenedLayout, PdkChoice, open_layout};
+pub use choose::{OpenedLayout, PdkChoice, open_layout, with_pdk};
 pub use drc::{DrcOptions, DrcReport, DrcRule, DrcStatus, run_klayout_drc, run_magic_drc};
 pub use files::{LayoutSource, load_layout};
 pub use host::{

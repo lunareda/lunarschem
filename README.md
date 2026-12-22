@@ -18,7 +18,7 @@ Part of the [**FerroEDA**](https://ferroeda.org) open-source hardware design sui
 - **Integrated SPICE, Digital & Layout Workflows:**
   - Hierarchical & flat **SPICE**, **Verilog**, and **VHDL** netlisting, **ERC**, and corner sweeps (`TT` / `FF` / `SS`).
   - Integrated **`ngspice` 47** (`BSD-3-Clause`) for Desktop (bundled fallback when no system install is present) and WebAssembly (with XSPICE event-driven digital simulation), paired with **FerroWave** interactive waveform plots (`.raw`, `.vcd`, `.fst`, cursors, Bode views, math expressions).
-  - External Verilog/VHDL co-simulation (`GHDL`, `Icarus Verilog`, `Verilator`) and layout checks (`Magic`, `KLayout`, `Netgen` DRC/LVS/extraction) on Desktop or via `ferroschem-cli sim-bridge`.
+  - External Verilog/VHDL co-simulation (`GHDL`, `Icarus Verilog`, `Verilator`) and layout editing with checks (`Magic`, `KLayout`, `Netgen` DRC/LVS/extraction) on Desktop or via `ferroschem-cli sim-bridge`.
 - **AI-First Architecture & Safety:** Master **Show AI features** switch (disabled starts nothing), API keys kept in OS keychain / ephemeral web storage, every agent edit grouped into a single undo step, and optional review-before-apply diff approval.
 - **Automation & Tooling:** `ferroschem-cli`, headless MCP server (`ferroschem-mcp`), Lua/Tcl script console, and Timeline **History** scrubber (`Ctrl/Cmd+Shift+H`) with diffs, bookmarks, and branch recovery.
 

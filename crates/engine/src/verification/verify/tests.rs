@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+use std::sync::Mutex;
+
 use super::*;
 use crate::remote::tests::gds_with_layers;
 use crate::sim::test_fixtures::{MockSimBackend, sample_ascii_multiplot};
@@ -12,6 +14,8 @@ pub(crate) struct FakeTools {
     pub netlist: Vec<u8>,
     /// `gf180mcuD` is installed too, and `$PDK` names sky130A.
     pub two_pdks: bool,
+    /// The layout as it was last handed over in a file of the run's folder.
+    pub handed: Mutex<Option<Vec<u8>>>,
 }
 
 impl ToolHost for FakeTools {
@@ -56,6 +60,10 @@ impl ToolHost for FakeTools {
         }
     }
     fn run(&self, request: &ToolRequest) -> Result<ToolOutput, VerifyError> {
+        if let Ok(mut handed) = self.handed.lock() {
+            let gds = request.files.iter().find(|(name, _)| name == "design.gds");
+            *handed = gds.map(|(_, bytes)| bytes.clone());
+        }
         let files: Vec<(&str, &str)> = match request.tool {
             Tool::Netgen => vec![
                 (
@@ -230,5 +238,60 @@ fn a_layout_is_checked_with_the_pdk_it_is_drawn_for() -> Result<(), EngineError>
         "layout.load",
         &json!({ "path": "/d/layout.gds", "pdk": "sky130A" }),
     )?;
+    Ok(())
+}
+
+/// Checks see what is on screen, in a file or not, and saving keeps the undo history.
+#[test]
+fn a_drawn_layout_is_checked_before_and_after_it_is_saved() -> Result<(), EngineError> {
+    let mut s = Session::new();
+    let tools = Arc::new(FakeTools::default());
+    s.set_tool_host(Some(tools.clone()));
+    let handed = |tools: &FakeTools| tools.handed.lock().ok().and_then(|gds| gds.clone());
+    let drawn = json!({ "layer": "68/20", "rect": [0, 0, 1, 2] });
+    s.execute("layout.new", &json!({ "name": "inv", "cell": "inv" }))?;
+    s.execute("layout.shape.add", &drawn)?;
+    let schematic_steps = s.history().len();
+
+    let report = s.execute("verify.drc.magic", &json!({}))?;
+    assert_eq!(report.get("status"), Some(&json!("violations")));
+    let missing = |what: &str| EngineError::InvalidParams(what.to_owned());
+    let gds = handed(&tools).ok_or_else(|| missing("no file handed over"))?;
+    let read = ferrolayout::parse_gds(&gds).map_err(ferrolayout_engine::EditError::from)?;
+    assert_eq!(read.cell("inv").map(|c| c.shapes.len()), Some(1));
+    assert_eq!(s.loaded_layout().map(|l| l.markers.len()), Some(1));
+
+    // Unsaved work is not dropped for another layout.
+    for (id, params) in [
+        ("layout.load", json!({ "path": "/d/top.mag" })),
+        ("layout.new", json!({})),
+        ("layout.close", json!({})),
+    ] {
+        assert!(s.execute(id, &params).is_err(), "{id}");
+    }
+
+    // Written to its file, and drawn on while that went on.
+    let mut l = s
+        .loaded_layout()
+        .cloned()
+        .ok_or_else(|| missing("no layout"))?;
+    let copy = l.to_gds("/d/layout.gds", Some(0))?;
+    l.editor.execute("layout.shape.add", &drawn)?;
+    assert!(l.mark_saved(&copy.state, Some("/d/layout.gds".to_owned())));
+    assert!(l.is_modified(), "the second shape is in no file");
+    l.editor.execute("layout.undo", &json!({}))?;
+    assert!(!l.is_modified());
+    s.show_layout(Some(l));
+    let tools = Arc::new(FakeTools {
+        layout: copy.bytes,
+        ..FakeTools::default()
+    });
+    s.set_tool_host(Some(tools.clone()));
+    s.execute("verify.drc.magic", &json!({}))?;
+    assert_eq!(handed(&tools), None, "the saved file itself is checked");
+    s.execute("layout.undo", &json!({}))?;
+    let modified = s.loaded_layout().map(crate::LoadedLayout::is_modified);
+    assert_eq!(modified, Some(true), "the first shape can still be undone");
+    assert_eq!(s.history().len(), schematic_steps);
     Ok(())
 }

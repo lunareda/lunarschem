@@ -16,6 +16,16 @@ use ferroschem_verify::{Tool, ToolHost, ToolOutput, ToolRequest, VerifyError};
 
 const LAYOUT: &str = "/d/top.mag";
 
+/// A GDSII file with one box on 68/20 in the cell `chip`.
+fn chip() -> Result<Vec<u8>, ferrolayout_engine::EditError> {
+    let mut layout = ferrolayout::Layout::new("chip", 0.001)?;
+    layout.create_cell("chip")?;
+    let mut editor = ferrolayout_engine::Editor::new(layout, None)?;
+    let rect = serde_json::json!({ "layer": "68/20", "rect": [0, 0, 1, 2] });
+    editor.execute("layout.shape.add", &rect)?;
+    editor.to_gds(&ferrolayout::WriteOptions::default())
+}
+
 /// A PDK, a one-rectangle layout, a Magic that finds one violation and extracts one resistor.
 /// With `missing`, no program can be started.
 #[derive(Debug)]
@@ -29,6 +39,10 @@ impl ToolHost for FakeTools {
             LAYOUT | "/d/inv.mag" | "/d/nand.mag" => {
                 Ok(b"magic\ntech sky130A\n<< metal1 >>\nrect 0 0 100 200\n<< end >>\n".to_vec())
             }
+            "/d/chip.gds" => chip().map_err(|e| VerifyError::File {
+                path: path.to_owned(),
+                reason: e.to_string(),
+            }),
             p if p.ends_with("sky130A_setup.tcl") => Ok(b"lappend devices rpoly".to_vec()),
             _ => Err(VerifyError::File {
                 path: path.to_owned(),
@@ -378,5 +392,158 @@ fn the_checks_dock_beside_the_layout_in_front() -> Result<(), String> {
     h.idle(2);
     assert_eq!(front(&h), None);
     assert!(h.rect(PanelId::LayoutChecks).is_some(), "docked there too");
+    Ok(())
+}
+
+/// What the host is asked to save: the save, the tab, and the file if it is known.
+fn asked_save(h: &mut Harness) -> Result<(u64, u64, Option<String>, String), String> {
+    let requests = h.app.drain_platform_requests();
+    requests
+        .into_iter()
+        .find_map(|r| match r {
+            PlatformRequest::SaveLayout {
+                save_id,
+                tab_id,
+                path,
+                suggested_name,
+            } => Some((save_id, tab_id, path, suggested_name)),
+            _ => None,
+        })
+        .ok_or_else(|| "no layout save was asked for".to_owned())
+}
+
+/// Shapes in the open cell of the layout in front.
+fn shapes(h: &Harness) -> Option<usize> {
+    let editor = &h.app.session.loaded_layout()?.editor;
+    Some(editor.open_cell()?.shapes.len())
+}
+
+fn draw(h: &mut Harness) -> Result<(), String> {
+    let rect = serde_json::json!({ "layer": "68/20", "rect": [0, 0, 1, 2] });
+    let drawn = h.app.session.execute("layout.shape.add", &rect);
+    drawn.map_err(|e| e.to_string())?;
+    h.idle(2);
+    Ok(())
+}
+
+/// A layout is drawn, undone and saved in its tab; closing one with changes asks first.
+#[test]
+fn a_new_layout_is_drawn_saved_and_not_closed_by_accident() -> Result<(), String> {
+    let mut h = with_tools(false);
+    h.app.new_layout();
+    h.idle(3);
+    assert_eq!(front(&h), Some("rc_lowpass"), "named as the schematic");
+    assert!(h.has("layout.edit") && h.has("layout.save"));
+    let (tab, wires) = (h.app.file_tabs()[0].id(), h.app.session.history().len());
+    assert!(h.app.unsaved_layouts().is_empty());
+
+    draw(&mut h)?;
+    let view = h.control("layout.view")?;
+    assert_eq!(shapes(&h), Some(1));
+    assert_eq!(h.app.unsaved_layouts().len(), 1);
+
+    // Undo goes to the layout wherever the pointer is.
+    for over in [view.center(), egui::pos2(view.center().x, 2.0)] {
+        h.frame(vec![egui::Event::PointerMoved(over)]);
+        h.key(egui::Key::Z, egui::Modifiers::COMMAND);
+        h.idle(2);
+        assert_eq!(shapes(&h), Some(0), "{over:?}");
+        h.key(
+            egui::Key::Z,
+            egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+        );
+        h.idle(2);
+        assert_eq!(shapes(&h), Some(1), "{over:?}");
+    }
+    assert_eq!(h.app.session.history().len(), wires, "the schematic's own");
+
+    // Closing asks; Save closes the tab only when the file is written.
+    h.click("layout.close")?;
+    h.idle(2);
+    h.click("modal.close_tab.save")?;
+    h.idle(2);
+    let (save, id, path, name) = asked_save(&mut h)?;
+    assert_eq!((id, path, name.as_str()), (tab, None, "rc_lowpass.gds"));
+    h.app.abandon_layout_save(id, save);
+    assert_eq!(h.app.unsaved_layouts().len(), 1, "a cancelled save");
+
+    // Saved while more was drawn: that stays unsaved, and the tab open.
+    h.app.request_save();
+    let (save, id, ..) = asked_save(&mut h)?;
+    let gds = h.app.layout_to_write(id, save, "/d/inv.gds")?;
+    assert!(ferrolayout::parse_gds(&gds).is_ok());
+    // A box by its two corners on the canvas.
+    let open = h.app.session.loaded_layout().ok_or("no layout")?;
+    let view = &mut h.app.layout_checks.view;
+    view.set_edit_layer(open.layout(), "68/20");
+    h.click("layout.tool.box")?;
+    let view = h.control("layout.view")?;
+    let start = view.left_center() + egui::vec2(60.0, 0.0);
+    for corner in [start, start + egui::vec2(40.0, 30.0)] {
+        h.frame(vec![egui::Event::PointerMoved(corner)]);
+        h.button(corner, true);
+        h.button(corner, false);
+        h.idle(2);
+    }
+    assert_eq!(shapes(&h), Some(2));
+    h.app.finish_layout_save(id, save, "/d/inv.gds");
+    h.idle(2);
+    assert_eq!(front(&h), Some("inv.gds"));
+    assert_eq!(h.app.unsaved_layouts().len(), 1);
+
+    // Opening the file does not read it over the changes.
+    h.app.open_layout_path("/d/inv.gds");
+    h.idle(2);
+    assert_eq!((shapes(&h), h.app.file_tabs().len()), (Some(2), 1));
+
+    h.click("layout.close")?;
+    h.idle(2);
+    h.click("modal.close_tab.discard")?;
+    h.idle(2);
+    assert!(h.app.file_tabs().is_empty());
+    Ok(())
+}
+
+/// The tools are away until Edit is on, and Edit keeps the view. A Magic layout, which could not be
+/// saved, is only viewed.
+#[test]
+fn an_opened_layout_is_changed_only_after_edit() -> Result<(), String> {
+    let mut h = with_tools(false);
+    h.app.open_layout_path("/d/chip.gds");
+    h.idle(2);
+    assert!(!h.has("layout.tool.box") && !h.has("layout.save"));
+    let shown = h.app.session.loaded_layout().ok_or("no layout")?;
+    let hidden: std::collections::HashSet<_> =
+        shown.layout().layer_ids("68/20").into_iter().collect();
+    assert_eq!(hidden.len(), 1);
+    h.app.layout_checks.view.hidden.clone_from(&hidden);
+    h.click("layout.edit")?;
+    assert!(h.has("layout.tool.box") && h.has("layout.save"));
+    assert_eq!(h.app.layout_checks.view.hidden, hidden);
+
+    // Undo from the menus is the layout's while it is in front, not the schematic's behind it.
+    let steps = h.app.session.history().cursor();
+    draw(&mut h)?;
+    h.app.execute_palette_command("edit.undo");
+    h.idle(2);
+    assert_eq!(shapes(&h), Some(1));
+    assert_eq!(h.app.session.history().cursor(), steps);
+    assert!(h.app.unsaved_layouts().is_empty());
+
+    // Saved to the file it is from.
+    draw(&mut h)?;
+    h.click("layout.save")?;
+    let (save, id, path, _) = asked_save(&mut h)?;
+    let path = path.ok_or("no file to save to")?;
+    h.app.layout_to_write(id, save, &path)?;
+    h.app.finish_layout_save(id, save, &path);
+    h.idle(2);
+    assert!(h.app.unsaved_layouts().is_empty());
+    assert_eq!(h.app.layout_checks.view.hidden, hidden, "the view stays");
+
+    h.app.open_layout_path(LAYOUT);
+    h.idle(2);
+    h.click("layout.edit")?;
+    assert!(!h.app.layout_checks.editing && !h.has("layout.tool.box"));
     Ok(())
 }

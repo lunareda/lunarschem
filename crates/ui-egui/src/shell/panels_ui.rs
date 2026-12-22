@@ -323,7 +323,7 @@ impl FerroSchemUi {
     /// What `Ctrl/Cmd+W` closes: the panel tab in view, else the document.
     pub(crate) fn close_active_tab(&mut self) {
         if let Some(id) = self.active_file_tab().map(FileTab::id) {
-            self.close_file_tab(id);
+            self.request_close_file_tab(id);
             return;
         }
         match self.active_panel_tab() {

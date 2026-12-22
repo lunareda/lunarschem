@@ -110,6 +110,10 @@ impl<P: FileDialogProvider + Send + Sync + 'static> FileDialogProvider for Defer
         request
     }
 
+    fn is_waiting(&self) -> bool {
+        *self.started.borrow()
+    }
+
     fn park_if_started(&self, request: &PlatformRequest) {
         if std::mem::take(&mut *self.started.borrow_mut())
             && let Some(flight) = self.in_flight.borrow_mut().as_mut()
@@ -212,6 +216,14 @@ impl<P: FileDialogProvider + Send + Sync + 'static> FileDialogProvider for Defer
     fn pick_open_layouts_in(&self, default_dir: Option<&Path>) -> Vec<PathBuf> {
         let dir = owned(default_dir);
         self.run(move |p| p.pick_open_layouts_in(dir.as_deref()))
+    }
+    fn pick_save_layout_in(
+        &self,
+        suggested_name: &str,
+        default_dir: Option<&Path>,
+    ) -> Option<PathBuf> {
+        let (name, dir) = (suggested_name.to_owned(), owned(default_dir));
+        self.one(move |p| p.pick_save_layout_in(&name, dir.as_deref()))
     }
     fn pick_open_hdl_files_in(&self, default_dir: Option<&Path>) -> Vec<PathBuf> {
         let dir = owned(default_dir);

@@ -38,9 +38,10 @@ pub struct NativeCommand {
     pub checked: Option<bool>,
 }
 
-const FILE_COMMANDS: [(&str, &str); 7] = [
+const FILE_COMMANDS: [(&str, &str); 8] = [
     ("file.new", "New Schematic"),
     ("file.new_symbol", "New Symbol"),
+    ("file.new_layout", "New Layout"),
     ("file.open", "Open..."),
     ("file.open_layout", "Open Layout..."),
     ("file.open_waveforms", "Open Waveforms..."),
@@ -186,6 +187,7 @@ impl FerroSchemUi {
                 "file.open" => {
                     self.request_open_file();
                 }
+                "file.new_layout" => self.new_layout(),
                 "file.open_layout" => self.request_open_layout(),
                 "file.open_waveforms" => self.request_open_waveforms(),
                 "file.new_workspace" => {

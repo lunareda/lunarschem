@@ -110,6 +110,14 @@ pub(crate) trait FileDialogProvider {
     fn pick_open_layouts_in(&self, _default_dir: Option<&Path>) -> Vec<PathBuf> {
         self.pick_open_layouts()
     }
+    /// Where to save a layout, starting in `default_dir` when set.
+    fn pick_save_layout_in(
+        &self,
+        _suggested_name: &str,
+        _default_dir: Option<&Path>,
+    ) -> Option<PathBuf> {
+        None
+    }
     /// Open HDL files starting in `default_dir` when set.
     fn pick_open_hdl_files_in(&self, _default_dir: Option<&Path>) -> Vec<PathBuf> {
         self.pick_open_hdl_files()
@@ -118,6 +126,11 @@ pub(crate) trait FileDialogProvider {
     /// (see [`deferred_dialogs`]).
     fn take_answered(&self) -> Option<PlatformRequest> {
         None
+    }
+    /// Whether the request handled now opened a dialog that has not answered yet. Its "no answer" is
+    /// then no Cancel: the request comes back with the answer.
+    fn is_waiting(&self) -> bool {
+        false
     }
     /// Called after each request: parks `request` if it started a dialog.
     fn park_if_started(&self, _request: &PlatformRequest) {}
@@ -364,6 +377,22 @@ impl FileDialogProvider for NativeFileDialogs {
         .wait_for_files()
     }
 
+    fn pick_save_layout_in(
+        &self,
+        suggested_name: &str,
+        default_dir: Option<&Path>,
+    ) -> Option<PathBuf> {
+        with_dir(
+            rfd::AsyncFileDialog::new()
+                .set_title("Save Layout")
+                .set_file_name(suggested_name)
+                .add_filter("GDSII layout", &["gds"])
+                .add_filter("Packed GDSII layout", &["gz"]),
+            default_dir,
+        )
+        .wait_for_save()
+    }
+
     fn pick_open_model_file(&self) -> Option<PathBuf> {
         rfd::AsyncFileDialog::new()
             .set_title("Import Model File")
@@ -539,6 +568,21 @@ pub(crate) fn load_design_text(
     Ok(())
 }
 
+fn save_layout(
+    ui: &mut FerroSchemUi,
+    tab_id: u64,
+    save_id: u64,
+    path: &Path,
+) -> Result<(), String> {
+    let bytes = ui.layout_to_write(tab_id, save_id, &path.to_string_lossy())?;
+    write_output_file(path, &bytes)?;
+    // As the layout reader names the file, so that opening it again finds this tab.
+    let full = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    ui.finish_layout_save(tab_id, save_id, &full.to_string_lossy());
+    workspace_files::refresh_if_inside_workspace(ui, path);
+    Ok(())
+}
+
 /// Replace the file at `path`, leaving the old one if that fails.
 fn write_output_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
     write_file(path, bytes).map_err(|e| format!("failed to write {}: {e}", path.display()))
@@ -708,7 +752,9 @@ pub(crate) fn process_platform_requests_with_env(
                         }
                     }
                     None => {
-                        ui.abandon_save(tab_id, save_id);
+                        if !dialogs.is_waiting() {
+                            ui.abandon_save(tab_id, save_id);
+                        }
                         Ok(())
                     }
                 }
@@ -890,6 +936,22 @@ pub(crate) fn process_platform_requests_with_env(
                     ui.open_picked_layouts(&paths);
                 }
                 Ok(())
+            }
+            PlatformRequest::SaveLayout {
+                save_id,
+                tab_id,
+                path,
+                suggested_name,
+            } => {
+                let path = path.map(PathBuf::from).or_else(|| {
+                    let dir = workspace_default_dir(ui, true);
+                    dialogs.pick_save_layout_in(&suggested_name, dir.as_deref())
+                });
+                let written = path.map(|path| save_layout(ui, tab_id, save_id, &path));
+                if !matches!(written, Some(Ok(()))) && !dialogs.is_waiting() {
+                    ui.abandon_layout_save(tab_id, save_id);
+                }
+                written.unwrap_or(Ok(()))
             }
             PlatformRequest::OpenWaveformsDialog => {
                 open_files(ui, &dialogs.pick_open_waveforms(), lib_dirs);

@@ -137,6 +137,12 @@ pub fn show_top_app_bar(
                         }
                         layout.register("file.open");
 
+                        if ui.button("New Layout").clicked() {
+                            ui_state.new_layout();
+                            ui.close_menu();
+                        }
+                        layout.register("file.new_layout");
+
                         if ui.button("Open Layout...").clicked() {
                             ui_state.request_open_layout();
                             ui.close_menu();
@@ -296,20 +302,20 @@ pub fn show_top_app_bar(
                 // An upright phone has Undo in the dock, and needs the room for the tabs.
                 if !upright_phone {
                     let undo_tip = undo_tooltip(ui_state);
-                    let can_undo = !on_home && ui_state.session.is_enabled("edit.undo");
+                    let can_undo = !on_home && ui_state.step_label(false).is_some();
                     if icon_button(ui, IconId::Undo, &undo_tip, theme.text_primary, can_undo)
                         .clicked()
                     {
-                        let _ = ui_state.undo();
+                        ui_state.step_history(false);
                     }
                     layout.register("top.undo");
                 }
 
                 let redo_tip = redo_tooltip(ui_state);
-                let can_redo = !on_home && ui_state.session.is_enabled("edit.redo");
+                let can_redo = !on_home && ui_state.step_label(true).is_some();
                 if icon_button(ui, IconId::Redo, &redo_tip, theme.text_primary, can_redo).clicked()
                 {
-                    let _ = ui_state.redo();
+                    ui_state.step_history(true);
                 }
                 layout.register("top.redo");
 

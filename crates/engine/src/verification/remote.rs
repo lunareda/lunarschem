@@ -19,7 +19,7 @@ use ferroschem_verify::{PdkChoice, ToolHost, VerifyError, open_layout};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::check_run::{Checked, LayoutOrigin, Outcome, VerifyDone};
+use crate::check_run::{Checked, Outcome, VerifyDone};
 use crate::layout::optional_str;
 use crate::lvs::{SchematicSide, wants_lvs_form};
 use crate::verify::invalid;
@@ -271,11 +271,15 @@ impl Session {
         let loaded = self
             .loaded_layout()
             .ok_or_else(|| invalid("no layout: open one first"))?;
-        let data = loaded
-            .data
-            .clone()
-            .ok_or_else(|| invalid("the layout was not opened as data"))?;
-        let bytes = data.bytes();
+        // As it is on screen, which is the file itself until something is changed.
+        let written;
+        let bytes = match &loaded.data {
+            Some(data) if !loaded.is_modified() => data.bytes(),
+            _ => {
+                written = loaded.to_gds("", None)?.bytes;
+                &written
+            }
+        };
         if bytes.starts_with(&[0x1f, 0x8b]) {
             return Err(invalid(
                 "not supported yet: checks on a gzip-compressed layout; unpack it to .gds first",
@@ -293,7 +297,7 @@ impl Session {
             None => schematic
                 .as_ref()
                 .and_then(|s| {
-                    let mut cells = loaded.layout.cells.iter();
+                    let mut cells = loaded.layout().cells.iter();
                     cells.find(|c| c.name.eq_ignore_ascii_case(&s.cell))
                 })
                 .map_or_else(|| loaded.top.clone(), |c| c.name.clone()),
@@ -305,8 +309,8 @@ impl Session {
         sent.insert("cell".to_owned(), json!(cell));
         let checked = Checked {
             pdk: String::new(),
-            layout: loaded.layout.name.clone(),
-            origin: LayoutOrigin::Data(data.clone()),
+            layout: loaded.layout().name.clone(),
+            open: Some(loaded.editor.id()),
         };
         let request = serde_json::to_string(&Request {
             command: command.to_owned(),

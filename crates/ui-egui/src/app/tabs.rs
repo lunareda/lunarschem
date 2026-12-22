@@ -228,6 +228,16 @@ pub enum PlatformRequest {
     /// with [`FerroSchemUi::open_picked_layouts`] (desktop) or
     /// [`FerroSchemUi::open_picked_layout_bytes`] (web).
     OpenLayoutDialog,
+    /// Save layout tab `tab_id` to `path`, or to a file the user picks when there is none. The host
+    /// takes the contents from [`FerroSchemUi::layout_to_write`] once it knows the file, and
+    /// answers with [`FerroSchemUi::finish_layout_save`] or
+    /// [`FerroSchemUi::abandon_layout_save`].
+    SaveLayout {
+        save_id: u64,
+        tab_id: u64,
+        path: Option<String>,
+        suggested_name: String,
+    },
     /// Prompt for waveform files (`.raw`, VCD or FST), each to open in a tab of its own. The host
     /// answers with [`FerroSchemUi::open_waveform_file`] (desktop) or
     /// [`FerroSchemUi::open_waveform_bytes`] (web).
@@ -935,6 +945,10 @@ impl FerroSchemUi {
         let Some(pending) = self.pending_tab_close.take() else {
             return false;
         };
+        if self.file_tab(pending.tab_id).is_some() {
+            self.close_file_tab(pending.tab_id);
+            return true;
+        }
         // Never close by position: that could be another document.
         self.find_tab_index_by_id(pending.tab_id)
             .is_some_and(|index| self.close_tab(index))

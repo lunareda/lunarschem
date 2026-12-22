@@ -85,7 +85,7 @@ fn show_file_tab(
     };
     record_rect(layout, panel, Some(rect));
     match event.map(|(_, event)| event) {
-        Some(PanelEvent::Close) => ui_state.close_file_tab(id),
+        Some(PanelEvent::Close) => ui_state.request_close_file_tab(id),
         Some(PanelEvent::Place(place)) if place != PanelPlacement::FullTab => {
             ui_state.change_panels(|panels| {
                 panels.show_documents();

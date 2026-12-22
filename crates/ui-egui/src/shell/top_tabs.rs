@@ -532,8 +532,9 @@ fn show_file_tabs(
     for (index, tab) in ui_state.file_tabs().iter().enumerate() {
         let selected = front == Some(tab.id()) && !on_home;
         mode.row(ui, 0.0, |ui| {
-            let resp = icon_label_button(ui, tab.icon(), tab.name(), selected, theme.text_primary)
-                .on_hover_text(tab.tooltip());
+            let resp =
+                icon_label_button(ui, tab.icon(), &tab.label(), selected, theme.text_primary)
+                    .on_hover_text(tab.tooltip());
             resp.context_menu(|ui| {
                 mark_menu_open(ui.ctx());
                 if ui.button("Close").clicked() {
@@ -578,7 +579,7 @@ fn show_file_tabs(
         ui_state.show_file_tab(id);
     }
     if let Some(id) = close {
-        ui_state.close_file_tab(id);
+        ui_state.request_close_file_tab(id);
     }
 }
 

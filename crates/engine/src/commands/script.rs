@@ -6,6 +6,7 @@ use ferroschem_script::{ScriptError, ScriptHost};
 use serde_json::{Value, json};
 
 use crate::diff::compute_document_diff;
+use crate::layout::edit::changes_layout;
 use crate::project::SessionScriptHost;
 use crate::registry::{CommandMeta, command_catalog};
 use crate::review::{BatchStep, is_ai_source};
@@ -55,9 +56,8 @@ impl SessionCommandHost<'_> {
                 | "model.validate"
                 | "model.import"
                 | "model.remove"
-                | "layout.load"
-                | "layout.close"
-        ) || command_id.starts_with("verify.")
+        ) || changes_layout(command_id)
+            || command_id.starts_with("verify.")
             || (command_id.starts_with("hdl.") && command_id != "hdl.sim.status")
     }
 

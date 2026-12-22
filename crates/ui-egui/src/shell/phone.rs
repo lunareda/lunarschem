@@ -147,7 +147,7 @@ fn dock_slots(
         open_part_picker(ui_state);
     }
     layout.register_rect("phone.dock.part", part.rect);
-    let can_undo = ui_state.session.is_enabled("edit.undo");
+    let can_undo = ui_state.step_label(false).is_some();
     let undo = stacked_button(ui, size, IconId::Undo, "Undo", false, can_undo, theme);
     if undo.clicked() {
         ui_state.execute_palette_command("edit.undo");

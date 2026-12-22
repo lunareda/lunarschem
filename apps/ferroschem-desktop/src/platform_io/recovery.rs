@@ -7,13 +7,18 @@
 //! on quit it stays while something is, so quitting never loses edits. At
 //! start-up, a file whose lock can be taken belongs to an app that is gone, and
 //! its tabs are offered back.
+//!
+//! Layouts are GDSII files of their own beside it (`<stem>-layout-<n>.gds`), written less often and
+//! only when they changed: a chip can be large.
 
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use ferroschem_files::write_file;
-use ferroschem_ui_egui::{FerroSchemUi, RecoveryAnswer, SheetFile, infer_export_format};
+use ferroschem_ui_egui::{
+    FerroSchemUi, RecoveryAnswer, SheetFile, UnsavedLayout, infer_export_format,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -23,8 +28,12 @@ use super::design_files::read_bounded_bytes;
 const RECOVERY_DIR: &str = "recovery";
 /// Seconds after the last change before the recovery file is written.
 const DEBOUNCE_SECS: f64 = 2.0;
+/// Seconds between two copies of a layout that is being edited.
+const LAYOUT_SECS: f64 = 10.0;
 /// Largest recovery file read back.
 const MAX_RECOVERY_BYTES: usize = 256 * 1024 * 1024;
+/// Largest copy of a layout read back; the layout reader takes no larger file.
+const MAX_LAYOUT_BYTES: usize = 1024 * 1024 * 1024;
 /// Version of the recovery file layout.
 const RECORD_VERSION: u32 = 1;
 
@@ -37,6 +46,17 @@ pub(crate) fn recovery_dir(prefs_path: &Path) -> Option<PathBuf> {
 struct RecoveryRecord {
     version: u32,
     tabs: Vec<RecoveredTab>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    layouts: Vec<RecoveredLayout>,
+}
+
+/// One layout with unsaved changes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct RecoveredLayout {
+    name: String,
+    path: Option<String>,
+    /// Its file in the recovery folder.
+    file: String,
 }
 
 /// One tab with unsaved edits.
@@ -65,6 +85,7 @@ pub(crate) struct RecoveredSheet {
 pub(crate) struct Orphans {
     files: Vec<(PathBuf, PathBuf, File)>,
     tabs: Vec<RecoveredTab>,
+    layouts: Vec<RecoveredLayout>,
 }
 
 /// This app's recovery file.
@@ -77,7 +98,17 @@ pub(crate) struct RecoveryJournal {
     pending_since: Option<f64>,
     /// The file exists on disk.
     written: bool,
+    /// The layouts kept in files of their own.
+    layouts: Vec<KeptLayout>,
     orphans: Option<Orphans>,
+}
+
+/// A layout as it was last written, or could not be.
+struct KeptLayout {
+    unsaved: UnsavedLayout,
+    /// When, on the clock of [`RecoveryJournal::tick`].
+    at: Option<f64>,
+    file: Option<String>,
 }
 
 impl RecoveryJournal {
@@ -100,6 +131,7 @@ impl RecoveryJournal {
             last_key: None,
             pending_since: None,
             written: false,
+            layouts: Vec::new(),
             orphans,
         })
     }
@@ -108,7 +140,11 @@ impl RecoveryJournal {
     pub(crate) fn orphan_names(&self) -> Vec<String> {
         self.orphans
             .as_ref()
-            .map(|o| o.tabs.iter().map(|t| t.title.clone()).collect())
+            .map(|o| {
+                let tabs = o.tabs.iter().map(|t| t.title.clone());
+                tabs.chain(o.layouts.iter().map(|l| l.name.clone()))
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
@@ -130,24 +166,30 @@ impl RecoveryJournal {
             RecoveryAnswer::Later => Vec::new(),
             RecoveryAnswer::Discard => {
                 remove_orphans(orphans.files);
+                self.remove_layouts(&orphans.layouts);
                 Vec::new()
             }
             RecoveryAnswer::Recover => {
                 let (mut errors, unopened) = open_recovered(ui, orphans.tabs, lib_dirs);
+                let (opened, unread) = self.open_layouts(ui, orphans.layouts, &mut errors);
                 let mut files = orphans.files;
+                self.keep_layouts(ui, None);
                 let kept = self.write(ui).and_then(|()| {
-                    if unopened.is_empty() {
+                    if unopened.is_empty() && unread.is_empty() {
                         return Ok(());
                     }
                     let Some((path, ..)) = files.first() else {
                         return Ok(());
                     };
-                    write_record(path, unopened)?;
+                    write_record(path, unopened, unread)?;
                     files.remove(0);
                     Ok(())
                 });
                 match kept {
-                    Ok(()) => remove_orphans(files),
+                    Ok(()) => {
+                        remove_orphans(files);
+                        self.remove_layouts(&opened);
+                    }
                     Err(err) => errors.push(err),
                 }
                 errors
@@ -158,10 +200,12 @@ impl RecoveryJournal {
     /// Look at the tabs of one frame and write the file once changes settle.
     /// Returns how long until another look is needed, if one is.
     pub(crate) fn tick(&mut self, ui: &mut FerroSchemUi, now: f64) -> Option<f64> {
+        let unsaved = ui.unsaved_layouts();
         let key: Vec<(u64, u64, bool)> = ui
             .tab_summaries()
             .iter()
             .map(|t| (t.id, t.revision, t.dirty))
+            .chain(unsaved.iter().map(|l| (l.tab_id, l.edits, true)))
             .collect();
         if self.last_key.as_ref() != Some(&key) {
             self.last_key = Some(key);
@@ -172,15 +216,98 @@ impl RecoveryJournal {
         if elapsed < DEBOUNCE_SECS || ui.pointer_held() {
             return Some((DEBOUNCE_SECS - elapsed).max(0.1));
         }
-        self.pending_since = None;
+        let wait = self.keep_layouts(ui, Some(now));
+        self.pending_since = wait.map(|_| since);
         // A failed write is tried again at the next change or at exit.
         let _ = self.write(ui);
-        None
+        wait
+    }
+
+    /// Bring the copies of the unsaved layouts up to date, each at most every [`LAYOUT_SECS`], or
+    /// all of them without a time. Returns how long until the next one is due.
+    fn keep_layouts(&mut self, ui: &FerroSchemUi, now: Option<f64>) -> Option<f64> {
+        let mut old = std::mem::take(&mut self.layouts);
+        let mut due: Option<f64> = None;
+        for unsaved in ui.unsaved_layouts() {
+            let last = old
+                .iter()
+                .position(|kept| kept.unsaved.tab_id == unsaved.tab_id)
+                .map(|i| old.swap_remove(i));
+            let mut file = None;
+            if let Some(mut kept) = last {
+                let wait = match (now, kept.at) {
+                    (Some(now), Some(at)) => LAYOUT_SECS - (now - at),
+                    _ => 0.0,
+                };
+                if kept.unsaved.edits == unsaved.edits || wait > 0.0 {
+                    if kept.unsaved.edits != unsaved.edits {
+                        due = Some(due.map_or(wait, |d| d.min(wait)));
+                    }
+                    let edits = kept.unsaved.edits;
+                    kept.unsaved = UnsavedLayout { edits, ..unsaved };
+                    self.layouts.push(kept);
+                    continue;
+                }
+                // An older copy is better than none if this one cannot be written.
+                file = kept.file;
+            }
+            let name = self.file.file_stem().unwrap_or_default().to_string_lossy();
+            let copy = format!("{name}-layout-{}.gds", unsaved.tab_id);
+            let written = ui
+                .layout_contents(unsaved.tab_id)
+                .and_then(|gds| {
+                    write_file(&self.file.with_file_name(&copy), &gds).map_err(|e| e.to_string())
+                })
+                .is_ok();
+            self.layouts.push(KeptLayout {
+                unsaved,
+                at: now,
+                file: if written { Some(copy) } else { file },
+            });
+        }
+        // Saved or closed since.
+        for file in old.into_iter().filter_map(|kept| kept.file) {
+            let _ = fs::remove_file(self.file.with_file_name(file));
+        }
+        due
+    }
+
+    /// Open layouts of an app that is gone: those that did, and those that could not be read.
+    fn open_layouts(
+        &self,
+        ui: &mut FerroSchemUi,
+        layouts: Vec<RecoveredLayout>,
+        errors: &mut Vec<String>,
+    ) -> (Vec<RecoveredLayout>, Vec<RecoveredLayout>) {
+        layouts.into_iter().partition(|layout| {
+            let opened = self
+                .layout_file(layout)
+                .ok_or_else(|| "its copy has no proper name".to_owned())
+                .and_then(|file| read_bounded_bytes(&file, MAX_LAYOUT_BYTES))
+                .and_then(|gds| ui.recover_layout(&layout.name, layout.path.as_deref(), &gds));
+            if let Err(err) = &opened {
+                errors.push(format!("could not recover {}: {err}", layout.name));
+            }
+            opened.is_ok()
+        })
+    }
+
+    fn remove_layouts(&self, layouts: &[RecoveredLayout]) {
+        for file in layouts.iter().filter_map(|layout| self.layout_file(layout)) {
+            let _ = fs::remove_file(file);
+        }
+    }
+
+    /// The copy of `layout`; a record names only files of the recovery folder.
+    fn layout_file(&self, layout: &RecoveredLayout) -> Option<PathBuf> {
+        let plain = layout.file.starts_with("app-") && !layout.file.contains(['/', '\\']);
+        plain.then(|| self.file.with_file_name(&layout.file))
     }
 
     /// The app is closing: write what is unsaved (or remove the file when
     /// nothing is), then let go of the lock.
     pub(crate) fn finish(&mut self, ui: &mut FerroSchemUi) {
+        self.keep_layouts(ui, None);
         let _ = self.write(ui);
         self.lock = None;
         let _ = fs::remove_file(&self.lock_path);
@@ -189,7 +316,18 @@ impl RecoveryJournal {
     /// Write the unsaved tabs, or remove the file when there are none.
     fn write(&mut self, ui: &mut FerroSchemUi) -> Result<(), String> {
         let tabs = unsaved_tabs(ui);
-        if tabs.is_empty() {
+        let layouts: Vec<RecoveredLayout> = self
+            .layouts
+            .iter()
+            .filter_map(|kept| {
+                Some(RecoveredLayout {
+                    name: kept.unsaved.name.clone(),
+                    path: kept.unsaved.path.clone(),
+                    file: kept.file.clone()?,
+                })
+            })
+            .collect();
+        if tabs.is_empty() && layouts.is_empty() {
             if self.written {
                 fs::remove_file(&self.file)
                     .map_err(|e| format!("failed to remove {}: {e}", self.file.display()))?;
@@ -197,7 +335,7 @@ impl RecoveryJournal {
             }
             return Ok(());
         }
-        write_record(&self.file, tabs)?;
+        write_record(&self.file, tabs, layouts)?;
         self.written = true;
         Ok(())
     }
@@ -217,10 +355,15 @@ impl RecoveredTab {
     }
 }
 
-fn write_record(path: &Path, tabs: Vec<RecoveredTab>) -> Result<(), String> {
+fn write_record(
+    path: &Path,
+    tabs: Vec<RecoveredTab>,
+    layouts: Vec<RecoveredLayout>,
+) -> Result<(), String> {
     let record = RecoveryRecord {
         version: RECORD_VERSION,
         tabs,
+        layouts,
     };
     let text = serde_json::to_string(&record).map_err(|e| e.to_string())?;
     write_file(path, text.as_bytes())
@@ -288,6 +431,7 @@ fn find_orphans(dir: &Path, own_stem: &str) -> Option<Orphans> {
     let mut found = Orphans {
         files: Vec::new(),
         tabs: Vec::new(),
+        layouts: Vec::new(),
     };
     for path in fs::read_dir(dir).ok()?.flatten().map(|e| e.path()) {
         let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
@@ -314,6 +458,7 @@ fn find_orphans(dir: &Path, own_stem: &str) -> Option<Orphans> {
             continue;
         };
         found.tabs.extend(record.tabs);
+        found.layouts.extend(record.layouts);
         found.files.push((path, lock_path, lock));
     }
     (!found.files.is_empty()).then_some(found)

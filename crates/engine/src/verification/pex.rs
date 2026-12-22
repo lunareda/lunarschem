@@ -109,7 +109,7 @@ impl Session {
             obj.insert("layout".to_owned(), json!(checked.layout));
             obj.insert(
                 "layout_warnings".to_owned(),
-                json!(self.loaded_layout().map(|l| &l.layout.warnings)),
+                json!(self.loaded_layout().map(|l| &l.layout().warnings)),
             );
             obj.insert("log_tail".to_owned(), json!(tail(&report.log)));
         }
@@ -138,7 +138,7 @@ impl Session {
             let layout = &self
                 .loaded_layout()
                 .ok_or_else(|| invalid("no layout"))?
-                .layout;
+                .layout();
             let cell = used
                 .iter()
                 .find_map(|u| layout.cells.iter().find(|c| c.name.eq_ignore_ascii_case(u)))

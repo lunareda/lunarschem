@@ -131,12 +131,22 @@ impl FerroSchemUi {
     }
 
     /// Save the active tab to its existing `source_path`, or fall back to [`Self::request_save_as`].
+    ///
+    /// A layout tab in front is saved instead ([`crate::layout_checks::editing`]).
     pub fn request_save(&mut self) {
+        if let Some(id) = self.front_layout() {
+            self.save_layout(id, false, false);
+            return;
+        }
         self.save_tab(self.active_tab_id, false);
     }
 
     /// Enqueue [`PlatformRequest::SaveFileAsDialog`] for the active tab.
     pub fn request_save_as(&mut self) {
+        if let Some(id) = self.front_layout() {
+            self.save_layout(id, false, true);
+            return;
+        }
         self.save_tab_as(self.active_tab_id, false);
     }
 
@@ -146,6 +156,10 @@ impl FerroSchemUi {
     /// Works at any level of the hierarchy: the top sheet goes to the tab's
     /// file and each edited subcircuit sheet to its own.
     pub(crate) fn save_tab(&mut self, tab_id: u64, close: bool) {
+        if self.file_tab(tab_id).is_some() {
+            self.save_layout(tab_id, close, false);
+            return;
+        }
         let Some((_, source_path)) = self.tab_document(tab_id) else {
             return;
         };

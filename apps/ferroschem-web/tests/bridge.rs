@@ -1454,7 +1454,7 @@ fn the_bridge_opens_a_layout_like_the_open_dialog() -> Result<(), String> {
     )?;
     assert_eq!(ui.last_error(), None);
     let loaded = ui.session.loaded_layout().ok_or("no layout loaded")?;
-    assert_eq!(loaded.layout.cells.len(), 1);
+    assert_eq!(loaded.layout().cells.len(), 1);
 
     apply_bridge_command(
         &mut ui,
@@ -1467,6 +1467,58 @@ fn the_bridge_opens_a_layout_like_the_open_dialog() -> Result<(), String> {
         ui.last_error().is_some(),
         "a .mag file needs the desktop app"
     );
+    Ok(())
+}
+
+/// Saving a layout downloads it, and leaving the page with one that is in no file asks first.
+#[test]
+fn a_changed_layout_is_downloaded_and_guards_the_page() -> Result<(), String> {
+    let saved = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&saved);
+    let mut hosts = WebHosts {
+        file: WebFileIoHost::with_dispatcher(move |action, _| {
+            if let (
+                WebFileAction::DownloadBytes {
+                    filename, bytes, ..
+                },
+                Ok(mut log),
+            ) = (action, log.lock())
+            {
+                log.push((filename, bytes));
+            }
+        }),
+        ..WebHosts::new()
+    };
+    let mut ui = FerroSchemUi::new();
+    let b64 = ferroschem_engine::base64::encode(&tiny_gds());
+    let params = json!({ "name": "inv.gds", "bytes_base64": b64 });
+    apply_bridge_command(&mut ui, &mut hosts, true, "open_layout", &params)?;
+    let asks = |ui: &FerroSchemUi, hosts: &WebHosts| {
+        ferroschem_web::pwa::should_warn_before_unload(ui, &hosts.storage)
+    };
+    assert!(!asks(&ui, &hosts));
+    let rect = json!({ "layer": "68/20", "rect": [0, 0, 1, 2] });
+    let drawn = ui.session.execute("layout.shape.add", &rect);
+    drawn.map_err(|e| e.to_string())?;
+    let _ = egui::Context::default().run(egui::RawInput::default(), |ctx| ui.ui(ctx));
+    assert!(asks(&ui, &hosts));
+
+    ui.request_save();
+    handle_web_platform_requests(&mut ui, &mut hosts);
+    let files = saved.lock().map_err(|e| e.to_string())?.clone();
+    let [(name, bytes)] = files.as_slice() else {
+        return Err(format!("{} downloads", files.len()));
+    };
+    assert_eq!(name, "inv.gds");
+    let b64 = ferroschem_engine::base64::encode(bytes);
+    let params = json!({ "name": "again.gds", "data_base64": b64 });
+    let mut session = ferroschem_engine::Session::new();
+    let read = session.execute("layout.load", &params);
+    read.map_err(|e| e.to_string())?;
+    let shapes = |l: &ferroschem_engine::LoadedLayout| l.layout().cells[0].shapes.len();
+    assert_eq!(session.loaded_layout().map(shapes), Some(2));
+    assert!(!asks(&ui, &hosts), "it was handed over");
+    assert_eq!(ui.file_tabs().len(), 1, "the tab stays");
     Ok(())
 }
 

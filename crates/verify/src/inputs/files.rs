@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Reading a layout file, and for Magic every cell file it needs.
 
+use std::sync::Arc;
+
 use ferrolayout::{Layout, MAX_GDS_BYTES, load_mag, parse_gds, parse_mag};
 
-use crate::{Pdk, ToolHost, VerifyError};
+use crate::{Pdk, ToolHost, ToolRequest, VerifyError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LayoutFormat {
@@ -19,6 +21,9 @@ pub struct LayoutSource {
     /// File name without its extension; for Magic this is also the cell's name.
     pub stem: String,
     pub format: LayoutFormat,
+    /// GDSII to check in place of the file: the layout as it is on screen, not saved yet. `path` is
+    /// then only its name.
+    pub unsaved: Option<Arc<Vec<u8>>>,
 }
 
 fn is_gds_extension(ext: &str) -> bool {
@@ -30,7 +35,32 @@ impl LayoutSource {
     /// handed plain GDSII only.
     #[must_use]
     pub fn is_compressed(&self) -> bool {
-        self.path.to_ascii_lowercase().ends_with(".gz")
+        self.unsaved.is_none() && self.path.to_ascii_lowercase().ends_with(".gz")
+    }
+
+    /// A layout that differs from its file or has none; `gds` is what it holds now.
+    #[must_use]
+    pub fn unsaved(name: &str, gds: Vec<u8>) -> Self {
+        Self {
+            path: name.to_owned(),
+            dir: String::new(),
+            stem: name.to_owned(),
+            format: LayoutFormat::Gds,
+            unsaved: Some(Arc::new(gds)),
+        }
+    }
+
+    /// Put the layout into the run's folder: `design.gds`, or for Magic's own files the folder
+    /// `design`.
+    pub(crate) fn hand_to(&self, request: &mut ToolRequest) {
+        let file = "design.gds".to_owned();
+        match (&self.unsaved, self.format) {
+            (Some(gds), _) => request.files.push((file, gds.to_vec())),
+            (None, LayoutFormat::Gds) => request.links.push((file, self.path.clone())),
+            (None, LayoutFormat::Mag) => {
+                request.links.push(("design".to_owned(), self.dir.clone()));
+            }
+        }
     }
 
     /// Refuse a compressed layout before a check tool is started on it.
@@ -78,6 +108,7 @@ impl LayoutSource {
             stem: stem.to_owned(),
             format,
             path: full,
+            unsaved: None,
         })
     }
 }

@@ -15,9 +15,10 @@ use ferroschem_verify::PexReport;
 use serde_json::Value;
 
 use crate::app::FerroSchemUi;
-use crate::app::file_tabs::FileTabKind;
+use crate::app::file_tabs::{FileTab, FileTabKind};
 use crate::app::tabs::{TabSlot, TabSummary, file_name_from_path};
 use crate::components::panel::{PanelId, PanelPlacement};
+use crate::layout_checks::editing::PendingLayoutSave;
 use crate::layout_checks::state::{
     CheckStatus, DrcResult, LayoutChecksState, LvsResult, PexResult,
 };
@@ -45,7 +46,7 @@ pub(crate) struct LayoutFileChecks {
     log: String,
     focus: Option<([f64; 4], Option<usize>)>,
     view: ferrolayout_egui::LayoutViewState,
-    view_cell: String,
+    editing: bool,
 }
 
 impl Default for LayoutFileChecks {
@@ -62,7 +63,7 @@ impl Default for LayoutFileChecks {
             log: String::new(),
             focus: None,
             view: ferrolayout_egui::LayoutViewState::new(),
-            view_cell: String::new(),
+            editing: false,
         }
     }
 }
@@ -81,7 +82,7 @@ impl LayoutChecksState {
         mem::swap(&mut self.log, &mut file.log);
         mem::swap(&mut self.focus, &mut file.focus);
         mem::swap(&mut self.view, &mut file.view);
-        mem::swap(&mut self.view_cell, &mut file.view_cell);
+        mem::swap(&mut self.editing, &mut file.editing);
         if self.is_running() {
             file.status = CheckStatus::Idle;
         } else {
@@ -104,6 +105,8 @@ pub(crate) struct OpenLayouts {
     pub(crate) running: Option<LayoutOwner>,
     /// The document whose Layout Checks panel asked the host for a layout.
     asked_by: Option<u64>,
+    /// Saves of layouts the host has not answered yet, by tab.
+    pub(crate) saves: BTreeMap<u64, PendingLayoutSave>,
 }
 
 impl OpenLayouts {
@@ -115,6 +118,7 @@ impl OpenLayouts {
             handed: None,
             running: None,
             asked_by: None,
+            saves: BTreeMap::new(),
         }
     }
 }
@@ -124,6 +128,15 @@ fn stem(name: &str) -> &str {
     let name = file_name_from_path(name);
     let name = name.strip_suffix(".gz").unwrap_or(name);
     name.rsplit_once('.').map_or(name, |(stem, _)| stem)
+}
+
+/// Whether both were read from the same file. A browser knows only its name.
+fn same_file(a: &LoadedLayout, b: &LoadedLayout) -> bool {
+    match (&a.path, &b.path) {
+        (Some(a), Some(b)) => a == b,
+        (None, None) => a.data.is_some() && b.data.is_some() && a.layout().name == b.layout().name,
+        _ => false,
+    }
 }
 
 /// The folder part of a path.
@@ -169,6 +182,11 @@ impl FerroSchemUi {
             );
         self.make_layout_current(owner);
         self.leave_full_layout_panel();
+    }
+
+    /// The session's layout is no longer the one it was handed.
+    pub(crate) const fn forget_handed_layout(&mut self) {
+        self.open_layouts.handed = None;
     }
 
     /// Hand the active session `owner`'s layout and show its results.
@@ -298,8 +316,8 @@ impl FerroSchemUi {
             let id = tab.id;
             match &mut tab.kind {
                 FileTabKind::Layout { layout: held, .. }
-                    if held.path == layout.path
-                        && (layout.path.is_some() || held.layout.name == layout.layout.name) =>
+                    if held.editor.id() == layout.editor.id()
+                        || (!held.is_modified() && same_file(held, &layout)) =>
                 {
                     Some((id, held))
                 }
@@ -313,7 +331,7 @@ impl FerroSchemUi {
         let path = layout.path.clone();
         let name = path
             .as_deref()
-            .map_or(layout.layout.name.as_str(), file_name_from_path)
+            .map_or(layout.layout().name.as_str(), file_name_from_path)
             .to_owned();
         let kind = FileTabKind::Layout {
             layout: Box::new(layout),
@@ -413,8 +431,22 @@ impl FerroSchemUi {
     /// Load a layout with `params` into a tab of its own, or the tab it has, and bring that to
     /// the front.
     pub(crate) fn load_layout_tab(&mut self, params: &Value) -> Result<u64, String> {
+        self.layout_into_tab("layout.load", params)
+    }
+
+    /// Run `command`, `layout.load` or `layout.new`, and bring the layout it gives to the front.
+    pub(crate) fn layout_into_tab(&mut self, command: &str, params: &Value) -> Result<u64, String> {
         self.settle_layouts();
-        let loaded = self.session.execute("layout.load", params);
+        // Open layouts stay in their tabs. The same file read again keeps its undo history.
+        let path = params.get("path").and_then(Value::as_str);
+        let same = self
+            .file_tabs
+            .iter()
+            .find(|tab| path.is_some() && tab.path.as_deref() == path)
+            .and_then(FileTab::layout)
+            .cloned();
+        self.session.show_layout(same);
+        let loaded = self.session.execute(command, params);
         let layout = self.session.loaded_layout().cloned();
         let _ = self.session.take_layout_change();
         // The document works on its own layout again until this one is shown.
@@ -528,6 +560,7 @@ impl FerroSchemUi {
             self.make_layout_current(LayoutOwner::Document(self.active_tab_id));
         }
         self.open_layouts.parked.remove(&gone);
+        self.open_layouts.saves.remove(&id);
         let docs: Vec<u64> = self
             .open_layouts
             .links

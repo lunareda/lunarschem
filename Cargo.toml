@@ -37,6 +37,7 @@ ferrowave-egui = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0
 
 # FerroLayout (its own repository), pinned to a release tag
 ferrolayout = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.1.1" }
+ferrolayout-engine = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.1.1" }
 ferrolayout-egui = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.1.1" }
 
 # foundation
@@ -75,3 +76,9 @@ opt-level = 2
 opt-level = 3
 lto = "thin"
 debug = "line-tables-only"
+
+# Until FerroLayout's editor has a release tag: the checkout beside this one. Goes away with the tag.
+[patch."https://github.com/ferro-eda/ferrolayout.git"]
+ferrolayout = { path = "../ferrolayout/crates/ferrolayout" }
+ferrolayout-engine = { path = "../ferrolayout/crates/ferrolayout-engine" }
+ferrolayout-egui = { path = "../ferrolayout/crates/ferrolayout-egui" }

@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use crate::diff::{DocumentDiff, compute_document_diff};
 use crate::edit::MAX_BATCH_COMMANDS;
+use crate::layout::edit::changes_layout;
 use crate::registry::command_catalog;
 use crate::{EngineError, Session, parse_bool_param};
 
@@ -61,7 +62,6 @@ pub fn is_assistant_allowed_command(command_id: &str) -> bool {
             | "model.import"
             | "model.remove"
             | "model.convert"
-            | "layout.load"
             | "model.fetch.approve"
             | "model.fetch.reject"
             | "model.sources.set"
@@ -71,6 +71,8 @@ pub fn is_assistant_allowed_command(command_id: &str) -> bool {
             | "app.update.skip"
             | "app.update.auto_check"
     ) && !command_id.starts_with("verify.")
+        // Staging and review cover the schematic only, so far.
+        && !changes_layout(command_id)
         && (!command_id.starts_with("hdl.") || command_id == "hdl.sim.status")
 }
 
@@ -221,9 +223,8 @@ pub(crate) fn parse_batch_steps(
                 | "model.validate"
                 | "model.import"
                 | "model.remove"
-                | "layout.load"
-                | "layout.close"
         ) || cmd_id.starts_with("verify.")
+            || changes_layout(cmd_id)
             || (cmd_id.starts_with("hdl.") && cmd_id != "hdl.sim.status")
             || (!allow_library
                 && matches!(

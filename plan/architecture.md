@@ -23,8 +23,9 @@ ferrowave-raw   bounded Binary+ASCII SPICE .raw reader with streaming and min-ma
 ferrowave-egui  the waveform viewer widget: state, plot specs, painting, interaction, saved views (only L4 uses it)
 
 from FerroLayout (ferro-eda/ferrolayout, git dependency pinned to a tag):
-ferrolayout      read-only GDSII / Magic / .lyp / .lyrdb readers, bounded display list, technology profiles, net/gates/section (engine, verify, ui-egui)
-ferrolayout-egui the layout viewer widget: canvas, display modes, tools, layer list, cell tree (only L4 uses it)
+ferrolayout      GDSII / Magic / .lyp / .lyrdb readers, GDSII writer, bounded display list, technology profiles, net/gates/section (engine, verify, ui-egui)
+ferrolayout-engine the layout editor: `layout.*` commands, selection, undo (engine, ui-egui; ADR 0039)
+ferrolayout-egui the layout widget: viewing and drawing tools, canvas, display modes, tools, layer list, cell tree (only L4 uses it)
 ```
 
 The two FerroLayout crates moved to `ferro-eda/ferrolayout` the same way (ADR 0034); `cargo xtask

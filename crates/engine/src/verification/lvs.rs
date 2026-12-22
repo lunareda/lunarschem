@@ -178,11 +178,11 @@ impl Session {
         if !klayout && !deck_options.is_empty() {
             return Err(invalid("`deck_options` need `tool` klayout"));
         }
-        let opened = self.layout_to_check(params)?;
-        let lvs_format = wants_lvs_form(params, &opened.pdk.name, klayout)?;
+        let to_check = self.layout_to_check(params)?;
+        let lvs_format = wants_lvs_form(params, &to_check.opened.pdk.name, klayout)?;
         let schematic = self.schematic_side(host.as_ref(), params, lvs_format)?;
         let from_document = params.get("schematic_netlist").is_none_or(Value::is_null);
-        let job = self.verify_opened(params, opened, Some(&schematic.cell))?;
+        let job = self.verify_opened(params, to_check, Some(&schematic.cell))?;
         let options = LvsOptions {
             timeout_ms: job.timeout_ms,
             includes,
@@ -238,7 +238,7 @@ impl Session {
             obj.insert("layout".to_owned(), json!(checked.layout));
             obj.insert(
                 "layout_warnings".to_owned(),
-                json!(self.loaded_layout().map(|l| &l.layout.warnings)),
+                json!(self.loaded_layout().map(|l| &l.layout().warnings)),
             );
             obj.insert("log_tail".to_owned(), json!(tail(&report.log)));
         }

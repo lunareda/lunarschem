@@ -65,7 +65,10 @@ pub use history::{
     MAX_HISTORY_ENTRIES, MAX_HISTORY_OBJECTS, text_fingerprint,
 };
 pub use host::HostRequest;
-pub use layout::LoadedLayout;
+pub use layout::{
+    LoadedLayout,
+    edit::{LayoutCopy, SavedLayout},
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub use library::NativeLibraryProvider;
 pub use library::{
@@ -115,6 +118,8 @@ pub enum EngineError {
     Sim(#[from] ferroschem_sim::SimError),
     #[error("layout error: {0}")]
     Verify(#[from] ferroschem_verify::VerifyError),
+    #[error("layout error: {0}")]
+    LayoutEdit(#[from] ferrolayout_engine::EditError),
     #[error("waveform error: {0}")]
     Waveform(#[from] ferrowave::WaveformError),
     #[error("HDL: {0}")]

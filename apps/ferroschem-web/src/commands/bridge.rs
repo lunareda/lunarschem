@@ -621,6 +621,26 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
             PlatformRequest::OpenLayoutDialog => {
                 hosts.file.dispatch_open_layout_dialog();
             }
+            // A download: the browser picks the folder and does not say what became of the file.
+            PlatformRequest::SaveLayout {
+                save_id,
+                tab_id,
+                suggested_name,
+                ..
+            } => match ui.layout_to_write(tab_id, save_id, &suggested_name) {
+                Ok(bytes) => {
+                    hosts.file.dispatch_download_bytes(
+                        suggested_name.clone(),
+                        "application/octet-stream".to_owned(),
+                        bytes,
+                    );
+                    ui.finish_layout_download(tab_id, save_id, &suggested_name);
+                }
+                Err(err) => {
+                    ui.abandon_layout_save(tab_id, save_id);
+                    ui.report_error(err);
+                }
+            },
             PlatformRequest::OpenWaveformsDialog => {
                 hosts.file.dispatch_open_waveforms_dialog();
             }

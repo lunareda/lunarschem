@@ -168,7 +168,7 @@ pub fn run_klayout_drc(
         ("PDK".to_owned(), pdk.name.clone()),
     ]
     .into();
-    request.links = vec![("design.gds".to_owned(), source.path.clone())];
+    source.hand_to(&mut request);
     request.outputs = vec!["report.lyrdb".to_owned()];
     let out = host.run(&request)?;
     Ok(klayout_report(cell, &out))

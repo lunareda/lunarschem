@@ -7,12 +7,12 @@ use std::sync::Arc;
 use ferrolayout::{Marker, MarkerShape, Transform};
 use ferroschem_verify::{
     DEFAULT_TIMEOUT_MS, DrcOptions, DrcReport, LayoutSource, MAX_TIMEOUT_MS, OpenedLayout, Pdk,
-    PdkChoice, ToolHost, open_layout,
+    PdkChoice, ToolHost,
 };
 use serde_json::{Value, json};
 
-use crate::check_run::{CheckKind, Checked, LayoutOrigin, VerifyRun};
-use crate::layout::optional_str;
+use crate::check_run::{CheckKind, Checked, VerifyRun};
+use crate::layout::{edit::ToCheck, optional_str};
 use crate::registry::CommandMeta;
 use crate::{EngineError, Session, parse_f64_param, parse_u32_param};
 
@@ -88,6 +88,9 @@ pub(crate) struct Job {
     pub source: LayoutSource,
     pub cell: String,
     pub timeout_ms: u64,
+    /// Which open layout it is ([`ferrolayout_engine::Editor::id`]): another one may be open by the
+    /// time a check ends.
+    pub open: Option<u64>,
 }
 
 impl Session {
@@ -130,21 +133,6 @@ impl Session {
         })
     }
 
-    /// Read the layout to check and find its PDK. Our own reader goes first: it refuses broken files
-    /// that the tools would quietly accept in part. The file may have changed since it was loaded,
-    /// so it is always read again.
-    pub(crate) fn layout_to_check(&self, params: &Value) -> Result<OpenedLayout, EngineError> {
-        let host = self.require_tool_host()?;
-        let path = match optional_str(params, "layout")? {
-            Some(p) => p.to_owned(),
-            None => self
-                .loaded_layout()
-                .and_then(|l| l.path.clone())
-                .ok_or_else(|| invalid("no layout: pass `layout` or run `layout.load` first"))?,
-        };
-        Ok(open_layout(host.as_ref(), &path, self.pdk_choice(params)?)?)
-    }
-
     /// Read the shared parameters and make sure the layout is loaded.
     pub(crate) fn verify_job(&mut self, params: &Value) -> Result<Job, EngineError> {
         let opened = self.layout_to_check(params)?;
@@ -156,7 +144,7 @@ impl Session {
     pub(crate) fn verify_opened(
         &mut self,
         params: &Value,
-        opened: OpenedLayout,
+        to_check: ToCheck,
         preferred: Option<&str>,
     ) -> Result<Job, EngineError> {
         let host = self.require_tool_host()?;
@@ -164,7 +152,7 @@ impl Session {
             source,
             layout,
             pdk,
-        } = opened;
+        } = to_check.opened;
         let seconds = parse_f64_param(params, "timeout_s", ms_to_s(DEFAULT_TIMEOUT_MS))?;
         if !(1.0..=ms_to_s(MAX_TIMEOUT_MS)).contains(&seconds) {
             return Err(invalid(format!(
@@ -184,7 +172,7 @@ impl Session {
             })
             .or_else(|| {
                 let l = self.loaded_layout()?;
-                (l.path.as_deref() == Some(&source.path)).then(|| l.top.clone())
+                (to_check.is_open || l.path.as_deref() == Some(&source.path)).then(|| l.top.clone())
             })
             .filter(|c| cell.is_some() || layout.cell(c).is_some());
         let suits = ferrolayout::TechMap::new(&layout, &[]).suits_pdk(&pdk.name);
@@ -195,11 +183,30 @@ impl Session {
             .and_then(|f| host.read_file(f, 16 * 1024 * 1024).ok())
             .and_then(|b| ferrolayout::parse_lyp(&String::from_utf8_lossy(&b)).ok())
             .unwrap_or_default();
-        self.install_layout(layout, styles, Some(source.path.clone()), kept.as_deref())?;
-        let cell = self
-            .loaded_layout()
-            .map(|l| l.top.clone())
-            .unwrap_or_default();
+        let open = self.layout.as_mut().filter(|_| to_check.is_open);
+        let cell = match (open, kept) {
+            (Some(open), Some(kept)) => {
+                if open.layout().cell(&kept).is_none() {
+                    return Err(invalid(format!("no cell `{kept}` in the layout")));
+                }
+                if open.styles.is_empty() {
+                    open.styles = Arc::new(styles);
+                }
+                if open.top != kept {
+                    open.top = kept;
+                    open.markers.clear();
+                    open.marker_rows.clear();
+                }
+                self.layout_changed = true;
+                open.top.clone()
+            }
+            (_, kept) => {
+                self.keep_unsaved_layout(params)?;
+                self.install_layout(layout, styles, Some(source.path.clone()), kept.as_deref())?;
+                let open = self.loaded_layout();
+                open.map(|l| l.top.clone()).unwrap_or_default()
+            }
+        };
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // checked above
         let timeout_ms = (seconds * 1000.0) as u64;
         Ok(Job {
@@ -208,6 +215,7 @@ impl Session {
             source,
             cell,
             timeout_ms,
+            open: self.loaded_layout().map(|l| l.editor.id()),
         })
     }
 
@@ -226,7 +234,7 @@ impl Session {
             deck,
             own_items: self
                 .loaded_layout()
-                .and_then(|l| l.layout.cell(&job.cell))
+                .and_then(|l| l.layout().cell(&job.cell))
                 .map_or(0, |c| c.shapes.len() + c.refs.len()),
         };
         Ok(VerifyRun {
@@ -250,7 +258,7 @@ impl Session {
         report: DrcReport,
         listed: u32,
     ) -> Result<Value, EngineError> {
-        let places = self.show_markers(&checked.origin, &report.markers);
+        let places = self.show_markers(checked.open, &report.markers);
         // Each listed violation also says where it is in the checked cell, for a viewer to go to.
         let first: Vec<Value> = report
             .markers
@@ -273,7 +281,7 @@ impl Session {
             obj.insert("markers".to_owned(), json!(first));
             obj.insert(
                 "layout_warnings".to_owned(),
-                json!(self.loaded_layout().map(|l| &l.layout.warnings)),
+                json!(self.loaded_layout().map(|l| &l.layout().warnings)),
             );
             obj.insert("log_tail".to_owned(), json!(tail(&report.log)));
         }
@@ -284,13 +292,17 @@ impl Session {
     /// Keep DRC results for `layout.render`, moved from micrometres in their own cells to database
     /// units of the top cell. Gives, for each violation that is not waived, its box in micrometres of
     /// the top cell, or `None` when its cell is not placed there.
-    fn show_markers(&mut self, layout: &LayoutOrigin, markers: &[Marker]) -> Vec<Option<[f64; 4]>> {
+    fn show_markers(&mut self, layout: Option<u64>, markers: &[Marker]) -> Vec<Option<[f64; 4]>> {
         // Another layout may have been loaded while the tool ran.
-        let Some(l) = self.layout.as_mut().filter(|l| layout.is(l)) else {
+        let Some(l) = self
+            .layout
+            .as_mut()
+            .filter(|l| layout == Some(l.editor.id()))
+        else {
             return Vec::new();
         };
-        let um = 1.0 / l.layout.dbu_um;
-        let dbu = l.layout.dbu_um;
+        let dbu = l.layout().dbu_um;
+        let um = 1.0 / dbu;
         let mut places: BTreeMap<String, Option<Transform>> = BTreeMap::new();
         let mut out = Vec::new();
         let mut rows = Vec::new();
@@ -300,7 +312,7 @@ impl Session {
             let cell = m.cell.split(':').next().unwrap_or(&m.cell);
             let at = places
                 .entry(cell.to_owned())
-                .or_insert_with(|| l.hierarchy.first_placement(&l.layout, &l.top, cell));
+                .or_insert_with(|| l.hierarchy().first_placement(l.layout(), &l.top, cell));
             let Some(at) = at else {
                 boxes.push(None);
                 continue;
