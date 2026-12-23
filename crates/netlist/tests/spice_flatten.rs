@@ -84,3 +84,47 @@ Xb P Q cell_a
     assert!(matches!(err, Err(NetlistError::SubcircuitCycle { .. })));
     Ok(())
 }
+
+#[test]
+fn every_kind_of_element_gets_the_names_of_its_own_instance() -> Result<(), NetlistError> {
+    let inside = [
+        ("J1 a b OUT jmod", "J1_X1 X1_a X1_b OUT jmod"),
+        ("T1 a 0 OUT 0 Z0=50", "T1_X1 X1_a 0 OUT 0 Z0=50"),
+        ("W1 a b Vs wmod", "W1_X1 X1_a X1_b Vs_X1 wmod"),
+        ("K1 L1 L2 0.9", "K1_X1 L1_X1 L2_X1 0.9"),
+        ("Q1 a b OUT qmod 2", "Q1_X1 X1_a X1_b OUT qmod 2"),
+        ("Q2 a b OUT sub qmod", "Q2_X1 X1_a X1_b OUT X1_sub qmod"),
+        ("E1 a 0 b c 5", "E1_X1 X1_a 0 X1_b X1_c 5"),
+        (
+            "E2 a 0 and(2) b 0 c 0 1 2",
+            "E2_X1 X1_a 0 and(2) X1_b 0 X1_c 0 1 2",
+        ),
+        (
+            "G1 a 0 pwl(1) b 0 0 0 1 1",
+            "G1_X1 X1_a 0 pwl(1) X1_b 0 0 0 1 1",
+        ),
+        (
+            "E3 a 0 vol='v(b)*i(Vs)'",
+            "E3_X1 X1_a 0 vol='v(X1_b)*i(Vs_X1)'",
+        ),
+        (
+            "H1 a 0 poly(2) Vs Vt 0 1",
+            "H1_X1 X1_a 0 poly(2) Vs_X1 Vt_X1 0 1",
+        ),
+        (
+            "A1 [a ~D[1]] %vd(b OUT) null amod",
+            "A1_X1 [X1_a ~X1_D[1]] %vd(X1_b OUT) null amod",
+        ),
+    ];
+    let lines: Vec<&str> = inside.iter().map(|(line, _)| *line).collect();
+    let text = format!(
+        "**.subckt top\nX1 Y sub1\n**.ends\n.subckt sub1 OUT\n{}\n.ends\n.end\n",
+        lines.join("\n")
+    );
+    let flat = flatten_spice_netlist(&text, "top", false)?;
+    for (_, expected) in inside {
+        let expected = expected.replace("OUT", "Y");
+        assert!(flat.lines().any(|l| l == expected), "{expected}\n{flat}");
+    }
+    Ok(())
+}

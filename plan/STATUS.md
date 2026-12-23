@@ -12,6 +12,10 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Flat netlists were wrong for some elements in a subcircuit (2026-12-23, `spice_flatten.rs`):** JFETs, MESFETs,
+  transmission lines, current switches, coupled coils, code models, bipolar transistors with a substrate pin and
+  controlled sources with `poly(n)`, `and(n)` or `pwl(1)` kept net and part names of the inside, and so did `i(V1)` in an
+  expression. They get the name of their instance now. Hierarchical netlists, the usual kind, were right.
 - **Cells from the PDK in layouts (2026-12-23, ADR 0039 and 0037):** the Cell tool of a layout tab finds the cells of
   the PDK's libraries and of any GDSII file, on the desktop and in the browser (libraries over
   `sim-bridge`, files always). Pinned to FerroLayout `v0.3.0`. *Not done:* `Place missing

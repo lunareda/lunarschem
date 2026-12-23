@@ -415,23 +415,21 @@ fn expand_subckt(
             }
         }
 
-        if let Some(nn) = device_pin_count(first_char, trimmed) {
+        if let Some(words) = leading_words(first_char, &tokens, &params_ci) {
             let mut line_out = format!("{first_tok}{inst_suffix}");
-            let mut idx = 1usize;
-            while idx <= nn && idx < tokens.len() {
-                if let Some(tok) = tokens.get(idx) {
-                    let mapped =
-                        resolve_node(is_top, def, &node_prefix, actual_ports, ctx.globals_ci, tok);
-                    let _ = write!(line_out, " {mapped}");
-                }
-                idx += 1;
+            for (word, tok) in words.iter().zip(tokens.iter().skip(1)) {
+                let node = |net: &str| {
+                    resolve_node(is_top, def, &node_prefix, actual_ports, ctx.globals_ci, net)
+                };
+                let mapped = match word {
+                    Word::Node => node(tok),
+                    Word::Port => map_code_model_port(tok, &node),
+                    Word::Part => format!("{tok}{inst_suffix}"),
+                    Word::Keep => tok.clone(),
+                };
+                let _ = write!(line_out, " {mapped}");
             }
-            if matches!(first_char, 'F' | 'H')
-                && let Some(vsrc) = tokens.get(idx)
-            {
-                let _ = write!(line_out, " {vsrc}{inst_suffix}");
-                idx += 1;
-            }
+            let mut idx = 1 + words.len();
             while idx < tokens.len() {
                 let Some(tok) = tokens.get(idx) else {
                     break;
@@ -443,21 +441,22 @@ fn expand_subckt(
                         k_upper.as_str(),
                         "VALUE" | "VOL" | "CUR" | "V" | "I" | "R" | "C" | "L"
                     ) {
-                        rewrite_v_expr_nodes(
+                        let v = rewrite_v_expr_nodes(
                             &sub_v,
                             is_top,
                             def,
                             &node_prefix,
                             actual_ports,
                             ctx.globals_ci,
-                        )
+                        );
+                        rewrite_i_expr_devices(&v, &inst_suffix)
                     } else {
                         sub_v
                     };
                     let _ = write!(line_out, " {k}={final_v}");
                 } else {
                     let replaced = resolve_bare_param_token(tok, &params_ci);
-                    let final_tok = rewrite_v_expr_nodes(
+                    let v = rewrite_v_expr_nodes(
                         &replaced,
                         is_top,
                         def,
@@ -465,6 +464,7 @@ fn expand_subckt(
                         actual_ports,
                         ctx.globals_ci,
                     );
+                    let final_tok = rewrite_i_expr_devices(&v, &inst_suffix);
                     let _ = write!(line_out, " {final_tok}");
                 }
                 idx += 1;
@@ -506,21 +506,113 @@ fn is_pin_marker_comment(trimmed: &str) -> bool {
         || lower.starts_with("*.pininfo")
 }
 
-fn device_pin_count(first_char: char, line: &str) -> Option<usize> {
-    match first_char {
-        'M' | 'S' => Some(4),
-        'Q' => Some(3),
-        'R' | 'D' | 'V' | 'I' | 'C' | 'L' | 'H' | 'F' | 'B' => Some(2),
-        'E' | 'G' => {
-            let upper = line.to_ascii_uppercase();
-            if upper.contains("VALUE=") || upper.contains("VOL=") || upper.contains("CUR=") {
-                Some(2)
-            } else {
-                Some(4)
-            }
+/// What a word at the start of an element line stands for, after the name of the element.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Word {
+    Node,
+    /// A node of a code model, which may be in a list or have a type: `[a`, `~b]`, `%vd(c`.
+    Port,
+    /// Another element of the same sheet.
+    Part,
+    Keep,
+}
+
+/// The words of an element line up to its model or value; `None` when the element is not known.
+fn leading_words(
+    letter: char,
+    tokens: &[String],
+    params_ci: &BTreeMap<String, String>,
+) -> Option<Vec<Word>> {
+    use Word::{Keep, Node, Part, Port};
+    let word = |index: usize| tokens.get(index).map_or("", String::as_str);
+    // Everything before the model, which is the last word that sets no parameter.
+    let before_model = |kind: Word| {
+        let words = tokens.iter().skip(1).take_while(|tok| !tok.contains('='));
+        vec![kind; words.count().saturating_sub(1)]
+    };
+    let words = match letter {
+        'R' | 'D' | 'V' | 'I' | 'C' | 'L' | 'B' => vec![Node; 2],
+        'J' | 'Z' | 'U' => vec![Node; 3],
+        'M' | 'S' | 'T' | 'O' | 'Y' => vec![Node; 4],
+        'Q' => {
+            // `Q1 c b e substrate model`, but not `Q1 c b e model area`.
+            let after = word(5).to_ascii_lowercase();
+            let is_model = after.starts_with(|c: char| c.is_ascii_alphabetic())
+                && !after.contains('=')
+                && after != "off"
+                && !params_ci.contains_key(&after);
+            vec![Node; if is_model { 4 } else { 3 }]
         }
-        _ => None,
+        'W' => vec![Node, Node, Part],
+        'K' => vec![Part; 2],
+        'N' | 'P' => before_model(Node),
+        'A' => before_model(Port),
+        'E' | 'G' => match input_count(word(3)) {
+            Some(count) => [vec![Node, Node, Keep], vec![Node; 2 * count]].concat(),
+            None if is_expression(word(3)) => vec![Node; 2],
+            None => vec![Node; 4],
+        },
+        'F' | 'H' => match input_count(word(3)) {
+            Some(count) => [vec![Node, Node, Keep], vec![Part; count]].concat(),
+            None => vec![Node, Node, Part],
+        },
+        _ => return None,
+    };
+    Some(words)
+}
+
+/// How many inputs a controlled source has whose kind says it: `poly(2)`, `and(3)`, `pwl(1)`.
+fn input_count(word: &str) -> Option<usize> {
+    let (kind, count) = word.strip_suffix(')')?.split_once('(')?;
+    let kind = kind.to_ascii_lowercase();
+    let known = matches!(
+        kind.as_str(),
+        "poly" | "pwl" | "and" | "nand" | "or" | "nor"
+    );
+    // A bound that no line reaches keeps a wrong count from asking for memory.
+    count.trim().parse().ok().filter(|n| known && *n <= 1024)
+}
+
+/// Whether a controlled source goes on with an expression instead of the nodes that control it.
+fn is_expression(word: &str) -> bool {
+    let key = word.split(['=', '{']).next().unwrap_or(word);
+    let key = key.to_ascii_lowercase();
+    matches!(
+        key.as_str(),
+        "value" | "vol" | "cur" | "table" | "laplace" | "freq"
+    )
+}
+
+/// Map the node inside a word such as `[a`, `~b]` or `%vd(c`.
+fn map_code_model_port(word: &str, node: &dyn Fn(&str) -> String) -> String {
+    let mut core = word;
+    loop {
+        let typed = core.strip_prefix('%').map(|t| t.split_once('('));
+        core = match typed {
+            // `%vd` alone, or `[%vd`: the nodes are in the next words.
+            Some(None) => return word.to_owned(),
+            Some(Some((_, inner))) => inner,
+            None => match core.strip_prefix(['[', '~', '(']) {
+                Some(inner) => inner,
+                None => break,
+            },
+        };
     }
+    let head = word.strip_suffix(core).unwrap_or_default();
+    // A `]` with its own `[` belongs to the name, as in `D[3]`.
+    while let Some(inner) = core.strip_suffix([']', ')'])
+        && core.matches([']', ')']).count() > core.matches(['[', '(']).count()
+    {
+        core = inner;
+    }
+    let tail = word
+        .strip_prefix(head)
+        .and_then(|rest| rest.strip_prefix(core))
+        .unwrap_or_default();
+    if core.is_empty() || core.eq_ignore_ascii_case("null") {
+        return word.to_owned();
+    }
+    format!("{head}{}{tail}", node(core))
 }
 
 fn resolve_node(
