@@ -10,7 +10,7 @@
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use ferrolayout_verify::{ToolHost, VerifyError};
+use ferrolayout_verify::{CellLibraries, ToolHost, VerifyError};
 use ferroschem_engine::{EngineError, RemoteRun, VerifyDone, VerifyRun};
 
 use crate::app::FerroSchemUi;
@@ -18,6 +18,7 @@ use crate::app::file_tabs::FileTab;
 use crate::app::tabs::{PlatformRequest, file_name_from_path};
 use crate::components::panel::PanelId;
 use crate::components::toast::Severity;
+use crate::layout_checks::cells::LayoutCells;
 use crate::layout_checks::open_layouts::LayoutOwner;
 use crate::layout_checks::state::{
     CheckFailure, CheckPage, CheckStatus, LayoutTool, read_drc, read_lvs, read_pex,
@@ -134,6 +135,8 @@ impl FerroSchemUi {
     /// Let the panel start Magic, KLayout and Netgen through `host`, or say it cannot (`None`).
     pub fn set_layout_tool_host(&mut self, host: Option<Arc<dyn ToolHost>>) {
         self.layout_checks.runs_available = host.is_some();
+        let files = host.clone().map(CellLibraries::new).unwrap_or_default();
+        self.layout_cells = LayoutCells::new(files);
         self.layout_tool_host = LayoutToolHost(host);
     }
 
@@ -148,11 +151,14 @@ impl FerroSchemUi {
         self.layout_checks.tools_found = Some(found);
     }
 
-    /// Give the open document's session the programs, before a layout command.
+    /// Give the open document's session the programs and library cells, before a layout command.
     pub(crate) fn lend_layout_tool_host(&mut self) {
         if let Some(host) = &self.layout_tool_host.0 {
             self.session.set_tool_host(Some(Arc::clone(host)));
         }
+        self.follow_cell_pdk();
+        let files = Arc::clone(&self.layout_cells.files);
+        self.session.set_cell_files(Some(files));
     }
 
     /// Start the check of `page` with the panel's settings.

@@ -90,6 +90,9 @@ impl FerroSchemUi {
             let placed = done.as_ref().ok().filter(|_| id == PLACE);
             self.layout_checks.schematic.notice =
                 placed.map(|result| devices_placed(&mut self.layout_checks.view, result));
+            if let Some(result) = done.as_ref().ok().filter(|_| id == "layout.instance.add") {
+                self.layout_checks.view.cell_placed(result);
+            }
             if let Err(e) = done {
                 self.report_error(e.to_string());
                 break;

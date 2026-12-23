@@ -46,6 +46,10 @@ pub enum WebFileAction {
     OpenHdlDialog,
     /// GDSII layouts, each for a tab of its own.
     OpenLayoutDialog,
+    /// A GDSII file for the Cell tool of layout tab `tab_id`.
+    OpenCellFileDialog {
+        tab_id: u64,
+    },
     /// Waveform files, each for a tab of its own.
     OpenWaveformsDialog,
     /// A component model file (text or zip) to import.
@@ -78,6 +82,10 @@ pub enum WebFileEvent {
     },
     LayoutsOpened {
         files: Vec<WebPickedFile>,
+    },
+    CellFileOpened {
+        tab_id: u64,
+        file: WebPickedFile,
     },
     WaveformsOpened {
         files: Vec<WebPickedFile>,

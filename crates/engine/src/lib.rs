@@ -101,6 +101,9 @@ pub use simulation::one_way::{
     MAX_ONE_WAY_POINTS, MAX_ONE_WAY_SOURCES, OneWayReport, one_way_deck,
 };
 pub use simulation::wave_load::{MAX_WAVE_FILE_BYTES, WaveFormat};
+pub use verification::cells::{
+    answer_remote_cells, remote_cells_request, take_remote_cell, take_remote_libraries,
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub use verification::native_tools::{find_layout_tool, native_tool_host};
 pub use wire_route::{Obstacles, WireElbowMode};
@@ -197,6 +200,8 @@ pub struct Session {
     workspace: Option<workspace::WorkspaceState>,
     /// Files and tools for `layout.*` and `verify.*`.
     tool_host: Option<Arc<dyn ferrolayout_verify::ToolHost>>,
+    /// Cells of other files for the layout editor (`verification/cells.rs`).
+    cell_source: verification::cells::CellSource,
     layout: Option<LoadedLayout>,
     layout_changed: bool,
     verify_log: Option<String>,
@@ -282,6 +287,7 @@ impl Default for Session {
             script_runtime: ferroschem_script::ScriptRuntime::new(),
             workspace: None,
             tool_host: None,
+            cell_source: verification::cells::CellSource::default(),
             layout: None,
             layout_changed: false,
             verify_log: None,

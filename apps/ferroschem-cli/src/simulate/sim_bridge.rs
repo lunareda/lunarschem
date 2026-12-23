@@ -549,6 +549,28 @@ fn handle_http_connection(mut stream: TcpStream, state: &BridgeState) -> io::Res
         return state.layout.serve(&mut stream, req.body);
     }
 
+    if req.method == "POST" && req.path == "/v1/layout/cells" {
+        if !verify_bearer(req.authorization.as_deref(), &state.token) {
+            return write_json_response(
+                &mut stream,
+                401,
+                "Unauthorized",
+                allowed_origin,
+                &json!({ "error": "missing or invalid Bearer token" }),
+            );
+        }
+        return match state.layout.cells(&req.body) {
+            Ok(body) => write_json_response(&mut stream, 200, "OK", allowed_origin, &body),
+            Err(why) => write_json_response(
+                &mut stream,
+                422,
+                "Unprocessable Entity",
+                allowed_origin,
+                &json!({ "error": why }),
+            ),
+        };
+    }
+
     if req.method == "POST" && req.path == "/v1/models/fetch" {
         if !verify_bearer(req.authorization.as_deref(), &state.token) {
             return write_json_response(

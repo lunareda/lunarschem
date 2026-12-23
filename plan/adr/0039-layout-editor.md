@@ -49,6 +49,10 @@ editor (`ferrolayout-engine`) and the drawing tools (`ferrolayout-egui`).
    with the Net tool selects in the schematic. A layout tab stays in front then, and "Show in Schematic"
    goes there. `layout.probe` and `layout.devices.place` take the open schematic when no netlist is given.
 
+10. **Cells from PDK libraries and other files** follow FerroLayout's ADR 0002. All layout tabs share one
+    `CellLibraries`. The desktop app reads in a thread. The browser gets libraries over `sim-bridge`
+    (ADR 0037) and files from its own file picker; without a bridge the list says what is missing.
+
 ## Consequences
 - Until FerroLayout has a tag with the editor, `Cargo.toml` pins it to a commit of its `main`. To work on
   both at once, patch it to the checkout beside this one in `.cargo/config.toml`, and do not commit that.

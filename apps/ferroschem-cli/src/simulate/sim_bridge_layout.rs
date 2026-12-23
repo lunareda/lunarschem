@@ -14,13 +14,15 @@
 use std::io::{self, ErrorKind, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use ferrolayout_verify::{Tool, ToolHost};
-use ferroschem_engine::{answer_remote_check, find_layout_tool, native_tool_host};
+use ferrolayout_verify::{CellLibraries, Tool, ToolHost};
+use ferroschem_engine::{
+    answer_remote_cells, answer_remote_check, find_layout_tool, native_tool_host,
+};
 use serde_json::{Value, json};
 
 /// How often the connection is looked at, and how often it gets a space.
@@ -32,6 +34,8 @@ const SPACE_EVERY: Duration = Duration::from_secs(10);
 pub(crate) struct LayoutBridge {
     /// `$PDK_ROOT`, or the folder of the PDKs the bridge was started with.
     pdk_root: Option<String>,
+    /// The cell libraries of the PDKs. One question is answered at a time, as a big library takes memory.
+    cells: Arc<Mutex<CellLibraries>>,
 }
 
 impl LayoutBridge {
@@ -40,6 +44,7 @@ impl LayoutBridge {
             pdk_root: native_tool_host()
                 .var("PDK_ROOT")
                 .or_else(|| found_root.cloned()),
+            cells: Arc::new(Mutex::new(CellLibraries::new(Arc::new(native_tool_host())))),
         }
     }
 
@@ -62,6 +67,13 @@ impl LayoutBridge {
             "netgen": find_layout_tool(Tool::Netgen).is_some(),
             "pdks": pdks,
         })
+    }
+
+    /// `POST /v1/layout/cells`: the cell libraries of a PDK, or one cell of a library.
+    pub(crate) fn cells(&self, body: &[u8]) -> Result<Value, String> {
+        let files = self.cells.lock().unwrap_or_else(PoisonError::into_inner);
+        let root = self.pdk_root.as_deref();
+        answer_remote_cells(&files, &native_tool_host(), root, body)
     }
 
     /// Run the check in `body` and write its answer to `stream`, whose head was already sent.

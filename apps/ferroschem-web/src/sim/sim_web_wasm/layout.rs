@@ -83,26 +83,27 @@ pub(super) fn spawn_bridge_layout(
     let promise = js_bridge_layout(run_id as f64, bridge_url, token, request_json);
     spawn_local(async move {
         let answer = match JsFuture::from(promise).await {
-            Ok(val) => decode(&val),
+            Ok(val) => decode(&val, "the report of the check"),
             Err(err) => Err(format_js_error(err)),
         };
         channel.push_event(WebSimEvent::LayoutFinished { run_id, answer });
     });
 }
 
-fn decode(val: &JsValue) -> Result<String, String> {
+/// The body of an answer with `what`, or why there is none.
+pub(super) fn decode(val: &JsValue, what: &str) -> Result<String, String> {
     let ok = Reflect::get(val, &JsValue::from_str("ok"))
         .ok()
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
     if !ok {
         return Err(
-            get_string(val, "error").unwrap_or_else(|| "sim-bridge check failed".to_owned())
+            get_string(val, "error").unwrap_or_else(|| "sim-bridge did not answer".to_owned())
         );
     }
     let body = get_string(val, "body").unwrap_or_default();
     if body.len() > MAX_WEB_RAW_BYTES {
-        return Err("the report of the check is larger than 64 MB".to_owned());
+        return Err(format!("{what} would take more than 64 MB"));
     }
     Ok(body)
 }

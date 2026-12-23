@@ -235,6 +235,8 @@ pub struct FerroSchemUi {
     pub(crate) open_layouts: crate::layout_checks::open_layouts::OpenLayouts,
     /// The programs layout checks use, when the host can start them.
     pub(crate) layout_tool_host: crate::layout_checks::actions::LayoutToolHost,
+    /// Cells of PDK libraries and other files, for the layout editor.
+    pub(crate) layout_cells: crate::layout_checks::cells::LayoutCells,
     pub waveform_ui: WaveformUiState,
     /// True when the last pointer press landed inside the waveform panel.
     pub(crate) waveform_focused: bool,
@@ -458,6 +460,7 @@ impl FerroSchemUi {
             layout_checks: crate::layout_checks::state::LayoutChecksState::default(),
             open_layouts: crate::layout_checks::open_layouts::OpenLayouts::new(1),
             layout_tool_host: crate::layout_checks::actions::LayoutToolHost(None),
+            layout_cells: crate::layout_checks::cells::LayoutCells::default(),
             waveform_ui: WaveformUiState::default(),
             waveform_focused: false,
             waveform_views: std::collections::BTreeMap::new(),

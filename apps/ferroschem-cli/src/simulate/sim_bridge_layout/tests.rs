@@ -12,7 +12,7 @@ fn pair() -> io::Result<(TcpStream, TcpStream)> {
 
 #[test]
 fn a_check_answers_in_the_body_and_a_closed_browser_is_noticed() -> io::Result<()> {
-    let bridge = LayoutBridge { pdk_root: None };
+    let bridge = LayoutBridge::new(None);
     let (mut ours, mut browser) = pair()?;
     assert!(!gone(&ours));
     bridge.serve(&mut ours, b"not a check".to_vec())?;

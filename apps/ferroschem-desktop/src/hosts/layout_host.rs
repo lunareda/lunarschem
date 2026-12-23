@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Runs the Layout Checks panel's DRC, LVS and extraction on worker threads.
+//! Runs the Layout Checks panel's DRC, LVS and extraction on worker threads, and reads library cells for
+//! the layout editor there.
 //!
 //! Each run gets its own stop flag, handed to the tool host, so Stop ends Magic, KLayout or
 //! Netgen at once; the answer of a stopped run is dropped when it arrives.
@@ -11,7 +12,7 @@ use std::thread;
 
 use ferrolayout_verify::Tool;
 use ferroschem_engine::{find_layout_tool, native_tool_host};
-use ferroschem_ui_egui::{FerroSchemUi, LayoutTool, VerifyDone, VerifyRun};
+use ferroschem_ui_egui::{CellAnswer, CellRead, FerroSchemUi, LayoutTool, VerifyDone, VerifyRun};
 
 type Wake = Arc<Mutex<Box<dyn Fn() + Send + Sync>>>;
 
@@ -21,10 +22,14 @@ struct CheckEvent {
     done: VerifyDone,
 }
 
+/// Cells that were read for a layout tab.
+type CellEvent = (u64, CellAnswer);
+
 /// The layout checks under way.
 pub(crate) struct DesktopLayoutHost {
     tx: mpsc::Sender<CheckEvent>,
     rx: mpsc::Receiver<CheckEvent>,
+    cells: (mpsc::Sender<CellEvent>, mpsc::Receiver<CellEvent>),
     stops: Arc<Mutex<BTreeMap<u64, Arc<AtomicBool>>>>,
     wake: Wake,
 }
@@ -36,6 +41,7 @@ impl DesktopLayoutHost {
         Self {
             tx,
             rx,
+            cells: mpsc::channel(),
             stops: Arc::new(Mutex::new(BTreeMap::new())),
             wake,
         }
@@ -63,6 +69,20 @@ impl DesktopLayoutHost {
         });
     }
 
+    /// Read cells for the Cell tool of layout `tab_id` on a worker thread.
+    pub(crate) fn read_cells(&self, tab_id: u64, read: CellRead) {
+        let tx = self.cells.0.clone();
+        let wake = Arc::clone(&self.wake);
+        thread::spawn(move || {
+            if let Some(answer) = read.answer() {
+                let _ = tx.send((tab_id, answer));
+            }
+            if let Ok(cb) = wake.lock() {
+                cb();
+            }
+        });
+    }
+
     /// Stop `run_id`: its program is killed and its answer dropped.
     pub(crate) fn cancel(&self, run_id: u64) {
         if let Ok(stops) = self.stops.lock()
@@ -72,7 +92,7 @@ impl DesktopLayoutHost {
         }
     }
 
-    /// Hand finished checks to `ui`, returning how many there were.
+    /// Hand finished checks and cells to `ui`, returning how many there were.
     pub(crate) fn pump(&self, ui: &mut FerroSchemUi) -> usize {
         let mut count = 0usize;
         while let Ok(event) = self.rx.try_recv() {
@@ -86,6 +106,10 @@ impl DesktopLayoutHost {
                 continue;
             }
             ui.deliver_layout_check(event.run_id, event.tab_id, event.done);
+            count = count.saturating_add(1);
+        }
+        while let Ok((tab_id, answer)) = self.cells.1.try_recv() {
+            ui.deliver_cells(tab_id, answer);
             count = count.saturating_add(1);
         }
         count

@@ -12,6 +12,10 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Cells from the PDK in layouts (2026-12-23, ADR 0039 and 0037):** the Cell tool of a layout tab finds the cells of
+  the PDK's libraries and of any GDSII file, on the desktop and in the browser (libraries over
+  `sim-bridge`, files always). Pinned to FerroLayout `v0.3.0`. *Not done:* `Place missing
+  devices` does not look in the libraries.
 - **Unsaved work is asked about and kept (2026-12-23, ADR 0040 and ADR 0039):**
   - *Quitting the desktop app asks first,* whether the window is closed or Quit or Cmd+Q is used: one question
     names every unsaved schematic, symbol and layout. Save goes through them one by one, and a cancelled or
@@ -32,7 +36,7 @@
   and enclosure errors are marked while drawing (Live DRC); the full DRC finds more. What is
   selected in the schematic is marked in the layout and the other way round, also inside subcircuits, and
   the transistors of the schematic can be placed in the layout (the Schematic list beside it). Needs
-  FerroLayout `v0.2.0` or later. How to use
+  FerroLayout `v0.3.0`. How to use
   it: FerroLayout's `docs/guide.md`.
   - *Saving asks first* when another program changed the layout file since it was opened, also for work
     recovered after a stop.

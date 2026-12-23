@@ -74,6 +74,7 @@ pub use components::panel::{
 pub use components::toast::{MAX_TOASTS, Severity, ToastStack};
 pub use digital::actions::OpenedHdlFile;
 pub use digital::state::{DigitalFile, DigitalRunStatus, DigitalSimChoice, DigitalUiState};
+pub use ferrolayout_egui::CellAnswer;
 #[cfg(not(target_arch = "wasm32"))]
 pub use ferroschem_engine::NativeLibraryProvider;
 pub use ferroschem_engine::WaveFormat;
@@ -86,6 +87,7 @@ pub use home::samples::{
 };
 pub use home::thumbs::PrefsCategory;
 pub use layout_checks::actions::{CHECKS_NEED_BRIDGE, NO_LAYOUT_YET, PreparedCheck};
+pub use layout_checks::cells::{CELLS_NEED_BRIDGE, CellRead};
 pub use layout_checks::editing::UnsavedLayout;
 pub use layout_checks::state::{CheckPage, CheckStatus, LayoutChecksState, LayoutTool, Verdict};
 pub use library::component_picker::{ComponentPickerState, PickerFilter};

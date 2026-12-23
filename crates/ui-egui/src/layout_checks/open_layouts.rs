@@ -540,6 +540,17 @@ impl FerroSchemUi {
         self.open_layouts.parked.insert(owner, part);
     }
 
+    /// Do `act` with the view of each open layout.
+    pub(crate) fn every_layout_view(
+        &mut self,
+        act: impl Fn(&mut ferrolayout_egui::LayoutViewState),
+    ) {
+        act(&mut self.layout_checks.view);
+        for part in self.open_layouts.parked.values_mut() {
+            act(&mut part.view);
+        }
+    }
+
     /// Keep `layout`, with the markers a check put on it, in tab `id`.
     pub(crate) fn update_layout_tab(&mut self, id: u64, layout: LoadedLayout) {
         if let Some(tab) = self.file_tab_mut(id)

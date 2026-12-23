@@ -113,6 +113,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let (chip, hierarchy) = (loaded.layout(), loaded.hierarchy());
     let cell = editor.cell().to_owned();
     let mut commands = Vec::new();
+    let mut asks = Vec::new();
     let mut save = false;
     let mut picked_cell: Option<String> = None;
     let mut fit = false;
@@ -364,6 +365,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     }
     if let Some(view) = shown {
         commands = view.commands;
+        asks = view.asks;
         click = view.click;
         let mut parts = Vec::new();
         if let Some((x, y)) = view.hover_um {
@@ -417,6 +419,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         ui_state.layout_checks.editing = true;
     }
     ui_state.run_layout_commands(commands);
+    ui_state.ask_for_cells(asks);
     if let Some(click) = click {
         ui_state.clicked_in_layout(click);
     }

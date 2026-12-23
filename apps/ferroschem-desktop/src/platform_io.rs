@@ -110,6 +110,10 @@ pub(crate) trait FileDialogProvider {
     fn pick_open_layouts_in(&self, _default_dir: Option<&Path>) -> Vec<PathBuf> {
         self.pick_open_layouts()
     }
+    /// A GDSII file to take a cell from, starting in `default_dir` when set.
+    fn pick_cell_file_in(&self, _default_dir: Option<&Path>) -> Option<PathBuf> {
+        None
+    }
     /// Where to save a layout, starting in `default_dir` when set.
     fn pick_save_layout_in(
         &self,
@@ -375,6 +379,16 @@ impl FileDialogProvider for NativeFileDialogs {
             default_dir,
         )
         .wait_for_files()
+    }
+
+    fn pick_cell_file_in(&self, default_dir: Option<&Path>) -> Option<PathBuf> {
+        with_dir(
+            rfd::AsyncFileDialog::new()
+                .set_title("Place a Cell From")
+                .add_filter("GDSII layouts", &["gds", "gds2", "gdsii", "gz"]),
+            default_dir,
+        )
+        .wait_for_file()
     }
 
     fn pick_save_layout_in(
@@ -935,6 +949,17 @@ pub(crate) fn process_platform_requests_with_env(
                 if !paths.is_empty() {
                     ui.open_picked_layouts(&paths);
                 }
+                Ok(())
+            }
+            PlatformRequest::OpenCellFileDialog { tab_id } => {
+                let dir = workspace_default_dir(ui, false);
+                if let Some(path) = dialogs.pick_cell_file_in(dir.as_deref()) {
+                    ui.pick_cell_file(tab_id, &path.to_string_lossy());
+                }
+                Ok(())
+            }
+            PlatformRequest::ReadCells { tab_id, read } => {
+                sim_host.layout.read_cells(tab_id, read);
                 Ok(())
             }
             PlatformRequest::SaveLayout {

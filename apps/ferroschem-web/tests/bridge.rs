@@ -256,6 +256,7 @@ fn bridge_m7_storage_ingest_recent_and_export_hooks_round_trip() -> Result<(), S
                 WebFileAction::OpenScriptDialog => "open_script",
                 WebFileAction::OpenHdlDialog => "open_hdl",
                 WebFileAction::OpenLayoutDialog => "open_layout",
+                WebFileAction::OpenCellFileDialog { .. } => "open_cell_file",
                 WebFileAction::OpenWaveformsDialog => "open_waveforms",
                 WebFileAction::OpenModelDialog => "open_model",
                 WebFileAction::DownloadBytes { .. } => "download_bytes",
@@ -547,6 +548,9 @@ fn web_platform_handles_raw_import_export_and_web_sim_backends() -> Result<(), S
                     }
                     WebSimAction::RunBridgeHdl { run_id, lint, .. } => {
                         guard.push(format!("hdl:{run_id}:lint={lint}"));
+                    }
+                    WebSimAction::ReadCells { id, .. } => {
+                        guard.push(format!("cells:{id}"));
                     }
                     WebSimAction::FetchModel { id, .. } => {
                         guard.push(format!("model-fetch:{id}"));
@@ -1589,5 +1593,77 @@ fn a_layout_check_goes_to_the_local_bridge() -> Result<(), String> {
         "{:?}",
         ui.layout_checks.status
     );
+    Ok(())
+}
+
+/// The browser asks the Local Bridge for library cells when it is set up, and keeps what it got for the
+/// commands. Without a bridge nothing is asked, and a file that the user picked still works.
+#[test]
+fn library_cells_come_over_the_local_bridge() -> Result<(), String> {
+    let mut ui = FerroSchemUi::new();
+    ui.enable_web_sim();
+    ui.open_layout_bytes("inv.gds", &tiny_gds());
+    let mut run = |id: &str, params: Value| ui.session.execute(id, &params);
+    run("layout.tech.set", json!({ "pdk": "sky130A" })).map_err(|e| e.to_string())?;
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&asked);
+    let mut hosts = WebHosts::new();
+    hosts.sim = WebSimHost::with_dispatcher(move |action, channel| {
+        if let WebSimAction::ReadCells {
+            id, request_json, ..
+        } = action
+        {
+            if let Ok(mut log) = log.lock() {
+                log.push(request_json);
+            }
+            let answer = json!({ "pdk": "sky130A", "problems": [], "files": [
+                { "from": "hd", "pdk": "sky130A", "tops": ["inv_1"], "parts": [] },
+            ] });
+            channel.push_event(WebSimEvent::CellsRead {
+                id,
+                answer: Ok(answer.to_string()),
+            });
+        }
+    });
+    let ctx = egui::Context::default();
+    let frames = |ui: &mut FerroSchemUi, hosts: &mut WebHosts| {
+        for _ in 0..3 {
+            let _ = ctx.run(egui::RawInput::default(), |ctx| ui.ui(ctx));
+            handle_web_platform_requests(ui, hosts);
+            hosts.sim.pump_events(ui);
+        }
+    };
+    let count = || asked.lock().map_or(0, |a| a.len());
+    let find = json!({ "query": "inv" });
+
+    ui.layout_checks.editing = true;
+    let view = &mut ui.layout_checks.view;
+    view.set_edit_tool(ferrolayout_egui::EditTool::Place);
+    frames(&mut ui, &mut hosts);
+    assert_eq!(count(), 0, "no bridge is set up");
+    assert!(ui.session.execute("layout.library.find", &find).is_err());
+
+    let cfg = ui.web_sim.as_mut().ok_or("no web simulation")?;
+    cfg.mode = WebSimBackendMode::LocalBridge;
+    cfg.bridge_token = "t".to_owned();
+    ui.layout_checks.view.forget_libraries();
+    frames(&mut ui, &mut hosts);
+    assert_eq!(count(), 1);
+    let found = ui.session.execute("layout.library.find", &find);
+    let found = found.map_err(|e| e.to_string())?;
+    assert_eq!(found["cells"][0]["cell"], "inv_1");
+
+    let tab = ui.file_tabs()[0].id();
+    ui.pick_cell_file_bytes(tab, "mine.gds", tiny_gds());
+    let params = json!({ "of": "top", "from": "mine.gds", "at": [0, 0] });
+    // `top` is the cell that is open, so the engine refuses to put it into itself.
+    let why = ui.session.execute("layout.instance.add", &params);
+    let why = why.err().map(|e| e.to_string());
+    assert!(why.is_some_and(|w| w.contains("close a loop")));
+    ui.session
+        .execute("layout.cell.add", &json!({ "name": "chip" }))
+        .and_then(|_| ui.session.execute("layout.instance.add", &params))
+        .map_err(|e| e.to_string())?;
+    assert_eq!(count(), 1);
     Ok(())
 }

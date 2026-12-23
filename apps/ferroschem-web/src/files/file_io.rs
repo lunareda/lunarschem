@@ -420,6 +420,11 @@ impl WebFileIoHost {
         self.dispatch_action(WebFileAction::OpenLayoutDialog);
     }
 
+    /// Dispatch a browser binary file picker for a GDSII file with cells to place in layout `tab_id`.
+    pub fn dispatch_open_cell_file_dialog(&self, tab_id: u64) {
+        self.dispatch_action(WebFileAction::OpenCellFileDialog { tab_id });
+    }
+
     /// Dispatch a browser binary file picker for waveform files.
     pub fn dispatch_open_waveforms_dialog(&self) {
         self.dispatch_action(WebFileAction::OpenWaveformsDialog);
@@ -470,6 +475,9 @@ impl WebFileIoHost {
                         .map(|file| (file.name, file.bytes))
                         .collect();
                     ui.open_picked_layout_bytes(&files);
+                }
+                WebFileEvent::CellFileOpened { tab_id, file } => {
+                    ui.pick_cell_file_bytes(tab_id, &file.name, file.bytes);
                 }
                 WebFileEvent::WaveformsOpened { files } => {
                     for file in files {
@@ -622,6 +630,7 @@ impl WebFileIoHost {
                 | WebFileAction::OpenScriptDialog
                 | WebFileAction::OpenHdlDialog
                 | WebFileAction::OpenLayoutDialog
+                | WebFileAction::OpenCellFileDialog { .. }
                 | WebFileAction::OpenWaveformsDialog
                 | WebFileAction::OpenModelDialog => {
                     self.channel.push_event(WebFileEvent::Error(

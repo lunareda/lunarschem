@@ -21,6 +21,9 @@ ferroschem-ui-egui.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
+[dev-dependencies]
+ferrolayout-egui.workspace = true
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 eframe.workspace = true
 js-sys = "0.3"

@@ -222,6 +222,10 @@ impl<P: FileDialogProvider + Send + Sync + 'static> FileDialogProvider for Defer
         let dir = owned(default_dir);
         self.run(move |p| p.pick_open_layouts_in(dir.as_deref()))
     }
+    fn pick_cell_file_in(&self, default_dir: Option<&Path>) -> Option<PathBuf> {
+        let dir = owned(default_dir);
+        self.one(move |p| p.pick_cell_file_in(dir.as_deref()))
+    }
     fn pick_save_layout_in(
         &self,
         suggested_name: &str,

@@ -621,6 +621,13 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
             PlatformRequest::OpenLayoutDialog => {
                 hosts.file.dispatch_open_layout_dialog();
             }
+            PlatformRequest::OpenCellFileDialog { tab_id } => {
+                hosts.file.dispatch_open_cell_file_dialog(tab_id);
+            }
+            // The PDK is on the computer of the Local Bridge.
+            PlatformRequest::ReadCells { tab_id, read } => {
+                hosts.sim.dispatch_cells(ui, tab_id, read);
+            }
             // A download: the browser picks the folder and does not say what became of the file.
             PlatformRequest::SaveLayout {
                 save_id,

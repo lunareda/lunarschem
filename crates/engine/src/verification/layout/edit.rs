@@ -315,11 +315,13 @@ impl Session {
             with_netlist = Some(Value::Object(params));
         }
         let params = with_netlist.as_ref().unwrap_or(params);
+        let cells = self.cell_files();
         let Some(l) = self.layout.as_mut() else {
             return Err(EngineError::UnknownCommand(id.to_owned()));
         };
         let (revision, edits) = (l.editor.revision(), l.editor.edits());
         let was_top = l.layout().top_cells().contains(&l.top.as_str());
+        l.editor.use_files(cells);
         let out = l.editor.execute(id, params)?;
         if l.editor.edits() != edits {
             l.follow_top(was_top);

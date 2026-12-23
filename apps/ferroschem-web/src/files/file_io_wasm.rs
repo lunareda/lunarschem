@@ -643,6 +643,12 @@ pub(crate) fn dispatch(action: WebFileAction, channel: WebFileChannel) {
                 channel.push_event(event);
             });
         }
+        WebFileAction::OpenCellFileDialog { tab_id } => {
+            spawn_local(async move {
+                let event = run_open_cell_file_dialog(tab_id).await;
+                channel.push_event(event);
+            });
+        }
         WebFileAction::OpenWaveformsDialog => {
             spawn_local(async move {
                 let event = run_open_waveforms_dialog().await;
@@ -801,6 +807,19 @@ async fn run_open_layouts_dialog() -> WebFileEvent {
         ferroschem_fs_open_layouts(MAX_OPEN_BATCH_FILES as u32, MAX_WEB_LAYOUT_BYTES as u32);
     match picked_files(promise, MAX_WEB_LAYOUT_BYTES).await {
         Ok(files) => WebFileEvent::LayoutsOpened { files },
+        Err(event) => event,
+    }
+}
+
+async fn run_open_cell_file_dialog(tab_id: u64) -> WebFileEvent {
+    let promise = ferroschem_fs_open_layouts(1, MAX_WEB_LAYOUT_BYTES as u32);
+    match picked_files(promise, MAX_WEB_LAYOUT_BYTES).await {
+        Ok(files) => files
+            .into_iter()
+            .next()
+            .map_or(WebFileEvent::Cancelled, |file| {
+                WebFileEvent::CellFileOpened { tab_id, file }
+            }),
         Err(event) => event,
     }
 }

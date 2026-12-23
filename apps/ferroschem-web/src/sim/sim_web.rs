@@ -11,6 +11,7 @@ use ferroschem_ui_egui::{CosimPlan, FerroSchemUi, SimDelivery, WebSimBackendMode
 
 use crate::library_web::WebLibraryHost;
 
+mod cells;
 mod hdl;
 mod layout;
 mod models;
@@ -144,6 +145,14 @@ pub enum WebSimAction {
     CancelLayout {
         run_id: u64,
     },
+    /// Library cells for the layout editor, read by the Local Bridge.
+    ReadCells {
+        id: u64,
+        /// The message of `CellRead::answer_or_ask`.
+        request_json: String,
+        bridge_url: String,
+        token: String,
+    },
     /// A model download the user allowed, fetched by the Local Bridge.
     FetchModel {
         id: u64,
@@ -199,6 +208,12 @@ impl fmt::Debug for WebSimAction {
                 .debug_struct("CancelLayout")
                 .field("run_id", run_id)
                 .finish(),
+            Self::ReadCells { id, bridge_url, .. } => f
+                .debug_struct("ReadCells")
+                .field("id", id)
+                .field("bridge_url", bridge_url)
+                .field("token", &"[REDACTED]")
+                .finish(),
             Self::FetchModel { id, bridge_url, .. } => f
                 .debug_struct("FetchModel")
                 .field("id", id)
@@ -238,6 +253,11 @@ pub enum WebSimEvent {
     /// The Local Bridge's answer to a layout check.
     LayoutFinished {
         run_id: u64,
+        answer: Result<String, String>,
+    },
+    /// The Local Bridge's answer to a question for library cells.
+    CellsRead {
+        id: u64,
         answer: Result<String, String>,
     },
     /// The Local Bridge's answer to a model download, with the file's bytes.
@@ -302,6 +322,8 @@ pub struct WebSimHost {
     active_run: Option<(u64, u64)>,
     last_bridge_openvaf: Option<String>,
     waiting_check: Option<layout::WaitingCheck>,
+    waiting_cells: Vec<cells::WaitingCells>,
+    next_cells: u64,
     custom_dispatcher: Option<CustomSimDispatcher>,
 }
 
@@ -326,6 +348,8 @@ impl WebSimHost {
             active_run: None,
             last_bridge_openvaf: None,
             waiting_check: None,
+            waiting_cells: Vec::new(),
+            next_cells: 0,
             custom_dispatcher: Some(Box::new(dispatcher)),
         }
     }
@@ -523,6 +547,10 @@ impl WebSimHost {
                     run_id,
                     answer: Err("Local Bridge requests require wasm32 target".to_owned()),
                 },
+                WebSimAction::ReadCells { id, .. } => WebSimEvent::CellsRead {
+                    id,
+                    answer: Err("Local Bridge requests require wasm32 target".to_owned()),
+                },
                 WebSimAction::CancelRun { .. } | WebSimAction::CancelLayout { .. } => return,
             };
             self.channel.push_event(event);
@@ -586,6 +614,11 @@ impl WebSimHost {
                 }
                 WebSimEvent::LayoutFinished { run_id, answer } => {
                     if self.deliver_layout_answer(ui, run_id, answer) {
+                        applied = applied.saturating_add(1);
+                    }
+                }
+                WebSimEvent::CellsRead { id, answer } => {
+                    if self.deliver_cells(ui, id, &answer) {
                         applied = applied.saturating_add(1);
                     }
                 }

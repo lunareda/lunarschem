@@ -547,3 +547,52 @@ fn an_opened_layout_is_changed_only_after_edit() -> Result<(), String> {
     assert!(!h.app.layout_checks.editing && !h.has("layout.tool.box"));
     Ok(())
 }
+
+/// Do what a desktop host does with the cells asked for. Returns how many questions there were.
+fn read_cells(h: &mut Harness) -> usize {
+    let requests = h.app.drain_platform_requests();
+    let mut count = 0;
+    for request in requests {
+        if let PlatformRequest::ReadCells { tab_id, read } = request {
+            count += 1;
+            if let Some(answer) = read.answer() {
+                h.app.deliver_cells(tab_id, answer);
+            }
+        }
+    }
+    h.idle(2);
+    count
+}
+
+/// A cell of a file goes into the layout that asked, though another one is in front when it was read.
+#[test]
+fn a_cell_of_another_file_is_placed_in_the_layout_that_asked() -> Result<(), String> {
+    let mut h = with_tools(false);
+    h.app.new_layout();
+    h.idle(3);
+    let tab = h.app.file_tabs()[0].id();
+    h.click("layout.tool.cell")?;
+    h.idle(2);
+    // The libraries of the PDK first, without anybody asking for them.
+    assert_eq!(read_cells(&mut h), 1);
+    h.click("layout.place_file")?;
+    h.idle(2);
+    let asked = h.app.drain_platform_requests();
+    assert!(asked.contains(&PlatformRequest::OpenCellFileDialog { tab_id: tab }));
+
+    h.app.open_layout_path("/d/nand.mag");
+    h.idle(2);
+    h.app.pick_cell_file(tab, "/d/chip.gds");
+    assert_eq!(front(&h), Some("nand.mag"));
+    h.app.show_file_tab(tab);
+    h.idle(2);
+    // The list of the file, then its only cell.
+    assert_eq!((read_cells(&mut h), read_cells(&mut h)), (1, 1));
+    h.click("layout.view")?;
+    h.idle(2);
+    let layout = h.app.session.loaded_layout().ok_or("no layout")?;
+    assert!(layout.layout().cell("chip").is_some());
+    assert_eq!(layout.editor.open_cell().map(|c| c.refs.len()), Some(1));
+    assert_eq!(layout.editor.undo_label(), Some("Place Cell"));
+    Ok(())
+}

@@ -228,6 +228,16 @@ pub enum PlatformRequest {
     /// with [`FerroSchemUi::open_picked_layouts`] (desktop) or
     /// [`FerroSchemUi::open_picked_layout_bytes`] (web).
     OpenLayoutDialog,
+    /// Prompt for a GDSII file whose cells go on the list of the Cell tool of layout tab `tab_id`.
+    /// The host answers with [`FerroSchemUi::pick_cell_file`] (desktop) or
+    /// [`FerroSchemUi::pick_cell_file_bytes`] (web).
+    OpenCellFileDialog { tab_id: u64 },
+    /// Read cells of a PDK library or a file for the Cell tool of layout tab `tab_id`, away from the
+    /// window. The host answers with [`FerroSchemUi::deliver_cells`].
+    ReadCells {
+        tab_id: u64,
+        read: crate::layout_checks::cells::CellRead,
+    },
     /// Save layout tab `tab_id` to `path`, or to a file the user picks when there is none. The host
     /// takes the contents from [`FerroSchemUi::layout_to_write`] once it knows the file, and
     /// answers with [`FerroSchemUi::finish_layout_save`] or

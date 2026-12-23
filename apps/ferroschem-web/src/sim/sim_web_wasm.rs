@@ -10,6 +10,7 @@ use js_sys::{Reflect, Uint8Array};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
+mod cells;
 mod hdl;
 mod layout;
 mod models;
@@ -275,6 +276,12 @@ pub fn dispatch_action(action: WebSimAction, channel: WebSimChannel) {
             token,
         } => layout::spawn_bridge_layout(run_id, request_json, bridge_url, token, channel),
         WebSimAction::CancelLayout { run_id } => layout::cancel(run_id),
+        WebSimAction::ReadCells {
+            id,
+            request_json,
+            bridge_url,
+            token,
+        } => cells::spawn_bridge_cells(id, request_json, bridge_url, token, channel),
         WebSimAction::FetchModel {
             id,
             request_json,

@@ -25,6 +25,9 @@ a layout.
 5. **Remote use stays behind the user's own door.** The bridge listens on this computer only. To use
    it from elsewhere, the user puts an HTTPS proxy or a private network in front of it and allows the
    web address with `--allow-origin`. There is no option to listen on every address.
+6. **Library cells come the same way** (2026-12-23): `POST /v1/layout/cells` lists the cells of the PDK's
+   GDSII libraries, or gives one cell with the cells it uses. The browser names a PDK, a library and a cell,
+   never a path, and answers name no folders.
 
 ## Consequences
 - A bridge of an older version answers 404; the web app then asks for an update of the CLI.
