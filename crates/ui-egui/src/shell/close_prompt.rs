@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The questions asked before work could be lost: when a tab with unsaved changes is closed, when the
-//! app quits, and when a layout is saved over changes that another program made.
+//! app quits, and when a file is saved over changes that another program made.
 
 use egui::{Context, Id, RichText, Ui};
 
@@ -147,7 +147,7 @@ pub(crate) fn show_quit_prompt(
 }
 
 /// Draw the question while [`FerroSchemUi::pending_replace`] is set, and act on the answer. Enter picks
-/// another file, which loses nothing.
+/// another file, or cancels where there is no other: neither loses anything.
 pub(crate) fn show_replace_prompt(
     ui_state: &mut FerroSchemUi,
     ctx: &Context,
@@ -158,29 +158,39 @@ pub(crate) fn show_replace_prompt(
         return;
     };
     let enter = std::mem::take(&mut ui_state.dialog_enter);
-    let outcome = Dialog::new(
-        DialogButton::id("Save As...", "modal.replace_file.save_as"),
-        DialogButton::id("Cancel", "modal.replace_file.cancel"),
-    )
-    .danger(DialogButton::id(
-        "Replace File",
-        "modal.replace_file.replace",
-    ))
-    .enter(enter)
-    .show_modal(ctx, theme, Id::new("pending_replace_modal"), layout, |ui| {
-        ui.label(panel_title("File Changed", theme));
-        ui.separator();
-        let changed = format!(
-            "\"{}\" was changed by another program since you opened it.",
-            pending.title
-        );
-        ui.label(RichText::new(changed).strong());
-        ui.add_space(4.0);
-        ui.label(muted_caption(
-            "Replacing the file loses those changes.",
-            theme,
-        ));
-    });
+    let one = pending.files.len() == 1;
+    let cancel = DialogButton::id("Cancel", "modal.replace_file.cancel");
+    let dialog = if pending.save_as {
+        let save_as = DialogButton::id("Save As...", "modal.replace_file.save_as");
+        Dialog::new(save_as, cancel)
+    } else {
+        Dialog::without_primary(cancel)
+    };
+    let outcome = dialog
+        .danger(DialogButton::id(
+            if one { "Replace File" } else { "Replace Files" },
+            "modal.replace_file.replace",
+        ))
+        .enter(enter)
+        .show_modal(ctx, theme, Id::new("pending_replace_modal"), layout, |ui| {
+            ui.label(panel_title("File Changed", theme));
+            ui.separator();
+            let changed = match pending.files.as_slice() {
+                [file] => format!("\"{file}\" was changed by another program since you opened it."),
+                _ => {
+                    "These files were changed by another program since you opened them.".to_owned()
+                }
+            };
+            ui.label(RichText::new(changed).strong());
+            ui.add_space(4.0);
+            if !one {
+                document_list(ui, theme, &pending.files);
+                ui.add_space(4.0);
+            }
+            let what = if one { "the file" } else { "the files" };
+            let note = format!("Replacing {what} loses those changes.");
+            ui.label(muted_caption(note, theme));
+        });
     let to = match outcome {
         Some(DialogOutcome::Primary) => SaveTo::Picked,
         Some(DialogOutcome::Extra) => SaveTo::Over,
@@ -189,7 +199,7 @@ pub(crate) fn show_replace_prompt(
         None => return,
     };
     ui_state.pending_replace = None;
-    ui_state.save_layout(pending.tab_id, pending.close, to);
+    ui_state.save_after_question(pending, to);
     ctx.request_repaint();
 }
 

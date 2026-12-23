@@ -14,7 +14,7 @@
 //!    [`ferroschem_engine::StagedProposal`] with a unified diff; when disabled,
 //!    it applies as one grouped undo step.
 
-use ferroschem_engine::{Session, command_catalog};
+use ferroschem_engine::{Session, command_edits};
 use serde_json::{Value, json};
 
 use crate::AssistantError;
@@ -368,7 +368,6 @@ fn execute_turn_tool_calls(
     session: &mut Session,
     calls: &[ToolCall],
 ) -> (Vec<ToolResult>, Vec<u64>) {
-    let catalog = command_catalog();
     let mut results: Vec<Option<ToolResult>> = vec![None; calls.len()];
     let mut staged_ids: Vec<u64> = Vec::new();
 
@@ -402,12 +401,7 @@ fn execute_turn_tool_calls(
             continue;
         }
 
-        let mutates = catalog
-            .iter()
-            .find(|m| m.id == cmd_id)
-            .is_some_and(|m| m.mutates_document);
-
-        if mutates {
+        if command_edits(cmd_id) {
             mutating_group.push((idx, cmd_id, call));
         } else {
             let res = match session.execute(cmd_id, &call.arguments) {

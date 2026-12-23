@@ -5,7 +5,6 @@
 //!
 //! On a phone the source is shown read-only.
 
-use egui::text::{CCursor, CCursorRange};
 use egui::{Id, RichText, TextEdit, Ui};
 use ferroschem_hdl::{DumpFormat, Severity};
 
@@ -15,7 +14,7 @@ use crate::components::code_view::CodeView;
 use crate::components::panel::{PanelFrame, PanelView};
 use crate::components::segmented::Segmented;
 use crate::components::select::Select;
-use crate::components::text_access::AcceptSetValue;
+use crate::components::text_access::{AcceptSetValue, select_text};
 use crate::digital::actions::RUNS_NEED_HOST;
 use crate::digital::highlight::{HdlSyntax, highlight_hdl};
 use crate::digital::state::{DigitalRunStatus, DigitalSimChoice};
@@ -465,7 +464,7 @@ fn editor(
         return;
     }
     if let Some((start, end)) = select {
-        set_selection(ui.ctx(), id, start, end);
+        select_text(ui.ctx(), id, start, end);
     }
     let mut layouter = |ui: &Ui, text: &str, wrap_width: f32| {
         let job = highlight_hdl(syntax, text, &marks, wrap_width, font.clone(), &theme);
@@ -481,16 +480,6 @@ fn editor(
     frame
         .layout
         .register_rect("digital.editor", view.visible_rect);
-}
-
-/// Put the cursor (or a selection) in the editor `id`.
-fn set_selection(ctx: &egui::Context, id: Id, start: usize, end: usize) {
-    let mut state = TextEdit::load_state(ctx, id).unwrap_or_default();
-    state.cursor.set_char_range(Some(CCursorRange::two(
-        CCursor::new(start),
-        CCursor::new(end),
-    )));
-    state.store(ctx, id);
 }
 
 fn message_list(

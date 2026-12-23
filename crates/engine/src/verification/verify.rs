@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use ferrolayout::{Marker, place_markers};
+use ferrolayout::{Layout, Marker, place_markers};
 use ferrolayout_verify::{
     DEFAULT_TIMEOUT_MS, DrcOptions, DrcReport, LayoutSource, MAX_TIMEOUT_MS, OpenedLayout, Pdk,
     PdkChoice, ToolHost,
@@ -86,6 +86,8 @@ pub(crate) struct Job {
     pub host: Arc<dyn ToolHost>,
     pub pdk: Pdk,
     pub source: LayoutSource,
+    /// What the tools read from `source`.
+    pub layout: Arc<Layout>,
     pub cell: String,
     pub timeout_ms: u64,
     /// Which open layout it is ([`ferrolayout_engine::Editor::id`]): another one may be open by the
@@ -210,13 +212,15 @@ impl Session {
         };
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // checked above
         let timeout_ms = (seconds * 1000.0) as u64;
+        let open = self.require_layout()?;
         Ok(Job {
             host,
             pdk,
             source,
+            layout: open.layout().clone(),
             cell,
             timeout_ms,
-            open: self.loaded_layout().map(|l| l.editor.id()),
+            open: Some(open.editor.id()),
         })
     }
 

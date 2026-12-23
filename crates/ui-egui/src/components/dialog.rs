@@ -49,7 +49,7 @@ pub enum DialogOutcome {
 #[derive(Debug, Clone, Copy)]
 #[must_use]
 pub struct Dialog<'a> {
-    primary: DialogButton<'a>,
+    primary: Option<DialogButton<'a>>,
     cancel: DialogButton<'a>,
     extra: Option<(DialogButton<'a>, ButtonVariant)>,
     error: Option<&'a str>,
@@ -59,7 +59,15 @@ pub struct Dialog<'a> {
 impl<'a> Dialog<'a> {
     pub fn new(primary: DialogButton<'a>, cancel: DialogButton<'a>) -> Self {
         Self {
-            primary,
+            primary: Some(primary),
+            ..Self::without_primary(cancel)
+        }
+    }
+
+    /// A question whose only safe answer is Cancel, which Enter then means.
+    pub fn without_primary(cancel: DialogButton<'a>) -> Self {
+        Self {
+            primary: None,
             cancel,
             extra: None,
             error: None,
@@ -115,12 +123,9 @@ impl<'a> Dialog<'a> {
                     clicked = Some(outcome);
                 }
             };
-            button(
-                ui,
-                self.primary,
-                ButtonVariant::Primary,
-                DialogOutcome::Primary,
-            );
+            if let Some(primary) = self.primary {
+                button(ui, primary, ButtonVariant::Primary, DialogOutcome::Primary);
+            }
             button(
                 ui,
                 self.cancel,
@@ -136,7 +141,10 @@ impl<'a> Dialog<'a> {
         });
         // Enter means the primary button, whatever has keyboard focus.
         if self.enter {
-            return Some(DialogOutcome::Primary);
+            return Some(match self.primary {
+                Some(_) => DialogOutcome::Primary,
+                None => DialogOutcome::Cancel,
+            });
         }
         clicked
     }

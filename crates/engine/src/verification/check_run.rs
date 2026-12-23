@@ -172,17 +172,14 @@ impl VerifyRun {
                 listed,
             } => {
                 let run = if klayout { run_klayout_lvs } else { run_lvs };
-                let report = run(
-                    host,
-                    &job.source,
-                    &job.pdk,
-                    &job.cell,
-                    SchematicNetlist {
-                        spice: &schematic.spice,
-                        cell: &schematic.cell,
-                    },
-                    &options,
-                );
+                let side = SchematicNetlist {
+                    spice: &schematic.spice,
+                    cell: &schematic.cell,
+                };
+                let mut report = run(host, &job.source, &job.pdk, &job.cell, side, &options);
+                if let Ok(report) = &mut report {
+                    report.find_places(&job.layout, &job.pdk.name, &side);
+                }
                 Outcome::Lvs {
                     report,
                     schematic,

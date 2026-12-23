@@ -272,3 +272,96 @@ fn rejects_cross_sheet_approval_even_with_force() -> Result<(), EngineError> {
     ));
     Ok(())
 }
+
+/// A session with a new layout and one shape in it.
+fn with_layout() -> Result<Session, EngineError> {
+    let mut s = Session::new();
+    s.execute("layout.new", &json!({ "name": "inv", "cell": "inv" }))?;
+    s.execute("layout.shape.add", &shape(0))?;
+    Ok(s)
+}
+
+fn shape(x: i32) -> Value {
+    json!({ "layer": "68/20", "rect": [x, 0, x + 1, 1] })
+}
+
+fn shapes(s: &Session) -> usize {
+    let cell = s.loaded_layout().and_then(|l| l.editor.open_cell());
+    cell.map_or(0, |c| c.shapes.len())
+}
+
+#[test]
+fn a_batch_edits_schematic_and_layout_as_one_step_each_or_not_at_all() -> Result<(), EngineError> {
+    let mut s = with_layout()?;
+    let text = json!({ "id": "gfx.text.add", "params": { "text": "hi", "pos": [0, 0] } });
+    let add = |x| json!({ "id": "layout.shape.add", "params": shape(x) });
+    let undo = json!({ "id": "layout.undo", "params": {} });
+    assert!(
+        s.execute("edit.batch", &json!({ "commands": [undo] }))
+            .is_err()
+    );
+    let bad = json!({ "id": "layout.edit.delete", "params": { "ids": [99] } });
+    let failed = s.execute("edit.batch", &json!({ "commands": [add(5), bad] }));
+    assert!(failed.is_err());
+    assert_eq!(shapes(&s), 1);
+
+    let commands = json!({ "label": "Both", "commands": [text, add(5), add(7)] });
+    s.execute("edit.batch", &commands)?;
+    assert_eq!(shapes(&s), 3);
+    let undone = s
+        .loaded_layout()
+        .and_then(|l| l.editor.undo_label().map(str::to_owned));
+    assert_eq!(undone.as_deref(), Some("Both"));
+    s.execute("layout.undo", &json!({}))?;
+    assert_eq!(shapes(&s), 1);
+    let sheet = |s: &Session| {
+        s.document
+            .as_schematic()
+            .map_or(0, |d| d.graphics.texts.len())
+    };
+    assert_eq!(sheet(&s), 1, "the schematic has a history of its own");
+    s.execute("edit.undo", &json!({}))?;
+    assert_eq!(sheet(&s), 0);
+    Ok(())
+}
+
+#[test]
+fn an_assistants_layout_edit_waits_for_a_yes_and_acts_on_what_was_selected()
+-> Result<(), EngineError> {
+    let mut s = with_layout()?;
+    s.execute("layout.shape.add", &shape(5))?;
+    s.execute("layout.select.set", &json!({ "ids": [0] }))?;
+    let delete =
+        json!({ "source": "ai", "commands": [{ "id": "layout.edit.delete", "params": {} }] });
+    let staged = s.execute("edit.batch", &delete)?;
+    assert_eq!(shapes(&s), 2, "nothing is done before the user says yes");
+    assert_eq!(
+        staged["proposal"]["diff_summary"],
+        "Layout inv: cell inv: 1 shape removed"
+    );
+    // The user selects the other shape meanwhile.
+    s.execute("layout.select.set", &json!({ "ids": [1] }))?;
+    let id = staged["proposal"]["id"].clone();
+    s.execute("ai.proposal.approve", &json!({ "id": id }))?;
+    let cell = s.loaded_layout().and_then(|l| l.editor.open_cell());
+    let left: Vec<u32> = cell.map_or_else(Vec::new, |c| c.shapes.iter().map(|x| x.id.0).collect());
+    assert_eq!(left, [1]);
+
+    let script = json!({ "source": "ai", "code": "ferroschem.layout('shape.add', { layer = '68/20', rect = {0, 0, 1, 1} })" });
+    let staged = s.execute("script.eval", &script)?;
+    assert_eq!((staged["staged"].as_bool(), shapes(&s)), (Some(true), 1));
+    let id = staged["proposal"]["id"].clone();
+    s.execute("layout.shape.add", &shape(9))?;
+    let approve = |force: bool| json!({ "id": id, "force": force });
+    let stale = s.execute("ai.proposal.approve", &approve(false));
+    assert!(stale.is_err_and(|e| e.to_string().contains("layout was changed")));
+    s.execute("layout.new", &json!({ "name": "other", "discard": true }))?;
+    let other = s.execute("ai.proposal.approve", &approve(true));
+    assert!(other.is_err_and(|e| e.to_string().contains("not the open one")));
+
+    let file = json!({ "of": "x", "from": "/home/me/secret.gds", "at": [0, 0] });
+    assert!(assistant_param_refusal("layout.instance.add", &file).is_some());
+    let step = json!({ "commands": [{ "id": "layout_instance_add", "params": file }] });
+    assert!(assistant_param_refusal("layout.batch", &step).is_some());
+    Ok(())
+}

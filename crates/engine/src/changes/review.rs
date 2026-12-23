@@ -6,13 +6,16 @@
 //! atomically as one grouped undo entry; rejecting discards it without touching
 //! the document or history stack.
 
-use ferroschem_core::SymbolResolver;
+use std::collections::{BTreeMap, BTreeSet};
+
+use ferroschem_core::{Document, MemoryLibrary, Schematic, Symbol};
 use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::diff::{DocumentDiff, compute_document_diff};
 use crate::edit::MAX_BATCH_COMMANDS;
-use crate::layout::edit::changes_layout;
+use crate::history::LibraryDelta;
+use crate::layout::edit::{LayoutMatch, LayoutProposal, edits_layout, replaces_layout};
 use crate::registry::command_catalog;
 use crate::{EngineError, Session, parse_bool_param};
 
@@ -37,6 +40,20 @@ pub struct StagedProposal {
     pub base_hier_path: String,
     pub commands: Vec<BatchStep>,
     pub diff: DocumentDiff,
+    /// What it does to the open layout, when it changes one.
+    pub layout: Option<LayoutProposal>,
+}
+
+impl StagedProposal {
+    /// What it changes, in one line.
+    #[must_use]
+    pub fn change_summary(&self) -> String {
+        match &self.layout {
+            None => self.diff.summary(),
+            Some(layout) if self.diff.is_empty() => layout.summary(),
+            Some(layout) => format!("{}. {}", self.diff.summary(), layout.summary()),
+        }
+    }
 }
 
 /// Return `false` for engine commands that an AI model must never invoke on its own
@@ -71,9 +88,16 @@ pub fn is_assistant_allowed_command(command_id: &str) -> bool {
             | "app.update.skip"
             | "app.update.auto_check"
     ) && !command_id.starts_with("verify.")
-        // Staging and review cover the schematic only, so far.
-        && !changes_layout(command_id)
+        && !replaces_layout(command_id)
         && (!command_id.starts_with("hdl.") || command_id == "hdl.sim.status")
+}
+
+/// Whether command `command_id` edits the document or the open layout, so that an assistant's use of it is
+/// staged for review.
+#[must_use]
+pub fn command_edits(command_id: &str) -> bool {
+    let mut catalog = command_catalog().into_iter();
+    catalog.any(|m| m.id == command_id && m.edits())
 }
 
 /// Why an agent may not pass these parameters to a command it may call, if it
@@ -82,6 +106,24 @@ pub fn is_assistant_allowed_command(command_id: &str) -> bool {
 /// text it wrote itself instead.
 #[must_use]
 pub fn assistant_param_refusal(command_id: &str, params: &serde_json::Value) -> Option<String> {
+    // A cell of a library is named by the library; anything with an ending is a file on this computer.
+    let from = params.get("from").and_then(Value::as_str);
+    if command_id == "layout.instance.add" && from.is_some_and(|from| from.contains(['.', '\\'])) {
+        return Some(
+            "an AI assistant can place cells of the layout and of the PDK's libraries, not of files on disk"
+                .to_owned(),
+        );
+    }
+    let steps = params.get("commands").and_then(Value::as_array);
+    if matches!(
+        command_id,
+        "layout.batch" | "edit.batch" | "ai.proposal.stage"
+    ) {
+        return steps.into_iter().flatten().find_map(|step| {
+            let (id, params) = normalize_batch_item(0, step).ok()?;
+            assistant_param_refusal(&id, &params)
+        });
+    }
     let reads_files = matches!(
         command_id,
         "model.inspect" | "model.validate" | "model.validate.judge"
@@ -224,7 +266,7 @@ pub(crate) fn parse_batch_steps(
                 | "model.import"
                 | "model.remove"
         ) || cmd_id.starts_with("verify.")
-            || changes_layout(cmd_id)
+            || replaces_layout(cmd_id)
             || (cmd_id.starts_with("hdl.") && cmd_id != "hdl.sim.status")
             || (!allow_library
                 && matches!(
@@ -287,6 +329,7 @@ impl Session {
         let prev_snap = self.snap_to_grid;
         let prev_rev = self.revision;
         let prev_doc_rev = self.document_revision;
+        let prev_layout = self.layout_before(steps.iter().map(|s| s.id.as_str()));
 
         self.in_batch = true;
         let mut results = Vec::with_capacity(steps.len());
@@ -313,11 +356,14 @@ impl Session {
             self.snap_to_grid = prev_snap;
             self.revision = prev_rev;
             self.document_revision = prev_doc_rev;
+            self.restore_layout(prev_layout);
             return Err(EngineError::InvalidParams(format!(
                 "batch aborted at step {step_idx} (`{cmd_id}`): {err}"
             )));
         }
 
+        // A layout has a history of its own, so an edit of both is one step in each.
+        self.join_layout_steps(prev_layout.as_ref(), &label);
         let diff = compute_document_diff(&prev_doc, &self.document);
         let catalog = command_catalog();
         let any_mutating = steps.iter().any(|step| {
@@ -326,16 +372,7 @@ impl Session {
                 .find(|m| m.id == step.id)
                 .is_some_and(|m| m.mutates_document)
         });
-        let mut library_deltas = std::collections::BTreeMap::new();
-        let mut library_unsaved_before = std::collections::BTreeMap::new();
-        for (name, after_sch) in self.library.schematics() {
-            if let Some(before_sch) = prev_library.resolve_subcircuit(name)
-                && before_sch != after_sch
-            {
-                library_deltas.insert(name.to_owned(), (before_sch.clone(), after_sch.clone()));
-                library_unsaved_before.insert(name.to_owned(), prev_unsaved_sheets.contains(name));
-            }
-        }
+        let library_deltas = self.library_deltas_since(&prev_library, &prev_unsaved_sheets);
         if self.document != prev_doc || !library_deltas.is_empty() || any_mutating {
             self.record_history_with_library_deltas(
                 label,
@@ -343,7 +380,6 @@ impl Session {
                 true,
                 steps.len(),
                 library_deltas,
-                library_unsaved_before,
             );
         } else if self.selection != prev_sel {
             self.bump_revision();
@@ -352,9 +388,46 @@ impl Session {
         Ok((results, diff))
     }
 
+    /// The sheets and symbols that changed, and those a step made: what a step only loaded from a
+    /// file is not an edit.
+    fn library_deltas_since(
+        &self,
+        library: &MemoryLibrary,
+        unsaved: &BTreeSet<String>,
+    ) -> BTreeMap<String, LibraryDelta> {
+        let old_sheets: BTreeMap<&str, &Schematic> = library.schematics().collect();
+        let old_symbols: BTreeMap<&str, &Symbol> = library.symbols().collect();
+        let is_new = |key: &str| self.unsaved_sheets.contains(key) && !unsaved.contains(key);
+        let mut deltas = BTreeMap::new();
+        let mut add = |key: &str, before: Option<Document>, after: Document| {
+            let delta = LibraryDelta {
+                before,
+                after: Some(after),
+                was_unsaved: unsaved.contains(key),
+            };
+            deltas.insert(key.to_owned(), delta);
+        };
+        for (key, sheet) in self.library.schematics() {
+            let before = old_sheets.get(key).copied();
+            if before.map_or_else(|| is_new(key), |before| before != sheet) {
+                let before = before.cloned().map(Document::Schematic);
+                add(key, before, Document::Schematic(sheet.clone()));
+            }
+        }
+        for (key, symbol) in self.library.symbols() {
+            if !old_symbols.contains_key(key) && is_new(key) {
+                add(key, None, Document::Symbol(symbol.clone()));
+            }
+        }
+        deltas
+    }
+
     /// Validate `steps` against the current session without keeping any mutations,
-    /// returning the resulting [`DocumentDiff`].
-    fn dry_run_batch_steps(&mut self, steps: &[BatchStep]) -> Result<DocumentDiff, EngineError> {
+    /// returning the resulting [`DocumentDiff`] and what changes in the layout.
+    fn dry_run_batch_steps(
+        &mut self,
+        steps: &[BatchStep],
+    ) -> Result<(DocumentDiff, Option<LayoutProposal>), EngineError> {
         if self.in_batch {
             return Err(EngineError::InvalidParams(
                 "cannot stage a proposal inside an active batch".into(),
@@ -370,6 +443,8 @@ impl Session {
         let prev_snap = self.snap_to_grid;
         let prev_rev = self.revision;
         let prev_doc_rev = self.document_revision;
+        let edits_layout = steps.iter().any(|s| edits_layout(&s.id));
+        let prev_layout = self.layout_before(steps.iter().map(|s| s.id.as_str()));
 
         self.in_batch = true;
         let mut step_err: Option<(usize, &str, EngineError)> = None;
@@ -382,6 +457,9 @@ impl Session {
         self.in_batch = false;
 
         let after_doc = self.document.clone();
+        let layout = self
+            .layout_proposal(prev_layout.as_ref())
+            .filter(|_| edits_layout);
 
         // Always restore the session so staging never mutates the live schematic.
         self.document = prev_doc.clone();
@@ -393,6 +471,7 @@ impl Session {
         self.snap_to_grid = prev_snap;
         self.revision = prev_rev;
         self.document_revision = prev_doc_rev;
+        self.restore_layout(prev_layout);
 
         if let Some((step_idx, cmd_id, err)) = step_err {
             return Err(EngineError::InvalidParams(format!(
@@ -400,12 +479,20 @@ impl Session {
             )));
         }
 
-        Ok(compute_document_diff(&prev_doc, &after_doc))
+        Ok((compute_document_diff(&prev_doc, &after_doc), layout))
+    }
+
+    /// Whether the layout a proposal changes is as it was when that was made.
+    #[must_use]
+    pub fn layout_state(&self, proposal: &StagedProposal) -> LayoutMatch {
+        let layout = proposal.layout.as_ref();
+        layout.map_or(LayoutMatch::Same, |l| self.layout_match(l))
     }
 
     fn proposal_to_json(&self, proposal: &StagedProposal) -> Value {
         let stale = proposal.base_document_revision != self.document_revision
-            || proposal.base_hier_path != self.hier_path();
+            || proposal.base_hier_path != self.hier_path()
+            || self.layout_state(proposal) != LayoutMatch::Same;
         json!({
             "id": proposal.id,
             "label": proposal.label,
@@ -415,9 +502,11 @@ impl Session {
             "base_document_revision": proposal.base_document_revision,
             "base_hier_path": proposal.base_hier_path,
             "stale": stale,
-            "diff_summary": proposal.diff.summary(),
-            "has_changes": !proposal.diff.is_empty(),
+            "diff_summary": proposal.change_summary(),
+            "has_changes": !proposal.diff.is_empty()
+                || proposal.layout.as_ref().is_some_and(|l| !l.changes.is_empty()),
             "diff": proposal.diff,
+            "layout": proposal.layout,
             "commands": proposal.commands,
         })
     }
@@ -428,7 +517,7 @@ impl Session {
         label: String,
         summary: Option<String>,
         source: String,
-        steps: Vec<BatchStep>,
+        mut steps: Vec<BatchStep>,
     ) -> Result<Value, EngineError> {
         if self.proposals.len() >= MAX_STAGED_PROPOSALS {
             return Err(EngineError::InvalidParams(format!(
@@ -436,7 +525,11 @@ impl Session {
             )));
         }
 
-        let diff = self.dry_run_batch_steps(&steps)?;
+        if steps.iter().any(|s| edits_layout(&s.id)) {
+            // The user can open another cell or select something else before saying yes.
+            steps.splice(..0, self.layout_set_up());
+        }
+        let (diff, layout) = self.dry_run_batch_steps(&steps)?;
         let id = self.next_proposal_id;
         self.next_proposal_id = self.next_proposal_id.saturating_add(1);
 
@@ -449,6 +542,7 @@ impl Session {
             base_hier_path: self.hier_path(),
             commands: steps,
             diff,
+            layout,
         };
         let payload = self.proposal_to_json(&proposal);
         self.proposals.push_back(proposal);
@@ -546,6 +640,21 @@ impl Session {
             )));
         }
 
+        match (self.layout_state(&proposal), &proposal.layout) {
+            (LayoutMatch::Other, Some(layout)) => {
+                return Err(EngineError::InvalidParams(format!(
+                    "proposal #{id} changes the layout `{}`, which is not the open one",
+                    layout.name
+                )));
+            }
+            (LayoutMatch::Changed, Some(_)) if !force => {
+                return Err(EngineError::InvalidParams(format!(
+                    "proposal #{id} is stale: the layout was changed since; re-stage or pass force: true"
+                )));
+            }
+            _ => {}
+        }
+
         let (results, applied_diff) = self.execute_batch_steps(
             proposal.label.clone(),
             "ai.proposal.approve",
@@ -559,6 +668,7 @@ impl Session {
             "label": proposal.label,
             "steps": proposal.commands.len(),
             "results": results,
+            "layout": proposal.layout,
             "diff_summary": applied_diff.summary(),
             "diff": applied_diff,
             "pending_count": self.proposals.len(),

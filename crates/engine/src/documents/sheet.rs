@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::highlight::{propagate_highlights_on_ascend, propagate_highlights_on_descend};
 use crate::history::{EntryId, History, HistoryEntry};
 use crate::selection::SelectionSet;
-use crate::{EngineError, Session};
+use crate::{EngineError, Session, parse_bool_param};
 
 #[derive(Debug, Clone)]
 pub(crate) struct HierarchyEntry {
@@ -199,7 +199,6 @@ impl Session {
             document_name: self.document_name.clone(),
             selection: self.selection.clone(),
             library_deltas: BTreeMap::new(),
-            library_unsaved_before: BTreeMap::new(),
         });
         self.bump_document_revision();
 
@@ -338,7 +337,6 @@ impl Session {
             document_name: self.document_name.clone(),
             selection: self.selection.clone(),
             library_deltas: BTreeMap::new(),
-            library_unsaved_before: BTreeMap::new(),
         });
         self.bump_document_revision();
         Ok(summary)
@@ -412,6 +410,10 @@ impl Session {
         }
         let pin_count = sym.pins.len();
         self.library.insert_symbol(name, sym);
+        // As for a sheet: a symbol made with a new subcircuit, not in a file yet.
+        if parse_bool_param(params, "unsaved", false)? {
+            self.unsaved_sheets.insert(name.to_owned());
+        }
         self.bump_revision();
         Ok(json!({
             "registered": name,
@@ -597,7 +599,6 @@ impl Session {
             document_name: Some(next_name.clone()),
             selection: child_selection.clone(),
             library_deltas: BTreeMap::new(),
-            library_unsaved_before: BTreeMap::new(),
         });
 
         let prev_doc = std::mem::replace(&mut self.document, next_doc);

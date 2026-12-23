@@ -150,6 +150,8 @@ pub fn enabled(ui: &FerroSchemUi, tool: &Tool) -> Result<(), &'static str> {
             "No nets are highlighted",
         ),
         "doc.descend" => ok(selected_block(ui).is_some(), "Select a subcircuit first"),
+        "doc.make_subcircuit" => ok(ui.session.selected_parts() > 0, "Select parts first"),
+        "doc.dissolve_subcircuit" => ok(selected_block(ui).is_some(), "Select a subcircuit first"),
         "doc.ascend" => ok(!ui.session.hier_path().is_empty(), "Already at the top"),
         "sim.run" if ui.digital_tab_active() => ok(
             ui.digital.runs_available
@@ -251,6 +253,8 @@ pub fn run(ui: &mut FerroSchemUi, ctx: &Context, tool: &Tool) {
                 ui.report_error(err);
             }
         }
+        "doc.make_subcircuit" => ui.open_subcircuit_dialog(),
+        "doc.dissolve_subcircuit" => ui.dissolve_subcircuit(),
         "doc.ascend" => {
             let _ = ui.ascend_hierarchy();
         }

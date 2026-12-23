@@ -237,6 +237,15 @@ impl FerroSchemUi {
             }
             return;
         }
+        if self.subcircuit_dialog.is_some() {
+            let keys = Presses::of(ctx);
+            if keys.any(Key::Escape) {
+                self.subcircuit_dialog = None;
+            } else if keys.unshifted(Key::Enter) {
+                self.dialog_enter = true;
+            }
+            return;
+        }
         if let Some(dialog) = &self.directive_dialog {
             let keys = Presses::of(ctx);
             let free_tab = dialog.tab == crate::sim::analysis::DirectiveDialogTab::SpiceDirective;

@@ -354,6 +354,7 @@ impl FerroSchemUi {
         self.component_dialog = None;
         self.source_dialog = None;
         self.directive_dialog = None;
+        self.subcircuit_dialog = None;
         self.sync_from_revision();
         if self.panel_open_here(crate::components::panel::PanelId::FindReplace)
             && !self.find_replace.query.is_empty()

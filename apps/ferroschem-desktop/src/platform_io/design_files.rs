@@ -7,10 +7,12 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use ferroschem_engine::FileStamp;
 use ferroschem_files::AssetSearch;
 use ferroschem_ui_egui::{FerroSchemUi, SheetFile, parse_generator_ref};
 use serde_json::Value;
 
+use super::workspace_files::refresh_if_inside_workspace;
 use super::{MAX_AUTOLOAD_FILES, MAX_DOC_FILE_BYTES, write_output_file};
 
 pub(super) fn read_bounded_bytes(path: &Path, max_bytes: usize) -> Result<Vec<u8>, String> {
@@ -149,15 +151,17 @@ pub(crate) fn autoload_subcircuit_sheets(
                 continue;
             };
             loaded_files.insert(format!("sch:{name}"));
+            // Looked at first, as for the design itself.
+            let on_disk = FileStamp::of(&path);
             let Ok(text) = read_bounded_utf8(&path) else {
                 continue;
             };
             ui.register_schematic_text(&name, &text)
                 .map_err(|e| format!("failed to register sheet `{}`: {e}", path.display()))?;
             // Saved back to this file, never to one a later search finds.
-            ui.session
-                .sheet_sources
-                .insert(name.clone(), path.to_string_lossy().into_owned());
+            let source = path.to_string_lossy().into_owned();
+            ui.note_file(ui.active_tab_id(), &source, on_disk);
+            ui.session.sheet_sources.insert(name.clone(), source);
             loaded_any = true;
         }
         for symbol in names("symbols") {
@@ -220,8 +224,13 @@ pub(super) fn design_search_dirs(
 /// loaded from, or else a new file of that name in the folder of `top_path`,
 /// the design being saved. It is never searched for again, because a search
 /// that now finds a library's file of that name would save over the library.
-fn sheet_file_path(ui: &FerroSchemUi, top_path: &Path, name: &str) -> Result<PathBuf, String> {
-    if let Some(loaded) = ui.session.sheet_sources.get(name) {
+pub(super) fn sheet_file_path(
+    ui: &FerroSchemUi,
+    tab_id: u64,
+    top_path: &Path,
+    name: &str,
+) -> Result<PathBuf, String> {
+    if let Some(loaded) = ui.sheet_source(tab_id, name) {
         return Ok(PathBuf::from(loaded));
     }
     let norm = name.trim().replace('\\', "/");
@@ -244,22 +253,114 @@ fn sheet_file_path(ui: &FerroSchemUi, top_path: &Path, name: &str) -> Result<Pat
     }
 }
 
-/// Write every subcircuit sheet of a design saved at `top_path` to its own
-/// file. Stops at the first file that cannot be written.
-pub(super) fn write_sheet_files(
-    ui: &FerroSchemUi,
-    top_path: &Path,
+/// Where a design is saved, and what may be replaced there.
+pub(super) struct DesignSave<'a> {
+    pub(super) tab_id: u64,
+    pub(super) save_id: u64,
+    /// The file of the top sheet.
+    pub(super) path: &'a Path,
+    /// The user just chose `path` in a file dialog, which asks about a file that is there.
+    pub(super) picked: bool,
+    /// The user agreed to replace files that another program changed.
+    pub(super) replace: bool,
+}
+
+/// Write a design, each subcircuit sheet to its own file and then the top sheet, and tell `ui`.
+/// Nothing is written while another program's changes would be lost: `ui` asks about them first.
+/// Stops at the first file that cannot be written.
+pub(super) fn save_design(
+    ui: &mut FerroSchemUi,
+    save: &DesignSave<'_>,
+    text: &str,
     sheets: &[SheetFile],
 ) -> Result<(), String> {
-    for sheet in sheets {
-        let path = sheet_file_path(ui, top_path, &sheet.name)?;
-        if path == top_path {
-            return Err(format!(
-                "the subcircuit sheet `{}` would be saved over the design itself",
-                sheet.name
-            ));
+    let &DesignSave {
+        tab_id,
+        save_id,
+        path,
+        picked,
+        replace,
+    } = save;
+    let saved = sheet_file_paths(ui, tab_id, path, sheets).and_then(|sheet_paths| {
+        let mut changed: Vec<String> = Vec::new();
+        let own = !picked && changed_by_another(ui, tab_id, path);
+        if own {
+            changed.push(shown_name(path));
         }
-        write_output_file(&path, sheet.text.as_bytes())?;
+        let others = sheet_paths.iter();
+        changed.extend(
+            others
+                .filter(|sheet| changed_by_another(ui, tab_id, sheet))
+                .map(|sheet| shown_name(sheet)),
+        );
+        if !changed.is_empty() && !replace {
+            let to = picked.then(|| path.to_string_lossy().into_owned());
+            ui.ask_to_replace(tab_id, save_id, changed, own, to);
+            return Ok(false);
+        }
+        for (sheet, sheet_path) in sheets.iter().zip(&sheet_paths) {
+            write_design_file(ui, tab_id, sheet_path, &sheet.text)?;
+        }
+        write_design_file(ui, tab_id, path, text)?;
+        Ok(true)
+    });
+    match saved {
+        Ok(true) => {
+            let chosen = picked.then(|| path.to_string_lossy().into_owned());
+            ui.finish_save(tab_id, save_id, chosen);
+            refresh_if_inside_workspace(ui, path);
+            Ok(())
+        }
+        Ok(false) => Ok(()),
+        Err(err) => {
+            ui.abandon_save(tab_id, save_id);
+            Err(err)
+        }
     }
+}
+
+/// Whether the file at `path` is not as `tab_id` last read or wrote it. A file that is gone holds
+/// nothing to lose; one that was never read here does.
+fn changed_by_another(ui: &FerroSchemUi, tab_id: u64, path: &Path) -> bool {
+    let now = FileStamp::of(path);
+    now.is_some() && now != ui.known_file(tab_id, &path.to_string_lossy())
+}
+
+fn shown_name(path: &Path) -> String {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    name.to_string_lossy().into_owned()
+}
+
+fn write_design_file(
+    ui: &mut FerroSchemUi,
+    tab_id: u64,
+    path: &Path,
+    text: &str,
+) -> Result<(), String> {
+    let before = FileStamp::of(path);
+    write_output_file(path, text.as_bytes())?;
+    ui.note_file_written(tab_id, &path.to_string_lossy(), before, FileStamp::of(path));
     Ok(())
+}
+
+/// The file of each subcircuit sheet of `tab_id`, a design saved at `top_path`.
+fn sheet_file_paths(
+    ui: &FerroSchemUi,
+    tab_id: u64,
+    top_path: &Path,
+    sheets: &[SheetFile],
+) -> Result<Vec<PathBuf>, String> {
+    sheets
+        .iter()
+        .map(|sheet| {
+            let path = sheet_file_path(ui, tab_id, top_path, &sheet.name)?;
+            if path == top_path {
+                return Err(format!(
+                    "the subcircuit sheet `{}` would be saved over the design itself",
+                    sheet.name
+                ));
+            }
+            Ok(path)
+        })
+        .collect()
 }

@@ -66,13 +66,13 @@ impl Session {
         self.unsaved_sheets.is_empty() && self.child_levels().iter().all(|(_, _, changed)| !changed)
     }
 
-    /// Child sheets with edits in no file, by library key. A level open in
+    /// Child sheets with edits in no file, and symbols made for new ones, by library key. A level open in
     /// the hierarchy is newer than its copy in the library.
     fn unsaved_sheet_documents(&self) -> BTreeMap<String, Document> {
         let mut out = BTreeMap::new();
         for key in &self.unsaved_sheets {
-            if let Some(sch) = self.library.resolve_subcircuit(key) {
-                out.insert(key.clone(), Document::Schematic(sch.clone()));
+            if let Some(document) = self.library_document(key) {
+                out.insert(key.clone(), document);
             }
         }
         for (key, document, changed) in self.child_levels() {

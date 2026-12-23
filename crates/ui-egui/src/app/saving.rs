@@ -6,14 +6,16 @@
 //! [`FerroSchemUi::abandon_save`] (cancelled or failed). Only the newest save of
 //! a document counts, and only a written one can close its tab. A host that
 //! never answers leaves the tab open and changed. A browser download, which
-//! nothing confirms, is answered with [`FerroSchemUi::finish_download`].
+//! nothing confirms, is answered with [`FerroSchemUi::finish_download`]. A host
+//! that finds a file changed by another program since it was read or written here
+//! writes nothing and asks with [`FerroSchemUi::ask_to_replace`].
 //!
 //! A tab's file holds its top sheet. Each subcircuit sheet edited by descending
 //! is saved to its own file, as xschem does: a save carries those sheets in
 //! `sheets`, and once the host has written them all they read as saved too.
 
 use ferroschem_core::Document;
-use ferroschem_engine::Session;
+use ferroschem_engine::{FileStamp, Session};
 use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
@@ -43,6 +45,34 @@ pub(crate) struct PendingSave {
     sheets: Vec<String>,
     /// Close the tab once this save is written.
     pub(crate) close: bool,
+    /// The file picked by Save As, when the save had to wait for an answer after that.
+    picked: Option<String>,
+}
+
+/// The question whether to save over files that another program changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PendingReplace {
+    pub tab_id: u64,
+    /// The names of the changed files.
+    pub files: Vec<String>,
+    /// Close the tab once it is saved.
+    pub close: bool,
+    /// Another file can be picked instead. A subcircuit sheet has only its own.
+    pub save_as: bool,
+    /// The file already picked by Save As for the design itself.
+    pub picked: Option<String>,
+}
+
+/// Put a sheet or symbol whose edits are in no file back into `session`.
+pub(crate) fn restore_sheet(session: &mut Session, sheet: &SheetFile) {
+    let lower = sheet.name.to_ascii_lowercase();
+    let command = if lower.ends_with(".sym") || lower.ends_with(".fsym") {
+        "lib.register_symbol"
+    } else {
+        "lib.register_schematic"
+    };
+    let params = json!({ "name": sheet.name, "text": sheet.text, "unsaved": true });
+    let _ = session.execute(command, &params);
 }
 
 impl FerroSchemUi {
@@ -161,10 +191,16 @@ impl FerroSchemUi {
             self.save_layout(tab_id, close, SaveTo::Its);
             return;
         }
+        self.write_tab(tab_id, close, None, false);
+    }
+
+    /// Save the document of `tab_id` to the file `picked`, or to its own. `replace` writes over
+    /// files that another program changed.
+    fn write_tab(&mut self, tab_id: u64, close: bool, picked: Option<String>, replace: bool) {
         let Some((_, source_path)) = self.tab_document(tab_id) else {
             return;
         };
-        let Some(path) = source_path.map(str::to_owned) else {
+        let Some(path) = picked.clone().or_else(|| source_path.map(str::to_owned)) else {
             self.save_tab_as(tab_id, close);
             return;
         };
@@ -174,7 +210,7 @@ impl FerroSchemUi {
             .and_then(|text| Ok((text, self.unsaved_sheets(tab_id)?)));
         match exported {
             Ok((text, sheets)) => {
-                if let Some(save_id) = self.begin_save(tab_id, close, &sheets) {
+                if let Some(save_id) = self.begin_save(tab_id, close, picked, &sheets) {
                     self.platform_requests.push(PlatformRequest::SaveFile {
                         save_id,
                         tab_id,
@@ -182,6 +218,7 @@ impl FerroSchemUi {
                         format,
                         text,
                         sheets,
+                        replace,
                     });
                 }
             }
@@ -218,7 +255,7 @@ impl FerroSchemUi {
             .document_name
             .clone()
             .unwrap_or_else(|| default_name.to_owned());
-        if let Some(save_id) = self.begin_save(tab_id, close, &sheets) {
+        if let Some(save_id) = self.begin_save(tab_id, close, None, &sheets) {
             self.platform_requests
                 .push(PlatformRequest::SaveFileAsDialog {
                     save_id,
@@ -250,7 +287,13 @@ impl FerroSchemUi {
     }
 
     /// Record a new save of `tab_id`, replacing any earlier one.
-    fn begin_save(&mut self, tab_id: u64, close: bool, sheets: &[SheetFile]) -> Option<u64> {
+    fn begin_save(
+        &mut self,
+        tab_id: u64,
+        close: bool,
+        picked: Option<String>,
+        sheets: &[SheetFile],
+    ) -> Option<u64> {
         let (session, _) = self.tab_document(tab_id)?;
         let save_id = self.next_save_id;
         let pending = PendingSave {
@@ -259,6 +302,7 @@ impl FerroSchemUi {
             revision: session.document_revision(),
             sheets: sheets.iter().map(|sheet| sheet.name.clone()).collect(),
             close,
+            picked,
         };
         self.next_save_id = self.next_save_id.saturating_add(1);
         self.pending_saves.insert(tab_id, pending);
@@ -289,7 +333,7 @@ impl FerroSchemUi {
             return false;
         }
         let unchanged = session.document_revision() == pending.revision;
-        self.mark_tab_saved(tab_id, path);
+        self.mark_tab_saved(tab_id, path.or(pending.picked));
         if !unchanged {
             self.mark_tab_changed(tab_id);
             return true;
@@ -354,6 +398,90 @@ impl FerroSchemUi {
     /// host reports the error, if there was one.
     pub fn abandon_save(&mut self, tab_id: u64, save_id: u64) {
         let _ = self.take_save(tab_id, save_id);
+    }
+
+    /// Save `save_id` would replace files that another program changed, and wrote nothing: ask
+    /// the user first. `files` are their names. `picked` is the file chosen by Save As, if that is
+    /// where the design goes; `save_as` offers to choose one.
+    pub fn ask_to_replace(
+        &mut self,
+        tab_id: u64,
+        save_id: u64,
+        files: Vec<String>,
+        save_as: bool,
+        picked: Option<String>,
+    ) {
+        let Some(save) = self.take_save(tab_id, save_id) else {
+            return;
+        };
+        // One question at a time: closing the next tab is asked about after this one.
+        if let Some(next) = self.pending_tab_close.take() {
+            self.tab_close_queue.insert(0, next.tab_id);
+        }
+        self.pending_replace = Some(PendingReplace {
+            tab_id,
+            files,
+            close: save.close,
+            save_as,
+            picked: picked.or(save.picked),
+        });
+    }
+
+    /// Carry on with the save that waited for an answer about changed files.
+    pub(crate) fn save_after_question(&mut self, pending: PendingReplace, to: SaveTo) {
+        let PendingReplace { tab_id, close, .. } = pending;
+        if self.file_tab(tab_id).is_some() {
+            self.save_layout(tab_id, close, to);
+        } else if to == SaveTo::Picked {
+            self.save_tab_as(tab_id, close);
+        } else {
+            self.write_tab(tab_id, close, pending.picked, to == SaveTo::Over);
+        }
+    }
+
+    /// The file the subcircuit sheet `name` of `tab_id` was loaded from.
+    #[must_use]
+    pub fn sheet_source(&self, tab_id: u64, name: &str) -> Option<&str> {
+        let (session, _) = self.tab_document(tab_id)?;
+        session.sheet_sources.get(name).map(String::as_str)
+    }
+
+    /// What the file at `path` looked like when `tab_id` last read or wrote it.
+    #[must_use]
+    pub fn known_file(&self, tab_id: u64, path: &str) -> Option<FileStamp> {
+        let (session, _) = self.tab_document(tab_id)?;
+        session.known_files.get(path).copied()
+    }
+
+    /// The document of `tab_id` goes with the file at `path` as it was at `stamp`.
+    pub fn note_file(&mut self, tab_id: u64, path: &str, stamp: Option<FileStamp>) {
+        if let Some(session) = self.tab_session_mut(tab_id) {
+            match stamp {
+                Some(stamp) => session.known_files.insert(path.to_owned(), stamp),
+                None => session.known_files.remove(path),
+            };
+        }
+    }
+
+    /// The host wrote the file at `path` for `tab_id`: it was as `before` and is as `now`. That is
+    /// no other program's change for the other tabs that use the file either.
+    pub fn note_file_written(
+        &mut self,
+        tab_id: u64,
+        path: &str,
+        before: Option<FileStamp>,
+        now: Option<FileStamp>,
+    ) {
+        let others: Vec<u64> = self
+            .tab_summaries()
+            .iter()
+            .map(|tab| tab.id)
+            .filter(|&id| before.is_some() && self.known_file(id, path) == before)
+            .collect();
+        for id in others {
+            self.note_file(id, path, now);
+        }
+        self.note_file(tab_id, path, now);
     }
 
     /// No history entry matches the file, so the tab reads as changed.

@@ -35,10 +35,10 @@ ferrowave-fst = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.
 ferrowave-egui = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.3" }
 
 # FerroLayout (its own repository), pinned to a release tag
-ferrolayout = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.3.0" }
-ferrolayout-engine = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.3.0" }
-ferrolayout-verify = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.3.0" }
-ferrolayout-egui = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.3.0" }
+ferrolayout = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.4.0" }
+ferrolayout-engine = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.4.0" }
+ferrolayout-verify = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.4.0" }
+ferrolayout-egui = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.4.0" }
 
 # foundation
 thiserror = "2"

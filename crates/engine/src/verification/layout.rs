@@ -362,7 +362,7 @@ impl Session {
         self.bump_revision();
     }
 
-    fn require_layout(&self) -> Result<&LoadedLayout, EngineError> {
+    pub(crate) fn require_layout(&self) -> Result<&LoadedLayout, EngineError> {
         self.layout
             .as_ref()
             .ok_or_else(|| invalid("no layout is loaded (run `layout.load` first)"))

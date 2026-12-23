@@ -11,7 +11,7 @@ use crate::components::button::UiButton;
 use crate::components::code_view::CodeView;
 use crate::components::panel::PanelFrame;
 use crate::layout_checks::panel::Pressed;
-use crate::layout_checks::state::{LayoutChecksState, Verdict};
+use crate::layout_checks::state::{LayoutChecksState, ShowOn, Verdict};
 use crate::style::icons::IconId;
 use crate::style::text_roles::small_mono_font_id;
 use crate::style::theme::UiTheme;
@@ -150,6 +150,7 @@ pub(super) fn lvs_results(
     frame: &mut PanelFrame<'_>,
     pressed: &mut Pressed,
     compared_before: Option<String>,
+    here: ShowOn,
 ) {
     let theme = frame.theme;
     let Some(lvs) = &state.lvs else {
@@ -202,7 +203,7 @@ pub(super) fn lvs_results(
     }
     ui.add_space(4.0);
     ui.label(
-        RichText::new("Click a difference to select it on the schematic")
+        RichText::new("Click a difference to see where it is")
             .small()
             .color(theme.text_muted),
     );
@@ -217,13 +218,34 @@ pub(super) fn lvs_results(
         if !d.detail.is_empty() {
             text.push_str(&format!(". {}", d.detail));
         }
-        let can_show = d.instance.is_some() || d.net.is_some();
-        let row = ui.add_enabled(
-            can_show,
-            egui::SelectableLabel::new(lvs.shown == Some(index), text),
-        );
-        if row.clicked() {
-            pressed.difference = Some(index);
+        // Where the user is already, if it can be shown there.
+        let other = match here {
+            ShowOn::Layout => ShowOn::Schematic,
+            ShowOn::Schematic => ShowOn::Layout,
+        };
+        let side = [here, other].into_iter().find(|side| d.is_on(*side));
+        let on = lvs.shown == Some(index);
+        let row = ui.add_enabled(side.is_some(), egui::SelectableLabel::new(on, text));
+        if let Some(side) = side.filter(|_| row.clicked()) {
+            pressed.difference = Some((index, side));
+        }
+        if on && d.is_on(ShowOn::Layout) && d.is_on(ShowOn::Schematic) {
+            ui.horizontal(|ui| {
+                for (side, label) in [
+                    (ShowOn::Layout, "On the layout"),
+                    (ShowOn::Schematic, "On the schematic"),
+                ] {
+                    let button = ui.small_button(label);
+                    if button.clicked() {
+                        pressed.difference = Some((index, side));
+                    }
+                    let id = match side {
+                        ShowOn::Layout => "layout_checks.difference_on_layout",
+                        ShowOn::Schematic => "layout_checks.difference_on_schematic",
+                    };
+                    frame.layout.register_rect(id, button.rect);
+                }
+            });
         }
         frame
             .layout

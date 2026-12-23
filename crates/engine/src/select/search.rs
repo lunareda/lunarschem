@@ -12,6 +12,7 @@ use regex_lite::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::history::LibraryDelta;
 use crate::{EngineError, Session, parse_bool_param, parse_u32_param};
 
 /// Maximum search query / regex pattern length in bytes.
@@ -717,8 +718,7 @@ impl Session {
         let mut matches = Vec::new();
         let mut replaced_count = 0usize;
         let mut sheets_modified = Vec::new();
-        let mut library_deltas: BTreeMap<String, (Schematic, Schematic)> = BTreeMap::new();
-        let mut library_unsaved_before: BTreeMap<String, bool> = BTreeMap::new();
+        let mut library_deltas = BTreeMap::new();
 
         // Snapshot subcircuits first if hierarchy scope is active.
         let subcircuits = if sp.scope == SearchScope::Hierarchy {
@@ -820,12 +820,14 @@ impl Session {
             if sub_replaced > 0 {
                 replaced_count += sub_replaced;
                 sheets_modified.push(sub_name.clone());
-                let was_unsaved = self.unsaved_sheets.contains(&sub_name);
-                library_unsaved_before.insert(sub_name.clone(), was_unsaved);
-                self.unsaved_sheets.insert(sub_name.clone());
-                self.library
-                    .insert_schematic(sub_name.clone(), sub_after.clone());
-                library_deltas.insert(sub_name, (sub_before, sub_after));
+                let sub_after = Some(Document::Schematic(sub_after));
+                let delta = LibraryDelta {
+                    before: Some(Document::Schematic(sub_before)),
+                    after: sub_after.clone(),
+                    was_unsaved: self.unsaved_sheets.contains(&sub_name),
+                };
+                self.set_library_document(&sub_name, sub_after, true);
+                library_deltas.insert(sub_name, delta);
             }
         }
 
@@ -835,14 +837,7 @@ impl Session {
             } else {
                 "Replace in hierarchy"
             };
-            self.record_history_with_library_deltas(
-                label,
-                "doc.replace",
-                false,
-                1,
-                library_deltas,
-                library_unsaved_before,
-            );
+            self.record_history_with_library_deltas(label, "doc.replace", false, 1, library_deltas);
         }
 
         Ok(json!({

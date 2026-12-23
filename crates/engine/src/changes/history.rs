@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use ferroschem_core::{Document, Schematic, SymbolResolver};
+use ferroschem_core::{Document, Schematic};
 use serde_json::{Value, json};
 
 use crate::diff::compute_document_diff;
@@ -51,6 +51,17 @@ pub struct ArchivedBranch {
     pub entries: Vec<HistoryEntry>,
 }
 
+/// What one step did to a sheet or symbol of the project's library, besides the document itself.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LibraryDelta {
+    /// `None` when the step added it.
+    pub before: Option<Document>,
+    /// `None` when the step took it away.
+    pub after: Option<Document>,
+    /// Whether it had edits in no file before the step.
+    pub was_unsaved: bool,
+}
+
 /// One immutable snapshot in a sheet's undo/history timeline.
 #[derive(Debug, Clone)]
 pub struct HistoryEntry {
@@ -65,8 +76,8 @@ pub struct HistoryEntry {
     pub document: Document,
     pub document_name: Option<String>,
     pub selection: SelectionSet,
-    pub library_deltas: BTreeMap<String, (Schematic, Schematic)>,
-    pub library_unsaved_before: BTreeMap<String, bool>,
+    /// By library key.
+    pub library_deltas: BTreeMap<String, LibraryDelta>,
 }
 
 /// Bounded snapshot stack supporting linear undo/redo, non-destructive timeline
@@ -273,7 +284,9 @@ fn entry_object_count(entry: &HistoryEntry) -> usize {
     let delta_count: usize = entry
         .library_deltas
         .values()
-        .map(|(before, after)| schematic_object_count(before) + schematic_object_count(after))
+        .flat_map(|delta| [&delta.before, &delta.after])
+        .flatten()
+        .map(doc_object_count)
         .sum();
     doc_count.saturating_add(delta_count)
 }
@@ -304,7 +317,6 @@ impl Session {
             is_group,
             step_count,
             BTreeMap::new(),
-            BTreeMap::new(),
         );
     }
 
@@ -314,8 +326,7 @@ impl Session {
         command_id: impl Into<String>,
         is_group: bool,
         step_count: usize,
-        library_deltas: BTreeMap<String, (Schematic, Schematic)>,
-        library_unsaved_before: BTreeMap<String, bool>,
+        library_deltas: BTreeMap<String, LibraryDelta>,
     ) {
         let cmd = command_id.into();
         let source = source_for_command(&cmd);
@@ -325,7 +336,11 @@ impl Session {
             .map(|prev| compute_document_diff(&prev.document, &self.document).summary())
             .unwrap_or_else(|| "initial".to_owned());
         if !library_deltas.is_empty() {
-            let sub_count = library_deltas.len();
+            let is_sheet = |delta: &&LibraryDelta| {
+                let either = delta.after.as_ref().or(delta.before.as_ref());
+                matches!(either, Some(Document::Schematic(_)))
+            };
+            let sub_count = library_deltas.values().filter(is_sheet).count();
             let suffix = if sub_count == 1 {
                 "1 subcircuit".to_owned()
             } else {
@@ -350,7 +365,6 @@ impl Session {
             document_name: self.document_name.clone(),
             selection: self.selection.clone(),
             library_deltas,
-            library_unsaved_before,
         });
         self.bump_document_revision();
     }
@@ -540,32 +554,24 @@ impl Session {
         // appends cleanly after `tip_idx` without dropping intermediate steps.
         self.apply_library_deltas_between(old_cursor, tip_idx);
 
-        let mut restore_deltas: BTreeMap<String, (Schematic, Schematic)> = BTreeMap::new();
-        let mut restore_unsaved_before: BTreeMap<String, bool> = BTreeMap::new();
-        let mut target_library_state: BTreeMap<String, (Schematic, bool)> = BTreeMap::new();
+        let mut target_library: BTreeMap<String, (Option<Document>, bool)> = BTreeMap::new();
         for idx in (index + 1..=tip_idx).rev() {
             if let Some(entry) = self.history.entries().get(idx) {
-                for (key, (before, _)) in &entry.library_deltas {
-                    let was_unsaved = entry
-                        .library_unsaved_before
-                        .get(key)
-                        .copied()
-                        .unwrap_or(false);
-                    target_library_state.insert(key.clone(), (before.clone(), was_unsaved));
+                for (key, delta) in &entry.library_deltas {
+                    let state = (delta.before.clone(), delta.was_unsaved);
+                    target_library.insert(key.clone(), state);
                 }
             }
         }
-        for (key, (target_sch, target_unsaved)) in target_library_state {
-            if let Some(tip_sch) = self.library.resolve_subcircuit(&key).cloned() {
-                restore_deltas.insert(key.clone(), (tip_sch, target_sch.clone()));
-                restore_unsaved_before.insert(key.clone(), self.unsaved_sheets.contains(&key));
-            }
-            self.library.insert_schematic(key.clone(), target_sch);
-            if target_unsaved {
-                self.unsaved_sheets.insert(key);
-            } else {
-                self.unsaved_sheets.remove(&key);
-            }
+        let mut restore_deltas = BTreeMap::new();
+        for (key, (target, target_unsaved)) in target_library {
+            let delta = LibraryDelta {
+                before: self.library_document(&key),
+                after: target.clone(),
+                was_unsaved: self.unsaved_sheets.contains(&key),
+            };
+            self.set_library_document(&key, target, target_unsaved);
+            restore_deltas.insert(key, delta);
         }
 
         let _ = self.history.goto(tip_idx);
@@ -580,7 +586,6 @@ impl Session {
             false,
             1,
             restore_deltas,
-            restore_unsaved_before,
         );
         let new_snap = self
             .history
@@ -648,42 +653,55 @@ impl Session {
         Ok(self.history_entry_payload(&snap))
     }
 
+    /// The sheet or symbol the project's library holds under `key` itself.
+    pub(crate) fn library_document(&self, key: &str) -> Option<Document> {
+        let sheet = self.library.schematics().find(|(k, _)| *k == key);
+        let symbol = || self.library.symbols().find(|(k, _)| *k == key);
+        sheet
+            .map(|(_, sch)| Document::Schematic(sch.clone()))
+            .or_else(|| symbol().map(|(_, sym)| Document::Symbol(sym.clone())))
+    }
+
+    /// Put `document` into the project's library, or take what is there away.
+    pub(crate) fn set_library_document(
+        &mut self,
+        key: &str,
+        document: Option<Document>,
+        unsaved: bool,
+    ) {
+        match document {
+            Some(Document::Schematic(sch)) => self.library.insert_schematic(key, sch),
+            Some(Document::Symbol(sym)) => self.library.insert_symbol(key, sym),
+            None => {
+                self.library.remove_schematic(key);
+                self.library.remove_symbol(key);
+            }
+        }
+        if unsaved {
+            self.unsaved_sheets.insert(key.to_owned());
+        } else {
+            self.unsaved_sheets.remove(key);
+        }
+    }
+
     fn apply_library_deltas_between(&mut self, from_cursor: usize, to_cursor: usize) {
-        if to_cursor < from_cursor {
-            let mut restores = Vec::new();
-            for idx in (to_cursor + 1..=from_cursor).rev() {
-                if let Some(entry) = self.history.entries().get(idx) {
-                    for (key, (before, _)) in &entry.library_deltas {
-                        let was_unsaved = entry
-                            .library_unsaved_before
-                            .get(key)
-                            .copied()
-                            .unwrap_or(false);
-                        restores.push((key.clone(), before.clone(), was_unsaved));
-                    }
-                }
-            }
-            for (key, sch, was_unsaved) in restores {
-                self.library.insert_schematic(key.clone(), sch);
-                if was_unsaved {
-                    self.unsaved_sheets.insert(key);
-                } else {
-                    self.unsaved_sheets.remove(&key);
-                }
-            }
-        } else if to_cursor > from_cursor {
-            let mut restores = Vec::new();
-            for idx in (from_cursor + 1)..=to_cursor {
-                if let Some(entry) = self.history.entries().get(idx) {
-                    for (key, (_, after)) in &entry.library_deltas {
-                        restores.push((key.clone(), after.clone()));
-                    }
-                }
-            }
-            for (key, sch) in restores {
-                self.library.insert_schematic(key.clone(), sch);
-                self.unsaved_sheets.insert(key);
-            }
+        let entries = self.history.entries();
+        let deltas = |idx: usize| entries.get(idx).into_iter().flat_map(|e| &e.library_deltas);
+        let states: Vec<(String, Option<Document>, bool)> = if to_cursor < from_cursor {
+            let steps = (to_cursor + 1..=from_cursor).rev();
+            let before =
+                |(key, d): (&String, &LibraryDelta)| (key.clone(), d.before.clone(), d.was_unsaved);
+            steps.flat_map(deltas).map(before).collect()
+        } else {
+            let steps = from_cursor + 1..=to_cursor;
+            // What a step took away has nothing left to save.
+            let after = |(key, d): (&String, &LibraryDelta)| {
+                (key.clone(), d.after.clone(), d.after.is_some())
+            };
+            steps.flat_map(deltas).map(after).collect()
+        };
+        for (key, document, unsaved) in states {
+            self.set_library_document(&key, document, unsaved);
         }
     }
 

@@ -3,10 +3,13 @@
 //! `edit.move`), atomic grouped batches (`edit.batch`), and document export/grid
 //! commands (`doc.export`, `doc.grid.set`).
 
-use ferroschem_core::{Document, Properties};
+use std::collections::BTreeSet;
+
+use ferroschem_core::{Document, Graphics, Properties};
 use serde_json::{Value, json};
 
 use crate::review::{is_ai_source, parse_batch_steps};
+use crate::selection::SelectionSet;
 use crate::{EngineError, Session};
 
 /// Maximum number of sub-commands allowed in a single `edit.batch` invocation.
@@ -379,11 +382,6 @@ impl Session {
         let wires_to_del: Vec<usize> = self.selection.wires.iter().copied().rev().collect();
         let insts_to_del: Vec<usize> = self.selection.instances.iter().copied().rev().collect();
         let pins_to_del: Vec<usize> = self.selection.pins.iter().copied().rev().collect();
-        let lines_to_del: Vec<usize> = self.selection.lines.iter().copied().rev().collect();
-        let rects_to_del: Vec<usize> = self.selection.rects.iter().copied().rev().collect();
-        let arcs_to_del: Vec<usize> = self.selection.arcs.iter().copied().rev().collect();
-        let polygons_to_del: Vec<usize> = self.selection.polygons.iter().copied().rev().collect();
-        let texts_to_del: Vec<usize> = self.selection.texts.iter().copied().rev().collect();
 
         let mut deleted_wires = 0usize;
         let mut deleted_instances = 0usize;
@@ -415,11 +413,13 @@ impl Session {
             }
         };
 
-        let deleted_lines = remove_desc(&mut graphics.lines, &lines_to_del);
-        let deleted_rects = remove_desc(&mut graphics.rects, &rects_to_del);
-        let deleted_arcs = remove_desc(&mut graphics.arcs, &arcs_to_del);
-        let deleted_polygons = remove_desc(&mut graphics.polygons, &polygons_to_del);
-        let deleted_texts = remove_desc(&mut graphics.texts, &texts_to_del);
+        let [
+            deleted_lines,
+            deleted_rects,
+            deleted_arcs,
+            deleted_polygons,
+            deleted_texts,
+        ] = remove_graphics(graphics, &self.selection);
 
         self.selection.clear();
         self.commit_edit(label, "edit.delete", false, 1);
@@ -566,6 +566,18 @@ impl Session {
             "revision": self.revision(),
         }))
     }
+}
+
+/// Take the selected graphics off a drawing: how many lines, rects, arcs, polygons and texts went.
+pub(crate) fn remove_graphics(graphics: &mut Graphics, selection: &SelectionSet) -> [usize; 5] {
+    let last_first = |set: &BTreeSet<usize>| set.iter().rev().copied().collect::<Vec<_>>();
+    [
+        remove_desc(&mut graphics.lines, &last_first(&selection.lines)),
+        remove_desc(&mut graphics.rects, &last_first(&selection.rects)),
+        remove_desc(&mut graphics.arcs, &last_first(&selection.arcs)),
+        remove_desc(&mut graphics.polygons, &last_first(&selection.polygons)),
+        remove_desc(&mut graphics.texts, &last_first(&selection.texts)),
+    ]
 }
 
 fn remove_desc<T>(items: &mut Vec<T>, desc_indices: &[usize]) -> usize {

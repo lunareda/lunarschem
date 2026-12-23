@@ -6,15 +6,17 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 use ferrolayout::tech::builtin::by_name;
-use ferrolayout::{WriteOptions, gzip};
+use ferrolayout::{CellChange, WriteOptions, changed_cells, gzip};
 use ferrolayout_engine::Editor;
 use ferrolayout_verify::{
     FileStamp, LayoutSource, OpenedLayout, ToolHost, find_pdk, open_layout, with_pdk,
 };
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::{LoadedLayout, invalid, optional_str};
 use crate::registry::CommandMeta;
+use crate::review::BatchStep;
 use crate::{EngineError, Session, base64, parse_bool_param, parse_f64_param};
 
 /// Tells contents of a file apart, within one run of the program.
@@ -138,7 +140,11 @@ impl LoadedLayout {
 const LEFT_OUT: [&str; 1] = ["layout.commands"];
 
 /// Commands that need a netlist: here that of the open schematic, when none is given.
-const OF_SCHEMATIC: [&str; 2] = ["layout.probe", "layout.devices.place"];
+const OF_SCHEMATIC: [&str; 3] = [
+    "layout.probe",
+    "layout.devices.place",
+    "layout.devices.update",
+];
 
 /// `schema` without `netlist` among what must be given.
 fn netlist_optional(mut schema: Value) -> Value {
@@ -208,14 +214,70 @@ pub(super) fn catalog() -> Vec<CommandMeta> {
     all
 }
 
-/// Whether `id` changes a layout. Such commands are no part of a schematic's batch, script or
-/// proposal: those are undone with the schematic.
-pub(crate) fn changes_layout(id: &str) -> bool {
-    matches!(id, "layout.new" | "layout.load" | "layout.close")
-        || (id.starts_with("layout.")
-            && ferrolayout_engine::catalog()
-                .iter()
-                .any(|c| c.edits && c.id == id))
+/// Whether `id` puts another layout, or another step of its history, in place of the open one. A batch, a
+/// script or a proposal works on what is open, as it does for the schematic.
+pub(crate) fn replaces_layout(id: &str) -> bool {
+    matches!(
+        id,
+        "layout.new" | "layout.load" | "layout.close" | "layout.undo" | "layout.redo"
+    )
+}
+
+/// Whether `id` edits the open layout.
+pub(crate) fn edits_layout(id: &str) -> bool {
+    id.starts_with("layout.")
+        && !replaces_layout(id)
+        && ferrolayout_engine::catalog()
+            .iter()
+            .any(|c| c.edits && c.id == id)
+}
+
+/// Whether `id` sets what later layout commands work on: the cell, the selection, the grid or the PDK.
+pub(crate) fn sets_up_layout(id: &str) -> bool {
+    id.starts_with("layout.select.")
+        || matches!(
+            id,
+            "layout.cell.open" | "layout.grid.set" | "layout.tech.set"
+        )
+}
+
+/// The open layout before a batch, a script or the trial run of a proposal. A clone shares the shapes.
+pub(crate) struct LayoutBefore {
+    layout: LoadedLayout,
+    changed: bool,
+}
+
+/// Which layout a proposal is for, and what it does to it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LayoutProposal {
+    pub name: String,
+    /// What changes, cell by cell.
+    pub changes: Vec<CellChange>,
+    /// The open layout and its step, as the proposal was made for.
+    #[serde(skip)]
+    base: (u64, u64),
+}
+
+impl LayoutProposal {
+    /// In one line: `Layout inv: cell inv: 2 shapes added`.
+    #[must_use]
+    pub fn summary(&self) -> String {
+        let all: Vec<String> = self.changes.iter().map(ToString::to_string).collect();
+        if all.is_empty() {
+            return format!("Layout {}: no change", self.name);
+        }
+        format!("Layout {}: {}", self.name, all.join("; "))
+    }
+}
+
+/// How the open layout is related to that of a proposal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LayoutMatch {
+    Same,
+    /// It was changed since.
+    Changed,
+    /// Another layout is open, or none.
+    Other,
 }
 
 /// A layout to check, and whether it is the open one as it is.
@@ -227,6 +289,72 @@ pub(crate) struct ToCheck {
 }
 
 impl Session {
+    /// The open layout as it is, when one of the commands `ids` can change it.
+    pub(crate) fn layout_before<'a>(
+        &self,
+        mut ids: impl Iterator<Item = &'a str>,
+    ) -> Option<LayoutBefore> {
+        if !ids.any(|id| edits_layout(id) || sets_up_layout(id)) {
+            return None;
+        }
+        self.layout.clone().map(|layout| LayoutBefore {
+            layout,
+            changed: self.layout_changed,
+        })
+    }
+
+    /// Put the layout back as it was.
+    pub(crate) fn restore_layout(&mut self, before: Option<LayoutBefore>) {
+        if let Some(before) = before {
+            self.layout = Some(before.layout);
+            self.layout_changed = before.changed;
+        }
+    }
+
+    /// Make one step of the layout's history of all edits since `before`. Returns whether there were any.
+    pub(crate) fn join_layout_steps(&mut self, before: Option<&LayoutBefore>, label: &str) -> bool {
+        let layout = self.layout.as_mut().zip(before);
+        layout.is_some_and(|(l, before)| l.editor.join_steps(&before.layout.editor, label))
+    }
+
+    /// What was done to the layout since `before`, for a proposal.
+    pub(crate) fn layout_proposal(&self, before: Option<&LayoutBefore>) -> Option<LayoutProposal> {
+        let (now, before) = (self.layout.as_ref()?, &before?.layout);
+        let was = &before.editor;
+        Some(LayoutProposal {
+            name: before.layout().name.clone(),
+            changes: changed_cells(was.layout(), now.layout()),
+            base: (was.id(), was.step()),
+        })
+    }
+
+    /// Steps that put the open cell and the selection back as they are now, before the steps of a proposal
+    /// that is applied later.
+    pub(crate) fn layout_set_up(&self) -> Vec<BatchStep> {
+        let Some(l) = &self.layout else {
+            return Vec::new();
+        };
+        let ids: Vec<u32> = l.editor.selection().iter().map(|id| id.0).collect();
+        let step = |id: &str, params: Value| BatchStep {
+            id: id.to_owned(),
+            params,
+        };
+        vec![
+            step("layout.cell.open", json!({ "name": l.editor.cell() })),
+            step("layout.select.set", json!({ "ids": ids })),
+        ]
+    }
+
+    /// Whether the open layout is still the one `proposal` was made for.
+    #[must_use]
+    pub fn layout_match(&self, proposal: &LayoutProposal) -> LayoutMatch {
+        match &self.layout {
+            Some(l) if (l.editor.id(), l.editor.step()) == proposal.base => LayoutMatch::Same,
+            Some(l) if l.editor.id() == proposal.base.0 => LayoutMatch::Changed,
+            _ => LayoutMatch::Other,
+        }
+    }
+
     /// Whether `layout.*` command `id` can do something now.
     pub(crate) fn layout_enabled(&self, id: &str) -> bool {
         let Some(l) = &self.layout else {

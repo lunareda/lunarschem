@@ -21,7 +21,7 @@ use crate::components::toast::Severity;
 use crate::layout_checks::cells::LayoutCells;
 use crate::layout_checks::open_layouts::LayoutOwner;
 use crate::layout_checks::state::{
-    CheckFailure, CheckPage, CheckStatus, LayoutTool, read_drc, read_lvs, read_pex,
+    CheckFailure, CheckPage, CheckStatus, LayoutTool, ShowOn, read_drc, read_lvs, read_pex,
 };
 
 /// What a web page tells a user who asks for a layout check there without the Local Bridge.
@@ -319,6 +319,8 @@ impl FerroSchemUi {
                 CheckPage::Lvs => {
                     let mut result = read_lvs(&value, tab_id);
                     result.sheet = sheet;
+                    let places = result.differences.iter().map(|d| d.place.clone());
+                    state.view.differences.set(places.collect());
                     state.lvs = Some(result);
                 }
                 CheckPage::Extraction => {
@@ -500,14 +502,23 @@ impl FerroSchemUi {
         }
     }
 
-    /// Show on the schematic what LVS difference `index` names: its instance, or its net.
-    pub fn show_lvs_difference(&mut self, index: usize) {
-        let Some(lvs) = &self.layout_checks.lvs else {
+    /// Show LVS difference `index` where the shapes are, or on the schematic what it names: its instance, or
+    /// its net.
+    pub fn show_lvs_difference(&mut self, index: usize, on: ShowOn) {
+        let Some(lvs) = &mut self.layout_checks.lvs else {
             return;
         };
         let Some(row) = lvs.differences.get(index) else {
             return;
         };
+        if on == ShowOn::Layout {
+            lvs.shown = Some(index);
+            if let Some(cell) = self.layout_checks.view.show_difference(index) {
+                self.open_layout_cell(&cell);
+                self.reveal_layout();
+            }
+            return;
+        }
         let (instance, net) = (row.instance.clone(), row.net.clone());
         if instance.is_none() && net.is_none() {
             return;

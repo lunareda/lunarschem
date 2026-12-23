@@ -23,7 +23,7 @@ use ferroschem_ui_egui::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::design_files::read_bounded_bytes;
+use super::design_files::{read_bounded_bytes, sheet_file_path};
 
 /// Folder of recovery files, next to the preferences file.
 const RECOVERY_DIR: &str = "recovery";
@@ -68,6 +68,9 @@ struct RecoveredLayout {
 pub(crate) struct RecoveredTab {
     pub(crate) title: String,
     pub(crate) source_path: Option<String>,
+    /// The file at `source_path` as this tab knows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    on_disk: Option<FileStamp>,
     /// The top sheet in the format of its file.
     pub(crate) text: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -82,6 +85,9 @@ pub(crate) struct RecoveredSheet {
     name: String,
     format: String,
     text: String,
+    /// Its own file as this tab knows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    on_disk: Option<FileStamp>,
 }
 
 /// Recovery files left by an app that is gone, with their locks held until the
@@ -432,11 +438,15 @@ fn unsaved_tabs(ui: &mut FerroSchemUi) -> Vec<RecoveredTab> {
         let Ok(text) = ui.export_tab_text(summary.id, format) else {
             continue;
         };
+        let path = summary.source_path.as_deref();
+        let on_disk = path.and_then(|path| ui.known_file(summary.id, path));
         let unsaved_sheets = ui
             .unsaved_sheets(summary.id)
             .unwrap_or_default()
             .into_iter()
             .map(|s| RecoveredSheet {
+                on_disk: sheet_path(ui, summary.id, path, &s.name)
+                    .and_then(|path| ui.known_file(summary.id, &path)),
                 name: s.name,
                 format: s.format,
                 text: s.text,
@@ -446,12 +456,19 @@ fn unsaved_tabs(ui: &mut FerroSchemUi) -> Vec<RecoveredTab> {
         out.push(RecoveredTab {
             title: summary.file_title,
             source_path: summary.source_path,
+            on_disk,
             text,
             unsaved_sheets,
             history,
         });
     }
     out
+}
+
+/// The file of the subcircuit sheet `name` of `tab_id`, a design in the file `top`.
+fn sheet_path(ui: &FerroSchemUi, tab_id: u64, top: Option<&str>, name: &str) -> Option<String> {
+    let path = sheet_file_path(ui, tab_id, Path::new(top?), name).ok()?;
+    Some(path.to_string_lossy().into_owned())
 }
 
 fn open_lock(path: &Path) -> Option<File> {
@@ -517,12 +534,24 @@ fn open_recovered(
                 {
                     ui.close_tab(index);
                 }
-                super::load_design_text(ui, Path::new(path), &tab.text, lib_dirs, true)
+                let path = Path::new(path);
+                super::load_design_text(ui, path, &tab.text, tab.on_disk, lib_dirs, true)
             }
             None => ui.open_document(&tab.title, &tab.text, None).map(|_| ()),
         };
         match opened {
-            Ok(()) => ui.finish_recovered_tab(&tab.text, &tab.sheets(), tab.history.as_ref()),
+            Ok(()) => {
+                ui.finish_recovered_tab(&tab.text, &tab.sheets(), tab.history.as_ref());
+                // The kept sheets were drawn on what their files were then, not on what was just
+                // read from them.
+                let id = ui.active_tab_id();
+                for sheet in &tab.unsaved_sheets {
+                    if let Some(path) = sheet_path(ui, id, tab.source_path.as_deref(), &sheet.name)
+                    {
+                        ui.note_file(id, &path, sheet.on_disk);
+                    }
+                }
+            }
             Err(err) => {
                 errors.push(format!("could not recover {}: {err}", tab.title));
                 unopened.push(tab);

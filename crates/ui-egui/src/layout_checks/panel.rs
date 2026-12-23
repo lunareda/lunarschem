@@ -14,7 +14,8 @@ use crate::layout_checks::actions::CHECKS_NEED_BRIDGE;
 use crate::layout_checks::open_layouts::LayoutOwner;
 use crate::layout_checks::results::{drc_results, log_section, lvs_results, pex_results};
 use crate::layout_checks::state::{
-    CheckFailure, CheckPage, CheckStatus, DrcTool, LayoutChecksState, LvsResult, LvsTool, Verdict,
+    CheckFailure, CheckPage, CheckStatus, DrcTool, LayoutChecksState, LvsResult, LvsTool, ShowOn,
+    Verdict,
 };
 use crate::style::icons::IconId;
 use crate::style::theme::UiTheme;
@@ -48,7 +49,7 @@ pub(super) struct Pressed {
     pub(super) run: bool,
     pub(super) stop: bool,
     pub(super) marker: Option<usize>,
-    pub(super) difference: Option<usize>,
+    pub(super) difference: Option<(usize, ShowOn)>,
     pub(super) simulate: bool,
     /// The path was edited.
     pub(super) typed: bool,
@@ -107,6 +108,11 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         .loaded_layout()
         .zip(ui_state.layout_checks.view.active_marker)
         .and_then(|(l, active)| l.marker_rows.get(active).copied());
+    let shown_on = if ui_state.front_layout().is_some() {
+        ShowOn::Layout
+    } else {
+        ShowOn::Schematic
+    };
     let state = &mut ui_state.layout_checks;
 
     let pages = Segmented::new(Some(state.page))
@@ -145,7 +151,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
                         .lvs
                         .as_ref()
                         .and_then(|r| compared_before(r, &choices));
-                    lvs_results(state, ui, frame, &mut pressed, before);
+                    lvs_results(state, ui, frame, &mut pressed, before, shown_on);
                 }
                 CheckPage::Extraction => pex_results(state, ui, frame, &mut pressed),
             }
@@ -180,8 +186,8 @@ fn apply(ui_state: &mut FerroSchemUi, pressed: Pressed) {
     if let Some(index) = pressed.marker {
         ui_state.show_drc_marker(index);
     }
-    if let Some(index) = pressed.difference {
-        ui_state.show_lvs_difference(index);
+    if let Some((index, on)) = pressed.difference {
+        ui_state.show_lvs_difference(index, on);
     }
     if pressed.simulate {
         ui_state.simulate_extraction();

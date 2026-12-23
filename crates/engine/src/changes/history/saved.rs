@@ -75,7 +75,6 @@ impl History {
         );
         if let Some(mut current) = self.current().cloned() {
             current.library_deltas.clear();
-            current.library_unsaved_before.clear();
             self.reset(current);
         }
         before.saturating_sub(self.entries.len())
@@ -253,7 +252,6 @@ impl Session {
                 document,
                 selection,
                 library_deltas: BTreeMap::new(),
-                library_unsaved_before: BTreeMap::new(),
             };
             meta.apply_labels(&mut entry);
             entries.push_back(entry);

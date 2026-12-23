@@ -71,7 +71,7 @@ pub use history::{
 pub use host::HostRequest;
 pub use layout::{
     LoadedLayout,
-    edit::{LayoutCopy, SavedLayout},
+    edit::{LayoutCopy, LayoutMatch, LayoutProposal, SavedLayout},
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use library::NativeLibraryProvider;
@@ -87,7 +87,7 @@ pub use make_symbol::{
 pub use registry::{CommandMeta, command_catalog};
 pub use remote::{MAX_REMOTE_LAYOUT_BYTES, RemoteRun, answer_remote_check};
 pub use review::{
-    BatchStep, MAX_STAGED_PROPOSALS, StagedProposal, assistant_param_refusal,
+    BatchStep, MAX_STAGED_PROPOSALS, StagedProposal, assistant_param_refusal, command_edits,
     is_assistant_allowed_command,
 };
 pub use search::FindMatch;
@@ -151,6 +151,9 @@ pub struct Session {
     /// hierarchy uses for it. Kept by the host that read the files, which saves
     /// an edited sheet back to the same file; no command reads or sets it.
     pub sheet_sources: BTreeMap<String, String>,
+    /// What the files of this design looked like when they were last read or written, by path, so
+    /// that a save does not replace what another program wrote since. Kept by the host, as above.
+    pub known_files: BTreeMap<String, FileStamp>,
     pub library: MemoryLibrary,
     external_symbols: MemoryLibrary,
     generator_scripts: BTreeMap<String, String>,
@@ -243,12 +246,12 @@ impl Default for Session {
             document_name: None,
             selection: selection.clone(),
             library_deltas: BTreeMap::new(),
-            library_unsaved_before: BTreeMap::new(),
         };
         Self {
             document,
             document_name: None,
             sheet_sources: BTreeMap::new(),
+            known_files: BTreeMap::new(),
             library: MemoryLibrary::new(),
             external_symbols: MemoryLibrary::new(),
             generator_scripts: BTreeMap::new(),
@@ -824,6 +827,8 @@ impl Session {
             "sch.instance.rotate" => self.cmd_sch_instance_rotate(params),
             "sch.instance.flip" => self.cmd_sch_instance_flip(params),
             "sch.instance.delete" => self.cmd_sch_instance_delete(params),
+            "sch.subcircuit.make" => self.cmd_sch_subcircuit_make(params),
+            "sch.subcircuit.dissolve" => self.cmd_sch_subcircuit_dissolve(params),
             "sch.instance.move_label" => self.cmd_sch_instance_move_label(params),
             "sch.instance.reset_labels" => self.cmd_sch_instance_reset_labels(params),
             "sch.instance.set_label_visibility" => {

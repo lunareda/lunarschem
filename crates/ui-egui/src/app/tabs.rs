@@ -18,7 +18,7 @@ use ferroschem_render::Camera2d;
 use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
-use crate::app::saving::SheetFile;
+use crate::app::saving::{SheetFile, restore_sheet};
 use crate::app::types::{
     AppView, CosimPlan, NetlistExportFormat, NetlistPreviewState, UiConnectivityCache, UiNetDetails,
 };
@@ -43,7 +43,9 @@ pub enum PlatformRequest {
     ///
     /// The host answers this and [`Self::SaveFileAsDialog`] with
     /// [`FerroSchemUi::finish_save`] or [`FerroSchemUi::abandon_save`], and
-    /// reports it written only once every file in it is.
+    /// reports it written only once every file in it is. Before it writes over a file that
+    /// another program changed, it answers with [`FerroSchemUi::ask_to_replace`] instead;
+    /// `replace` is set once the user agreed.
     SaveFile {
         save_id: u64,
         tab_id: u64,
@@ -51,6 +53,7 @@ pub enum PlatformRequest {
         format: String,
         text: String,
         sheets: Vec<SheetFile>,
+        replace: bool,
     },
     /// Prompt the user for a destination path for `tab_id`; the host resolves the format from
     /// the chosen extension and calls [`FerroSchemUi::export_tab_text`] before writing. Each
@@ -787,10 +790,7 @@ impl FerroSchemUi {
             }
             // After `doc.load`, which forgets the sheets of the document before.
             for sheet in &item.unsaved_sheets {
-                let _ = session.execute(
-                    "lib.register_schematic",
-                    &json!({ "name": sheet.name, "text": sheet.text, "unsaved": true }),
-                );
+                restore_sheet(&mut session, sheet);
             }
             if self.keep_history
                 && let Some(history) = &item.history

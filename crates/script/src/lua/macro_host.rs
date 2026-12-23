@@ -43,6 +43,11 @@ function ferroschem.place(symbol, pos, opts)
     return ferroschem.exec("sch.instance.place", p)
 end
 
+-- Edit the open layout: ferroschem.layout("shape.add", { layer = "68/20", rect = {0, 0, 1, 1} })
+function ferroschem.layout(command, params)
+    return ferroschem.exec("layout." .. command, params)
+end
+
 function ferroschem.set_prop(target, key, value)
     if type(target) == "table" and key == nil then
         return ferroschem.exec("sch.prop.set", target)

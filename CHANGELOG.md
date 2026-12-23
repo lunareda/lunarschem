@@ -7,7 +7,7 @@ All notable changes to **FerroSchem** are documented in this file.
 First public release of FerroSchem across Desktop (`macOS`, `Windows`, `Linux`), Web/WASM, and Mobile PWA.
 
 ### Added
-- **Core & File Formats:** Lossless `.sch` / `.sym` (`xschem` compatible) and native `.fsch` / `.fsym` S-expression codecs, hierarchical subcircuit sheets, bus/vector notation, and custom symbol generation (`Make Symbol from Schematic`).
+- **Core & File Formats:** Lossless `.sch` / `.sym` (`xschem` compatible) and native `.fsch` / `.fsym` S-expression codecs, hierarchical subcircuit sheets, bus/vector notation, and custom symbol generation (`Make Symbol from Schematic`). `Make Subcircuit` moves the selected parts into a sheet of their own, and `Dissolve Subcircuit` does the reverse.
 - **Component Libraries & Starter Ecosystem:**
   - 55 fundamental symbols (analog, sources, behavioral math blocks, JFETs, potentiometers, transformers, switches, probes, and XSPICE digital gates + A/D/D/A bridges).
   - 30 clean-room starter component models (`starter.lib`: diodes, Zeners, LEDs, BJTs, MOSFETs, JFET, op-amps, comparator, 555 timer, linear regulators, shunt reference) ready out of the box with automated data-sheet verification tests.

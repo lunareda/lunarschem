@@ -7,7 +7,7 @@
 //! `Approve` / `Force Apply` / `Reject` actions.
 
 use egui::{Align, Color32, Layout, RichText};
-use ferroschem_engine::{DocumentDiff, PropChange, StagedProposal};
+use ferroschem_engine::{DocumentDiff, LayoutMatch, PropChange, StagedProposal};
 
 use crate::app::FerroSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
@@ -46,7 +46,11 @@ pub(crate) fn show_pending_proposals(
     for prop in &proposals {
         let sheet_mismatch = prop.base_hier_path != hier_path;
         let rev_stale = prop.base_document_revision != doc_rev;
-        let stale = sheet_mismatch || rev_stale;
+        let layout_match = ui_state.session.layout_state(prop);
+        // Another sheet or layout is in front, so there is nothing to apply it to.
+        let elsewhere = sheet_mismatch || layout_match == LayoutMatch::Other;
+        let outdated = rev_stale || layout_match == LayoutMatch::Changed;
+        let stale = elsewhere || outdated;
 
         egui::Frame::NONE
             .fill(theme.surface_elevated)
@@ -74,7 +78,7 @@ pub(crate) fn show_pending_proposals(
                 layout.register(format!("ai.proposal.card.{}", prop.id));
 
                 ui.label(
-                    RichText::new(prop.diff.summary())
+                    RichText::new(prop.change_summary())
                         .small()
                         .color(theme.text_primary),
                 );
@@ -92,6 +96,14 @@ pub(crate) fn show_pending_proposals(
                         .color(theme.danger),
                     );
                     layout.register(format!("ai.proposal.stale.{}", prop.id));
+                } else if let (LayoutMatch::Other, Some(own)) = (layout_match, &prop.layout) {
+                    let text = format!("For the layout {}: open its tab to apply", own.name);
+                    ui.label(RichText::new(text).small().color(theme.danger));
+                    layout.register(format!("ai.proposal.stale.{}", prop.id));
+                } else if layout_match == LayoutMatch::Changed {
+                    let text = "Stale: layout changed since staging";
+                    ui.label(RichText::new(text).small().color(theme.danger));
+                    layout.register(format!("ai.proposal.stale.{}", prop.id));
                 } else if rev_stale {
                     ui.label(
                         RichText::new("Stale: schematic changed since staging")
@@ -105,18 +117,18 @@ pub(crate) fn show_pending_proposals(
 
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    let approve_label = if rev_stale && !sheet_mismatch {
+                    let approve_label = if outdated && !elsewhere {
                         "Force Apply"
                     } else {
                         "Approve"
                     };
                     let approve_resp = ui
-                        .add_enabled(!sheet_mismatch, egui::Button::new(approve_label))
-                        .on_disabled_hover_text("Return to the original hierarchy sheet to apply");
+                        .add_enabled(!elsewhere, egui::Button::new(approve_label))
+                        .on_disabled_hover_text("Return to the sheet or layout it is for");
                     if approve_resp.clicked() {
                         action = Some(ProposalAction::Approve {
                             id: prop.id,
-                            force: rev_stale,
+                            force: outdated,
                         });
                     }
                     layout.register_rect(

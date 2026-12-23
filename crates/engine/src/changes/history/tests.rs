@@ -25,7 +25,6 @@ fn entry_with_wires(label: &str, count: usize) -> HistoryEntry {
         document_name: Some("test.sch".to_owned()),
         selection: SelectionSet::default(),
         library_deltas: BTreeMap::new(),
-        library_unsaved_before: BTreeMap::new(),
     }
 }
 

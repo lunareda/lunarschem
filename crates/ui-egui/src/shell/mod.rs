@@ -23,6 +23,7 @@ mod ribbon_context;
 mod ribbon_menus;
 pub(crate) mod shortcuts_overlay;
 pub(crate) mod status_bar;
+pub(crate) mod subcircuit_dialog;
 pub(crate) mod tool_actions;
 pub(crate) mod toolbar;
 pub mod toolbar_prefs;

@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ferroschem_assistant::acp::AcpEvent;
+use ferroschem_engine::FileStamp;
 use ferroschem_sim::SimRequest;
 use ferroschem_ui_egui::workspace::WorkspaceFileKind;
 use ferroschem_ui_egui::{
@@ -458,10 +459,10 @@ pub(crate) mod model_files;
 pub(crate) mod recovery;
 pub(crate) mod workspace_files;
 pub(crate) mod workspace_watch;
+use design_files::{DesignSave, design_search_dirs, read_bounded_bytes, save_design};
 pub(crate) use design_files::{
     autoload_referenced_symbols, autoload_subcircuit_sheets, read_bounded_utf8,
 };
-use design_files::{design_search_dirs, read_bounded_bytes, write_sheet_files};
 use ferroschem_files::AssetSearch;
 
 /// Choose the starting folder for file Open/Save dialogs from the active file or workspace.
@@ -522,19 +523,23 @@ pub(crate) fn load_file_into_ui(
         ui.reveal_tab(index);
         return Ok(());
     }
+    // Looked at first: a change while it is read is then noticed when it is saved.
+    let on_disk = FileStamp::of(path);
     let text = read_bounded_utf8(path)?;
-    load_design_text(ui, path, &text, lib_dirs, open_in_new_tab)?;
+    load_design_text(ui, path, &text, on_disk, lib_dirs, open_in_new_tab)?;
     // Its kept history is asked for against this exact text (ADR 0035).
     ui.note_file_opened(&text);
     Ok(())
 }
 
 /// Open `text` as the design at `path`: in a new tab or the active one, with the
-/// symbols, subcircuits and project settings found around `path`.
+/// symbols, subcircuits and project settings found around `path`. `on_disk` is what
+/// the file was when the work on `text` began.
 pub(crate) fn load_design_text(
     ui: &mut FerroSchemUi,
     path: &Path,
     text: &str,
+    on_disk: Option<FileStamp>,
     lib_dirs: &[PathBuf],
     open_in_new_tab: bool,
 ) -> Result<(), String> {
@@ -545,11 +550,14 @@ pub(crate) fn load_design_text(
     let source_path = path.to_string_lossy().into_owned();
 
     if open_in_new_tab {
-        let _ = ui.open_document(doc_name, text, Some(source_path))?;
+        let _ = ui.open_document(doc_name, text, Some(source_path.clone()))?;
     } else {
         ui.load_document_text(doc_name, text)?;
-        ui.set_active_source_path(Some(source_path));
+        ui.set_active_source_path(Some(source_path.clone()));
     }
+    ui.session.sheet_sources.clear();
+    ui.session.known_files.clear();
+    ui.note_file(ui.active_tab_id(), &source_path, on_disk);
 
     let start_dir = path
         .parent()
@@ -572,7 +580,6 @@ pub(crate) fn load_design_text(
             .map(Path::to_path_buf)
             .collect(),
     );
-    ui.session.sheet_sources.clear();
     let mut loaded = BTreeSet::new();
     autoload_referenced_symbols(ui, &search_dirs, &mut loaded)?;
     autoload_subcircuit_sheets(ui, &search_dirs, &mut loaded)?;
@@ -723,20 +730,20 @@ pub(crate) fn process_platform_requests_with_env(
                 path,
                 text,
                 sheets,
+                replace,
                 ..
-            } => match write_sheet_files(ui, Path::new(&path), &sheets)
-                .and_then(|()| write_output_file(Path::new(&path), text.as_bytes()))
-            {
-                Ok(()) => {
-                    ui.finish_save(tab_id, save_id, None);
-                    workspace_files::refresh_if_inside_workspace(ui, Path::new(&path));
-                    Ok(())
-                }
-                Err(err) => {
-                    ui.abandon_save(tab_id, save_id);
-                    Err(err)
-                }
-            },
+            } => save_design(
+                ui,
+                &DesignSave {
+                    tab_id,
+                    save_id,
+                    path: Path::new(&path),
+                    picked: false,
+                    replace,
+                },
+                &text,
+                &sheets,
+            ),
             PlatformRequest::SaveFileAsDialog {
                 save_id,
                 tab_id,
@@ -747,18 +754,20 @@ pub(crate) fn process_platform_requests_with_env(
                 let dir = workspace_default_dir(ui, true);
                 match dialogs.pick_save_file_in(&suggested_name, is_symbol, dir.as_deref()) {
                     Some(path) => {
-                        let path_str = path.to_string_lossy().into_owned();
-                        let format = infer_export_format(&path_str);
-                        let written = ui.export_tab_text(tab_id, format).and_then(|text| {
-                            write_sheet_files(ui, &path, &sheets)?;
-                            write_output_file(&path, text.as_bytes())
-                        });
-                        match written {
-                            Ok(()) => {
-                                ui.finish_save(tab_id, save_id, Some(path_str));
-                                workspace_files::refresh_if_inside_workspace(ui, &path);
-                                Ok(())
-                            }
+                        let format = infer_export_format(&path.to_string_lossy());
+                        match ui.export_tab_text(tab_id, format) {
+                            Ok(text) => save_design(
+                                ui,
+                                &DesignSave {
+                                    tab_id,
+                                    save_id,
+                                    path: &path,
+                                    picked: true,
+                                    replace: false,
+                                },
+                                &text,
+                                &sheets,
+                            ),
                             Err(err) => {
                                 ui.abandon_save(tab_id, save_id);
                                 Err(err)

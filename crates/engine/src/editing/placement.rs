@@ -114,12 +114,85 @@ pub(crate) fn endpoint_spec(value: Option<&Value>) -> EndpointSpec {
     }
 }
 
+/// Bounds of everything drawn on a sheet that a new part must keep clear of.
+pub(crate) fn drawing_bounds(
+    sch: &Schematic,
+    resolver: &dyn SymbolResolver,
+) -> Option<BoundingBox> {
+    let boxes = occupied_boxes(sch, resolver).into_iter();
+    boxes.reduce(BoundingBox::union)
+}
+
+/// The spot nearest to `around` where `area`, given relative to its origin, covers nothing.
+pub(crate) fn free_spot(
+    sch: &Schematic,
+    resolver: &dyn SymbolResolver,
+    area: &BoundingBox,
+    around: Point,
+    grid: f64,
+) -> Point {
+    let occupied = occupied_boxes(sch, resolver);
+    let fits = |origin: &Point| {
+        let candidate = shifted(area, *origin).pad(PLACEMENT_MARGIN / 2.0);
+        !occupied.iter().any(|b| b.intersects(&candidate))
+    };
+    let center = area.center();
+    let step = PLACEMENT_MARGIN * 2.0;
+    let rings = i32::try_from(PLACEMENT_RINGS).unwrap_or(i32::MAX);
+    for ring in 0..=rings {
+        let side = (-ring..=ring).flat_map(|x| (-ring..=ring).map(move |y| (x, y)));
+        let mut spots: Vec<Point> = side
+            .filter(|(x, y)| x.abs().max(y.abs()) == ring)
+            .map(|(x, y)| Point {
+                x: snap_to(around.x - center.x + f64::from(x) * step, grid),
+                y: snap_to(around.y - center.y + f64::from(y) * step, grid),
+            })
+            .filter(fits)
+            .collect();
+        let far = |p: &Point| (p.x + center.x - around.x).hypot(p.y + center.y - around.y);
+        spots.sort_by(|a, b| far(a).total_cmp(&far(b)));
+        if let Some(spot) = spots.first() {
+            return *spot;
+        }
+    }
+    let all = occupied.into_iter().reduce(BoundingBox::union);
+    let right = all.map_or(around.x, |b| b.max.x + step);
+    Point {
+        x: snap_to(right - area.min.x, grid),
+        y: snap_to(around.y - center.y, grid),
+    }
+}
+
+/// The bounds of a label with its text, which goes on from the pin over the body.
+fn with_net_name(inst: &Instance, mut bounds: BoundingBox) -> BoundingBox {
+    const LETTER: f64 = 6.0;
+    let Some(name) = inst.props.get("lab") else {
+        return bounds;
+    };
+    #[allow(clippy::cast_precision_loss)] // the length of a name
+    let length = LETTER * name.chars().count() as f64;
+    let (x, y) = (
+        bounds.center().x - inst.pos.x,
+        bounds.center().y - inst.pos.y,
+    );
+    match (x.abs() >= y.abs(), x >= 0.0, y >= 0.0) {
+        (true, true, _) => bounds.max.x += length,
+        (true, false, _) => bounds.min.x -= length,
+        (false, _, true) => bounds.max.y += length,
+        (false, _, false) => bounds.min.y -= length,
+    }
+    bounds
+}
+
 /// World bounds of every placed instance, used to keep new parts clear of them.
 fn occupied_boxes(sch: &Schematic, resolver: &dyn SymbolResolver) -> Vec<BoundingBox> {
     let mut boxes: Vec<BoundingBox> = sch
         .instances
         .iter()
-        .filter_map(|inst| instance_world_bounds(inst, resolver))
+        .filter_map(|inst| {
+            let bounds = instance_world_bounds(inst, resolver)?;
+            Some(with_net_name(inst, bounds))
+        })
         .collect();
     boxes.extend(sch.wires.iter().filter_map(HasBounds::bounds));
     boxes

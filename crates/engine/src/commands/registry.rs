@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Command metadata registry (`CommandMeta`), enablement rules, and `cmd.list`.
 
+use crate::layout::edit::edits_layout;
 use serde_json::{Value, json};
 
 use crate::Session;
@@ -13,6 +14,14 @@ pub struct CommandMeta {
     pub category: &'static str,
     pub mutates_document: bool,
     pub params_schema: Value,
+}
+
+impl CommandMeta {
+    /// Whether it edits the document or the open layout, so that an assistant's use of it is staged for review.
+    #[must_use]
+    pub fn edits(&self) -> bool {
+        self.mutates_document || edits_layout(self.id)
+    }
 }
 
 /// Return metadata and JSON parameter schemas for every command supported by [`Session::execute`].
@@ -230,6 +239,38 @@ fn schematic_catalog() -> Vec<CommandMeta> {
             }),
         },
         CommandMeta {
+            id: "sch.subcircuit.make",
+            label: "Make Subcircuit",
+            category: "schematic",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "Name of the new cell, without an ending" },
+                    "indices": {
+                        "type": "array",
+                        "items": { "type": "integer", "minimum": 0 },
+                        "description": "Instances to move into it; the selection when left out"
+                    }
+                },
+                "required": ["name"]
+            }),
+        },
+        CommandMeta {
+            id: "sch.subcircuit.dissolve",
+            label: "Dissolve Subcircuit",
+            category: "schematic",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "instance": { "type": "string" },
+                    "index": { "type": "integer", "minimum": 0 }
+                },
+                "description": "Puts the parts inside one subcircuit in its place; the selected instance when neither is given"
+            }),
+        },
+        CommandMeta {
             id: "sch.prop.set",
             label: "Set Property",
             category: "edit",
@@ -433,7 +474,11 @@ fn schematic_catalog() -> Vec<CommandMeta> {
             params_schema: json!({
                 "type": "object",
                 "required": ["name", "text"],
-                "properties": { "name": { "type": "string" }, "text": { "type": "string" } }
+                "properties": {
+                    "name": { "type": "string" },
+                    "text": { "type": "string" },
+                    "unsaved": { "type": "boolean" }
+                }
             }),
         },
         CommandMeta {
@@ -2130,6 +2175,8 @@ impl Session {
             | "sch.instance.move_label"
             | "sch.instance.reset_labels"
             | "sch.instance.set_label_visibility"
+            | "sch.subcircuit.make"
+            | "sch.subcircuit.dissolve"
             | "hier.descend" => has_instances,
             "hier.ascend" => !self.hierarchy_stack.is_empty(),
             "net.highlight.clear" => is_schematic && !self.highlighted_nets.is_empty(),
@@ -2178,7 +2225,7 @@ impl Session {
                     "id": meta.id,
                     "label": meta.label,
                     "category": meta.category,
-                    "mutates": meta.mutates_document,
+                    "mutates": meta.edits(),
                     "enabled": self.is_enabled(meta.id),
                     "params_schema": meta.params_schema,
                 })

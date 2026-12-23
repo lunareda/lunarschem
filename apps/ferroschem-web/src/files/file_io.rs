@@ -331,7 +331,10 @@ impl WebFileIoHost {
     /// are downloads, as a design without a file handle is.
     pub fn save_sheet_files(&mut self, sheets: Vec<SheetFile>) {
         for sheet in sheets {
-            if self.schematic_cache.len() < MAX_CACHED_SYMBOLS
+            if is_symbol_filename(&sheet.name) {
+                let symbol = (sheet.name.clone(), sheet.text.clone());
+                self.hydrate_symbols(&BTreeMap::from([symbol]));
+            } else if self.schematic_cache.len() < MAX_CACHED_SYMBOLS
                 || self.schematic_cache.contains_key(&sheet.name)
             {
                 self.schematic_cache

@@ -513,14 +513,23 @@ impl FerroSchemUi {
                     .map(|rest| format!("{new_prefix}/{rest}"))
             }
         };
+        let remap_known = |session: &mut ferroschem_engine::Session| {
+            session.known_files = std::mem::take(&mut session.known_files)
+                .into_iter()
+                .map(|(path, stamp)| (remap(&path).unwrap_or(path), stamp))
+                .collect();
+        };
+        remap_known(&mut self.session);
         if let Some(current) = self.source_path.as_deref().and_then(remap) {
             self.session.document_name = Some(file_name_from_path(&current).to_owned());
             self.source_path = Some(current);
         }
         for slot in &mut self.tabs {
-            if let TabSlot::Inactive(tab) = slot
-                && let Some(updated) = tab.source_path.as_deref().and_then(remap)
-            {
+            let TabSlot::Inactive(tab) = slot else {
+                continue;
+            };
+            remap_known(&mut tab.session);
+            if let Some(updated) = tab.source_path.as_deref().and_then(remap) {
                 tab.session.document_name = Some(file_name_from_path(&updated).to_owned());
                 tab.source_path = Some(updated);
             }

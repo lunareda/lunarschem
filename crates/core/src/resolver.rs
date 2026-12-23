@@ -135,6 +135,11 @@ impl MemoryLibrary {
         self.schematics.insert(normalized, sch);
     }
 
+    /// Remove the [`Schematic`] under `key`, returning it if it was there.
+    pub fn remove_schematic(&mut self, key: &str) -> Option<Schematic> {
+        self.schematics.remove(&normalize_ref(key))
+    }
+
     #[must_use]
     pub fn symbol_count(&self) -> usize {
         self.symbols.len()

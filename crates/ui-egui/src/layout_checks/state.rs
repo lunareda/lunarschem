@@ -6,6 +6,8 @@
 //! small structs the panel can draw. Anything the JSON does not say plainly is treated as "did not
 //! finish", never as clean or matching.
 
+use ferrolayout_egui::DifferencePlace;
+use serde::Deserialize as _;
 use serde_json::{Map, Value, json};
 
 /// The three checks, one page each.
@@ -219,7 +221,7 @@ impl DifferenceKind {
 }
 
 /// One difference between layout and schematic.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct LvsDifferenceRow {
     pub kind: DifferenceKind,
     pub cell: String,
@@ -230,6 +232,26 @@ pub struct LvsDifferenceRow {
     pub instance: Option<String>,
     /// The schematic net it names, when the open schematic has it.
     pub net: Option<String>,
+    /// Where it is in the layout; without outlines when that is not known.
+    pub place: DifferencePlace,
+}
+
+impl LvsDifferenceRow {
+    /// Whether there is something to show on that side.
+    #[must_use]
+    pub const fn is_on(&self, side: ShowOn) -> bool {
+        match side {
+            ShowOn::Layout => !self.place.outlines.is_empty(),
+            ShowOn::Schematic => self.instance.is_some() || self.net.is_some(),
+        }
+    }
+}
+
+/// Where a difference is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShowOn {
+    Layout,
+    Schematic,
 }
 
 /// Counts on both sides.
@@ -393,6 +415,7 @@ impl LayoutChecksState {
         self.pex = None;
         self.pex_report = None;
         self.log.clear();
+        self.view.differences.set(Vec::new());
         if !self.is_running() {
             self.status = CheckStatus::Idle;
         }
@@ -600,6 +623,13 @@ pub fn read_lvs(v: &Value, tab_id: u64) -> LvsResult {
                 detail: text(d, "detail"),
                 instance: opt("instance"),
                 net: opt("net"),
+                place: DifferencePlace {
+                    cell: text(d, "layout_cell"),
+                    outlines: d
+                        .get("outlines")
+                        .and_then(|o| Vec::deserialize(o).ok())
+                        .unwrap_or_default(),
+                },
             }
         })
         .collect();

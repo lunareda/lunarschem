@@ -42,7 +42,7 @@ use serde_json::{Value, json};
 use crate::app::canvas_windows::CanvasWindow;
 use crate::app::escape::TextFocus;
 use crate::app::pinned::{Loan, PinnedPanel};
-use crate::app::saving::PendingSave;
+use crate::app::saving::{PendingReplace, PendingSave};
 use crate::app::tabs::{PendingTabClose, PlatformRequest, TabSlot};
 pub use crate::app::types::{
     ActiveTool, AppView, CanvasPerfStats, DragAction, DragLabelState, DragMoveState, HomeSection,
@@ -65,7 +65,6 @@ use crate::digital::state::DigitalUiState;
 use crate::home::samples::{BuiltinSample, builtin_samples};
 use crate::home::thumbs::HomeUiState;
 use crate::inspector::symbol::{SymbolInspectorDrafts, sync_symbol_inspector_drafts};
-use crate::layout_checks::editing::PendingReplace;
 use crate::library::component_picker::ComponentPickerState;
 use crate::script::console::ScriptConsoleUiState;
 use crate::shell::auto_collapse::SideDocks;
@@ -169,6 +168,8 @@ pub struct FerroSchemUi {
     /// Dedicated Source Setup popup dialog state (`vsource`/`isource`).
     pub source_dialog: Option<crate::sim::analysis::SourceDialogState>,
     /// Dedicated Simulation Command / SPICE Directive popup dialog state.
+    /// The question for the name of a new subcircuit, while it is open.
+    pub subcircuit_dialog: Option<crate::shell::subcircuit_dialog::SubcircuitDialog>,
     pub directive_dialog: Option<crate::sim::analysis::DirectiveDialogState>,
     /// Dedicated generic Edit Component popup dialog state.
     pub component_dialog: Option<crate::inspector::component_dialog::ComponentDialogState>,
@@ -293,7 +294,7 @@ pub struct FerroSchemUi {
     pub(crate) active_tab: usize,
     pub(crate) next_tab_id: u64,
     pub pending_tab_close: Option<PendingTabClose>,
-    /// Saving waits for the answer: another program changed the layout's file.
+    /// Saving waits for the answer: another program changed the file.
     pub(crate) pending_replace: Option<PendingReplace>,
     /// The app is to quit once unsaved work is dealt with.
     pub(crate) quitting: Option<Quitting>,
@@ -422,6 +423,7 @@ impl FerroSchemUi {
             inspector_new_value: String::new(),
             source_editor_draft: None,
             source_dialog: None,
+            subcircuit_dialog: None,
             directive_dialog: None,
             component_dialog: None,
             double_click_popup_editor: true,

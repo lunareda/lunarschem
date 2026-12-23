@@ -15,7 +15,7 @@ menu was the system's own, which ends the app without asking it.
    Saving. With nothing unsaved the app quits at once. The Quit item is the app's own, so that it can ask.
    Closing a schematic window of its own is not quitting: the document goes back to the main window.
 2. **Save settles one document after the other** (`crates/ui-egui/src/app/quitting.rs`): a new one asks for
-   a file name, and a layout that another program changed asks "File Changed". A cancelled dialog, a
+   a file name, and a file that another program changed asks "File Changed". A cancelled dialog, a
    refused or failed save, or a change made meanwhile withdraws the quit. What was saved until then
    stays saved. The app quits only when nothing is unsaved.
 3. **Quit Without Saving gives the work up.** Its recovery record is deleted, as when a tab is closed

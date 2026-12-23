@@ -14,7 +14,7 @@ use ferroschem_engine::text_fingerprint;
 use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
-use crate::app::saving::SheetFile;
+use crate::app::saving::{SheetFile, restore_sheet};
 use crate::app::tabs::{PlatformRequest, infer_export_format};
 use crate::components::toast::Severity;
 
@@ -150,10 +150,7 @@ impl FerroSchemUi {
     ) {
         let tab_id = self.active_tab_id;
         for sheet in unsaved_sheets {
-            let _ = self.session.execute(
-                "lib.register_schematic",
-                &json!({ "name": sheet.name, "text": sheet.text, "unsaved": true }),
-            );
+            restore_sheet(&mut self.session, sheet);
         }
         if self.keep_history
             && let Some(history) = history

@@ -133,7 +133,8 @@ pub fn assistant_tools_from_catalog() -> Vec<ToolDefinition> {
         .into_iter()
         .filter(|meta| is_assistant_allowed_command(meta.id))
         .map(|meta| {
-            let safety_note = if meta.mutates_document {
+            let edits = meta.edits();
+            let safety_note = if edits {
                 " [mutating: grouped & staged when review-before-apply is on]"
             } else {
                 ""
@@ -142,7 +143,7 @@ pub fn assistant_tools_from_catalog() -> Vec<ToolDefinition> {
                 name: command_id_to_tool_name(meta.id),
                 command_id: meta.id,
                 description: format!("[{}] {}{safety_note}", meta.id, meta.label),
-                mutates_document: meta.mutates_document,
+                mutates_document: edits,
                 parameters: meta.params_schema,
             }
         })

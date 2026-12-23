@@ -14,9 +14,15 @@ editor (`ferrolayout-engine`) and the drawing tools (`ferrolayout-egui`).
    on the keyboard acts on the document in front: a layout in its tab, else the sheet.
 3. **Checks run on what is on screen,** saved or not. An unsaved layout is written into the folder of
    the run. The file itself is read again, and used, when nothing was changed.
-4. **A batch, a script, a proposal and the assistant cannot change a layout** (`changes_layout`):
-   they are reviewed and undone with the schematic, which knows nothing of the layout. Until review
-   covers layouts, this is refused rather than half done.
+4. **Batches, scripts and the assistant change layouts too** (2026-12-23; refused until then). All of it is one
+   step in the layout's own history, and nothing stays when a command fails.
+   - What an assistant wants waits for approval, like a change of the schematic. The proposal is tried on a copy to say
+     what it would do ("cell inv: 2 shapes added"), and it notes the open cell and the selection, since commands
+     act on those.
+   - It is applied only to the layout it was made for. If that was changed meanwhile, it asks as for a stale change
+     of the schematic.
+   - Opening, closing, undo and redo stay outside batches. An assistant cannot name a file to take cells from, only
+     libraries of the PDK (`assistant_param_refusal`), so that it cannot read files the user did not give it.
 5. **Edit is a switch, off for an opened file,** so that nothing is moved by accident while looking.
    A new layout starts with it on. Magic layouts are only viewed and checked: their layers have no
    GDSII numbers, so changes could not be saved.
@@ -47,7 +53,8 @@ editor (`ferrolayout-engine`) and the drawing tools (`ferrolayout-egui`).
    and devices in the layout. FerroSchem translates between names in it and the sheet shown, so this also
    works inside subcircuits. The schematic's selection and coloured nets are marked in the layout; a click
    with the Net tool selects in the schematic. A layout tab stays in front then, and "Show in Schematic"
-   goes there. `layout.probe` and `layout.devices.place` take the open schematic when no netlist is given.
+   goes there. `layout.probe`, `layout.devices.place` and `layout.devices.update` take the open schematic when no
+   netlist is given. An LVS difference is shown in the layout, on the schematic, or both, whichever knows it.
 
 10. **Cells from PDK libraries and other files** follow FerroLayout's ADR 0002. All layout tabs share one
     `CellLibraries`. The desktop app reads in a thread. The browser gets libraries over `sim-bridge`

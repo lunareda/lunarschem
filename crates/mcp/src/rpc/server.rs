@@ -5,7 +5,7 @@
 use std::io::{BufRead, Write};
 
 use ferroschem_engine::{
-    Session, assistant_param_refusal, command_catalog, is_assistant_allowed_command,
+    Session, assistant_param_refusal, command_edits, is_assistant_allowed_command,
 };
 use serde_json::{Value, json};
 
@@ -305,10 +305,7 @@ fn assistant_batch(command_id: &str, arguments: &Value) -> Option<Value> {
         }
         return Some(params);
     }
-    let mutates = command_catalog()
-        .into_iter()
-        .any(|meta| meta.id == command_id && meta.mutates_document);
-    mutates.then(|| {
+    command_edits(command_id).then(|| {
         let params = if arguments.is_object() {
             arguments.clone()
         } else {

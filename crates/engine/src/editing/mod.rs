@@ -10,5 +10,6 @@ pub(crate) mod edit_transform;
 pub(crate) mod edit_wire;
 pub(crate) mod make_symbol;
 pub(crate) mod placement;
+pub(crate) mod subcircuit;
 pub(crate) mod wire_label;
 pub(crate) mod wire_route;

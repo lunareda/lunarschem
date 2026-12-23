@@ -12,7 +12,18 @@
 //! The platform adapter must pass the request on: the macOS adapter used here drops value
 //! writes, so on macOS tools press the field and type.
 
-use egui::{Response, TextBuffer, Ui};
+use egui::text::{CCursor, CCursorRange};
+use egui::{Context, Id, Response, TextBuffer, TextEdit, Ui};
+
+/// Put the cursor (or a selection) in the text field `id`.
+pub(crate) fn select_text(ctx: &Context, id: Id, start: usize, end: usize) {
+    let mut state = TextEdit::load_state(ctx, id).unwrap_or_default();
+    state.cursor.set_char_range(Some(CCursorRange::two(
+        CCursor::new(start),
+        CCursor::new(end),
+    )));
+    state.store(ctx, id);
+}
 
 /// See the module docs.
 pub trait AcceptSetValue {

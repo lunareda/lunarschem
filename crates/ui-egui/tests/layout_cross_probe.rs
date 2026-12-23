@@ -7,7 +7,7 @@ mod dock_support;
 use dock_support::Harness;
 use egui::{Event, Pos2};
 use ferrolayout_egui::Object;
-use ferroschem_ui_egui::{PanelId, PanelPlacement};
+use ferroschem_ui_egui::{PanelId, PanelPlacement, PlatformRequest};
 use serde_json::{Value, json};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -46,6 +46,20 @@ C {devices/iopin.sym} 50 80 0 0 {name=p3 lab=GND}
 C {devices/iopin.sym} 250 80 0 0 {name=p4 lab=GND}
 ";
 
+/// Answer what the layout asks for first: the libraries of the PDK, which this computer does not have.
+fn read_cells(h: &mut Harness) {
+    for _ in 0..3 {
+        h.idle(1);
+        for request in h.app.drain_platform_requests() {
+            if let PlatformRequest::ReadCells { tab_id, read } = request
+                && let Some(answer) = read.answer()
+            {
+                h.app.deliver_cells(tab_id, answer);
+            }
+        }
+    }
+}
+
 /// Two stages of one transistor each, and their layout with both placed. The schematic is on screen, the
 /// layout beside it.
 fn placed() -> Result<Harness, Box<dyn std::error::Error>> {
@@ -65,6 +79,7 @@ fn placed() -> Result<Harness, Box<dyn std::error::Error>> {
     h.click("layout.schematic")?;
     h.idle(3);
     h.click("layout.schematic.place")?;
+    read_cells(&mut h);
     h.idle(3);
     Ok(h)
 }
@@ -146,5 +161,39 @@ fn a_schematic_and_its_layout_show_each_others_selection() -> TestResult {
     assert_eq!(h.app.session.hier_path(), "x1.");
     assert_eq!(selected(&h), ["M1"]);
     assert_eq!(marks(&h), [("x1.M1".to_owned(), true)]);
+    Ok(())
+}
+
+#[test]
+fn a_device_changed_in_the_schematic_is_updated_where_it_is() -> TestResult {
+    let mut h = placed()?;
+    let refs = |h: &Harness| -> Vec<(String, f64)> {
+        let layout = h.app.session.loaded_layout();
+        let cell = layout.and_then(|l| l.editor.open_cell());
+        let refs = cell.map_or(&[][..], |c| &c.refs);
+        // Not the contacts to the substrate that were placed with them.
+        let own = refs.iter().filter(|r| r.instance_name().is_some());
+        own.map(|r| (r.cell.clone(), r.transform.c)).collect()
+    };
+    let before = refs(&h);
+    assert!(!h.has("layout.schematic.update"));
+    // The schematic both stages are made of, as someone draws in it with the layout beside.
+    h.app
+        .set_panel_placement(PanelId::Layout, PanelPlacement::DockRight);
+    h.app.open_panel(PanelId::Layout);
+    h.app
+        .navigate_to_sheet_and_target(&["x1".to_owned()], None, None, None);
+    let wider = json!({ "target": { "kind": "instance", "name": "M1" }, "key": "w", "value": "2" });
+    h.app.session.execute("sch.prop.set", &wider)?;
+    h.idle(6);
+    h.click("layout.schematic.update")?;
+    read_cells(&mut h);
+    h.idle(3);
+    let after = refs(&h);
+    assert_eq!(after.len(), before.len());
+    for ((old, x), (new, now)) in before.iter().zip(&after) {
+        assert_eq!((old.as_str(), x), ("nfet_01v8_w1_l0p15_nf1", now));
+        assert_eq!(new, "nfet_01v8_w2_l0p15_nf1");
+    }
     Ok(())
 }

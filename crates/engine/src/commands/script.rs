@@ -6,10 +6,10 @@ use ferroschem_script::{ScriptError, ScriptHost};
 use serde_json::{Value, json};
 
 use crate::diff::compute_document_diff;
-use crate::layout::edit::changes_layout;
+use crate::layout::edit::{replaces_layout, sets_up_layout};
 use crate::project::SessionScriptHost;
 use crate::registry::{CommandMeta, command_catalog};
-use crate::review::{BatchStep, is_ai_source};
+use crate::review::{BatchStep, assistant_param_refusal, is_ai_source};
 use crate::{EngineError, Session};
 
 struct SessionCommandHost<'a> {
@@ -17,6 +17,8 @@ struct SessionCommandHost<'a> {
     recorded_mutating_steps: Vec<BatchStep>,
     total_commands: usize,
     catalog: Vec<CommandMeta>,
+    /// An assistant wrote the script.
+    by_ai: bool,
 }
 
 impl SessionCommandHost<'_> {
@@ -56,7 +58,7 @@ impl SessionCommandHost<'_> {
                 | "model.validate"
                 | "model.import"
                 | "model.remove"
-        ) || changes_layout(command_id)
+        ) || replaces_layout(command_id)
             || command_id.starts_with("verify.")
             || (command_id.starts_with("hdl.") && command_id != "hdl.sim.status")
     }
@@ -65,7 +67,7 @@ impl SessionCommandHost<'_> {
         matches!(
             command_id,
             "sel.set" | "sel.all" | "sel.clear" | "sel.box" | "doc.grid.set" | "edit.copy"
-        )
+        ) || sets_up_layout(command_id)
     }
 }
 
@@ -83,11 +85,13 @@ impl ScriptHost for SessionCommandHost<'_> {
                 "command `{command_id}` is not allowed inside scripts"
             )));
         }
-        let mutates = self
-            .catalog
-            .iter()
-            .find(|m| m.id == command_id)
-            .is_some_and(|m| m.mutates_document);
+        let mut catalog = self.catalog.iter();
+        let mutates = catalog.any(|m| m.id == command_id && m.edits());
+        if self.by_ai
+            && let Some(why) = assistant_param_refusal(command_id, params)
+        {
+            return Err(ScriptError::Eval(why));
+        }
         let result = self
             .session
             .execute(command_id, params)
@@ -161,6 +165,7 @@ impl Session {
         let prev_rev = self.revision;
         let prev_doc_rev = self.document_revision;
         let outer_in_batch = self.in_batch;
+        let prev_layout = self.layout_before(std::iter::once("layout.batch"));
 
         self.in_batch = true;
         self.in_script = true;
@@ -170,6 +175,7 @@ impl Session {
             recorded_mutating_steps: Vec::new(),
             total_commands: 0,
             catalog: command_catalog(),
+            by_ai: is_ai_source(&source),
         };
         let eval_res = ferroschem_script::lua::eval_lua_macro(code, &pdk_vars, &limits, &mut host);
         let recorded_steps = std::mem::take(&mut host.recorded_mutating_steps);
@@ -189,6 +195,7 @@ impl Session {
                 self.snap_to_grid = prev_snap;
                 self.revision = prev_rev;
                 self.document_revision = prev_doc_rev;
+                self.restore_layout(prev_layout);
                 return Err(EngineError::Script(err));
             }
         };
@@ -204,6 +211,7 @@ impl Session {
             self.snap_to_grid = prev_snap;
             self.revision = prev_rev;
             self.document_revision = prev_doc_rev;
+            self.restore_layout(prev_layout);
 
             if recorded_steps.len() > crate::edit::MAX_BATCH_COMMANDS {
                 return Err(EngineError::InvalidParams(format!(
@@ -225,8 +233,12 @@ impl Session {
             return Ok(staged);
         }
 
+        // Setting up the layout or editing it is no edit of the schematic.
+        let edits_sheet = self.document != prev_doc
+            || recorded_steps.iter().any(|s| !s.id.starts_with("layout."));
         if !outer_in_batch {
-            if mutated {
+            self.join_layout_steps(prev_layout.as_ref(), &label);
+            if edits_sheet {
                 self.record_history(label, "script.eval", true, recorded_steps.len().max(1));
             } else if self.selection != prev_sel {
                 self.bump_revision();

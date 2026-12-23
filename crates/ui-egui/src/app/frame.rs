@@ -98,22 +98,26 @@ impl FerroSchemUi {
         )
     }
 
+    /// The part of the canvas that no panel or bar covers, or the whole one.
+    fn clear_canvas(&self) -> Option<ViewportRect> {
+        self.last_layout.unoccluded_rect.or_else(|| {
+            let r = self.last_layout.canvas_rect?;
+            ViewportRect::new(
+                f64::from(r.left()),
+                f64::from(r.top()),
+                f64::from(r.width().max(1.0)),
+                f64::from(r.height().max(1.0)),
+            )
+        })
+    }
+
     /// Fit the active design inside the latest unoccluded canvas rectangle (or full viewport).
     pub fn fit_to_view(&mut self) {
         let indexed = self.current_indexed_scene();
         let Some(bounds) = self.document_fit_bounds(indexed.scene.bounds) else {
             return;
         };
-        let Some(vp) = self.last_layout.unoccluded_rect.or_else(|| {
-            self.last_layout.canvas_rect.and_then(|r| {
-                ViewportRect::new(
-                    f64::from(r.left()),
-                    f64::from(r.top()),
-                    f64::from(r.width().max(1.0)),
-                    f64::from(r.height().max(1.0)),
-                )
-            })
-        }) else {
+        let Some(vp) = self.clear_canvas() else {
             self.pending_fit = true;
             self.refit_on_viewport_change = true;
             return;
@@ -125,14 +129,10 @@ impl FerroSchemUi {
         self.fitted_canvas = self.last_layout.canvas_rect;
     }
 
-    /// Fit the currently selected items inside the unoccluded viewport (falls back to `fit_to_view`).
-    pub fn fit_selection(&mut self) {
+    /// The area that the selected items take.
+    fn selection_bounds(&self) -> Option<BoundingBox> {
         use ferroschem_render::{HasBounds, instance_world_bounds};
         let sel = &self.session.selection;
-        if sel.is_empty() {
-            self.fit_to_view();
-            return;
-        }
         let resolver = self.session.display_resolver();
         let mut bounds: Option<BoundingBox> = None;
         let graphics = match &self.session.document {
@@ -184,20 +184,24 @@ impl FerroSchemUi {
                 bounds = BoundingBox::union_opt(bounds, item.bounds());
             }
         }
-        let Some(bounds) = bounds else {
+        bounds
+    }
+
+    /// Show the whole drawing when a part of the selection is out of sight.
+    pub(crate) fn bring_selection_in_view(&mut self) {
+        let visible = self.clear_canvas();
+        let visible = visible.and_then(|vp| self.camera.visible_world_bounds(vp));
+        let hidden = self.selection_bounds().zip(visible).is_some_and(|(s, v)| {
+            s.min.x < v.min.x || s.min.y < v.min.y || s.max.x > v.max.x || s.max.y > v.max.y
+        });
+        if hidden {
             self.fit_to_view();
-            return;
-        };
-        let Some(vp) = self.last_layout.unoccluded_rect.or_else(|| {
-            self.last_layout.canvas_rect.and_then(|r| {
-                ViewportRect::new(
-                    f64::from(r.left()),
-                    f64::from(r.top()),
-                    f64::from(r.width().max(1.0)),
-                    f64::from(r.height().max(1.0)),
-                )
-            })
-        }) else {
+        }
+    }
+
+    /// Fit the currently selected items inside the unoccluded viewport (falls back to `fit_to_view`).
+    pub fn fit_selection(&mut self) {
+        let Some((bounds, vp)) = self.selection_bounds().zip(self.clear_canvas()) else {
             self.fit_to_view();
             return;
         };
@@ -285,6 +289,7 @@ impl FerroSchemUi {
             || self.workspace_ui.dialog.is_some()
             || self.source_dialog.is_some()
             || self.directive_dialog.is_some()
+            || self.subcircuit_dialog.is_some()
             || self.component_dialog.is_some()
             || self.workspace_ui.trust_prompt.is_some()
             || self.command_palette_open
@@ -324,6 +329,7 @@ impl FerroSchemUi {
         crate::workspace::dialogs::show_workspace_dialog(self, ctx, &theme, &mut layout);
         crate::inspector::source_dialog::show_source_dialog(self, ctx, &theme, &mut layout);
         crate::sim::directive_dialog::show_directive_dialog(self, ctx, &theme, &mut layout);
+        crate::shell::subcircuit_dialog::show_subcircuit_dialog(self, ctx, &theme, &mut layout);
         crate::inspector::component_dialog::show_component_dialog(self, ctx, &theme, &mut layout);
         crate::home::workspace::show_trust_prompt(self, ctx, &theme, &mut layout);
         show_quit_prompt(self, ctx, &theme, &mut layout, quit_enter);

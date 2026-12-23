@@ -136,6 +136,8 @@ pub const TOOLS: &[Tool] = &[
     t("doc.make_symbol_power", "Make Symbol (Power Top/Bottom)", None, "", M::Document, G::Document, Schematic, None),
     t("doc.descend", "Descend into Subcircuit", Some(IconId::Descend), "", M::Document, G::Document, Schematic, None),
     t("doc.ascend", "Ascend to Parent", Some(IconId::Ascend), "", M::Document, G::Document, Schematic, None),
+    t("doc.make_subcircuit", "Make Subcircuit...", None, "", M::Document, G::Document, Schematic, None),
+    t("doc.dissolve_subcircuit", "Dissolve Subcircuit", None, "", M::Document, G::Document, Schematic, None),
     t("doc.export_spice", "Export SPICE...", Some(IconId::Download), "", M::Document, G::Document, Schematic, None),
     t("doc.export_verilog", "Export Verilog...", None, "", M::Document, G::Document, Schematic, None),
     t("doc.export_vhdl", "Export VHDL...", None, "", M::Document, G::Document, Schematic, None),

@@ -7,13 +7,13 @@
 //! through the host like a document's ([`crate::app::saving`]): a request with a `save_id`, then
 //! the contents when the file is known, then the answer.
 
-use ferrolayout_egui::schematic::PLACE;
-use ferrolayout_egui::{LayoutCommand, devices_placed};
+use ferrolayout_egui::LayoutCommand;
 use ferroschem_engine::{FileStamp, LoadedLayout, SavedLayout};
 use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
 use crate::app::file_tabs::{FileTab, FileTabKind};
+use crate::app::saving::PendingReplace;
 use crate::app::tabs::{PendingTabClose, PlatformRequest, file_name_from_path};
 use crate::components::toast::Severity;
 use crate::layout_checks::open_layouts::LayoutOwner;
@@ -40,16 +40,7 @@ pub struct UnsavedLayout {
     pub edits: u64,
 }
 
-/// The question whether to save over a file that another program changed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct PendingReplace {
-    pub tab_id: u64,
-    pub title: String,
-    /// Close the tab once it is saved.
-    pub close: bool,
-}
-
-/// What saving a layout does about its file.
+/// What saving a layout or a design does about its file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SaveTo {
     /// The file it has; ask first when another program changed that.
@@ -87,15 +78,16 @@ impl FerroSchemUi {
         }
         for LayoutCommand { id, params } in commands {
             let done = self.session.execute(id, &params);
-            let placed = done.as_ref().ok().filter(|_| id == PLACE);
-            self.layout_checks.schematic.notice =
-                placed.map(|result| devices_placed(&mut self.layout_checks.view, result));
-            if let Some(result) = done.as_ref().ok().filter(|_| id == "layout.instance.add") {
-                self.layout_checks.view.cell_placed(result);
-            }
-            if let Err(e) = done {
-                self.report_error(e.to_string());
-                break;
+            match done {
+                Ok(result) => {
+                    let checks = &mut self.layout_checks;
+                    checks.schematic.notice = checks.view.command_done(id, &result);
+                }
+                Err(e) => {
+                    self.layout_checks.schematic.notice = None;
+                    self.report_error(e.to_string());
+                    break;
+                }
             }
         }
         self.settle_layouts();
@@ -111,13 +103,17 @@ impl FerroSchemUi {
 
     /// Show the cell that checks and their markers are about.
     pub(crate) fn open_checked_cell(&mut self) {
-        if let Some(l) = self.session.loaded_layout()
-            && l.editor.cell() != l.top
-        {
-            let params = json!({ "name": l.top });
+        if let Some(top) = self.session.loaded_layout().map(|l| l.top.clone()) {
+            self.open_layout_cell(&top);
+        }
+    }
+
+    pub(crate) fn open_layout_cell(&mut self, name: &str) {
+        let open = self.session.loaded_layout().map(|l| l.editor.cell());
+        if open.is_some_and(|open| open != name) {
             self.run_layout_commands(vec![LayoutCommand {
                 id: "layout.cell.open",
-                params,
+                params: json!({ "name": name }),
             }]);
         }
     }
@@ -210,8 +206,10 @@ impl FerroSchemUi {
         if path.is_some() && changed && to == SaveTo::Its {
             self.pending_replace = Some(PendingReplace {
                 tab_id: id,
-                title: tab.name.clone(),
+                files: vec![tab.name.clone()],
                 close,
+                save_as: true,
+                picked: None,
             });
             return;
         }

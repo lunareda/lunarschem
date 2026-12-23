@@ -6,6 +6,7 @@ use serde_json::json;
 
 use super::*;
 
+mod changed_files;
 mod layouts;
 mod quitting;
 

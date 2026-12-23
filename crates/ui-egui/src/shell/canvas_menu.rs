@@ -91,6 +91,7 @@ fn build_entries(ui_state: &FerroSchemUi, target: CanvasMenuTarget) -> (Vec<Entr
             }
             if drillable {
                 entries.push(Entry::DescendSubcircuit(idx));
+                push_tool(&mut entries, "doc.dissolve_subcircuit");
             }
             entries.push(Entry::EditSymbol);
             entries.push(Entry::Separator);
@@ -142,6 +143,7 @@ fn build_entries(ui_state: &FerroSchemUi, target: CanvasMenuTarget) -> (Vec<Entr
         }
         CanvasMenuTarget::MultiSelection => {
             entries.push(Entry::Properties);
+            push_tool(&mut entries, "doc.make_subcircuit");
             entries.push(Entry::Separator);
             push_tool(&mut entries, "edit.move");
             entries.push(Entry::DragWithWires);

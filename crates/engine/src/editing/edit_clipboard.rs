@@ -26,7 +26,7 @@ pub fn parse_clipboard_snippet(text: &str) -> Result<Document, EngineError> {
 }
 
 #[derive(Debug, Default, Clone, Copy)]
-struct CopyCounts {
+pub(crate) struct CopyCounts {
     wires: usize,
     instances: usize,
     pins: usize,
@@ -52,7 +52,7 @@ impl CopyCounts {
     }
 }
 
-fn copy_graphics_subset(src: &Graphics, sel: &SelectionSet) -> (Graphics, CopyCounts) {
+pub(crate) fn copy_graphics_subset(src: &Graphics, sel: &SelectionSet) -> (Graphics, CopyCounts) {
     let mut dst = Graphics::default();
     let mut counts = CopyCounts::default();
 
@@ -207,7 +207,7 @@ fn build_selected_snippet_doc(
     }
 }
 
-fn transform_graphics(
+pub(crate) fn transform_graphics(
     g: &mut Graphics,
     pivot: Point,
     rot: Rotation,
@@ -522,7 +522,7 @@ impl Session {
     }
 }
 
-fn append_graphics(
+pub(crate) fn append_graphics(
     dst: &mut Graphics,
     src: &mut Graphics,
     new_sel: &mut SelectionSet,

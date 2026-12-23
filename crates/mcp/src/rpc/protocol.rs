@@ -58,7 +58,10 @@ pub fn mcp_tools_from_catalog() -> Vec<Value> {
             let name = command_id_to_tool_name(meta.id);
             let description = format!(
                 "[{}] {} (category: {}, mutates: {})",
-                meta.id, meta.label, meta.category, meta.mutates_document
+                meta.id,
+                meta.label,
+                meta.category,
+                meta.edits()
             );
             json!({
                 "name": name,

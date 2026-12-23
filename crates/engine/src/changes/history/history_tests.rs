@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use ferroschem_core::{Document, Point, Properties, SymbolResolver, Wire};
 use serde_json::{Value, json};
 
-use super::{EntryId, History, HistoryEntry, MAX_HISTORY_ENTRIES, text_fingerprint};
+use super::{EntryId, History, HistoryEntry, LibraryDelta, MAX_HISTORY_ENTRIES, text_fingerprint};
 use crate::selection::SelectionSet;
 use crate::{EngineError, Session};
 
@@ -57,7 +57,6 @@ fn blank(seen: &mut HashSet<EntryId>, label: &str) -> Result<HistoryEntry, Strin
         document_name: None,
         selection: SelectionSet::default(),
         library_deltas: std::collections::BTreeMap::new(),
-        library_unsaved_before: std::collections::BTreeMap::new(),
     };
     if seen.insert(entry.id) {
         Ok(entry)
@@ -555,17 +554,14 @@ fn a_kept_history_for_other_text_or_a_damaged_one_is_refused_and_changes_nothing
 fn export_stops_at_a_subcircuit_change_and_clear_keeps_the_saved_mark() -> TestResult {
     let mut s = loaded()?;
     add_wire(&mut s, "before");
-    let sub = ferroschem_core::Schematic::default();
-    let mut deltas = std::collections::BTreeMap::new();
-    deltas.insert("sub.sch".to_owned(), (sub.clone(), sub));
-    s.record_history_with_library_deltas(
-        "edit sub",
-        "hier.ascend",
-        false,
-        1,
-        deltas,
-        std::collections::BTreeMap::new(),
-    );
+    let sub = Some(Document::Schematic(ferroschem_core::Schematic::default()));
+    let delta = LibraryDelta {
+        before: sub.clone(),
+        after: sub,
+        was_unsaved: false,
+    };
+    let deltas = std::collections::BTreeMap::from([("sub.sch".to_owned(), delta)]);
+    s.record_history_with_library_deltas("edit sub", "hier.ascend", false, 1, deltas);
     add_wire(&mut s, "after");
     let kept = s.execute("edit.history.export", &json!({ "fingerprint": "f" }))?;
     assert_eq!(

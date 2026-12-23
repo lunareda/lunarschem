@@ -5,7 +5,6 @@
 
 use egui::{RichText, Ui};
 use ferrolayout_egui::overlay::format_um;
-use ferrolayout_egui::schematic::PLACE;
 use ferrolayout_egui::{
     ControlSink, LayoutCommand, LayoutView, LayoutViewStyle, cell_tools, cell_tree, edit_tools,
     item_panel, layer_list_with_counts, view_tools,
@@ -207,6 +206,9 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
                 .view
                 .step_marker(&loaded.markers, step_delta, chip.dbu_um);
         }
+        if let Some(name) = state.view.difference_tools(ui, frame.layout) {
+            picked_cell = Some(name);
+        }
         let g = ui.checkbox(&mut state.view.show_grid, "Grid");
         frame.layout.register_rect("layout.grid", g.rect);
         view_tools(ui, &mut state.view, frame.layout);
@@ -279,6 +281,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         axis: theme.text_muted.gamma_multiply(0.42),
         accent: theme.accent,
         text_muted: theme.text_muted,
+        unconnected: theme.text_primary,
         fill_alpha: 110,
     };
     let status_h = ui.text_style_height(&egui::TextStyle::Small) + 6.0;
@@ -414,7 +417,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
             params: json!({ "name": name }),
         });
     }
-    if commands.iter().any(|c| c.id == PLACE) {
+    if commands.iter().any(|c| c.id.starts_with("layout.devices.")) {
         // What was placed is there to be moved and wired.
         ui_state.layout_checks.editing = true;
     }

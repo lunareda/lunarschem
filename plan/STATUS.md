@@ -12,14 +12,40 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Make Subcircuit and Dissolve Subcircuit (2026-12-23, [ADR 0041](./adr/0041-subcircuit-from-a-selection.md)):** the
+  selected parts go into a new sheet with a symbol, and back. In the Schematic menu, the canvas menu and the command
+  search, and for scripts and the assistant (`sch.subcircuit.make`, `sch.subcircuit.dissolve`).
+  - *Checked* on 341 schematics of xschem's library and the three PDKs with random selections: the netlist before and
+    after is the same circuit, thousands of times each way.
+  - *Known limits:* simulation commands that name a moved part are listed, not rewritten. The parts are not laid out
+    anew: a net that was cut is joined by labels. When instances of one cell ask for different models, the netlist
+    has one definition for all, as before, and moving parts can change which instance it comes from.
 - **Flat netlists were wrong for some elements in a subcircuit (2026-12-23, `spice_flatten.rs`):** JFETs, MESFETs,
   transmission lines, current switches, coupled coils, code models, bipolar transistors with a substrate pin and
   controlled sources with `poly(n)`, `and(n)` or `pwl(1)` kept net and part names of the inside, and so did `i(V1)` in an
   expression. They get the name of their instance now. Hierarchical netlists, the usual kind, were right.
+- **Saving a schematic or symbol asks first when another program changed its file (2026-12-23):** as
+  layouts do, with the same "File Changed" question, on the desktop. It covers Save, saving while a tab
+  closes or the app quits, work recovered after a stop, and subcircuit sheets saved with their parent.
+  Nothing of the design is written before the answer. A changed sheet offers only Cancel and Replace,
+  since Save As names the design's own file. `Session::known_files` holds the time and size of each file
+  as it was last read or written; `save_design` (`platform_io/design_files.rs`) compares them.
+  - *Fixed with it:* sheets of a tab in the background were saved where the tab in front had loaded
+    sheets of that name from.
+  - *Known limits:* a file that was deleted meanwhile is written again without a question. Two tabs of
+    the app that change the same sheet still overwrite each other's saves unasked. Verilog and VHDL
+    files of the Digital panel are marked as changed, but Save writes over them unasked.
+- **More for drawing layouts, by hand, script or assistant (2026-12-23, ADR 0039):** pinned to FerroLayout
+  `v0.4.0`. What is new in the editor itself is in FerroLayout's `plan/STATUS.md`.
+  - *Beside the schematic:* missing devices also come from the PDK's libraries, lines show what is still to be
+    wired, a mark shows where two nets touch, and devices whose size changed in the schematic are marked and
+    updated with one click.
+  - *LVS differences* are shown on the layout and on the schematic, with a click in the list.
+  - *Batches, scripts and the assistant can edit layouts* (`ferroschem.layout("shape.add", {...})` in Lua). It is one undo
+    step, an assistant's change waits for approval, and an assistant cannot open files by path.
 - **Cells from the PDK in layouts (2026-12-23, ADR 0039 and 0037):** the Cell tool of a layout tab finds the cells of
   the PDK's libraries and of any GDSII file, on the desktop and in the browser (libraries over
-  `sim-bridge`, files always). Pinned to FerroLayout `v0.3.0`. *Not done:* `Place missing
-  devices` does not look in the libraries.
+  `sim-bridge`, files always).
 - **Unsaved work is asked about and kept (2026-12-23, ADR 0040 and ADR 0039):**
   - *Quitting the desktop app asks first,* whether the window is closed or Quit or Cmd+Q is used: one question
     names every unsaved schematic, symbol and layout. Save goes through them one by one, and a cancelled or
@@ -39,15 +65,13 @@
   layers with a via, and shapes can be painted, erased, merged, grown and aligned. Width, spacing, area
   and enclosure errors are marked while drawing (Live DRC); the full DRC finds more. What is
   selected in the schematic is marked in the layout and the other way round, also inside subcircuits, and
-  the transistors of the schematic can be placed in the layout (the Schematic list beside it). Needs
-  FerroLayout `v0.3.0`. How to use
+  the transistors of the schematic can be placed in the layout (the Schematic list beside it). How to use
   it: FerroLayout's `docs/guide.md`.
   - *Saving asks first* when another program changed the layout file since it was opened, also for work
     recovered after a stop.
   - *Fixed with it:* on the desktop, Save As wrote the file but left the tab unsaved and without its
     name, because the dialog's first "not yet" counted as Cancel (`FileDialogProvider::is_waiting`).
-  - *Known limits:* assistants, scripts and proposals cannot change layouts; Magic layouts are only
-    viewed.
+  - *Known limits:* Magic layouts are only viewed.
 - **Live test of kits, Verilog, models, assistant, recovery and dialogs (2026-12-22):** what broke
   was fixed.
   - *Layout checks could use the wrong PDK:* with `$PDK=sky130A`, a GF180 layout was called clean. The
