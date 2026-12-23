@@ -3,6 +3,9 @@
 
 pub mod chats_web;
 pub(crate) mod downloaded_models;
+pub(crate) mod layouts_web;
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod page_locks;
 pub mod storage;
 pub(crate) mod storage_schema;
 #[cfg(target_arch = "wasm32")]

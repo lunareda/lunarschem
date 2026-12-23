@@ -735,6 +735,8 @@ pub enum PersistenceStatus {
     SavedLocal { offline: bool },
     /// Debounced auto-save is queued and about to flush to local storage.
     Saving { offline: bool },
+    /// Something unsaved is not in local storage, and closing the page would lose it.
+    Partly { message: String, offline: bool },
     /// A non-fatal local storage error occurred.
     Error { message: String, offline: bool },
 }
@@ -749,6 +751,8 @@ impl PersistenceStatus {
             Self::SavedLocal { offline: true } => "Offline · Saved",
             Self::Saving { offline: false } => "Saving...",
             Self::Saving { offline: true } => "Offline · Saving...",
+            Self::Partly { offline: false, .. } => "Not all kept",
+            Self::Partly { offline: true, .. } => "Offline · Not all kept",
             Self::Error { offline: false, .. } => "Storage error",
             Self::Error { offline: true, .. } => "Offline · Storage error",
         }
@@ -763,6 +767,8 @@ impl PersistenceStatus {
             Self::SavedLocal { offline: true } => "offline_saved",
             Self::Saving { offline: false } => "saving",
             Self::Saving { offline: true } => "offline_saving",
+            Self::Partly { offline: false, .. } => "partly_saved",
+            Self::Partly { offline: true, .. } => "offline_partly_saved",
             Self::Error { offline: false, .. } => "error",
             Self::Error { offline: true, .. } => "offline_error",
         }
@@ -785,6 +791,7 @@ impl PersistenceStatus {
             Self::Saving { offline: true } => {
                 "Browser is offline. Debounced auto-save to IndexedDB is pending...".to_owned()
             }
+            Self::Partly { message, .. } => message.clone(),
             Self::Error { message, offline } => {
                 let prefix = if *offline {
                     "Offline — local IndexedDB error: "

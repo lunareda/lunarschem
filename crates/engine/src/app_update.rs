@@ -152,6 +152,8 @@ pub enum DownloadEnd {
 pub enum InstallEnd {
     /// The app quits now.
     Quitting,
+    /// The user kept the app open: the update stays ready.
+    Postponed,
     /// The package went to the system's installer.
     Handed {
         opened: bool,
@@ -335,6 +337,7 @@ impl AppUpdates {
         let offer = offer.clone();
         shared.status = match end {
             InstallEnd::Quitting => UpdateStatus::Installing { offer },
+            InstallEnd::Postponed => UpdateStatus::Ready { offer },
             InstallEnd::Handed { opened, command } => UpdateStatus::Handed {
                 offer,
                 opened,

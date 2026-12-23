@@ -8,11 +8,9 @@ use crate::app::FerroSchemUi;
 use crate::app::kept_history::RecoveryAnswer;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::dialog::{Dialog, DialogButton, DialogOutcome};
+use crate::shell::close_prompt::document_list;
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, panel_title};
-
-/// Most document names listed before "and N more".
-const MAX_LISTED: usize = 6;
 
 /// Draw the question while [`FerroSchemUi::recovery_offer`] waits for an answer.
 pub(crate) fn show_recovery_prompt(
@@ -50,15 +48,7 @@ pub(crate) fn show_recovery_prompt(
             .strong(),
         );
         ui.add_space(4.0);
-        for name in names.iter().take(MAX_LISTED) {
-            ui.label(format!("• {name}"));
-        }
-        if names.len() > MAX_LISTED {
-            ui.label(muted_caption(
-                format!("and {} more", names.len() - MAX_LISTED),
-                theme,
-            ));
-        }
+        document_list(ui, theme, &names);
         ui.add_space(4.0);
         ui.label(muted_caption(
             "Recovered documents open as unsaved; save them to keep the edits. Not Now asks \

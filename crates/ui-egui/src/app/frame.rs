@@ -18,7 +18,7 @@ use crate::home::show_home_page;
 use crate::library::component_picker::show_component_picker;
 use crate::shell::canvas_menu::show_canvas_menu;
 use crate::shell::canvas_windows_ui::show_canvas_windows;
-use crate::shell::close_prompt::{show_close_prompt, show_replace_prompt};
+use crate::shell::close_prompt::{show_close_prompt, show_quit_prompt, show_replace_prompt};
 use crate::shell::command_palette::show_command_palette;
 use crate::shell::covering_tab::show_covering_tab;
 use crate::shell::empty_hint::show_empty_canvas_hint;
@@ -280,7 +280,7 @@ impl FerroSchemUi {
         self.handle_keyboard_shortcuts(ctx);
         // Decided before drawing, so that closing one dialog does not pass the
         // same press of Enter on to the next.
-        let covered = self.pending_tab_close.is_some()
+        let covered = self.question_open()
             || self.model_import.is_open()
             || self.workspace_ui.dialog.is_some()
             || self.source_dialog.is_some()
@@ -314,6 +314,8 @@ impl FerroSchemUi {
                 self.show_workspace(ctx, &theme, &mut layout);
             }
         }
+        // Over every other dialog, so it is drawn after them, but Enter is its own.
+        let quit_enter = self.quit_question().is_some() && std::mem::take(&mut self.dialog_enter);
         show_close_prompt(self, ctx, &theme, &mut layout);
         show_replace_prompt(self, ctx, &theme, &mut layout);
         crate::shell::recovery_prompt::show_recovery_prompt(self, ctx, &theme, &mut layout);
@@ -324,6 +326,7 @@ impl FerroSchemUi {
         crate::sim::directive_dialog::show_directive_dialog(self, ctx, &theme, &mut layout);
         crate::inspector::component_dialog::show_component_dialog(self, ctx, &theme, &mut layout);
         crate::home::workspace::show_trust_prompt(self, ctx, &theme, &mut layout);
+        show_quit_prompt(self, ctx, &theme, &mut layout, quit_enter);
         if std::mem::take(&mut self.suppress_tab_focus) {
             ctx.memory_mut(|m| {
                 if let Some(id) = m.focused() {

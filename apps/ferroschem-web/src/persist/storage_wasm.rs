@@ -6,14 +6,19 @@
 //! across `JsFuture::from(promise).await` so every event listener is cleared and dropped
 //! cleanly with zero leaked JS closures.
 
+use std::collections::BTreeMap;
+
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::prelude::JsValue;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{
-    Event, IdbDatabase, IdbObjectStore, IdbRequest, IdbTransactionMode, IdbVersionChangeEvent,
+    Event, IdbDatabase, IdbObjectStore, IdbRequest, IdbTransaction, IdbTransactionMode,
+    IdbVersionChangeEvent,
 };
 
+use crate::persist::layouts_web::{LAYOUT_PREFIX, page_of};
+use crate::persist::page_locks;
 use crate::storage::{
     KEY_LIBRARIES, KEY_PREFS, KEY_SYMBOLS, KEY_WORKSPACE, WebStorageBackend, WebStorageChannel,
     WebStorageEvent, doc_storage_key,
@@ -66,9 +71,7 @@ impl WebStorageBackend for IndexedDbBackend {
         spawn_local(async move {
             match run_put(&key, &value).await {
                 Ok(()) => channel.push_event(WebStorageEvent::WriteComplete { key }),
-                Err(err) => channel.push_event(WebStorageEvent::Error(format!(
-                    "offline storage write `{key}` failed: {err}"
-                ))),
+                Err(message) => channel.push_event(WebStorageEvent::WriteFailed { key, message }),
             }
         });
     }
@@ -95,6 +98,34 @@ impl WebStorageBackend for IndexedDbBackend {
                     "offline storage delete `{key}` failed: {err}"
                 )));
             }
+        });
+    }
+
+    fn claim_layouts(&self, page: String, channel: WebStorageChannel) {
+        spawn_local(async move {
+            // Held first, so that a page starting now cannot take what this one is about to write.
+            page_locks::hold(&page).await;
+            let keys = match run_list_keys(LAYOUT_PREFIX).await {
+                Ok(keys) => keys,
+                Err(err) => {
+                    let text = format!("unsaved layouts could not be looked up: {err}");
+                    channel.push_event(WebStorageEvent::Error(text));
+                    return;
+                }
+            };
+            let mut pages: BTreeMap<String, Vec<String>> = BTreeMap::new();
+            for key in keys {
+                if let Some(owner) = page_of(&key).map(str::to_owned) {
+                    pages.entry(owner).or_default().push(key);
+                }
+            }
+            let mut left = Vec::new();
+            for (owner, keys) in pages {
+                if page_locks::hold(&owner).await {
+                    left.extend(keys);
+                }
+            }
+            channel.push_event(WebStorageEvent::LayoutsLeft { keys: left });
         });
     }
 
@@ -197,6 +228,35 @@ async fn await_idb_request(req: &IdbRequest) -> Result<JsValue, String> {
     result.map_err(|e| js_err(&e))
 }
 
+/// Wait until everything done in `tx` is stored, or undone with the error returned.
+async fn await_transaction(tx: &IdbTransaction) -> Result<(), String> {
+    let mut settle: Option<(js_sys::Function, js_sys::Function)> = None;
+    let promise = js_sys::Promise::new(&mut |resolve, reject| settle = Some((resolve, reject)));
+    let Some((resolve, reject)) = settle else {
+        return Err("failed to initialize the IndexedDB transaction handlers".to_owned());
+    };
+    let on_complete = Closure::once(move |_ev: Event| {
+        let _ = resolve.call0(&JsValue::NULL);
+    });
+    let aborted = tx.clone();
+    let on_abort = Closure::once(move |_ev: Event| {
+        let reason = aborted.error().map_or_else(
+            || "the browser stopped the write".to_owned(),
+            |err| match err.name().as_str() {
+                "QuotaExceededError" => "the browser's storage is full".to_owned(),
+                _ => err.message(),
+            },
+        );
+        let _ = reject.call1(&JsValue::NULL, &JsValue::from_str(&reason));
+    });
+    tx.set_oncomplete(Some(on_complete.as_ref().unchecked_ref()));
+    tx.set_onabort(Some(on_abort.as_ref().unchecked_ref()));
+    let result = JsFuture::from(promise).await;
+    tx.set_oncomplete(None);
+    tx.set_onabort(None);
+    result.map(|_| ()).map_err(|e| js_err(&e))
+}
+
 fn open_store(db: &IdbDatabase, mode: IdbTransactionMode) -> Result<IdbObjectStore, String> {
     let tx = db
         .transaction_with_str_and_mode(STORE_NAME, mode)
@@ -238,15 +298,35 @@ async fn run_get(key: &str) -> Result<Option<String>, String> {
     val
 }
 
+async fn run_list_keys(prefix: &str) -> Result<Vec<String>, String> {
+    let db = open_database().await?;
+    let keys = async {
+        let store = open_store(&db, IdbTransactionMode::Readonly)?;
+        let req = store.get_all_keys().map_err(|e| js_err(&e))?;
+        await_idb_request(&req).await
+    }
+    .await;
+    db.close();
+    Ok(js_sys::Array::from(&keys?)
+        .iter()
+        .filter_map(|key| key.as_string())
+        .filter(|key| key.starts_with(prefix))
+        .collect())
+}
+
 async fn run_put(key: &str, value: &str) -> Result<(), String> {
     let db = open_database().await?;
     let outcome = async {
-        let store = open_store(&db, IdbTransactionMode::Readwrite)?;
-        let req = store
-            .put_with_key(&JsValue::from_str(value), &JsValue::from_str(key))
+        let tx = db
+            .transaction_with_str_and_mode(STORE_NAME, IdbTransactionMode::Readwrite)
             .map_err(|e| js_err(&e))?;
-        await_idb_request(&req).await?;
-        Ok(())
+        tx.object_store(STORE_NAME)
+            .and_then(|store| {
+                store.put_with_key(&JsValue::from_str(value), &JsValue::from_str(key))
+            })
+            .map_err(|e| js_err(&e))?;
+        // Only then is it stored: a full disk can still undo a request that was answered.
+        await_transaction(&tx).await
     }
     .await;
     db.close();
@@ -266,6 +346,12 @@ async fn run_delete(key: &str) -> Result<(), String> {
     .await;
     db.close();
     outcome
+}
+
+/// A name for this run of the app that no other browser tab has.
+pub(crate) fn new_page() -> String {
+    let random = (js_sys::Math::random() * f64::from(u32::MAX)) as u32;
+    format!("{}-{random:08x}", js_sys::Date::now() as u64)
 }
 
 fn js_err(err: &JsValue) -> String {

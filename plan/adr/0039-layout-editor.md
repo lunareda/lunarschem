@@ -26,7 +26,16 @@ editor (`ferrolayout-engine`) and the drawing tools (`ferrolayout-egui`).
    another program changed since it was read is replaced only after a question (`FileStamp`: its time and
    size, kept with the layout and in the recovery record).
 7. **Unsaved layouts are recovered** on the desktop: a GDSII file each beside the recovery record,
-   written at most every ten seconds while drawing.
+   written at most every ten seconds while drawing. **In the browser** each is a record of its own in
+   IndexedDB (`apps/ferroschem-web/src/persist/layouts_web.rs`), without its undo history:
+   - It is written when drawing pauses, after a second for a small layout and up to nine for the largest, and
+     at the latest after fifteen such pauses. Leaving the page writes it at once. Saving it, or closing its tab
+     without saving, deletes it.
+   - A page holds a browser lock while it runs. Only the layouts of pages that are gone are taken over, so a
+     second browser tab neither shows nor deletes the work of the first.
+   - A layout above 16 MiB as GDSII, or one that the browser refuses to store, is not kept. The user is
+     told once, the status says "Not all kept" instead of "Saved locally", and closing the page still warns. An
+     older copy stays, and it is tried again every minute.
 
 8. **The checks are FerroLayout's too** (`ferrolayout-verify`, until now `crates/verify` here; this
    replaces point 2 of ADR 0020). Both apps run the same code and give the same reports. FerroSchem
@@ -43,5 +52,5 @@ editor (`ferrolayout-engine`) and the drawing tools (`ferrolayout-egui`).
 ## Consequences
 - Until FerroLayout has a tag with the editor, `Cargo.toml` pins it to a commit of its `main`. To work on
   both at once, patch it to the checkout beside this one in `.cargo/config.toml`, and do not commit that.
-- In the browser, saving is a download. Closing the page with unsaved layouts asks first, but they are
-  not kept in browser storage.
+- In the browser, saving is a download. Unsaved layouts come back at the next visit. Closing the page asks
+  only when one is not stored as it is now.

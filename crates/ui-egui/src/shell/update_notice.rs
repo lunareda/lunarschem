@@ -217,7 +217,7 @@ fn card_body(
             let (text, label) = match offer.finish {
                 UpdateFinish::RunInstaller => (
                     "FerroSchem closes and the installer runs; Windows asks for permission. \
-                     Unsaved documents are offered back when it opens again.",
+                     It asks about unsaved changes first.",
                     "Install Now",
                 ),
                 UpdateFinish::OpenInstaller => (
@@ -225,8 +225,7 @@ fn card_body(
                     "Open Installer",
                 ),
                 _ => (
-                    "FerroSchem restarts to finish. Unsaved documents are offered back when it \
-                     opens again.",
+                    "FerroSchem restarts to finish. It asks about unsaved changes first.",
                     "Restart Now",
                 ),
             };

@@ -14,6 +14,7 @@ mod hosts;
 #[cfg(target_os = "macos")]
 mod mac_menu;
 mod platform_io;
+mod quitting;
 mod settings;
 
 use hosts::{assistant_host, env_probe, python_host, recent_host, sim_host, update_host};
@@ -31,6 +32,7 @@ use eframe::egui;
 use env_probe::{DesktopEnvProbeHost, DesktopProbeConfig};
 use ferroschem_mcp::{ControlServer, default_session_file};
 use ferroschem_sim::NativeNgspiceBackend;
+use ferroschem_ui_egui::app::quitting::{QuitAnswer, QuitReason};
 use ferroschem_ui_egui::workspace::WorkspaceFileKind;
 use ferroschem_ui_egui::{AppView, FerroSchemUi, NativeLibraryProvider, RecoveryAnswer};
 use platform_io::deferred_dialogs::DeferredDialogs;
@@ -136,6 +138,8 @@ struct DesktopApp {
     /// This app's recovery file for unsaved work (ADR 0035); `None` without a
     /// preferences folder.
     recovery: Option<RecoveryJournal>,
+    /// The user agreed to quit; the window closes next.
+    quit: Option<QuitAnswer>,
     lib_dirs: Vec<PathBuf>,
     prefs_path: Option<PathBuf>,
     prefs_saver: PrefsSaver,
@@ -289,6 +293,7 @@ impl DesktopApp {
         Self {
             ui,
             recovery,
+            quit: None,
             lib_dirs: args.lib_dirs.clone(),
             prefs_path,
             prefs_saver,
@@ -380,10 +385,10 @@ impl DesktopApp {
         self.update_host.set_wake(move || ctx.request_repaint());
     }
 
-    /// Answer update requests; quit when an update is ready to finish.
+    /// Answer update requests; ask to quit when an update needs that to finish.
     fn pump_updates(&mut self, ctx: &egui::Context) {
         if self.update_host.poll(&self.ui, unix_now()) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            self.ask_to_quit(ctx, QuitReason::Update);
         }
         if let Some(wait) = self.update_host.next_wake(&self.ui) {
             ctx.request_repaint_after(wait);
@@ -500,6 +505,7 @@ impl DesktopApp {
 
 impl eframe::App for DesktopApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.hold_close(ctx);
         self.pump_control_requests(ctx);
         self.pump_assistant_responses(ctx);
         self.pump_sim_results(ctx);
@@ -507,8 +513,12 @@ impl eframe::App for DesktopApp {
         self.pump_env_probes(ctx);
         self.handle_dropped_files(ctx);
         #[cfg(target_os = "macos")]
-        if let Some(bar) = self.mac_menu.as_mut() {
-            bar.sync(&mut self.ui);
+        if self
+            .mac_menu
+            .as_mut()
+            .is_some_and(|bar| bar.sync(&mut self.ui))
+        {
+            self.ask_to_quit(ctx, QuitReason::User);
         }
         self.ui.assistant.agent.supported = self
             .control_server
@@ -552,11 +562,12 @@ impl eframe::App for DesktopApp {
             self.ui.report_error(err);
             ctx.request_repaint();
         }
+        self.pump_updates(ctx);
+        self.pump_quit(ctx);
         if !self.ui.pending_platform_requests().is_empty() {
             // An answer asked for something more, such as the prompt that waited for its key.
             ctx.request_repaint();
         }
-        self.pump_updates(ctx);
         self.sync_persisted_prefs(ctx);
         self.sync_recovery(ctx);
     }
@@ -565,9 +576,7 @@ impl eframe::App for DesktopApp {
         // Closing anyway: a session that cannot be kept is not worth stopping for.
         let _ = platform_io::workspace_files::save_session_on_exit(&self.ui);
         self.keep_histories_on_exit();
-        if let Some(journal) = self.recovery.as_mut() {
-            journal.finish(&mut self.ui);
-        }
+        self.finish_recovery();
         self.flush_persisted_prefs();
         self.assistant_host.stop_agent();
         self.control_server = None;

@@ -17,6 +17,9 @@ use ferroschem_web::storage::{
 };
 use serde_json::json;
 
+/// The stored records, and the unsaved layouts of closed pages.
+const BOOTSTRAP_ANSWERS: usize = 2;
+
 const CUSTOM_SYM: &str = "\
 v {xschem version=3.4.8 file_version=1.2}
 G {}
@@ -54,7 +57,7 @@ fn round_trips_preferences_tabs_symbols_and_recent_across_simulated_reload() -> 
     storage.request_bootstrap(&ui);
     assert_eq!(
         storage.pump_events(&mut ui, &mut file_host, &mut lib_host),
-        1
+        BOOTSTRAP_ANSWERS
     );
     assert!(storage.is_bootstrap_complete());
 
@@ -121,7 +124,7 @@ fn round_trips_preferences_tabs_symbols_and_recent_across_simulated_reload() -> 
     storage2.request_bootstrap(&ui2);
     assert_eq!(
         storage2.pump_events(&mut ui2, &mut file_host2, &mut lib_host2),
-        1
+        BOOTSTRAP_ANSWERS
     );
 
     assert_eq!(ui2.theme_id, UiThemeId::Gruvbox);
@@ -317,7 +320,7 @@ fn corrupt_records_recover_gracefully_without_crashing() {
     storage.request_bootstrap(&ui);
     assert_eq!(
         storage.pump_events(&mut ui, &mut file_host, &mut lib_host),
-        1
+        BOOTSTRAP_ANSWERS
     );
 
     assert!(storage.is_bootstrap_complete());

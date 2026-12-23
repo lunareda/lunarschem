@@ -1,6 +1,7 @@
 # ADR 0035: Unsaved work recovery and undo history kept between sessions
 
-Status: Accepted (2026-12-20).
+Status: Accepted (2026-12-20). The app now asks before it quits, and what is given up there is not kept:
+[ADR 0040](./0040-quitting-with-unsaved-work.md).
 
 ## Context
 Undo history (ADR 0005) lives only in memory: one bounded stack of whole-document snapshots per
@@ -22,7 +23,7 @@ Snapshots are large, and an old history must never stop a newer version from ope
    `<config dir>/ferroschem/recovery/`. A few seconds after a change it holds every tab with
    unsaved edits: its file path, its text in the file's format, its unsaved subcircuit sheets and
    its history (point 3). The file is removed when no tab has unsaved edits. On quit it stays when
-   a tab still has unsaved edits, so quitting loses nothing. At start-up the app looks for files
+   a tab still has unsaved edits, unless the user chose Quit Without Saving (ADR 0040). At start-up the app looks for files
    left by an app that is no longer running (each running app holds a lock on its own file) and
    asks whether to recover them. Recovered tabs open as unsaved and save to their own files.
 2. **History is kept with the exact text it belongs to.** `edit.history.export` returns the root

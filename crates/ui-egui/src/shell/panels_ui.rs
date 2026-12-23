@@ -539,7 +539,7 @@ pub(crate) fn restack_floating(ui_state: &mut FerroSchemUi, ctx: &egui::Context)
     // Overlays stay on top; the request is kept until they are gone.
     if ui_state.command_palette_open
         || ui_state.component_picker.open
-        || ui_state.pending_tab_close.is_some()
+        || ui_state.question_open()
         || !ui_state.panels.take_restack()
     {
         return;

@@ -3,18 +3,24 @@
 //! [`FerroSchemUi::native_menus`], built from the same tool table as the
 //! toolbar card, and a chosen item goes back through
 //! [`FerroSchemUi::run_native_command`]. Keys stay with egui, so the items
-//! carry no key equivalents and a shortcut is never handled twice.
+//! carry no key equivalents and a shortcut is never handled twice. Only Quit has
+//! one: Cmd+Q has to work in every window.
 
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, channel};
 
 use eframe::egui;
 use ferroschem_ui_egui::{FerroSchemUi, NativeItem, NativeMenu};
+use muda::accelerator::{Accelerator, Code, Modifiers};
 use muda::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 
 /// Item ids per menu: when they change (a symbol has no Simulate menu), the
 /// menus are built again; otherwise only labels and states are updated.
 type Shape = Vec<(&'static str, Vec<Option<String>>)>;
+
+/// Quit goes through the app, which asks about unsaved work first. The system's own Quit item ends
+/// it at once.
+const QUIT: &str = "app.quit";
 
 enum Row {
     Plain(MenuItem),
@@ -48,6 +54,7 @@ fn shape_of(menus: &[NativeMenu]) -> Shape {
 }
 
 fn app_menu() -> Result<Submenu, muda::Error> {
+    let quit_key = Accelerator::new(Some(Modifiers::META), Code::KeyQ);
     let app = Submenu::new("FerroSchem", true);
     app.append_items(&[
         &PredefinedMenuItem::about(Some("About FerroSchem"), None),
@@ -60,7 +67,7 @@ fn app_menu() -> Result<Submenu, muda::Error> {
         &PredefinedMenuItem::hide_others(None),
         &PredefinedMenuItem::show_all(None),
         &PredefinedMenuItem::separator(),
-        &PredefinedMenuItem::quit(None),
+        &MenuItem::with_id(QUIT, "Quit FerroSchem", true, Some(quit_key)),
     ])?;
     Ok(app)
 }
@@ -128,11 +135,22 @@ impl MacMenuBar {
     }
 
     /// Hand chosen items to the app and keep labels, enabled and checked
-    /// states in step. Call every frame, before the app draws.
-    pub fn sync(&mut self, ui: &mut FerroSchemUi) {
+    /// states in step. Call every frame, before the app draws. Returns whether
+    /// Quit was chosen.
+    pub fn sync(&mut self, ui: &mut FerroSchemUi) -> bool {
+        let mut quit = false;
         while let Ok(id) = self.events.try_recv() {
-            ui.run_native_command(&id);
+            if id == QUIT {
+                quit = true;
+            } else {
+                ui.run_native_command(&id);
+            }
         }
+        self.show(ui);
+        quit
+    }
+
+    fn show(&mut self, ui: &FerroSchemUi) {
         let menus = ui.native_menus();
         if menus == self.shown {
             return;

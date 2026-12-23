@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The questions asked before work could be lost: when a tab with unsaved changes is closed, and when
-//! a layout is saved over changes that another program made.
+//! The questions asked before work could be lost: when a tab with unsaved changes is closed, when the
+//! app quits, and when a layout is saved over changes that another program made.
 
-use egui::{Context, Id, RichText};
+use egui::{Context, Id, RichText, Ui};
 
 use crate::app::FerroSchemUi;
+use crate::app::quitting::QuitReason;
 use crate::app::tabs::PendingTabClose;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::dialog::{Dialog, DialogButton, DialogOutcome};
@@ -70,6 +71,81 @@ pub(crate) fn show_close_prompt(
     ctx.request_repaint();
 }
 
+/// Most document names listed before "and N more".
+const MAX_LISTED: usize = 6;
+
+/// List documents by name, one per line.
+pub(crate) fn document_list(ui: &mut Ui, theme: &UiTheme, names: &[String]) {
+    for name in names.iter().take(MAX_LISTED) {
+        ui.label(format!("• {name}"));
+    }
+    if names.len() > MAX_LISTED {
+        let more = format!("and {} more", names.len() - MAX_LISTED);
+        ui.label(muted_caption(more, theme));
+    }
+}
+
+/// Ask about all unsaved work while the app is to quit, and act on the answer.
+pub(crate) fn show_quit_prompt(
+    ui_state: &mut FerroSchemUi,
+    ctx: &Context,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    enter: bool,
+) {
+    let Some(reason) = ui_state.quit_question() else {
+        return;
+    };
+    let unsaved = ui_state.unsaved_documents();
+    if unsaved.is_empty() {
+        // Saved since: the host quits without a question.
+        return;
+    }
+    let one = unsaved.len() == 1;
+    let names: Vec<String> = unsaved
+        .into_iter()
+        .map(|document| format!("{} ({})", document.name, document.kind))
+        .collect();
+    let (before, cancel) = match reason {
+        QuitReason::User => ("quitting", "Cancel keeps FerroSchem open."),
+        QuitReason::Update => (
+            "restarting for the update",
+            "Cancel keeps FerroSchem open and the update ready.",
+        ),
+    };
+    let outcome = Dialog::new(
+        DialogButton::id(if one { "Save" } else { "Save All" }, "modal.quit.save"),
+        DialogButton::id("Cancel", "modal.quit.cancel"),
+    )
+    .danger(DialogButton::id(
+        "Quit Without Saving",
+        "modal.quit.discard",
+    ))
+    .enter(enter)
+    .show_modal(ctx, theme, Id::new("quit_modal"), layout, |ui| {
+        ui.label(panel_title("Unsaved Changes", theme));
+        ui.separator();
+        let what = if one {
+            "this document".to_owned()
+        } else {
+            format!("these {} documents", names.len())
+        };
+        ui.label(RichText::new(format!("Save changes to {what} before {before}?")).strong());
+        ui.add_space(4.0);
+        document_list(ui, theme, &names);
+        ui.add_space(4.0);
+        let note = format!("Quitting without saving loses these changes. {cancel}");
+        ui.label(muted_caption(note, theme));
+    });
+    match outcome {
+        Some(DialogOutcome::Primary) => ui_state.save_and_quit(),
+        Some(DialogOutcome::Cancel) => ui_state.cancel_quit(),
+        Some(DialogOutcome::Extra) => ui_state.quit_without_saving(),
+        None => return,
+    }
+    ctx.request_repaint();
+}
+
 /// Draw the question while [`FerroSchemUi::pending_replace`] is set, and act on the answer. Enter picks
 /// another file, which loses nothing.
 pub(crate) fn show_replace_prompt(
@@ -108,7 +184,7 @@ pub(crate) fn show_replace_prompt(
     let to = match outcome {
         Some(DialogOutcome::Primary) => SaveTo::Picked,
         Some(DialogOutcome::Extra) => SaveTo::Over,
-        // Closing several tabs stops here too.
+        // Closing several tabs and quitting stop here too.
         Some(DialogOutcome::Cancel) => return ui_state.stop_closing_tabs(),
         None => return,
     };

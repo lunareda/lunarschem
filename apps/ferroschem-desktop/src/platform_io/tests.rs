@@ -7,6 +7,7 @@ use serde_json::json;
 use super::*;
 
 mod layouts;
+mod quitting;
 
 struct MockDialogs {
     open: Option<PathBuf>,

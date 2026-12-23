@@ -12,6 +12,16 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Unsaved work is asked about and kept (2026-12-23, ADR 0040 and ADR 0039):**
+  - *Quitting the desktop app asks first,* whether the window is closed or Quit or Cmd+Q is used: one question
+    names every unsaved schematic, symbol and layout. Save goes through them one by one, and a cancelled or
+    failed save keeps the app open. Quit Without Saving also deletes the recovery record. An update asks before
+    it is installed, and Cancel leaves it ready. FerroLayout asks on Quit and Cmd+Q too.
+  - *Unsaved layouts survive a reload, a crash or a closed page in the browser,* as schematics do.
+  - *Known limits:* the Dock's Quit, logging out and shutting down on macOS do not ask, because catching them
+    needs `unsafe` code; the work is offered at the next start. In the browser, a layout above 16 MiB is not
+    kept, which the app says. Undo does not survive, and a PDK chosen by hand for a layout with few layers has
+    to be chosen again (as after recovery on the desktop: GDSII does not name it).
 - **Layout editor in FerroSchem (2026-12-23, ADR 0039):** layouts are drawn and
   changed in their tab with FerroLayout's editor, undone beside the schematic's history, saved as
   GDSII, asked about before they close and recovered after a stop. DRC, LVS and extraction run on what
@@ -29,7 +39,7 @@
   - *Fixed with it:* on the desktop, Save As wrote the file but left the tab unsaved and without its
     name, because the dialog's first "not yet" counted as Cancel (`FileDialogProvider::is_waiting`).
   - *Known limits:* assistants, scripts and proposals cannot change layouts; Magic layouts are only
-    viewed; unsaved layouts are not kept in browser storage.
+    viewed.
 - **Live test of kits, Verilog, models, assistant, recovery and dialogs (2026-12-22):** what broke
   was fixed.
   - *Layout checks could use the wrong PDK:* with `$PDK=sky130A`, a GF180 layout was called clean. The
@@ -206,8 +216,8 @@
    release now builds `windows-arm64` (portable zip only: WiX 3 cannot build an ARM64 `.msi`) and
    `linux-arm64` (on `ubuntu-22.04-arm`, AppRun picked by `uname -m`) by default; first proven
    in the public rehearsal run. `rust-version` is 1.88 (let chains).
-0a. **History persistence follow-ups:** a quit prompt for unsaved tabs, and histories
-   spanning several sheet files (ADR 0035 consequences).
+0a. **History persistence follow-up:** histories spanning several sheet files (ADR 0035
+   consequences).
 00. **FerroLayout follow-ups** (in `ferro-eda/ferrolayout`, then a tag bump here): stippled
     SVG/PNG export, `.lyp` `transparent`/`width`/`marked`; 2.5D and 3D (G1, G2) after the release.
     Move the FerroLayout mark to `ferroeda.org/public/brand/` and update the site wording.

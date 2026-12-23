@@ -16,6 +16,7 @@ mod layout;
 pub(crate) mod notices;
 mod open;
 pub mod pinned;
+pub mod quitting;
 mod recents;
 pub use recents::RecentKind;
 pub mod saving;
@@ -72,6 +73,7 @@ use crate::sim::panel::SimUiState;
 use crate::style::theme::UiThemeId;
 use crate::style::typography::TypographyConfig;
 use crate::waveform::state::WaveformUiState;
+use quitting::Quitting;
 
 pub(crate) type SceneCacheKey = (u64, PalettePreset, bool, bool, bool, u16);
 
@@ -291,6 +293,8 @@ pub struct FerroSchemUi {
     pub pending_tab_close: Option<PendingTabClose>,
     /// Saving waits for the answer: another program changed the layout's file.
     pub(crate) pending_replace: Option<PendingReplace>,
+    /// The app is to quit once unsaved work is dealt with.
+    pub(crate) quitting: Option<Quitting>,
     /// Tabs with unsaved changes still to be asked about by a Close Others/All.
     pub(crate) tab_close_queue: Vec<u64>,
     /// Saves the host has not answered yet, by tab id.
@@ -491,6 +495,7 @@ impl FerroSchemUi {
             next_tab_id: 2,
             pending_tab_close: None,
             pending_replace: None,
+            quitting: None,
             tab_close_queue: Vec::new(),
             pending_saves: BTreeMap::new(),
             next_save_id: 1,

@@ -102,14 +102,17 @@ impl FerroSchemUi {
     }
 
     /// Whether a question about a file waits for its answer; nothing else gets the keys then.
-    pub(crate) const fn question_open(&self) -> bool {
-        self.pending_tab_close.is_some() || self.pending_replace.is_some()
+    pub(crate) fn question_open(&self) -> bool {
+        self.pending_tab_close.is_some()
+            || self.pending_replace.is_some()
+            || self.quit_question().is_some()
     }
 
-    /// Cancel the question open now and every close still waiting after it.
+    /// Cancel the question open now, every close still waiting after it, and a quit.
     pub(crate) fn stop_closing_tabs(&mut self) {
         self.tab_close_queue.clear();
         self.pending_replace = None;
+        self.cancel_quit();
         self.cancel_pending_tab_close();
     }
 }

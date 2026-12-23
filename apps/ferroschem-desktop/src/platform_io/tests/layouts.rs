@@ -8,7 +8,7 @@ use super::super::recovery::RecoveryJournal;
 use super::*;
 
 /// Handle requests as the app does, frame by frame, until `done`.
-fn pump_until(
+pub(super) fn pump_until(
     ui: &mut FerroSchemUi,
     save_as: Option<PathBuf>,
     done: impl Fn(&FerroSchemUi) -> bool,
@@ -50,7 +50,7 @@ fn pump_until(
 }
 
 /// Draw a box in the layout in front and let its tab take it.
-fn draw(ui: &mut FerroSchemUi) -> Result<(), String> {
+pub(super) fn draw(ui: &mut FerroSchemUi) -> Result<(), String> {
     ui.session
         .execute(
             "layout.shape.add",

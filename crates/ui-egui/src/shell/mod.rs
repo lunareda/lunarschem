@@ -470,7 +470,9 @@ pub(crate) fn render_persistence_badge(
         PersistenceStatus::SavedLocal { offline: false } => (theme.success, theme.text_muted),
         PersistenceStatus::SavedLocal { offline: true } => (theme.accent, theme.text_primary),
         PersistenceStatus::Saving { .. } => (theme.accent, theme.accent),
-        PersistenceStatus::Error { .. } => (theme.danger, theme.danger),
+        PersistenceStatus::Partly { .. } | PersistenceStatus::Error { .. } => {
+            (theme.danger, theme.danger)
+        }
     };
     let inner = Frame::new()
         .fill(theme.surface_elevated)

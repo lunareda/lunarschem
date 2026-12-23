@@ -19,6 +19,8 @@ use crate::chats_web::WebChatHost;
 use crate::file_io::{MAX_CACHED_SYMBOLS, MAX_WEB_FILE_BYTES, WebFileIoHost};
 use crate::library_web::WebLibraryHost;
 use crate::persist::downloaded_models::{self, MODELS_DOC_ID};
+pub use crate::persist::layouts_web::MAX_KEPT_LAYOUT_BYTES;
+use crate::persist::layouts_web::{LAYOUT_PREFIX, WebLayoutStore};
 pub use crate::storage_schema::{
     AUTO_SAVE_DEBOUNCE_SECS, KEY_LIBRARIES, KEY_PREFS, KEY_SYMBOLS, KEY_WORKSPACE,
     MAX_PERSISTED_TABS, MAX_SAVED_DOCS, MAX_STORAGE_RECORD_BYTES, MemoryStorageBackend,
@@ -79,6 +81,7 @@ pub struct WebStorageHost {
     recovered_corrupt_records: usize,
     last_storage_error: Option<String>,
     chats: WebChatHost,
+    pub(crate) layouts: WebLayoutStore,
     /// Each tab's exported history and its JSON size, by tab id, for the
     /// revision and text it was exported at; exporting again only on change.
     history_cache: BTreeMap<u64, CachedHistory>,
@@ -125,6 +128,7 @@ impl WebStorageHost {
             recovered_corrupt_records: 0,
             last_storage_error: None,
             chats: WebChatHost::default(),
+            layouts: WebLayoutStore::new(new_page()),
         }
     }
 
@@ -144,6 +148,24 @@ impl WebStorageHost {
         self.pending_save_since.is_some()
     }
 
+    /// True when every layout with unsaved changes is in browser storage as it is now.
+    #[must_use]
+    pub fn layouts_stored(&self, ui: &FerroSchemUi) -> bool {
+        self.layouts.all_stored(ui)
+    }
+
+    /// True while a changed layout waits to be stored, or a stored one to be opened.
+    #[must_use]
+    pub fn layouts_pending(&self) -> bool {
+        self.layouts.is_busy()
+    }
+
+    /// Why a layout with unsaved changes is not in browser storage, if one cannot be.
+    #[must_use]
+    pub fn layout_problem(&self) -> Option<&str> {
+        self.layouts.problem()
+    }
+
     /// Number of corrupt storage records detected and cleaned up during this session.
     #[must_use]
     pub const fn recovered_corrupt_records(&self) -> usize {
@@ -160,6 +182,8 @@ impl WebStorageHost {
     pub fn request_bootstrap(&mut self, ui: &FerroSchemUi) {
         self.initial_revision = Some(ui.session.revision());
         self.backend.load_bootstrap(self.channel.clone());
+        self.backend
+            .claim_layouts(self.layouts.page().to_owned(), self.channel.clone());
     }
 
     /// Fulfill [`ferroschem_ui_egui::PlatformRequest::OpenRecent`]: switch immediately if the
@@ -223,8 +247,25 @@ impl WebStorageHost {
                 WebStorageEvent::DocumentLoaded { doc_id, json } => {
                     self.apply_loaded_recent_doc(ui, file_host, &doc_id, json);
                 }
-                WebStorageEvent::WriteComplete { .. } => {
+                WebStorageEvent::WriteComplete { key } => {
                     self.last_storage_error = None;
+                    self.layouts
+                        .written(ui, &key, None, self.backend.as_ref(), &self.channel);
+                }
+                WebStorageEvent::WriteFailed { key, message } if key.starts_with(LAYOUT_PREFIX) => {
+                    let failed = Some(message.as_str());
+                    self.layouts
+                        .written(ui, &key, failed, self.backend.as_ref(), &self.channel);
+                }
+                WebStorageEvent::WriteFailed { key, message } => {
+                    self.last_storage_error =
+                        Some(format!("offline storage write `{key}` failed: {message}"));
+                }
+                WebStorageEvent::LayoutsLeft { keys } => self.layouts.take_over(keys),
+                WebStorageEvent::KeyLoaded { key, value } if key.starts_with(LAYOUT_PREFIX) => {
+                    let backend = self.backend.as_ref();
+                    self.layouts
+                        .open(ui, key, value.as_deref(), backend, &self.channel);
                 }
                 WebStorageEvent::KeyLoaded { key, value } => {
                     self.chats.deliver_record(
@@ -239,6 +280,10 @@ impl WebStorageHost {
                     self.last_storage_error = Some(err);
                 }
             }
+        }
+        // After the workspace, whose restore closes every other tab.
+        if self.bootstrap_complete {
+            self.layouts.read_next(self.backend.as_ref(), &self.channel);
         }
         count
     }
@@ -258,6 +303,23 @@ impl WebStorageHost {
         if !self.bootstrap_complete || !now_secs.is_finite() {
             return None;
         }
+        let layouts = self
+            .layouts
+            .tick(ui, Some(now_secs), self.backend.as_ref(), &self.channel);
+        let workspace = self.tick_workspace(ui, file_host, library_host, now_secs);
+        match (layouts, workspace) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    fn tick_workspace(
+        &mut self,
+        ui: &mut FerroSchemUi,
+        file_host: &WebFileIoHost,
+        library_host: &WebLibraryHost,
+        now_secs: f64,
+    ) -> Option<f64> {
         let current = WorkspaceChangeKey::capture(ui, file_host, library_host);
         if self.last_observed_key.as_ref() != Some(&current) {
             self.last_observed_key = Some(current);
@@ -271,7 +333,7 @@ impl WebStorageHost {
             if ui.pointer_held() {
                 return Some(AUTO_SAVE_DEBOUNCE_SECS);
             }
-            self.flush_now(ui, file_host, library_host);
+            self.flush_workspace(ui, file_host, library_host);
             None
         } else {
             Some((AUTO_SAVE_DEBOUNCE_SECS - elapsed).max(0.05))
@@ -287,14 +349,33 @@ impl WebStorageHost {
         file_host: &WebFileIoHost,
         library_host: &WebLibraryHost,
     ) {
-        if self.bootstrap_complete && self.has_pending_save() {
-            self.flush_now(ui, file_host, library_host);
+        if !self.bootstrap_complete {
+            return;
+        }
+        self.flush_layouts(ui);
+        if self.has_pending_save() {
+            self.flush_workspace(ui, file_host, library_host);
         }
     }
 
     /// Immediately persist all modified storage records (`prefs_v1`, `symbols_v1`,
-    /// `libraries_v1`, `workspace_v1`, and individual `doc:<id>` records).
+    /// `libraries_v1`, `workspace_v1`, individual `doc:<id>` records, and unsaved layouts).
     pub fn flush_now(
+        &mut self,
+        ui: &mut FerroSchemUi,
+        file_host: &WebFileIoHost,
+        library_host: &WebLibraryHost,
+    ) {
+        self.flush_layouts(ui);
+        self.flush_workspace(ui, file_host, library_host);
+    }
+
+    fn flush_layouts(&mut self, ui: &mut FerroSchemUi) {
+        self.layouts
+            .tick(ui, None, self.backend.as_ref(), &self.channel);
+    }
+
+    fn flush_workspace(
         &mut self,
         ui: &mut FerroSchemUi,
         file_host: &WebFileIoHost,
@@ -529,6 +610,7 @@ impl WebStorageHost {
         // IndexedDB bootstrap was in flight (before bootstrap itself mutates `ui`).
         let untouched_default = ui.tab_count() == 1
             && !ui.is_active_dirty()
+            && ui.file_tabs().is_empty()
             && self
                 .initial_revision
                 .is_none_or(|rev| ui.session.revision() == rev);
@@ -682,6 +764,20 @@ impl WebStorageHost {
         self.recovered_corrupt_records = self.recovered_corrupt_records.saturating_add(1);
         self.backend
             .delete_key(key.to_owned(), self.channel.clone());
+    }
+}
+
+/// A name for this run of the app that no other browser tab has.
+fn new_page() -> String {
+    #[cfg(target_arch = "wasm32")]
+    {
+        crate::storage_wasm::new_page()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        NEXT.fetch_add(1, Ordering::Relaxed).to_string()
     }
 }
 

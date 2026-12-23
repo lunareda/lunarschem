@@ -25,11 +25,11 @@ pub fn has_any_dirty_tab(ui: &FerroSchemUi) -> bool {
 }
 
 /// Return `true` when closing or reloading the browser tab could lose unsaved work:
-/// any open tab is dirty relative to its saved file cursor, a layout has unsaved changes, or `IndexedDB`
-/// auto-save still has a pending debounced write.
+/// any open tab is dirty relative to its saved file cursor, a layout has unsaved changes that are not
+/// in browser storage, or `IndexedDB` auto-save still has a pending debounced write.
 #[must_use]
 pub fn should_warn_before_unload(ui: &FerroSchemUi, storage_host: &WebStorageHost) -> bool {
-    has_any_dirty_tab(ui) || !ui.unsaved_layouts().is_empty() || storage_host.has_pending_save()
+    has_any_dirty_tab(ui) || !storage_host.layouts_stored(ui) || storage_host.has_pending_save()
 }
 
 /// Derive the host-agnostic [`PersistenceStatus`] badge from `IndexedDB` storage state
@@ -44,7 +44,15 @@ pub fn derive_persistence_status(storage_host: &WebStorageHost, online: bool) ->
             message: err.to_owned(),
             offline,
         }
-    } else if storage_host.has_pending_save() {
+    } else if let Some(reason) = storage_host.layout_problem() {
+        PersistenceStatus::Partly {
+            message: format!(
+                "A layout with unsaved changes is not kept in the browser: {reason}. Save it before you \
+                 close the page."
+            ),
+            offline,
+        }
+    } else if storage_host.has_pending_save() || storage_host.layouts_pending() {
         PersistenceStatus::Saving { offline }
     } else {
         PersistenceStatus::SavedLocal { offline }
@@ -140,7 +148,9 @@ pub fn derive_web_environment_status(
                 "Flushing edits to IndexedDB...".to_owned()
             },
         },
-        PersistenceStatus::Error { message, .. } => ToolProbeStatus::Error { detail: message },
+        PersistenceStatus::Partly { message, .. } | PersistenceStatus::Error { message, .. } => {
+            ToolProbeStatus::Error { detail: message }
+        }
     };
 
     HostEnvironmentStatus {

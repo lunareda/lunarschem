@@ -55,6 +55,11 @@ impl<P: FileDialogProvider + Send + Sync + 'static> DeferredDialogs<P> {
         self.repaint = Some(repaint);
     }
 
+    /// Whether a dialog is on the screen; another one cannot open until it is answered.
+    pub(crate) fn is_open(&self) -> bool {
+        self.in_flight.borrow().is_some()
+    }
+
     fn run(&self, pick: impl FnOnce(&P) -> Answer + Send + 'static) -> Answer {
         if let Some(answer) = self.ready.borrow_mut().take() {
             return answer;

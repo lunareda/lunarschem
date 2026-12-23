@@ -5,7 +5,7 @@
 //! **Secret boundary (ADR 0007):** Assistant API keys are strictly absent from all
 //! persisted structs and are never written to `IndexedDB` or `localStorage`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use ferroschem_assistant::AiSettings;
@@ -20,6 +20,7 @@ use serde_json::Value;
 
 use crate::file_io::MAX_WEB_FILE_BYTES;
 use crate::library_web::{MAX_WEB_LIBRARIES_BYTES, PersistedLibraryBundle};
+use crate::persist::layouts_web::page_of;
 
 /// Current schema version for all persisted JSON records.
 pub const STORAGE_SCHEMA_VERSION: u32 = 1;
@@ -410,6 +411,15 @@ pub enum WebStorageEvent {
         key: String,
         value: Option<String>,
     },
+    /// A record could not be written.
+    WriteFailed {
+        key: String,
+        message: String,
+    },
+    /// The answer to [`WebStorageBackend::claim_layouts`].
+    LayoutsLeft {
+        keys: Vec<String>,
+    },
     Error(String),
 }
 
@@ -466,6 +476,9 @@ pub trait WebStorageBackend {
     fn delete_key(&self, key: String, channel: WebStorageChannel);
     /// Read one record; answered with [`WebStorageEvent::KeyLoaded`].
     fn load_key(&self, key: String, channel: WebStorageChannel);
+    /// Hold the name `page` while this page runs, and take over the layouts of pages that no longer
+    /// hold theirs; answered with [`WebStorageEvent::LayoutsLeft`].
+    fn claim_layouts(&self, page: String, channel: WebStorageChannel);
 }
 
 /// Host-testable in-memory implementation of [`WebStorageBackend`].
@@ -473,6 +486,10 @@ pub trait WebStorageBackend {
 pub struct MemoryStorageBackend {
     entries: Arc<Mutex<BTreeMap<String, String>>>,
     write_count: Arc<Mutex<usize>>,
+    /// Pages that still run.
+    pages: Arc<Mutex<BTreeSet<String>>>,
+    /// Why writes fail, when they do.
+    refusal: Arc<Mutex<Option<String>>>,
 }
 
 impl MemoryStorageBackend {
@@ -495,6 +512,20 @@ impl MemoryStorageBackend {
             .lock()
             .map(|guard| guard.clone())
             .unwrap_or_default()
+    }
+
+    /// Every page that used this storage is closed, as before a reload.
+    pub fn close_pages(&self) {
+        if let Ok(mut pages) = self.pages.lock() {
+            pages.clear();
+        }
+    }
+
+    /// Let writes fail with `reason`, as when the browser's storage is full.
+    pub fn refuse_writes(&self, reason: Option<&str>) {
+        if let Ok(mut refusal) = self.refusal.lock() {
+            *refusal = reason.map(str::to_owned);
+        }
     }
 
     /// Number of `put_json` calls executed against this backend.
@@ -527,6 +558,10 @@ impl WebStorageBackend for MemoryStorageBackend {
     }
 
     fn put_json(&self, key: String, value: String, channel: WebStorageChannel) {
+        if let Some(message) = self.refusal.lock().ok().and_then(|r| r.clone()) {
+            channel.push_event(WebStorageEvent::WriteFailed { key, message });
+            return;
+        }
         if let Ok(mut guard) = self.entries.lock() {
             guard.insert(key.clone(), value);
         }
@@ -559,6 +594,21 @@ impl WebStorageBackend for MemoryStorageBackend {
             .ok()
             .and_then(|guard| guard.get(&key).cloned());
         channel.push_event(WebStorageEvent::KeyLoaded { key, value });
+    }
+
+    fn claim_layouts(&self, page: String, channel: WebStorageChannel) {
+        let (Ok(mut pages), Ok(entries)) = (self.pages.lock(), self.entries.lock()) else {
+            return;
+        };
+        let left = |key: &&String| page_of(key).is_some_and(|owner| !pages.contains(owner));
+        let keys: Vec<String> = entries.keys().filter(left).cloned().collect();
+        pages.extend(
+            keys.iter()
+                .filter_map(|key| page_of(key))
+                .map(str::to_owned),
+        );
+        pages.insert(page);
+        channel.push_event(WebStorageEvent::LayoutsLeft { keys });
     }
 }
 

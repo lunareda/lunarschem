@@ -5,8 +5,7 @@
 //!
 //! Checking, downloading and unpacking run on a worker thread; swapping the
 //! files in is a few renames, done on the UI thread right before the app
-//! quits, so unsaved work goes through the usual exit path (the recovery file
-//! of ADR 0035) and is offered back when the new version opens.
+//! quits, once the user has answered about unsaved work (ADR 0040).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -100,7 +99,8 @@ impl DesktopUpdateHost {
     }
 
     /// Start the daily check when due, answer requests and take finished
-    /// work. Returns `true` when the app must quit now to finish an update.
+    /// work. Returns `true` when the app has to quit to finish an update: ask about
+    /// unsaved work, then call [`Self::install`].
     pub(crate) fn poll(&mut self, ui: &FerroSchemUi, now_unix: u64) -> bool {
         let updates = ui.app_updates().clone();
         self.take_finished(&updates);
@@ -123,7 +123,10 @@ impl DesktopUpdateHost {
                 }
                 UpdateRequest::Download => self.start_download(&updates),
                 UpdateRequest::Cancel => self.cancel.store(true, Ordering::Relaxed),
-                UpdateRequest::Install => quit |= self.install(&updates),
+                UpdateRequest::Install if self.installs_after_quitting() => quit = true,
+                UpdateRequest::Install => {
+                    self.install(&updates);
+                }
             }
         }
         quit
@@ -241,8 +244,17 @@ impl DesktopUpdateHost {
         });
     }
 
+    /// Whether an update is ready that this app has to quit for.
+    fn installs_after_quitting(&self) -> bool {
+        self.prepared.is_some()
+            && matches!(
+                self.config.installation.finish_action(),
+                FinishAction::Restart | FinishAction::RunInstaller
+            )
+    }
+
     /// Swap the update in. Returns `true` when the app must quit now.
-    fn install(&mut self, updates: &AppUpdates) -> bool {
+    pub(crate) fn install(&mut self, updates: &AppUpdates) -> bool {
         let Some(prepared) = self.prepared.as_ref() else {
             updates.install_finished(InstallEnd::Failed(
                 "the update is no longer ready; download it again".to_owned(),

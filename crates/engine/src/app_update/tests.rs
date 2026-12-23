@@ -73,6 +73,10 @@ fn an_update_goes_from_check_to_install_in_every_tab() -> Result<(), EngineError
     tab_a.execute("app.update.install", &json!({}))?;
     assert_eq!(updates.take_requests(), vec![UpdateRequest::Install]);
     assert!(matches!(updates.status(), UpdateStatus::Installing { .. }));
+    // The user cancels quitting because of unsaved work: Restart Now works again.
+    updates.install_finished(InstallEnd::Postponed);
+    tab_b.execute("app.update.install", &json!({}))?;
+    assert_eq!(updates.take_requests(), vec![UpdateRequest::Install]);
 
     // A skipped version is not offered by the automatic check, but is when asked.
     let updates = AppUpdates::default();

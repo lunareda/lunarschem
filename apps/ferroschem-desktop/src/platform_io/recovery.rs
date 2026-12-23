@@ -4,7 +4,7 @@
 //! Each running app writes the tabs that have unsaved edits into its own file in
 //! `recovery/`, a few seconds after a change, and holds a lock on a companion
 //! `.lock` file for as long as it runs. The file goes once nothing is unsaved;
-//! on quit it stays while something is, so quitting never loses edits. At
+//! on quit it stays while something is, unless the user gave that up. At
 //! start-up, a file whose lock can be taken belongs to an app that is gone, and
 //! its tabs are offered back.
 //!
@@ -333,6 +333,18 @@ impl RecoveryJournal {
     pub(crate) fn finish(&mut self, ui: &mut FerroSchemUi) {
         self.keep_layouts(ui, None);
         let _ = self.write(ui);
+        self.lock = None;
+        let _ = fs::remove_file(&self.lock_path);
+    }
+
+    /// The app is closing and the user gave up what is unsaved: nothing of it is kept.
+    pub(crate) fn give_up(&mut self) {
+        for file in self.layouts.drain(..).filter_map(|kept| kept.file) {
+            let _ = fs::remove_file(self.file.with_file_name(file));
+        }
+        if std::mem::take(&mut self.written) {
+            let _ = fs::remove_file(&self.file);
+        }
         self.lock = None;
         let _ = fs::remove_file(&self.lock_path);
     }
