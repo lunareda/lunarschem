@@ -1220,7 +1220,7 @@ dependencies = [
 [[package]]
 name = "ferrolayout"
 version = "0.2.0"
-source = "git+https://github.com/ferro-eda/ferrolayout.git?rev=0cd1afbbc2c52339cb8ced7644c51615d7a187b3#0cd1afbbc2c52339cb8ced7644c51615d7a187b3"
+source = "git+https://github.com/ferro-eda/ferrolayout.git?tag=v0.2.0#0cd1afbbc2c52339cb8ced7644c51615d7a187b3"
 dependencies = [
  "i_overlay",
  "miniz_oxide 0.8.9",
@@ -1232,7 +1232,7 @@ dependencies = [
 [[package]]
 name = "ferrolayout-egui"
 version = "0.2.0"
-source = "git+https://github.com/ferro-eda/ferrolayout.git?rev=0cd1afbbc2c52339cb8ced7644c51615d7a187b3#0cd1afbbc2c52339cb8ced7644c51615d7a187b3"
+source = "git+https://github.com/ferro-eda/ferrolayout.git?tag=v0.2.0#0cd1afbbc2c52339cb8ced7644c51615d7a187b3"
 dependencies = [
  "egui",
  "ferrolayout",
@@ -1243,7 +1243,7 @@ dependencies = [
 [[package]]
 name = "ferrolayout-engine"
 version = "0.2.0"
-source = "git+https://github.com/ferro-eda/ferrolayout.git?rev=0cd1afbbc2c52339cb8ced7644c51615d7a187b3#0cd1afbbc2c52339cb8ced7644c51615d7a187b3"
+source = "git+https://github.com/ferro-eda/ferrolayout.git?tag=v0.2.0#0cd1afbbc2c52339cb8ced7644c51615d7a187b3"
 dependencies = [
  "ferrolayout",
  "serde_json",
@@ -1253,7 +1253,7 @@ dependencies = [
 [[package]]
 name = "ferrolayout-verify"
 version = "0.2.0"
-source = "git+https://github.com/ferro-eda/ferrolayout.git?rev=0cd1afbbc2c52339cb8ced7644c51615d7a187b3#0cd1afbbc2c52339cb8ced7644c51615d7a187b3"
+source = "git+https://github.com/ferro-eda/ferrolayout.git?tag=v0.2.0#0cd1afbbc2c52339cb8ced7644c51615d7a187b3"
 dependencies = [
  "ferrolayout",
  "serde",

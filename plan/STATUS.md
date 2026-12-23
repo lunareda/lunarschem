@@ -22,7 +22,7 @@
   and enclosure errors are marked while drawing (Live DRC); the full DRC finds more. What is
   selected in the schematic is marked in the layout and the other way round, also inside subcircuits, and
   the transistors of the schematic can be placed in the layout (the Schematic list beside it). Needs
-  FerroLayout 0.2.0 (pinned to its commit in `Cargo.toml` until the owner tags `v0.2.0`). How to use
+  FerroLayout `v0.2.0` or later. How to use
   it: FerroLayout's `docs/guide.md`.
   - *Saving asks first* when another program changed the layout file since it was opened, also for work
     recovered after a stop.

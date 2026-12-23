@@ -34,11 +34,11 @@ ferrowave-vcd = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.
 ferrowave-fst = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.3" }
 ferrowave-egui = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.3" }
 
-# FerroLayout (its own repository), pinned to a commit until its editor has a release tag
-ferrolayout = { git = "https://github.com/ferro-eda/ferrolayout.git", rev = "0cd1afbbc2c52339cb8ced7644c51615d7a187b3" }
-ferrolayout-engine = { git = "https://github.com/ferro-eda/ferrolayout.git", rev = "0cd1afbbc2c52339cb8ced7644c51615d7a187b3" }
-ferrolayout-verify = { git = "https://github.com/ferro-eda/ferrolayout.git", rev = "0cd1afbbc2c52339cb8ced7644c51615d7a187b3" }
-ferrolayout-egui = { git = "https://github.com/ferro-eda/ferrolayout.git", rev = "0cd1afbbc2c52339cb8ced7644c51615d7a187b3" }
+# FerroLayout (its own repository), pinned to a release tag
+ferrolayout = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.2.0" }
+ferrolayout-engine = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.2.0" }
+ferrolayout-verify = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.2.0" }
+ferrolayout-egui = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.2.0" }
 
 # foundation
 thiserror = "2"
