@@ -124,6 +124,7 @@ pub(crate) fn print_usage() {
          ferroschem-cli hdl sources [<pattern>]... [--project <dir>] [--source <pattern>]... [--include <dir>]... [--define <name=value>]... [--json]\n  \
          ferroschem-cli hdl lint|sim [<pattern>]... [--project <dir>] [--source <pattern>]... [--include <dir>]... [--data <pattern>]... [--define <name=value>]... [--simulator icarus|verilator|ghdl] [--top <name>] [--standard 2001|2005|2012] [--vhdl-standard 93|02|08] [--dump fst|vcd] [--end <secs>] [--timeout <secs>] [--max-dump-bytes <N>] [--schematic <file.sch>] [--trusted] [--log <file>] [--json]\n  \
          ferroschem-cli hdl format <file>... [--check]\n  \
+         ferroschem-cli hdl draw [<source>...] [--project <dir>] [--module <name>] [--out <file.fsch>] [--force] [--json]\n  \
          ferroschem-cli hdl test [<test>]... [--project <dir>] [--source <pattern>]... [--simulator icarus|verilator|ghdl] [--timeout <secs>] [--trusted] [--json]\n  \
          ferroschem-cli hdl layout [<pattern>]... [--project <dir>] [--source <pattern>]... [--top <name>] [--clock-port <name>] [--clock-period <ns>] [--utilization <percent>] [--pdk <name>] [--pdk-root <dir>] [--cell-library <name>] [--out <dir>] [--timeout <secs>] [--container|--no-container] [--trusted] [--json]\n  \
          ferroschem-cli hdl symbol --module <name> [<pattern>]... [--project <dir>] [--source <pattern>]... [--include <dir>]... [--out <file.fsym>] [--force] [--json]\n  \

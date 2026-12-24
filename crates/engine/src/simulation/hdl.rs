@@ -179,6 +179,13 @@ pub(crate) fn catalog() -> Vec<CommandMeta> {
             })),
         ),
         meta(
+            "hdl.schematic.make",
+            "Draw a Schematic from a Verilog Module",
+            schema(json!({
+                "module": { "type": "string", "description": "The module to draw; the top one by default" }
+            })),
+        ),
+        meta(
             "hdl.sim.status",
             "Show Digital Simulators",
             json!({ "type": "object", "properties": {} }),
@@ -379,6 +386,7 @@ impl Session {
             "hdl.path.list" => self.cmd_hdl_path_list(params),
             "hdl.layout.find" => self.cmd_hdl_layout_find(params),
             "hdl.layout.at" => self.cmd_hdl_layout_at(params),
+            "hdl.schematic.make" => self.cmd_hdl_schematic_make(params),
             "hdl.lint" => self.cmd_hdl_lint(params),
             "hdl.sim.prepare" => self.cmd_hdl_sim_prepare(params),
             "hdl.sim.run" => self.cmd_hdl_sim_run(params),

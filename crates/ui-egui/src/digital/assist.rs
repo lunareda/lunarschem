@@ -63,7 +63,7 @@ pub(crate) fn char_index(text: &str, at: usize) -> usize {
 }
 
 /// The byte of the character `index`.
-fn byte_index(text: &str, index: usize) -> usize {
+pub(crate) fn byte_index(text: &str, index: usize) -> usize {
     let mut places = text.char_indices().map(|(at, _)| at);
     places.nth(index).unwrap_or(text.len())
 }

@@ -117,6 +117,17 @@ fn toolbar(
                 ui_state.format_source(tab);
             }
         }
+        if !phone && ui_state.web_sim.is_none() {
+            let draw = UiButton::new()
+                .icon(IconId::Place)
+                .label("Schematic")
+                .tooltip("Draw the module at the cursor as a schematic, with Yosys")
+                .show(ui, theme);
+            frame.layout.register_rect("source.draw", draw.rect);
+            if draw.clicked() {
+                ui_state.draw_source(tab);
+            }
+        }
         if !phone {
             let on = ui_state.beside() == Some(tab);
             let beside = UiButton::new()

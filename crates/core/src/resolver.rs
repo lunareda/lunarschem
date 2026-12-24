@@ -434,7 +434,8 @@ pub fn is_sheet_ref(symbol_ref: &str) -> bool {
 pub enum InstanceDrillKind {
     /// Resolves to a backing subcircuit schematic (`.sch` / `.fsch`).
     Subcircuit,
-    /// Symbol declares an HDL module (`hdl_module=...`).
+    /// Symbol declares an HDL module (`hdl_module=...`), or the part was drawn from a line of one
+    /// (`hdl_src=...`).
     HdlBlock,
     /// Explicitly names a schematic (`schematic=...` on instance or symbol, or a `.sch`/`.fsch`
     /// sheet reference), but no matching schematic is registered.
@@ -450,7 +451,9 @@ pub fn classify_instance_drill(
     resolver: &dyn SymbolResolver,
 ) -> InstanceDrillKind {
     let sym = resolve_instance_symbol(inst, resolver);
-    if sym.is_some_and(|s| s.props.get("hdl_module").is_some()) {
+    if inst.props.get("hdl_src").is_some()
+        || sym.is_some_and(|s| s.props.get("hdl_module").is_some())
+    {
         return InstanceDrillKind::HdlBlock;
     }
     if resolve_subcircuit_sheet(inst, resolver).is_some() {

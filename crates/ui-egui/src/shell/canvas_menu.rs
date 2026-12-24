@@ -228,8 +228,12 @@ pub(crate) fn show_canvas_menu(
                     true,
                     "canvas_menu.add_directive".to_owned(),
                 ),
-                Entry::DescendSubcircuit(_) => (
-                    "Descend into Subcircuit".into(),
+                Entry::DescendSubcircuit(idx) => (
+                    if ui_state.has_source(idx) {
+                        "Show in Source".into()
+                    } else {
+                        "Descend into Subcircuit".into()
+                    },
                     true,
                     "canvas_menu.descend".to_owned(),
                 ),

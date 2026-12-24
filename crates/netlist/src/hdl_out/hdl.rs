@@ -262,7 +262,7 @@ pub fn split_verilog_type_and_delay(raw: &str) -> (String, Option<String>) {
 ///
 /// Mirrors `reference/xschem/src/node_hash.c::print_verilog_signals` and
 /// `reference/xschem/src/verilog.awk`:
-/// - Skips sheet interface ports (`net.is_port`).
+/// - Skips sheet interface ports (`net.is_port`) and nets that are some bits of one.
 /// - Strips leading `'#'` on unnamed nets (`#net1` -> `net1`), emitting `[width-1:0]` when multi-bit.
 /// - Groups expanded scalar bits (e.g. `A[0]..A[7]`) into one [`SignalDecl`] per base signal.
 /// - Returns `(declarations, declared_internal_widths)` where `declared_internal_widths` maps
@@ -285,6 +285,15 @@ pub fn collect_verilog_signals(
 
     let mut groups: Vec<SignalGroup> = Vec::new();
     let mut group_index: BTreeMap<String, usize> = BTreeMap::new();
+    // A net such as `d[1]` is part of the port `d[3:0]`, which its module declares.
+    let port_bits = graph.nets.values().filter(|net| net.is_port);
+    let port_bits = port_bits.flat_map(|net| match expand_label(&net.name) {
+        Ok(exp) if !exp.is_empty() => exp.items,
+        _ => vec![net.name.clone()],
+    });
+    let ports: BTreeSet<String> = port_bits
+        .map(|bit| split_bus_name(&bit).0.to_owned())
+        .collect();
 
     for net in graph.nets.values() {
         if net.is_port {
@@ -345,7 +354,7 @@ pub fn collect_verilog_signals(
         for bit in bits {
             let clean_bit = bit.strip_prefix('#').unwrap_or(&bit);
             let (base, opt_idx) = split_bus_name(clean_bit);
-            if base.is_empty() {
+            if base.is_empty() || ports.contains(base) {
                 continue;
             }
             let pos = if let Some(&existing) = group_index.get(base) {

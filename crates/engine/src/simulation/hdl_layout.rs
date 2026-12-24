@@ -53,7 +53,7 @@ fn clock_input(module: &HdlModule) -> Option<String> {
 }
 
 /// Drop the sources that are not `needed`, unless one of the others includes them.
-fn leave_out_others(sources: &mut Sources, needed: &BTreeSet<String>) {
+pub(super) fn leave_out_others(sources: &mut Sources, needed: &BTreeSet<String>) {
     let (kept, dropped): (Vec<String>, Vec<String>) = std::mem::take(&mut sources.sources)
         .into_iter()
         .partition(|path| needed.contains(path));

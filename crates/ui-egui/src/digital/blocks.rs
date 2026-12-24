@@ -24,11 +24,16 @@ impl FerroSchemUi {
     /// chose, it does when the schematic has blocks and nothing that only SPICE knows.
     #[must_use]
     pub fn hdl_includes_schematic(&self) -> bool {
-        self.session.document.as_schematic().is_some()
+        // A schematic that was drawn from a source is that module once more.
+        let drawn = |sheet: &ferroschem_core::Schematic| {
+            sheet.props.get(ferroschem_engine::DRAWN_FROM).is_some()
+        };
+        let sheet = self.session.document.as_schematic();
+        sheet.is_some()
             && self
                 .digital
                 .include_schematic
-                .unwrap_or_else(|| self.session.schematic_is_digital())
+                .unwrap_or_else(|| !sheet.is_some_and(drawn) && self.session.schematic_is_digital())
     }
 
     /// The module "Make Symbol" uses: the one chosen, or the first that is not a
@@ -116,10 +121,11 @@ impl FerroSchemUi {
     /// in its tab and return `true`; the host reads the file when it is not
     /// open yet.
     pub fn open_hdl_block_source(&mut self, instance: &str) -> bool {
-        let Some(block) = self
-            .hdl_blocks()
+        let blocks = self.hdl_blocks();
+        let Some(block) = blocks
             .into_iter()
             .find(|b| b.instance == instance)
+            .or_else(|| self.drawn_part(instance))
         else {
             return false;
         };
@@ -155,6 +161,31 @@ impl FerroSchemUi {
         true
     }
 
+    /// Whether the part at `index` stands for Verilog or VHDL.
+    pub(crate) fn has_source(&self, index: usize) -> bool {
+        let sheet = self.session.document.as_schematic();
+        let part = sheet.and_then(|sheet| sheet.instances.get(index));
+        let Some(name) = part.and_then(|part| part.instance_name()) else {
+            return false;
+        };
+        self.drawn_part(name).is_some() || self.hdl_blocks().iter().any(|b| b.instance == name)
+    }
+
+    /// The line that the part `instance` of a drawn schematic stands for, as a block of its own.
+    fn drawn_part(&self, instance: &str) -> Option<HdlBlock> {
+        let sheet = self.session.document.as_schematic()?;
+        let mut parts = sheet.instances.iter();
+        let part = parts.find(|part| part.instance_name() == Some(instance))?;
+        let (path, line) = part.props.get("hdl_src")?.rsplit_once(':')?;
+        Some(HdlBlock {
+            instance: instance.to_owned(),
+            module: instance.to_owned(),
+            language: ferroschem_hdl::HdlLanguage::from_path(path)?,
+            sources: vec![path.to_owned()],
+            line: line.parse().ok(),
+        })
+    }
+
     /// The selected instance, when it is the only thing selected and an HDL block.
     #[must_use]
     pub(crate) fn selected_hdl_block(&self) -> Option<String> {
@@ -165,9 +196,6 @@ impl FerroSchemUi {
         }
         let index = *selection.instances.first()?;
         let name = sch.instances.get(index)?.instance_name()?;
-        self.hdl_blocks()
-            .iter()
-            .any(|b| b.instance == name)
-            .then(|| name.to_owned())
+        self.has_source(index).then(|| name.to_owned())
     }
 }

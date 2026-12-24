@@ -47,9 +47,10 @@ pub(crate) fn run_hdl(args: &[String]) -> ExitCode {
         Some("test") => finish(tests(args.get(1..).unwrap_or(&[]))),
         Some("layout") => finish(layout(args.get(1..).unwrap_or(&[]))),
         Some("format") => finish(format_files(args.get(1..).unwrap_or(&[]))),
-        Some("symbol") => finish(symbol(args.get(1..).unwrap_or(&[])).map(|()| true)),
+        Some("symbol") => finish(make_file(args.get(1..).unwrap_or(&[]), "fsym").map(|()| true)),
+        Some("draw") => finish(make_file(args.get(1..).unwrap_or(&[]), "fsch").map(|()| true)),
         _ => finish(Err(
-            "use `hdl sources`, `hdl lint`, `hdl sim`, `hdl test`, `hdl layout`, `hdl format` or `hdl symbol`; see `ferroschem-cli help`"
+            "use `hdl sources`, `hdl lint`, `hdl sim`, `hdl test`, `hdl layout`, `hdl format`, `hdl draw` or `hdl symbol`; see `ferroschem-cli help`"
                 .to_owned(),
         )),
     }
@@ -273,22 +274,27 @@ fn layout(args: &[String]) -> Result<bool, String> {
 
 /// Write a symbol made from a module's ports, beside the sources unless `--out` says
 /// where. An existing file is kept unless `--force` is given.
-fn symbol(args: &[String]) -> Result<(), String> {
+/// Make the `fsym` symbol of a module, or draw its `fsch` schematic, and write the file.
+fn make_file(args: &[String], kind: &str) -> Result<(), String> {
     let with_value: Vec<&str> = SOURCE_FLAGS
         .iter()
         .chain(&["module", "out"])
         .copied()
         .collect();
     let flags = Flags::parse(args, &with_value, &["force", "json"])?;
-    let module = flags
-        .one("module")
-        .ok_or("`hdl symbol` needs `--module <name>`")?;
+    let command = match (kind, flags.one("module")) {
+        ("fsch", _) => "hdl.schematic.make",
+        (_, Some(_)) => "hdl.symbol.generate",
+        (_, None) => return Err("`hdl symbol` needs `--module <name>`".to_owned()),
+    };
     let (mut session, mut params) = open_project(&flags)?;
     params.remove("schematic");
-    params.insert("module".to_owned(), Value::from(module));
+    if let Some(module) = flags.one("module") {
+        params.insert("module".to_owned(), Value::from(module));
+    }
     params.insert("register".to_owned(), Value::Bool(false));
     let made = session
-        .execute("hdl.symbol.generate", &Value::Object(params))
+        .execute(command, &Value::Object(params))
         .map_err(|e| e.to_string())?;
     let out = flags.one("out").map_or_else(
         || Path::new(flags.one("project").unwrap_or(".")).join(text(&made, "file_name")),
@@ -300,21 +306,24 @@ fn symbol(args: &[String]) -> Result<(), String> {
             out.display()
         ));
     }
-    write_file_with_dirs(&out, text(&made, "fsym").as_bytes())?;
+    write_file_with_dirs(&out, text(&made, kind).as_bytes())?;
     if flags.has("json") {
         let mut summary = made.clone();
         if let Some(map) = summary.as_object_mut() {
-            map.remove("fsym");
+            map.remove(kind);
             map.insert("written".to_owned(), json!(out.to_string_lossy()));
         }
         return print_json(&summary);
     }
-    println!(
-        "wrote {} for {} ({} pins)",
-        out.display(),
-        text(&made, "module"),
-        list(&made, "pins").count()
-    );
+    let size = match made["parts"].as_u64() {
+        Some(parts) => format!("{parts} parts"),
+        None => format!("{} pins", list(&made, "pins").count()),
+    };
+    let module = text(&made, "module");
+    println!("wrote {} for {module} ({size})", out.display());
+    for part in list(&made, "only_shown").filter_map(Value::as_str) {
+        println!("note: {part} is only shown, so the schematic does not work like the module");
+    }
     Ok(())
 }
 

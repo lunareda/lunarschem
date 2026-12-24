@@ -29,6 +29,8 @@ pub enum Tool {
     Klayout,
     Librelane,
     Openroad,
+    /// Reads Verilog as registers and operations.
+    Yosys,
     /// Verible's formatter for Verilog and SystemVerilog.
     Verible,
     Docker,
@@ -39,7 +41,7 @@ pub enum Tool {
 
 impl Tool {
     /// Every tool, in the order shown on the Tools page and by `doctor`.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Ngspice,
         Self::NgspiceScripts,
         Self::NgspiceLibs,
@@ -54,6 +56,7 @@ impl Tool {
         Self::Klayout,
         Self::Librelane,
         Self::Openroad,
+        Self::Yosys,
         Self::Verible,
         Self::Docker,
         Self::Python,
@@ -79,6 +82,7 @@ impl Tool {
             Self::Klayout => "klayout",
             Self::Librelane => "librelane",
             Self::Openroad => "openroad",
+            Self::Yosys => "yosys",
             Self::Verible => "verible",
             Self::Docker => "docker",
             Self::Python => "python",
@@ -112,6 +116,7 @@ impl Tool {
             Self::Klayout => "KLAYOUT_BIN",
             Self::Librelane => "LIBRELANE_BIN",
             Self::Openroad => "OPENROAD_BIN",
+            Self::Yosys => "YOSYS_BIN",
             Self::Verible => "VERIBLE_BIN",
             Self::Docker => "DOCKER_BIN",
             Self::Python => "FERROSCHEM_PYTHON_BIN",
@@ -157,6 +162,7 @@ impl Tool {
             Self::Klayout => &["klayout"],
             Self::Librelane => &["librelane"],
             Self::Openroad => &["openroad"],
+            Self::Yosys => &["yosys"],
             Self::Verible => &["verible-verilog-format"],
             Self::Docker => &["docker", "podman"],
             Self::Python => &["python3"],
@@ -191,6 +197,7 @@ impl Tool {
             Self::Klayout => "KLayout",
             Self::Librelane => "LibreLane (Verilog to layout)",
             Self::Openroad => "OpenROAD",
+            Self::Yosys => "Yosys",
             Self::Verible => "Verible",
             Self::Docker => "Docker or Podman (LibreLane without its tools installed)",
             Self::Python => "Python",
@@ -207,6 +214,7 @@ impl Tool {
             Self::Iverilog => Some(&["-V"]),
             Self::Vvp => Some(&["-V"]),
             Self::Openroad => Some(&["-version"]),
+            Self::Yosys => Some(&["-V"]),
             Self::Verible => Some(&["--version"]),
             Self::Magic => Some(&["-dnull", "-noconsole", "--version"]),
             Self::Netgen => None,

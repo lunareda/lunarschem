@@ -6,6 +6,7 @@ pub mod actions;
 pub(crate) mod assist;
 pub mod blocks;
 pub(crate) mod browser;
+pub(crate) mod drawing;
 pub(crate) mod editor;
 pub mod highlight;
 pub mod layout_flow;

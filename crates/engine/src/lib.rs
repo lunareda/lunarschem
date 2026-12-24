@@ -96,6 +96,7 @@ pub use sim::{describe_connectivity, outside_include_warnings};
 pub use simulation::cosim::{
     build_cosim_deck, finish_cosim_deck, logic_family, merge_digital_waveform,
 };
+pub use simulation::hdl_drawing::DRAWN_FROM;
 pub use simulation::hdl_schematic::HdlBlock;
 pub use simulation::one_way::{
     MAX_ONE_WAY_POINTS, MAX_ONE_WAY_SOURCES, OneWayReport, one_way_deck,

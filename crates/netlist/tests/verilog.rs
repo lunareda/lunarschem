@@ -323,3 +323,54 @@ fn an_open_bus_pin_gets_a_plain_wire_declaration() -> Result<(), NetlistError> {
     assert!(out.text.contains(".q("), "{}", out.text);
     Ok(())
 }
+
+/// A pin named `d[1]` is on a bit of the port `d[3:0]`: declaring it again is an error in Verilog.
+#[test]
+fn a_bit_of_a_port_is_not_declared_again() -> Result<(), NetlistError> {
+    let mut lib = MemoryLibrary::default();
+    let mut sheet = Schematic::default();
+    for (kind, name, lab, x) in [("ipin", "p1", "d[3:0]", 0.0), ("label", "l1", "d[1]", 80.0)] {
+        let mut symbol = Symbol::default();
+        symbol.props.set("type", kind);
+        let pin = Pin::new("p", PinDirection::InOut, Point::new(0.0, 0.0));
+        symbol.pins.push(pin);
+        lib.insert_symbol(format!("{kind}.sym"), symbol);
+        sheet.instances.push(placed(
+            &format!("{kind}.sym"),
+            &[("name", name), ("lab", lab)],
+            x,
+        ));
+    }
+    let mut gate = Symbol::default();
+    gate.props.set("type", "primitive");
+    gate.props.set("verilog_format", "buf @name ( o , @@a );");
+    gate.pins
+        .push(Pin::new("a", PinDirection::In, Point::new(-20.0, 0.0)));
+    lib.insert_symbol("gate.sym", gate);
+    sheet
+        .instances
+        .push(placed("gate.sym", &[("name", "u1")], 100.0));
+    let out = generate_verilog(&sheet, &lib, &VerilogOptions::default())?;
+    assert!(out.text.contains("input wire [3:0] d"), "{}", out.text);
+    assert_eq!(out.text.matches("wire ").count(), 1, "{}", out.text);
+    assert!(out.text.contains("d[1]"), "{}", out.text);
+    Ok(())
+}
+
+fn placed(symbol: &str, properties: &[(&str, &str)], x: f64) -> Instance {
+    let mut props = Properties::new();
+    for (key, value) in properties {
+        props.set(*key, *value);
+    }
+    Instance {
+        symbol: symbol.to_owned(),
+        pos: Point::new(x, 0.0),
+        rot: Rotation::default(),
+        flip: false,
+        props,
+        raw_text: None,
+        embedded_symbol: None,
+        label_offsets: Default::default(),
+        hidden_labels: Default::default(),
+    }
+}

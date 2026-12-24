@@ -110,6 +110,22 @@ fn descend_on_a_block_shows_its_source() -> Result<(), String> {
     Ok(())
 }
 
+/// A schematic drawn from a source is that module: its parts lead to their lines, and a run does not
+/// compile the module a second time.
+#[test]
+fn a_part_of_a_drawn_schematic_shows_its_line() -> Result<(), String> {
+    let mut h = with_block()?;
+    let drawn = r#"(ferroschem_sch (version 1) (prop "hdl_drawn_from" "rtl/counter.v")
+  (instance "counter.fsym" (at 0 0) (rot 0) (flip false) (prop "name" "U1"))
+  (instance "devices/res.sym" (at 400 0) (rot 0) (flip false) (prop "name" "add1") (prop "hdl_src" "rtl/counter.v:2")))"#;
+    h.app.load_document_text("drawn.fsch", drawn)?;
+    assert!(!h.app.hdl_includes_schematic());
+    h.app.descend_hierarchy("add1")?;
+    let line = ("rtl/counter.v".to_owned(), 2);
+    assert_eq!(h.app.digital.last_jump, Some(line));
+    Ok(())
+}
+
 #[test]
 fn a_run_compiles_the_schematic_with_its_blocks() -> Result<(), String> {
     let mut h = with_block()?;

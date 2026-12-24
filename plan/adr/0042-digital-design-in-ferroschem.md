@@ -38,6 +38,11 @@ that mix analog and digital.
    DEF that the tools make has the names. A wire that synthesis put into other logic has none, and the app says so.
 11. **The Digital panel shows results.** The files are in the Browser and in their tabs. The panel has Run, the tests, the
    layout, the run settings (folded) and the messages.
+12. **A schematic drawn from Verilog is a real one.** `hdl.schematic.make` lets Yosys read the module (`proc`, no gates yet),
+   and draws its registers, operations and instances. Each part holds the Verilog of its operation, so the schematic's
+   netlist is the module again, which is how it was tested. It opens as a new, unsaved schematic; nothing follows later
+   changes in the source. Each part knows its line (`hdl_src`). At most 400 parts. Parts that have no Verilog here, such as
+   memories, are shown and named in a message.
 
 ## Tried before deciding (2026-12-24, macOS on Apple silicon, LibreLane 3.1.0 in its container)
 - An 8-bit counter on sky130A went from Verilog to GDSII in 56 seconds: 0 errors in Magic and KLayout DRC and in LVS, no

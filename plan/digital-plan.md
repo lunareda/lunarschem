@@ -12,6 +12,6 @@ Decision: [ADR 0042](./adr/0042-digital-design-in-ferroschem.md). Branch `feat/d
 | 6 | LEF and DEF in FerroLayout; large digital layouts stay fast | 2 | Built; opened from files on disk, so not in the browser |
 | 7 | Verilog to layout with LibreLane, with timing, area, DRC and LVS results | 4 | Built for Verilog and SystemVerilog; tried with the container only |
 | 8 | Links between waveform, source, netlist and layout | 2 | Built for source, waveform and layout |
-| 9 | A schematic drawn from Verilog | 2 | Open |
+| 9 | A schematic drawn from Verilog | 2 | Built |
 | 10 | A finished digital block as a cell with a symbol in an analog layout | 1.5 | Open |
 | 11 | The assistant edits sources with review; docs; an example; checks on every system | 3 | Open |

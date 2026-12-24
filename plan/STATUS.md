@@ -12,6 +12,14 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **A schematic drawn from Verilog (2026-12-24, [ADR 0042](./adr/0042-digital-design-in-ferroschem.md) point 12, branch
+  `feat/digital-first-class`):** target 9 of [`digital-plan.md`](./digital-plan.md). Schematic in the editor's toolbar,
+  `hdl.schematic.make` and `ferroschem-cli hdl draw` draw a module as Yosys reads it. Show in Source on a part goes to its line.
+  - *Fixed with it, in the Verilog netlister:* a label on one bit of a port declared that bit again, which no simulator reads.
+  - *Checked:* the netlist of the drawing is the same circuit as the source for ten own modules and 51 test designs of
+    Icarus Verilog (Yosys, `sat`); on screen in the macOS app.
+  - *Known limits:* VHDL is not drawn. Memories, latches with odd controls and part selects with a variable place are shown
+    but have no Verilog. Not in the web app, which has no Yosys.
 - **Links between source, waveform and layout; DEF and LEF (2026-12-24, [ADR 0042](./adr/0042-digital-design-in-ferroschem.md),
   branch `feat/digital-first-class`):** targets 6 and 8 of [`digital-plan.md`](./digital-plan.md). The menu of a name in the
   editor has Show in Waveforms and Show in Layout; a click in a finished layout names the net and the cell, and leads to

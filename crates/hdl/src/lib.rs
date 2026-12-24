@@ -27,6 +27,7 @@ mod names;
 pub mod native;
 mod outline;
 mod paths;
+mod rtl;
 mod run;
 mod scan;
 mod symbol;
@@ -47,6 +48,10 @@ pub use model::{BitRange, HdlLanguage, HdlModule, HdlParam, HdlPort, PortDir};
 pub use names::{NamedSource, Place, RenameEdit, definition, name_at, rename};
 pub use outline::{Outline, Symbol, SymbolKind, WordSpan, outline, word_at, words};
 pub use paths::Paths;
+pub use rtl::{
+    CellLook, LookRow, MAX_RTL_CELLS, RtlCell, RtlModule, RtlPiece, RtlPin, cell_look, read_rtl,
+    verilog_constant,
+};
 pub use run::{
     DEFAULT_MAX_DUMP_BYTES, DEFAULT_TIMEOUT_MS, DUMP_STEM, DumpFormat, HdlBackend, HdlFile,
     HdlOutput, HdlRequest, MAX_DUMP_BYTES, MAX_LOG_BYTES, MAX_RUN_BYTES, MAX_RUN_FILES,

@@ -2233,6 +2233,7 @@ impl Session {
             | "hdl.path.list"
             | "hdl.layout.find"
             | "hdl.layout.at"
+            | "hdl.schematic.make"
             | "hdl.layout.run"
             | "hdl.layout.status"
             | "hdl.layout.report"
