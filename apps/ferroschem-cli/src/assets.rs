@@ -217,6 +217,30 @@ fn autoload_symbols_for_sheet(
     Ok(())
 }
 
+/// Load the sheets below the open one before a command that works with the whole circuit.
+pub(crate) fn autoload_for_command(
+    session: &mut Session,
+    command_id: &str,
+    params: &Value,
+    search_dirs: &AssetSearch,
+    loaded_files: &mut BTreeSet<String>,
+) -> Result<(), String> {
+    let flat = params.get("hierarchical").and_then(Value::as_bool) == Some(false);
+    if flat
+        || search_dirs.is_empty()
+        || !ferroschem_engine::needs_sheets_below(command_id)
+        || session.document.as_schematic().is_none()
+    {
+        return Ok(());
+    }
+    let loaded = autoload_hierarchy_for_netlist(session, search_dirs, loaded_files);
+    // A script may have nothing to do with a sheet that cannot be read.
+    if command_id == "script.eval" {
+        return Ok(());
+    }
+    loaded
+}
+
 pub(crate) fn autoload_hierarchy_for_netlist(
     session: &mut Session,
     search_dirs: &AssetSearch,

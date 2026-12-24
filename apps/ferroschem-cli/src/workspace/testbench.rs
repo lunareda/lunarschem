@@ -11,7 +11,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use ferroschem_script::{LoadedWorkspace, TestbenchConfig};
+use ferroschem_script::{CornerConfig, LoadedWorkspace, TestbenchConfig};
 use ferroschem_sim::CornerSpec;
 use serde_json::{Value, json};
 
@@ -178,6 +178,12 @@ fn number(value: &Value) -> String {
     )
 }
 
+/// Whether a limit may look at a current that is only saved with every device's: `i(...)` or `@m1[id]`.
+fn needs_device_currents(signal: &str) -> bool {
+    let signal = signal.to_ascii_lowercase();
+    signal.contains("i(") || signal.contains('@')
+}
+
 /// Simulate one testbench and check its limits; one entry per signal and corner.
 fn run_one(
     ws: &LoadedWorkspace,
@@ -196,6 +202,9 @@ fn run_one(
     for signal in tb.limits.keys() {
         argv.push("--measure".into());
         argv.push(signal.clone());
+    }
+    if !tb.limits.keys().any(|signal| needs_device_currents(signal)) {
+        argv.push("--no-currents".into());
     }
     let mut parsed = parse_sim_args(&argv)?;
     parsed.corners = corners_for(ws, tb, only_corner)?;
@@ -297,21 +306,26 @@ fn corners_for(
                 .corners
                 .get(name)
                 .ok_or_else(|| format!("corner `{name}` is not defined in [corners]"))?;
-            let mut spec = CornerSpec::new(name);
-            spec.temp_c = c
-                .temperature
-                .as_deref()
-                .map(|t| {
-                    ferroschem_script::eng::from_eng(t)
-                        .map_err(|e| format!("corner `{name}` temperature: {e}"))
-                })
-                .transpose()?;
-            spec.lib_section = c.lib.clone();
-            spec.params.extend(c.vars.clone());
-            if let Some(supply) = &c.supply {
-                spec.params.insert("supply".to_owned(), supply.clone());
-            }
-            Ok(spec)
+            project_corner(name, c)
         })
         .collect()
+}
+
+/// The corner `name` as the workspace file describes it.
+pub(crate) fn project_corner(name: &str, c: &CornerConfig) -> Result<CornerSpec, String> {
+    let mut spec = CornerSpec::new(name);
+    spec.temp_c = c
+        .temperature
+        .as_deref()
+        .map(|t| {
+            ferroschem_script::eng::from_eng(t)
+                .map_err(|e| format!("corner `{name}` temperature: {e}"))
+        })
+        .transpose()?;
+    spec.lib_section = c.lib.clone();
+    spec.params.extend(c.vars.clone());
+    if let Some(supply) = &c.supply {
+        spec.params.insert("supply".to_owned(), supply.clone());
+    }
+    Ok(spec)
 }

@@ -21,7 +21,7 @@ use ferroschem_sim::NativeNgspiceBackend;
 use serde_json::{Value, json};
 
 use crate::assets::{
-    autoload_hierarchy_for_netlist, autoload_referenced_symbols, autoload_subcircuit_for_instance,
+    autoload_for_command, autoload_referenced_symbols, autoload_subcircuit_for_instance,
     build_search_dirs, open_session_from_file_with_project, preload_symbols_from_commands,
 };
 use crate::print_usage;
@@ -330,17 +330,13 @@ fn handle_rpc_line(
                         loaded_files,
                     );
                 }
-                if matches!(
+                if let Err(err) = autoload_for_command(
+                    session,
                     command_id,
-                    "netlist.spice"
-                        | "netlist.verilog"
-                        | "netlist.vhdl"
-                        | "doc.export_xschem"
-                        | "sim.prepare"
-                        | "sim.run"
-                ) && let Err(err) =
-                    autoload_hierarchy_for_netlist(session, search_dirs, loaded_files)
-                {
+                    &cmd_params,
+                    search_dirs,
+                    loaded_files,
+                ) {
                     return (jsonrpc_err(req_id, ERR_COMMAND_FAILED, err, None), false);
                 }
             }

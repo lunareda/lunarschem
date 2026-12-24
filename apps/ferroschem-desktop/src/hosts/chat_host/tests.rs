@@ -54,7 +54,8 @@ fn answer(ui: &mut FerroSchemUi, text: &str) -> Result<(), String> {
 #[test]
 fn chat_is_saved_in_the_project_listed_reopened_and_deleted() -> Result<(), String> {
     // Project loading resolves links (macOS keeps temp folders under a linked `/var`).
-    let project = fs::canonicalize(temp_dir("ferroschem_chats")?).map_err(|e| e.to_string())?;
+    let project =
+        ferroschem_files::real_path(temp_dir("ferroschem_chats")?).map_err(|e| e.to_string())?;
     let key = "a-keychain-value-1234567890";
     let mut ui = FerroSchemUi::new();
     // The open document belongs to a project, so its chats are kept there.
@@ -64,7 +65,7 @@ fn chat_is_saved_in_the_project_listed_reopened_and_deleted() -> Result<(), Stri
         .map_err(|e| e.to_string())?;
     assert_eq!(
         ui.chat_place(),
-        ChatPlace::Project(project.to_string_lossy().into_owned())
+        ChatPlace::Project(ferroschem_script::normalize_dir(&project.to_string_lossy()))
     );
     ui.clock = || 1_765_000_000;
     ui.set_show_ai_features(true);

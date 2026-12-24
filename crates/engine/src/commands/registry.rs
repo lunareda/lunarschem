@@ -24,6 +24,28 @@ impl CommandMeta {
     }
 }
 
+/// Whether a command works with the whole circuit, so that the sheets below the open one have to be
+/// loaded before it runs. A program that loads sheets only when they are needed asks this first.
+#[must_use]
+pub fn needs_sheets_below(id: &str) -> bool {
+    matches!(
+        id,
+        "netlist.spice"
+            | "netlist.verilog"
+            | "netlist.vhdl"
+            | "net.highlight.boundary"
+            | "doc.export_xschem"
+            | "sim.prepare"
+            | "sim.run"
+            | "sim.corners.prepare"
+            | "sim.corners.run"
+            | "script.eval"
+    ) || id.starts_with("layout.devices.")
+        || id == "layout.probe"
+        || id.starts_with("verify.")
+        || id.starts_with("hdl.")
+}
+
 /// Return metadata and JSON parameter schemas for every command supported by [`Session::execute`].
 #[must_use]
 pub fn command_catalog() -> Vec<CommandMeta> {
@@ -1165,7 +1187,9 @@ fn schematic_catalog() -> Vec<CommandMeta> {
                     "save_signals": { "type": "array", "items": { "type": "string" } },
                     "extra_options": { "type": "array", "items": { "type": "string" } },
                     "save_currents": { "type": "boolean" },
-                    "timeout_ms": { "type": ["integer", "null"] }
+                    "timeout_ms": { "type": ["integer", "null"] },
+                    "method": { "type": ["string", "null"], "enum": ["trap", "gear", null], "description": "Integration method of a transient analysis; null uses the project's [sim] method, else ngspice's trap" },
+                    "trtol": { "type": ["number", "null"], "description": "ngspice's trtol, 7 by default; smaller takes smaller time steps" }
                 }
             }),
         },

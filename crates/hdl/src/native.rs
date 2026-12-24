@@ -199,6 +199,12 @@ impl<'a> Job<'a> {
         dump: Option<&str>,
     ) -> Result<HdlOutput, HdlError> {
         let mut diagnostics = parse_diagnostics(self.request.simulator, &self.log);
+        // Verilator writes `rtl\counter.v` there; the request, and so the user, has `rtl/counter.v`.
+        if cfg!(windows) {
+            for file in diagnostics.iter_mut().filter_map(|d| d.file.as_mut()) {
+                *file = file.replace('\\', "/");
+            }
+        }
         // A tool that is not set up properly fails in words of its own, with no place in a file.
         if diagnostics.is_empty() && self.stop.is_none() && self.last_code != Some(0) {
             diagnostics.extend(last_words(&self.log));

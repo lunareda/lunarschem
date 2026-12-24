@@ -7,7 +7,7 @@ use std::path::Path;
 
 use egui::{RichText, Ui};
 use ferroschem_core::Point;
-use ferroschem_sim::{AcSweepKind, AnalysisMode, CornerSpec, PrepareDiagnostic};
+use ferroschem_sim::{AcSweepKind, AnalysisMode, CornerSpec, IntegrationMethod, PrepareDiagnostic};
 use ferrowave::format_si;
 use serde_json::{Value, json};
 
@@ -62,6 +62,7 @@ pub struct SimUiState {
     /// testbench run as voltage sources.
     pub one_way: bool,
     pub timeout_ms: String,
+    pub trtol: String,
     pub synced_config_rev: Option<u64>,
     pub last_diagnostics: Vec<PrepareDiagnostic>,
     pub pending_probes: Vec<ProbeRequest>,
@@ -102,7 +103,8 @@ impl Default for SimUiState {
             show_override_controls: false,
             save_currents: true,
             one_way: false,
-            timeout_ms: "30000".to_owned(),
+            timeout_ms: ferroschem_sim::DEFAULT_TIMEOUT_MS.to_string(),
+            trtol: ferroschem_sim::DEFAULT_TRTOL.to_owned(),
             synced_config_rev: None,
             last_diagnostics: Vec::new(),
             pending_probes: Vec::new(),
@@ -177,10 +179,46 @@ impl FerroSchemUi {
         if let Some(t) = cfg.timeout_ms {
             self.sim_ui.timeout_ms = t.to_string();
         }
+        self.sim_ui.trtol = self.session.solver_in_effect().1;
         if !self.session.sim_corners().is_empty() {
             self.sim_ui.corners = self.session.sim_corners().to_vec();
         }
         self.sim_ui.synced_config_rev = Some(self.session.revision());
+    }
+
+    /// Whether a solver setting goes into the workspace file: one is open, and it can be written.
+    fn solver_saved_in_workspace(&self) -> bool {
+        self.web_sim.is_none() && self.session.workspace().is_some()
+    }
+
+    /// Set `key` (`method` or `trtol`) for the workspace, or for this schematic when no workspace can
+    /// keep it.
+    pub fn set_solver_option(&mut self, key: &str, value: &str) -> Result<(), String> {
+        let value = value.trim();
+        let set = |ui: &mut Self, value: Value| {
+            ui.session
+                .execute("sim.config.set", &json!({ key: value }))
+                .map_err(|e| e.to_string())
+        };
+        // This also refuses a value that is not valid, before it reaches the file.
+        set(self, json!(value))?;
+        if self.solver_saved_in_workspace() {
+            set(self, Value::Null)?;
+            self.request_save_workspace_setting(&format!("sim.{key}"), Some(value), false);
+        }
+        Ok(())
+    }
+
+    /// Take over the `trtol` typed in, when it is another one. An empty field means ngspice's default.
+    fn apply_trtol_draft(&mut self) -> Result<(), String> {
+        let draft = match self.sim_ui.trtol.trim() {
+            "" => ferroschem_sim::DEFAULT_TRTOL.to_owned(),
+            text => text.to_owned(),
+        };
+        if draft == self.session.solver_in_effect().1 {
+            return Ok(());
+        }
+        self.set_solver_option("trtol", &draft)
     }
 
     /// Push the Quick-Sim draft parameters into `Session::execute("sim.config.set", ...)`.
@@ -348,7 +386,7 @@ impl FerroSchemUi {
         let timeout_ms = prepared
             .get("timeout_ms")
             .and_then(Value::as_u64)
-            .unwrap_or(30_000);
+            .unwrap_or(ferroschem_sim::DEFAULT_TIMEOUT_MS);
         if let Some(diags_val) = prepared.get("diagnostics")
             && let Ok(diags) = serde_json::from_value::<Vec<PrepareDiagnostic>>(diags_val.clone())
         {
@@ -730,6 +768,44 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         });
 }
 
+/// The integration method of a transient analysis.
+fn show_method_row(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    let kept = if ui_state.solver_saved_in_workspace() {
+        "It is saved in the workspace file, for everyone who opens it."
+    } else {
+        "It is kept for this schematic until it is closed; in the desktop app, open a workspace to save it."
+    };
+    let mut picked = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Integration method:").on_hover_text(format!(
+            "How ngspice steps a transient analysis. Trapezoidal is its default: accurate, and it keeps \
+             real ringing. Gear suits switching circuits such as converters, where Trapezoidal may ring \
+             or stop, but it damps real ringing too. {kept}",
+        ));
+        let methods = Segmented::new(Some(ui_state.session.solver_in_effect().0))
+            .single_line()
+            .options([
+                (IntegrationMethod::Trapezoidal, "Trapezoidal"),
+                (IntegrationMethod::Gear, "Gear"),
+            ])
+            .show(ui, theme);
+        picked = methods.picked;
+        for (method, button) in &methods.options {
+            layout.register_rect(format!("sim.method.{}", method.id()), button.rect);
+        }
+    });
+    if let Some(method) = picked
+        && let Err(err) = ui_state.set_solver_option("method", method.id())
+    {
+        ui_state.report_error(err);
+    }
+}
+
 fn show_settings_and_status(
     ui_state: &mut FerroSchemUi,
     ui: &mut Ui,
@@ -874,13 +950,27 @@ fn show_settings_and_status(
                 .desired_width(72.0),
         )
         .accept_set_value(ui, &mut ui_state.sim_ui.timeout_ms);
+        ui.label("trtol:").on_hover_text(
+            "Advanced, and saved like the integration method. 7 is ngspice's default; 1 takes smaller \
+             time steps, which is slower and may get a difficult start-up through.",
+        );
+        ui.add(
+            egui::TextEdit::singleline(&mut ui_state.sim_ui.trtol)
+                .margin(crate::style::INPUT_MARGIN)
+                .desired_width(32.0),
+        )
+        .accept_set_value(ui, &mut ui_state.sim_ui.trtol);
         if ui.button("Apply").clicked()
-            && let Err(err) = ui_state.apply_sim_config_drafts()
+            && let Err(err) = ui_state
+                .apply_trtol_draft()
+                .and_then(|()| ui_state.apply_sim_config_drafts())
         {
             ui_state.report_error(err);
         }
         layout.register("sim.drawer.apply");
     });
+
+    show_method_row(ui_state, ui, theme, layout);
 
     if ui
         .checkbox(

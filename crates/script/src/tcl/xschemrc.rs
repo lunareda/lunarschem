@@ -7,6 +7,7 @@ use crate::project::ProjectConfig;
 
 use super::builtins::parse_tcl_list;
 use super::eval::TclInterp;
+use super::paths::library_folders;
 
 const KNOWN_PDK_VARS: &[&str] = &[
     "PDK_ROOT",
@@ -115,7 +116,7 @@ fn extract_project_config(interp: &TclInterp, vfs: &dyn ScriptVfs) -> ProjectCon
     let mut cfg = ProjectConfig::default();
 
     if let Some(lib_path) = interp.get_global("XSCHEM_LIBRARY_PATH") {
-        for seg in lib_path.split(':') {
+        for seg in library_folders(lib_path) {
             let trimmed = seg.trim();
             if !trimmed.is_empty() && !cfg.libraries.search_paths.iter().any(|p| p == trimmed) {
                 cfg.libraries.search_paths.push(trimmed.to_owned());

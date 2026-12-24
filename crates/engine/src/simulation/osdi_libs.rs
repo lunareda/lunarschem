@@ -75,7 +75,10 @@ fn has_model_of(deck: &str, module: &str) -> bool {
 }
 
 fn is_in(file: &Path, dir: &Path) -> bool {
-    match (file.canonicalize(), dir.canonicalize()) {
+    match (
+        ferroschem_files::real_path(file),
+        ferroschem_files::real_path(dir),
+    ) {
         (Ok(file), Ok(dir)) => file.is_file() && file.starts_with(dir),
         _ => false,
     }

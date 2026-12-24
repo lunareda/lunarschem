@@ -17,6 +17,42 @@ use crate::{
 };
 
 const MAX_SAMPLE_POINTS: usize = 4_096;
+/// Most signals in a picture for which none were named.
+const MAX_SHOWN: usize = 3;
+
+/// The signals a picture shows when none are named, as in the waveform viewer: voltages of the top sheet,
+/// outputs before other nets and those before supplies. Empty when there are none.
+fn signals_to_show(plot: &Plot) -> Vec<String> {
+    let rank = |signal: &Signal| {
+        let name = signal.name.to_ascii_lowercase();
+        let node = name.strip_prefix("v(")?;
+        let silent = match &signal.data {
+            SignalData::Complex(v) => v.iter().all(|c| c.magnitude() == 0.0),
+            SignalData::Real(_) | SignalData::Digital(_) => false,
+        };
+        if silent || node.contains(['.', '#']) {
+            return None;
+        }
+        let steady = match &signal.data {
+            SignalData::Real(v) => v
+                .first()
+                .is_some_and(|a| v.iter().all(|b| (a - b).abs() <= a.abs() * 1e-6 + 1e-9)),
+            SignalData::Complex(_) | SignalData::Digital(_) => false,
+        };
+        Some((!node.contains("out"), steady))
+    };
+    let mut found: Vec<_> = plot
+        .signals
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != plot.x_index)
+        .filter_map(|(i, s)| Some((rank(s)?, i, &s.name)))
+        .collect();
+    found.sort_unstable();
+    found.truncate(MAX_SHOWN);
+    found.sort_unstable_by_key(|(_, i, _)| *i);
+    found.into_iter().map(|(.., name)| name.clone()).collect()
+}
 
 impl Session {
     pub(crate) fn cmd_sim_signals(&self) -> Result<Value, EngineError> {
@@ -208,7 +244,7 @@ impl Session {
         let width = parse_u32_param(params, "width", 800)?;
         let height = parse_u32_param(params, "height", 500)?;
         let sig_names: Vec<String> = match params.get("signals") {
-            None | Some(Value::Null) => Vec::new(),
+            None | Some(Value::Null) => signals_to_show(plot),
             Some(v) => {
                 let arr = v.as_array().ok_or_else(|| {
                     EngineError::InvalidParams("`signals` must be an array of strings".into())

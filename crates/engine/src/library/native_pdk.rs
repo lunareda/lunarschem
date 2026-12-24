@@ -102,7 +102,8 @@ impl NativeLibraryProvider {
             if provider.entries.len() >= MAX_INDEXED_SYMBOLS {
                 break;
             }
-            let canonical = fs::canonicalize(&root_dir).unwrap_or_else(|_| root_dir.clone());
+            let canonical =
+                ferroschem_files::real_path(&root_dir).unwrap_or_else(|_| root_dir.clone());
             if !seen_roots.insert(canonical) {
                 continue;
             }
@@ -281,7 +282,7 @@ fn scan_library_dir(
     if depth > MAX_SCAN_DEPTH || entries.len() >= MAX_INDEXED_SYMBOLS {
         return;
     }
-    let canonical = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let canonical = ferroschem_files::real_path(dir).unwrap_or_else(|_| dir.to_path_buf());
     if !visited_dirs.insert(canonical) {
         return;
     }

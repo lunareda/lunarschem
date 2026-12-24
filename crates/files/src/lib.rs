@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 
 pub mod links;
 pub mod search;
-pub use links::{link_chain, without_verbatim_prefix};
+pub use links::{link_chain, real_path, without_verbatim_prefix};
 pub use search::AssetSearch;
 
 /// Links followed before a path is taken to be a loop.

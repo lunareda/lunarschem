@@ -47,9 +47,11 @@ const LINUX: &[InstallStep] = &[
 ];
 
 const WINDOWS: &[InstallStep] = &[
-    step("Download the 64-bit ngspice zip from the ngspice download page."),
-    step("Unzip it to C:\\Spice64."),
-    step("Add C:\\Spice64\\bin to the Path environment variable."),
+    step("Download the 64-bit Windows archive (.7z) from the ngspice download page."),
+    run(
+        "In PowerShell, in the folder with the download, run:",
+        "tar -xf (Get-Item ngspice-*_64.7z) -C C:\\",
+    ),
     step("Quit and reopen FerroSchem."),
 ];
 

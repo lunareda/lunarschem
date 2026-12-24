@@ -20,6 +20,7 @@ use crate::assets::{
     read_bounded_utf8, write_file_with_dirs,
 };
 use crate::print_usage;
+use crate::workspace::testbench::project_corner;
 
 pub(crate) struct SimCliArgs {
     pub(crate) input: Option<PathBuf>,
@@ -459,7 +460,7 @@ pub(crate) fn run_and_measure(
         // schematic; includes outside that folder get a warning.
         if session.project_folder().is_none() {
             let dir = working_dir.clone().unwrap_or_else(|| ".".to_owned());
-            let dir = std::fs::canonicalize(&dir).map_or(dir, |d| d.display().to_string());
+            let dir = ferroschem_files::real_path(&dir).map_or(dir, |d| d.display().to_string());
             prep_map.insert("project_dir".to_owned(), Value::String(dir));
         }
 
@@ -856,6 +857,30 @@ fn resolve_corner_output_path(
     }
 }
 
+/// The corners to run. One given only by its name is the workspace's, when it defines any.
+fn named_corners(session: &Session, given: &[CornerSpec]) -> Result<Vec<CornerSpec>, String> {
+    let known = &session.project_config().corners;
+    given
+        .iter()
+        .map(|corner| {
+            let only_a_name =
+                corner.temp_c.is_none() && corner.lib_section.is_none() && corner.params.is_empty();
+            if !only_a_name || known.is_empty() {
+                return Ok(corner.clone());
+            }
+            let name = &corner.name;
+            let config = known.get(name).ok_or_else(|| {
+                let names: Vec<&str> = known.keys().map(String::as_str).collect();
+                format!(
+                    "corner `{name}` is not defined in the workspace (it has {}); give it as <name>:<temp>:<lib section>",
+                    names.join(", ")
+                )
+            })?;
+            project_corner(name, config)
+        })
+        .collect()
+}
+
 fn run_corners_and_write_outputs(
     session: &mut Session,
     backend: &NativeNgspiceBackend,
@@ -863,8 +888,9 @@ fn run_corners_and_write_outputs(
     prep_map: &serde_json::Map<String, Value>,
     working_dir: Option<String>,
 ) -> Result<Value, String> {
+    let corners = named_corners(session, &parsed.corners)?;
     session
-        .execute("sim.corners.set", &json!({ "corners": parsed.corners }))
+        .execute("sim.corners.set", &json!({ "corners": corners }))
         .map_err(|e| e.to_string())?;
     let corner_params = if prep_map.is_empty() {
         Value::Null

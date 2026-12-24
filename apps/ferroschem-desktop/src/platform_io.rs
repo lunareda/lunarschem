@@ -6,7 +6,7 @@
 //! 100% `wasm32`-clean and headlessly testable.
 
 use std::collections::BTreeSet;
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -496,7 +496,7 @@ pub(crate) fn workspace_default_dir(ui: &FerroSchemUi, for_save: bool) -> Option
 
 /// The tab holding the file at `path`, however either path is spelled.
 fn find_open_file(ui: &FerroSchemUi, path: &Path) -> Option<usize> {
-    let target = fs::canonicalize(path).ok();
+    let target = ferroschem_files::real_path(path).ok();
     ui.find_open_path(&path.to_string_lossy()).or_else(|| {
         let target = target?;
         ui.tab_summaries()
@@ -504,7 +504,7 @@ fn find_open_file(ui: &FerroSchemUi, path: &Path) -> Option<usize> {
             .find(|tab| {
                 tab.source_path
                     .as_deref()
-                    .is_some_and(|p| fs::canonicalize(p).is_ok_and(|c| c == target))
+                    .is_some_and(|p| ferroschem_files::real_path(p).is_ok_and(|c| c == target))
             })
             .map(|tab| tab.index)
     })
@@ -598,7 +598,7 @@ fn save_layout(
     let bytes = ui.layout_to_write(tab_id, save_id, &path.to_string_lossy())?;
     write_output_file(path, &bytes)?;
     // As the layout reader names the file, so that opening it again finds this tab.
-    let full = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let full = ferroschem_files::real_path(path).unwrap_or_else(|_| path.to_path_buf());
     ui.finish_layout_save(tab_id, save_id, &full.to_string_lossy());
     workspace_files::refresh_if_inside_workspace(ui, path);
     Ok(())

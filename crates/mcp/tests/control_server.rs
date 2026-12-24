@@ -104,6 +104,29 @@ fn authenticated_client_executes_commands_and_discovery_cleans_up()
     Ok(())
 }
 
+/// A simulation takes longer than the app may take to start on a command.
+#[test]
+fn a_long_command_is_waited_for() -> Result<(), Box<dyn std::error::Error>> {
+    let server = ControlServer::start(None, || {})?;
+    let client = ControlClient::new(server.addr().to_string(), server.token());
+    let worker = thread::spawn(move || client.execute("sim.run", &Value::Null));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let request = loop {
+        if let Some(request) = server.try_recv() {
+            break request;
+        }
+        if Instant::now() > deadline {
+            return Err("the command did not arrive".into());
+        }
+        thread::sleep(Duration::from_millis(1));
+    };
+    thread::sleep(Duration::from_secs(11));
+    request.reply(Ok(json!("done")));
+    let answer = worker.join().map_err(|_| "client thread panicked")??;
+    assert_eq!(answer, json!("done"));
+    Ok(())
+}
+
 #[test]
 fn rejects_missing_or_wrong_bearer_token_without_mutating_session()
 -> Result<(), Box<dyn std::error::Error>> {

@@ -124,3 +124,39 @@ fn check_reports_undefined_corner_and_missing_tool_and_load_errors_name_the_line
     assert!(message.contains("/b/ferroschem.toml:3"), "{message}");
     Ok(())
 }
+
+#[test]
+fn the_workspace_sets_the_integration_method_and_a_session_may_change_it() -> TestResult {
+    let _turn = take_turn();
+    let mut s = Session::new();
+    let load = |text: &str| json!({ "root": "/buck", "files": { "/buck/ferroschem.toml": text } });
+    s.execute(
+        "workspace.load",
+        &load("[workspace]\nschema = 1\n[sim]\nmethod = \"gear\"\ntrtol = 1\n"),
+    )?;
+    let run = json!({ "deck": "* t\nR1 a 0 1k\n.tran 1n 1u\n.end\n" });
+    let deck = |s: &mut Session| -> Result<String, Box<dyn std::error::Error>> {
+        Ok(s.execute("sim.prepare", &run)?["deck"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned())
+    };
+    let text = deck(&mut s)?;
+    assert!(text.contains("method=gear") && text.contains("trtol=1"));
+
+    s.execute("sim.config.set", &json!({ "method": "trap" }))?;
+    assert!(deck(&mut s)?.contains("method=trap"));
+    s.execute("sim.config.set", &json!({ "method": null }))?;
+    assert!(deck(&mut s)?.contains("method=gear"));
+
+    s.execute(
+        "workspace.load",
+        &load("[workspace]\nschema = 1\n[sim]\nmethod = \"euler\"\n"),
+    )?;
+    let err = deck(&mut s)
+        .err()
+        .map(|e| e.to_string())
+        .unwrap_or_default();
+    assert!(err.contains("euler"), "{err}");
+    Ok(())
+}

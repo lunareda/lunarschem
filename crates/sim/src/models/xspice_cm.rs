@@ -88,7 +88,7 @@ impl XspiceCmCompiler {
             ));
         }
 
-        let canonical_src = fs::canonicalize(source_path).map_err(|e| {
+        let canonical_src = ferroschem_files::real_path(source_path).map_err(|e| {
             SimError::InvalidConfig(format!(
                 "failed to resolve XSPICE source `{}`: {e}",
                 source_path.display()
@@ -96,7 +96,7 @@ impl XspiceCmCompiler {
         })?;
         let mut permitted = false;
         for dir in &self.config.allowed_source_dirs {
-            if let Ok(canon_dir) = fs::canonicalize(dir)
+            if let Ok(canon_dir) = ferroschem_files::real_path(dir)
                 && canonical_src.starts_with(&canon_dir)
             {
                 permitted = true;
@@ -197,6 +197,7 @@ impl XspiceCmCompiler {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
 
+        ferroschem_toolpaths::launch::prepare(&mut cmd);
         let (status, compiler_log) = run_child_bounded(cmd, timeout_ms, "XSPICE compiler")?;
         if !status.success() {
             return Err(SimError::ExecutionFailed(format!(
@@ -222,5 +223,6 @@ impl XspiceCmCompiler {
     }
 }
 
-#[cfg(test)]
+// The tests stand in for the compiler with a shell script.
+#[cfg(all(test, unix))]
 mod tests;

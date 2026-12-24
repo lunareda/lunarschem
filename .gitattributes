@@ -1,0 +1,5 @@
+# Text files have the same line endings on every system: tests compare some of them byte by byte.
+* text=auto eol=lf
+# Kept exactly as published.
+crates/ui-egui/assets/fonts/OFL-IBMPlex.txt -text
+crates/ui-egui/assets/licenses/THIRD-PARTY.txt -text

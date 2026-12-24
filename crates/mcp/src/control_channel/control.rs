@@ -55,6 +55,10 @@ pub struct SessionDiscovery {
 /// Default per-user runtime directory for control channel discovery files.
 #[must_use]
 pub fn default_runtime_dir() -> PathBuf {
+    // Git Bash sets these and the Start menu does not, so a command would miss the open app.
+    if cfg!(windows) {
+        return std::env::temp_dir().join("ferroschem-run");
+    }
     if let Ok(xdg) = std::env::var("XDG_RUNTIME_DIR")
         && !xdg.is_empty()
     {
@@ -178,10 +182,11 @@ impl ControlClient {
 
     /// Ping the live desktop instance and return its metadata (`ok`, `pid`, `version`).
     pub fn ping(&self) -> Result<Value, String> {
-        self.send_request("ping", json!({}))
+        self.send_request("ping", json!({}), Some(self.timeout))
     }
 
-    /// Execute one engine command (`Session::execute`) on the live desktop session.
+    /// Execute one engine command (`Session::execute`) on the live desktop session. A simulation or a
+    /// layout check takes minutes, so this waits until the app answers or closes the connection.
     pub fn execute(&self, command_id: &str, params: &Value) -> Result<Value, String> {
         self.send_request(
             "execute",
@@ -189,10 +194,16 @@ impl ControlClient {
                 "id": command_id,
                 "params": params,
             }),
+            None,
         )
     }
 
-    fn send_request(&self, method: &str, params: Value) -> Result<Value, String> {
+    fn send_request(
+        &self,
+        method: &str,
+        params: Value,
+        answer_within: Option<Duration>,
+    ) -> Result<Value, String> {
         let sock_addr: SocketAddr = self
             .addr
             .parse()
@@ -205,7 +216,7 @@ impl ControlClient {
 
         let mut stream = TcpStream::connect_timeout(&sock_addr, self.timeout)
             .map_err(|e| format!("failed to connect to control channel {sock_addr}: {e}"))?;
-        let _ = stream.set_read_timeout(Some(self.timeout));
+        let _ = stream.set_read_timeout(answer_within);
         let _ = stream.set_write_timeout(Some(self.timeout));
 
         let req = json!({

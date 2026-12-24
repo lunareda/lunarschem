@@ -192,7 +192,10 @@ fn local_bridge_requires_token_runs_health_and_redacts_debug() -> Result<(), Str
     if let Some(cfg) = ui.web_sim.as_mut() {
         cfg.bridge_token = "tok-secret-value".to_owned();
     }
-    host.dispatch_health_check("http://127.0.0.1:17410".to_owned());
+    host.dispatch_health_check(
+        "http://127.0.0.1:17410".to_owned(),
+        "tok-secret-value".to_owned(),
+    );
     assert_eq!(host.pump_events(&mut ui), 1);
     assert_eq!(
         ui.web_sim.as_ref().map(|c| &c.bridge_health),

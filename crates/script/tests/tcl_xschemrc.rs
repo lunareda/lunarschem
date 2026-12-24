@@ -252,3 +252,23 @@ fn start_up_file_that_sources_itself_stops_with_an_error() {
         "got: {res:?}"
     );
 }
+
+/// `C:` was taken for a folder of its own, and `file normalize` put the working folder before it.
+#[cfg(windows)]
+#[test]
+fn a_drive_letter_is_part_of_its_folder() -> Result<(), ferroschem_script::ScriptError> {
+    let mut vfs = MemoryVfs::new("C:/work");
+    let rc_path = "D:\\pdks\\sky130A\\xschemrc";
+    vfs.insert_file(
+        rc_path,
+        "set XSCHEM_LIBRARY_PATH {}\nappend XSCHEM_LIBRARY_PATH :[file dirname [file normalize [info script]]]\nappend XSCHEM_LIBRARY_PATH :E:/mine\n",
+    );
+    let cfg = load_xschemrc(
+        &mut TclInterp::default(),
+        rc_path,
+        &vfs,
+        &mut MockHost::default(),
+    )?;
+    assert_eq!(cfg.libraries.search_paths, ["D:/pdks/sky130A", "E:/mine"]);
+    Ok(())
+}

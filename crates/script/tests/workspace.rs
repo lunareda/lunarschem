@@ -2,6 +2,8 @@
 //! Workspace files: TOML and YAML read the same, the local file and a member layer on top,
 //! both formats at once is refused, and mistakes come back with their line.
 
+use std::path::Path;
+
 use ferroschem_script::host::MemoryVfs;
 use ferroschem_script::{Severity, WorkspaceFormat, load_workspace, parse_workspace_text};
 use ferroschem_toolpaths::Tool;
@@ -88,8 +90,8 @@ fn local_file_and_member_layer_over_the_shared_file() {
     let (shared, issues) = root.tool_layer(false, &env);
     assert!(issues.is_empty());
     assert_eq!(
-        shared.get(&Tool::Ngspice).map(String::as_str),
-        Some("/ws/tools/ngspice")
+        shared.get(&Tool::Ngspice).map(Path::new),
+        Some(Path::new("/ws/tools/ngspice"))
     );
     assert_eq!(shared.get(&Tool::Ghdl).map(String::as_str), Some("ghdl-5"));
     let (local, _) = root.tool_layer(true, &env);
@@ -111,8 +113,8 @@ fn local_file_and_member_layer_over_the_shared_file() {
         Some("/opt/iverilog")
     );
     assert_eq!(
-        tools.get(&Tool::Ngspice).map(String::as_str),
-        Some("/ws/tools/ngspice")
+        tools.get(&Tool::Ngspice).map(Path::new),
+        Some(Path::new("/ws/tools/ngspice"))
     );
 }
 

@@ -164,21 +164,20 @@ impl Resolver {
             }
         }
         for candidate in candidates {
-            let Ok(real) = std::fs::canonicalize(&candidate) else {
+            let Ok(real) = ferroschem_files::real_path(&candidate) else {
                 continue;
             };
             if !real.is_file() {
                 continue;
             }
             let shown = real.display().to_string();
-            let inside = self
-                .roots
-                .iter()
-                .any(|root| std::fs::canonicalize(root).is_ok_and(|r| real.starts_with(r)))
-                || self
+            let inside =
+                self.roots.iter().any(|root| {
+                    ferroschem_files::real_path(root).is_ok_and(|r| real.starts_with(r))
+                }) || self
                     .allowed
                     .iter()
-                    .any(|a| std::fs::canonicalize(a).is_ok_and(|a| a == real));
+                    .any(|a| ferroschem_files::real_path(a).is_ok_and(|a| a == real));
             if !inside {
                 return Some(Found::NeedsApproval { real_path: shown });
             }
@@ -219,7 +218,7 @@ impl Resolver {
             .collect();
         let mut seen = std::collections::BTreeSet::new();
         while let Some((dir, depth)) = stack.pop() {
-            let Ok(real) = std::fs::canonicalize(&dir) else {
+            let Ok(real) = ferroschem_files::real_path(&dir) else {
                 continue;
             };
             if !seen.insert(real.clone()) {

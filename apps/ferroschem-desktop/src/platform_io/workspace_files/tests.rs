@@ -28,7 +28,10 @@ fn temp_workspace(tag: &str) -> Result<PathBuf, String> {
     for (rel, text) in files {
         fs::write(dir.join(rel), text).map_err(|e| e.to_string())?;
     }
-    fs::canonicalize(&dir).map_err(|e| e.to_string())
+    let real = ferroschem_files::real_path(&dir).map_err(|e| e.to_string())?;
+    Ok(PathBuf::from(ferroschem_script::normalize_dir(
+        &real.to_string_lossy(),
+    )))
 }
 
 #[test]
@@ -159,7 +162,7 @@ fn open_files_are_kept_in_the_local_file_and_reopen_with_the_workspace() -> Resu
 
     let mut ui = FerroSchemUi::new();
     open_workspace(&mut ui, &dir, &[])?;
-    let amp = dir.join("designs/amp.sch").to_string_lossy().into_owned();
+    let amp = format!("{root}/designs/amp.sch");
     assert_eq!(ui.source_path.as_deref(), Some(amp.as_str()));
     assert_eq!(ui.view, AppView::Workspace);
     let (_, now) = ui.workspace_open_files().ok_or("a workspace is open")?;
@@ -206,8 +209,8 @@ fn desktop_workspace_crud_clean_lock_and_traversal_safety() -> Result<(), String
         false,
         &[],
     )?;
-    let ws_dir = fs::canonicalize(parent.join("my_chip")).map_err(|e| e.to_string())?;
-    let root = ws_dir.to_string_lossy().into_owned();
+    let ws_dir = ferroschem_files::real_path(parent.join("my_chip")).map_err(|e| e.to_string())?;
+    let root = ferroschem_script::normalize_dir(&ws_dir.to_string_lossy());
     assert_eq!(ui.workspace_ui.root.as_deref(), Some(root.as_str()));
     assert!(ws_dir.join("ferroschem.toml").is_file());
     assert!(ws_dir.join("designs").is_dir());

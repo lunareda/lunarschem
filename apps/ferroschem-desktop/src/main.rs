@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Thin native desktop runner (`eframe`) hosting [`ferroschem_ui_egui::FerroSchemUi`].
+// A released app on Windows has no console window beside its own; a debug build keeps one.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -20,7 +22,7 @@ mod settings;
 use hosts::{assistant_host, env_probe, python_host, recent_host, sim_host, update_host};
 use settings::{prefs, prefs_saver};
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -162,52 +164,6 @@ struct DesktopApp {
     mac_menu: Option<mac_menu::MacMenuBar>,
 }
 
-/// Register side-by-side or app-bundle binaries (such as bundled `ngspice 47`)
-/// as lowest-priority fallbacks so clean installs simulate out of the box while
-/// user-installed or workspace-configured tools still take precedence.
-fn register_bundled_tools() {
-    use ferroschem_toolpaths::Tool;
-
-    let Ok(exe) = env::current_exe() else {
-        return;
-    };
-    let Some(exe_dir) = exe.parent() else {
-        return;
-    };
-    // The .app bundle, the .deb and AppImage (`usr/lib/<binary>/`), and the .msi and the
-    // portable archives (next to the program).
-    let candidates = [
-        exe_dir.join("../Resources/ngspice"),
-        exe_dir.join("../lib/ferroschem-desktop/ngspice"),
-        exe_dir.join("../share/ferroschem/ngspice"),
-        exe_dir.join("ngspice"),
-    ];
-    let mut bundled = BTreeMap::new();
-    for root in candidates {
-        let bin = if cfg!(windows) {
-            let con = root.join("bin/ngspice_con.exe");
-            if con.is_file() {
-                con
-            } else {
-                root.join("bin/ngspice.exe")
-            }
-        } else {
-            root.join("bin/ngspice")
-        };
-        if bin.is_file() {
-            bundled.insert(Tool::Ngspice, bin);
-            let scripts = root.join("share/ngspice/scripts");
-            if scripts.is_dir() {
-                bundled.insert(Tool::NgspiceScripts, scripts);
-            }
-            break;
-        }
-    }
-    if !bundled.is_empty() {
-        ferroschem_toolpaths::set_bundled(bundled);
-    }
-}
-
 impl DesktopApp {
     #[cfg(test)]
     fn from_cli(args: &DesktopCliArgs) -> Self {
@@ -215,7 +171,7 @@ impl DesktopApp {
     }
 
     fn from_cli_with_prefs(args: &DesktopCliArgs, prefs_path: Option<PathBuf>) -> Self {
-        register_bundled_tools();
+        ferroschem_toolpaths::register_bundled_tools();
         let mut ui = FerroSchemUi::new_on_home();
         ui.clock = unix_now;
         if let Some(path) = prefs_path.as_deref()

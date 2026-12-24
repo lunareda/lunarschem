@@ -117,3 +117,36 @@ jobs:
 
       - name: Browser build
         run: cargo check --target wasm32-unknown-unknown -p ferroschem-web
+
+  # FerroSchem runs on Windows too, where paths and program names differ. The rules and lints above
+  # are the same on every system, so only the tests run here.
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Access to FerroWave and FerroLayout
+        env:
+          TOKEN: ${{ secrets.FERROWAVE_READ_TOKEN }}
+        run: bash .github/scripts/git-dependency-access.sh
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-v2-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-v2-${{ runner.os }}-
+
+      - name: Tests
+        run: cargo test --workspace

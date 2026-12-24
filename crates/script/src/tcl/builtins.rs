@@ -10,6 +10,7 @@ use super::eng::{
     to_eng_with_vars,
 };
 use super::eval::{TclInterp, glob_match, split_var_spec};
+use super::paths::{is_absolute, join_paths, library_folders, normalize_path, path_dirname};
 
 pub(super) fn dispatch_builtin(
     interp: &mut TclInterp,
@@ -1202,7 +1203,7 @@ fn cmd_abs_sym_path(interp: &TclInterp, args: &[String], vfs: &dyn ScriptVfs) ->
         }
         file.push_str(ext);
     }
-    if file.is_empty() || file.starts_with('/') || file.contains("://") {
+    if file.is_empty() || is_absolute(&file) || file.contains("://") {
         return file;
     }
     let here = vfs.current_dir();
@@ -1210,9 +1211,8 @@ fn cmd_abs_sym_path(interp: &TclInterp, args: &[String], vfs: &dyn ScriptVfs) ->
     let local = format!("{here}/{}", file.trim_start_matches("./"));
     std::iter::once(local.clone())
         .chain(
-            paths
-                .split(':')
-                .filter(|dir| !dir.is_empty())
+            library_folders(paths)
+                .into_iter()
                 .map(|dir| format!("{dir}/{file}")),
         )
         .find(|path| vfs.exists(path))
@@ -1413,57 +1413,4 @@ fn resolve_bound_index(spec: &str, len: usize) -> Result<isize, ScriptError> {
     }
     spec.parse::<isize>()
         .map_err(|_| ScriptError::Eval(format!("bad index \"{spec}\"")))
-}
-
-fn join_paths(parts: &[String]) -> String {
-    let mut acc = String::new();
-    for part in parts {
-        if part.is_empty() {
-            continue;
-        }
-        if part.starts_with('/') || acc.is_empty() {
-            acc = part.clone();
-        } else {
-            if !acc.ends_with('/') {
-                acc.push('/');
-            }
-            acc.push_str(part);
-        }
-    }
-    acc
-}
-
-fn path_dirname(p: &str) -> String {
-    let trimmed = p.trim_end_matches('/');
-    match trimmed.rsplit_once('/') {
-        Some(("", _)) => "/".to_owned(),
-        Some((dir, _)) => dir.to_owned(),
-        None => ".".to_owned(),
-    }
-}
-
-fn normalize_path(p: &str, cwd: &str) -> String {
-    let abs = if p.starts_with('/') {
-        p.to_owned()
-    } else {
-        join_paths(&[cwd.to_owned(), p.to_owned()])
-    };
-    let leading_slash = abs.starts_with('/');
-    let mut stack: Vec<&str> = Vec::new();
-    for seg in abs.split('/') {
-        match seg {
-            "" | "." => {}
-            ".." => {
-                stack.pop();
-            }
-            other => stack.push(other),
-        }
-    }
-    if leading_slash {
-        format!("/{}", stack.join("/"))
-    } else if stack.is_empty() {
-        ".".to_owned()
-    } else {
-        stack.join("/")
-    }
 }

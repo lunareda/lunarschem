@@ -26,7 +26,7 @@ const IGNORE_LINES: &[&str] = &[
 /// Resolve `rel` safely inside `root`, rejecting empty names, absolute paths, `..`,
 /// and any symlink ancestor that points outside `root`.
 pub(crate) fn resolve_inside_root(root: &Path, rel: &str) -> Result<PathBuf, String> {
-    let canon_root = fs::canonicalize(root)
+    let canon_root = ferroschem_files::real_path(root)
         .map_err(|e| format!("invalid workspace root {}: {e}", root.display()))?;
     let trimmed = rel.trim().replace('\\', "/");
     let clean = trimmed.trim_start_matches("./").trim_end_matches('/');
@@ -48,16 +48,16 @@ pub(crate) fn resolve_inside_root(root: &Path, rel: &str) -> Result<PathBuf, Str
     }
     let target = canon_root.join(rel_path);
     if target.exists() {
-        let canon_target =
-            fs::canonicalize(&target).map_err(|e| format!("{}: {e}", target.display()))?;
+        let canon_target = ferroschem_files::real_path(&target)
+            .map_err(|e| format!("{}: {e}", target.display()))?;
         if !canon_target.starts_with(&canon_root) {
             return Err(format!("path `{rel}` points outside workspace root"));
         }
     } else if let Some(parent) = target.parent()
         && parent.exists()
     {
-        let canon_parent =
-            fs::canonicalize(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+        let canon_parent = ferroschem_files::real_path(parent)
+            .map_err(|e| format!("{}: {e}", parent.display()))?;
         if !canon_parent.starts_with(&canon_root) {
             return Err(format!("path `{rel}` points outside workspace root"));
         }
@@ -119,7 +119,7 @@ pub(crate) fn create_new_workspace(
     write_file(&cfg_path, text.as_bytes()).map_err(|e| format!("{}: {e}", cfg_path.display()))?;
     ensure_gitignore(&dir)?;
     if init_git {
-        let _ = Command::new("git")
+        let _ = ferroschem_toolpaths::launch::without_window(&mut Command::new("git"))
             .args(["init", "--quiet"])
             .arg(&dir)
             .status();
@@ -292,7 +292,7 @@ pub(crate) fn delete_workspace_entry(
     is_dir: bool,
 ) -> Result<(), String> {
     let root_path = Path::new(root);
-    let canon_root = fs::canonicalize(root_path)
+    let canon_root = ferroschem_files::real_path(root_path)
         .map_err(|e| format!("invalid workspace root {}: {e}", root_path.display()))?;
     let target = resolve_inside_root(&canon_root, rel_path)?;
     if target == canon_root {
@@ -380,7 +380,7 @@ pub(crate) fn open_script(ui: &mut FerroSchemUi, target: &Path) -> Result<(), St
 
 pub(crate) fn clean_workspace(ui: &mut FerroSchemUi, root: &str) -> Result<(), String> {
     let root_path = Path::new(root);
-    let canon_root = fs::canonicalize(root_path)
+    let canon_root = ferroschem_files::real_path(root_path)
         .map_err(|e| format!("invalid workspace root {}: {e}", root_path.display()))?;
     let mut targets = vec![canon_root.join("simulation"), canon_root.join("netlist")];
     if let Some(ws) = ui.session.workspace()
@@ -457,6 +457,9 @@ pub(crate) fn reveal_in_file_manager(path: &Path) -> Result<(), String> {
         } else {
             path
         };
+        // Explorer opens another folder when the path has `/` in it.
+        let target = ferroschem_files::real_path(target)
+            .map_err(|e| format!("cannot open {}: {e}", target.display()))?;
         Command::new("explorer")
             .arg(target)
             .spawn()
@@ -493,7 +496,7 @@ pub(crate) fn open_in_terminal(dir: &Path) -> Result<(), String> {
     }
     #[cfg(target_os = "windows")]
     {
-        Command::new("cmd")
+        ferroschem_toolpaths::launch::without_window(&mut Command::new("cmd"))
             .args(["/c", "start", "cmd", "/k"])
             .current_dir(dir)
             .spawn()
@@ -535,8 +538,8 @@ pub(crate) fn browse_workspace_folder_setting(
     local: bool,
     picked: &Path,
 ) -> Result<(), String> {
-    let canon_root = fs::canonicalize(root).unwrap_or_else(|_| PathBuf::from(root));
-    let canon_pick = fs::canonicalize(picked).unwrap_or_else(|_| picked.to_path_buf());
+    let canon_root = ferroschem_files::real_path(root).unwrap_or_else(|_| PathBuf::from(root));
+    let canon_pick = ferroschem_files::real_path(picked).unwrap_or_else(|_| picked.to_path_buf());
     let entry_str = if let Ok(rel) = canon_pick.strip_prefix(&canon_root) {
         let parts: Vec<String> = rel
             .components()

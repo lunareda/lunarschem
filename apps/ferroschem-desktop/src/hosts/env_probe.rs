@@ -244,7 +244,7 @@ fn digital_simulators() -> ToolProbeStatus {
 }
 
 fn probe_first_line(bin: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new(bin)
+    let out = ferroschem_toolpaths::launch::without_window(&mut Command::new(bin))
         .args(args)
         .stdin(Stdio::null())
         .output()

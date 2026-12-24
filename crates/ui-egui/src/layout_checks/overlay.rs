@@ -87,7 +87,7 @@ fn runs(decks: &Value) -> impl Iterator<Item = PendingCornerRun> + '_ {
                 timeout_ms: run
                     .get("timeout_ms")
                     .and_then(Value::as_u64)
-                    .unwrap_or(30_000),
+                    .unwrap_or(ferroschem_sim::DEFAULT_TIMEOUT_MS),
                 working_dir: None,
                 spiceinit: text(run, "spiceinit"),
                 spiceinit_wasm: text(run, "spiceinit_wasm"),

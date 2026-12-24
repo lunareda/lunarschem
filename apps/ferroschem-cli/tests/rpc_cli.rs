@@ -60,6 +60,66 @@ fn rpc_cli_maintains_session_recovers_from_parse_errors_and_shuts_down()
     Ok(())
 }
 
+/// The first command of a session that looks at the whole circuit has the sheets below it.
+#[test]
+fn a_layout_is_compared_with_the_sheets_below_the_open_one()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("ferroschem-rpc-below-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let resistor = |name: &str, x: i32| {
+        format!(
+            "(instance \"fundamentals/res.fsym\" (at {x} 0) (rot 0) (flip false) (prop \"name\" \"{name}\") (prop \"value\" \"1k\"))"
+        )
+    };
+    std::fs::write(
+        dir.join("two.fsch"),
+        format!(
+            "(ferroschem_sch (version 1) {} {})",
+            resistor("R1", 0),
+            resistor("R2", 100)
+        ),
+    )?;
+    std::fs::write(
+        dir.join("two.fsym"),
+        "(ferroschem_sym (version 1) (prop \"type\" \"subcircuit\") (prop \"format\" \"@name @pinlist @symname\") (prop \"template\" \"name=X1\"))",
+    )?;
+    let top = dir.join("top.fsch");
+    std::fs::write(
+        &top,
+        "(ferroschem_sch (version 1) (instance \"two.fsym\" (at 0 0) (rot 0) (flip false) (prop \"name\" \"X1\")))",
+    )?;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ferroschem-cli"))
+        .args(["rpc", "--open"])
+        .arg(&top)
+        .arg("--lib")
+        .arg(&dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let mut stdin = child.stdin.take().ok_or("missing rpc stdin")?;
+    for (id, params) in [
+        (
+            "layout.new",
+            json!({ "name": "top", "cell": "top", "pdk": "sky130A" }),
+        ),
+        ("layout.probe", json!({})),
+    ] {
+        let request = json!({
+            "jsonrpc": "2.0", "id": 1, "method": "execute",
+            "params": { "id": id, "params": params }
+        });
+        writeln!(stdin, "{request}")?;
+    }
+    drop(stdin);
+    let output = child.wait_with_output()?;
+    std::fs::remove_dir_all(&dir)?;
+    let text = String::from_utf8(output.stdout)?;
+    let last: Value = serde_json::from_str(text.lines().last().ok_or("no answer")?)?;
+    assert_eq!(last["result"]["devices"]["of"], json!(2), "{text}");
+    Ok(())
+}
+
 #[test]
 fn python_sdk_unittest_suite_passes_against_cli_binary() -> Result<(), Box<dyn std::error::Error>> {
     let python_bin = std::env::var("FERROSCHEM_PYTHON_BIN").unwrap_or_else(|_| "python3".into());

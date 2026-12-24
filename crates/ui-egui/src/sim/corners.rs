@@ -110,7 +110,7 @@ impl FerroSchemUi {
                 let timeout_ms = item
                     .get("timeout_ms")
                     .and_then(Value::as_u64)
-                    .unwrap_or(30_000);
+                    .unwrap_or(ferroschem_sim::DEFAULT_TIMEOUT_MS);
                 let spiceinit = item
                     .get("spiceinit")
                     .and_then(Value::as_str)

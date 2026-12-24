@@ -84,7 +84,7 @@ pub use library::{
 pub use make_symbol::{
     GeneratedSymbolResult, MakeSymbolOptions, PinLayoutMode, generate_symbol_from_schematic,
 };
-pub use registry::{CommandMeta, command_catalog};
+pub use registry::{CommandMeta, command_catalog, needs_sheets_below};
 pub use remote::{MAX_REMOTE_LAYOUT_BYTES, RemoteRun, answer_remote_check};
 pub use review::{
     BatchStep, MAX_STAGED_PROPOSALS, StagedProposal, assistant_param_refusal, command_edits,

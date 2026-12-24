@@ -81,5 +81,6 @@ pub(crate) fn handle_veriloga_compile_request(
     }
 }
 
-#[cfg(test)]
+// The tests stand in for the compiler with a shell script.
+#[cfg(all(test, unix))]
 mod tests;

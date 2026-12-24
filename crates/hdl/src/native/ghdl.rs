@@ -469,11 +469,8 @@ impl GhdlBackend {
     fn cosim_ghdl(&self) -> Result<(PathBuf, String), HdlError> {
         let (found, generator) = self.llvm_ghdl()?;
         // A GHDL started through a link can look for its own headers beside the link rather
-        // than beside the program, so blocks are built with the program's real path, written
-        // without Windows' `\\?\` prefix so that the scripts and the compiler can read it.
-        let program = std::fs::canonicalize(&found).map_or(found, |real| {
-            ferroschem_files::without_verbatim_prefix(&real)
-        });
+        // than beside the program, so blocks are built with the program's real path.
+        let program = ferroschem_files::real_path(&found).unwrap_or(found);
         let version = probe_version("GHDL", &program, &["--version"], |line| {
             let rest = line.trim().strip_prefix("GHDL ")?;
             rest.split_whitespace().next().map(str::to_owned)

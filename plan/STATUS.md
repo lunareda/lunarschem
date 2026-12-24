@@ -46,6 +46,37 @@
 - **Cells from the PDK in layouts (2026-12-23, ADR 0039 and 0037):** the Cell tool of a layout tab finds the cells of
   the PDK's libraries and of any GDSII file, on the desktop and in the browser (libraries over
   `sim-bridge`, files always).
+- **Windows, tested and fixed on Windows 11 (2026-12-23):** every tool was installed from official builds or
+  built from source, and used from the CLI, the desktop app and the web app with `sim-bridge`. Steps for users:
+  `toolchains/windows.md` in `docs.ferroeda.org`. FerroLayout has fixes of its own, so `Cargo.toml` needs its next tag.
+  - *Paths:* `ferroschem_files::real_path` replaces `canonicalize`, whose `\\?\C:\` form broke library folders,
+    layout checks, C code models and VHDL blocks.
+  - *Tools:* `ngspice_con.exe` before `ngspice.exe` (whose window made `sim-bridge` hang), `openvaf-r.exe`,
+    `klayout_app.exe`, `C:\Spice64`, MSYS2 and the usual install folders; not the store's Python placeholder.
+    `ferroschem-cli connect` finds the open desktop app from Git Bash too. Tools start without a console window.
+    Verilator runs its own script through MSYS2, and its messages lead to their file (`rtl/x.v`, not `rtl\x.v`).
+  - *For every system:* the RPC, MCP and `exec` servers load the sheets below the open one before a layout, LVS or
+    corner command; a picture without `--signals` shows the nets the waveform viewer would; building a Verilog or
+    VHDL block may take 10 minutes (was 60 s); Verilog and VHDL files of a workspace open in the web app; GHDL's
+    gzip-packed FST waveforms are read; `ferroschem-cli` finds the ngspice that comes in its package, as the
+    desktop app does.
+  - *Installer:* the `.msi` leaves out ngspice's `examples`, whose Russian and Korean file names WiX refuses.
+  - *CI:* `check.yml` has a `windows` job.
+  - *Not checked:* these changes on macOS and Linux.
+  - *Known limits:* `connect` runs a simulation on the app's own thread, so its window stands still until the end;
+    Magic reports `rpm.1` on single 0.35 um high-resistance poly resistors, also on its own.
+- **Integration method, and four limits (2026-12-24, every system):**
+  - *Setup & Log > Integration method:* Trapezoidal (ngspice's default) or Gear, with `trtol`. Saved as `[sim] method`
+    and `trtol` in the workspace file; without a workspace, and in the web app, kept with the open schematic. The
+    schematic's own `.options` goes first. `ferroschem-cli netlist` does not write them.
+  - *Time limits:* a simulation may take 5 minutes unless set (was 30 s), and at most an hour (was 5 minutes).
+  - *Test Health* checks the token: `GET /health` still needs none, but answers 401 to a wrong one.
+  - *Blocks in an analog run* use the workspace's `[digital] simulator` first, then the other one.
+  - *`ferroschem-cli test`* saves every device's current only when a limit looks at a current, so long runs fit.
+  - *`ferroschem-cli sim --corner <name>`* runs the workspace's corner of that name; it ran the nominal circuit under
+    that name before.
+  - *Web app:* a page that a new version overtakes while it loads starts again, instead of staying on the splash.
+  - *`ferroschem-cli connect`* and `mcp --connect` wait until the app has finished a command it started on.
 - **Unsaved work is asked about and kept (2026-12-23, ADR 0040 and ADR 0039):**
   - *Quitting the desktop app asks first,* whether the window is closed or Quit or Cmd+Q is used: one question
     names every unsaved schematic, symbol and layout. Save goes through them one by one, and a cancelled or

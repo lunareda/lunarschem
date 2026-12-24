@@ -76,6 +76,7 @@ impl OpenVafCompiler {
     pub fn probe_version(&self) -> Result<String, SimError> {
         let mut cmd = Command::new(&self.config.binary);
         cmd.arg("--version").stdin(Stdio::null());
+        ferroschem_toolpaths::launch::prepare(&mut cmd);
         let out = retry_busy(|| cmd.output()).map_err(|e| {
             SimError::BackendUnavailable(format!(
                 "failed to launch OpenVAF `{}`: {e}",
@@ -168,6 +169,7 @@ impl OpenVafCompiler {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
 
+        ferroschem_toolpaths::launch::prepare(&mut cmd);
         let (status, compiler_log) = run_child_bounded(cmd, timeout_ms, "OpenVAF")?;
         if !status.success() {
             return Err(SimError::ExecutionFailed(format!(
@@ -196,7 +198,7 @@ impl OpenVafCompiler {
 
     /// Read and compile an on-disk `.va` file, enforcing optional `allowed_source_dirs` containment.
     pub fn compile_file(&self, va_path: &Path) -> Result<CompiledOsdi, SimError> {
-        let canonical = fs::canonicalize(va_path).map_err(|e| {
+        let canonical = ferroschem_files::real_path(va_path).map_err(|e| {
             SimError::InvalidConfig(format!(
                 "failed to resolve Verilog-A file `{}`: {e}",
                 va_path.display()
@@ -206,7 +208,7 @@ impl OpenVafCompiler {
         if let Some(allowed_dirs) = &self.config.allowed_source_dirs {
             let mut permitted = false;
             for dir in allowed_dirs {
-                if let Ok(canon_dir) = fs::canonicalize(dir)
+                if let Ok(canon_dir) = ferroschem_files::real_path(dir)
                     && canonical.starts_with(&canon_dir)
                 {
                     permitted = true;
@@ -412,5 +414,6 @@ impl Drop for TempBuildDir {
     }
 }
 
-#[cfg(test)]
+// The tests stand in for the compiler with a shell script.
+#[cfg(all(test, unix))]
 mod tests;

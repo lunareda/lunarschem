@@ -38,7 +38,7 @@ pub(super) fn find(
         for name in names(&text) {
             let Some(file) = [&dir, &root]
                 .iter()
-                .find_map(|d| fs::canonicalize(d.join(name)).ok())
+                .find_map(|d| ferroschem_files::real_path(d.join(name)).ok())
                 .filter(|f| f.is_file())
             else {
                 continue;
@@ -49,7 +49,7 @@ pub(super) fn find(
             if allowed.is_some_and(|dirs| {
                 !dirs
                     .iter()
-                    .filter_map(|d| fs::canonicalize(d).ok())
+                    .filter_map(|d| ferroschem_files::real_path(d).ok())
                     .any(|d| file.starts_with(d))
             }) {
                 return Err(SimError::UnsafeDeck(format!(

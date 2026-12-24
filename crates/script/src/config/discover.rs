@@ -77,7 +77,9 @@ pub fn discover_project_files(
     DiscoveredProjectFiles::default()
 }
 
-fn normalize_dir(raw: &str) -> String {
+/// The folder `raw` as a workspace names its root: with `/` on every system, and none at the end.
+#[must_use]
+pub fn normalize_dir(raw: &str) -> String {
     let norm = raw.trim().replace('\\', "/");
     if norm == "/" {
         norm

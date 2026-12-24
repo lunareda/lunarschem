@@ -3,19 +3,23 @@
 //! slow part, so the built program is what the cache keeps.
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use super::{Job, cosim, define_args, probe_version, program, runner_module, stage};
 use crate::{
-    CosimLibrary, DUMP_STEM, DumpFormat, HdlBackend, HdlError, HdlOutput, HdlRequest,
+    CosimLibrary, DUMP_STEM, DumpFormat, HdlBackend, HdlError, HdlFile, HdlOutput, HdlRequest,
     RUNNER_MODULE, Simulator,
 };
 
 /// The folder Verilator builds in, inside the run folder.
 const BUILD_DIR: &str = "ferroschem_obj";
 /// The built program's name, from the wrapper module's name.
-const PROGRAM: &str = "Vferroschem_dump";
+const PROGRAM: &str = if cfg!(windows) {
+    "Vferroschem_dump.exe"
+} else {
+    "Vferroschem_dump"
+};
 
 /// Verilator, found as `verilator`. Building needs a C++ compiler and `make` on `PATH`.
 #[derive(Debug, Clone)]
@@ -58,6 +62,12 @@ impl VerilatorBackend {
         }
         for define in define_args(request) {
             args.push(format!("-D{define}").into());
+        }
+        if cfg!(windows) {
+            // GCC 16 for Windows leaves out part of `std::string` when Verilator's own `-Os` meets
+            // C++20, and the program does not link. The last `-O` option counts.
+            args.push("-CFLAGS".into());
+            args.push("-O2".into());
         }
         args
     }
@@ -180,19 +190,103 @@ impl HdlBackend for VerilatorBackend {
         // `--timing` and the options above are already set; keep the language, includes and macros.
         args.extend(common.into_iter().skip(4));
         args.extend(request.sources.iter().map(OsString::from));
+        let program = self.verilator.clone();
+        let windows = if cfg!(windows) {
+            Some(windows_build(request, &script, &program)?)
+        } else {
+            None
+        };
+        let (request, script) = windows
+            .as_ref()
+            .map_or((request, script.as_path()), |r| (r, Path::new("vlnggen")));
         cosim::script_build(
             request,
             cancel,
             cosim::ScriptBuild {
                 tool: "Verilator (vlnggen)",
-                script: &script,
+                script,
                 args,
                 versions: &versions,
                 cache: self.cache.as_deref(),
-                alias: None,
+                alias: cfg!(windows).then_some(cosim::ToolAlias {
+                    name: "verilator_bin",
+                    program: &program,
+                }),
                 helpers: &[],
                 port_headers: true,
             },
         )
+    }
+}
+
+/// `request` with ngspice's build script for Windows, and the two files of ngspice it compiles.
+///
+/// ngspice for Windows is itself built with another compiler, so its script looks for Verilator in one
+/// fixed folder and asks for that compiler. `make` also loses the `\\` of the paths to its two files.
+fn windows_build(
+    request: &HdlRequest,
+    script: &Path,
+    program: &Path,
+) -> Result<HdlRequest, HdlError> {
+    let read = |path: &Path| {
+        std::fs::read_to_string(path)
+            .map_err(|e| HdlError::Run(format!("cannot read {}: {e}", path.display())))
+    };
+    let mut request = request.clone();
+    let mut add = |path: &str, text: String| {
+        request.files.push(HdlFile {
+            path: path.into(),
+            text,
+        });
+    };
+    add("vlnggen", windows_script(&read(script)?, program)?);
+    for name in ["verilator_main.cpp", "verilator_shim.cpp"] {
+        add(name, read(&script.with_file_name("src").join(name))?);
+    }
+    Ok(request)
+}
+
+fn windows_script(script: &str, program: &Path) -> Result<String, HdlError> {
+    const RUNS: [&str; 2] = [
+        "set run_verilator=\"sh -c \\\"verilator\"",
+        "set run_verilator=\"perl $vloc\"",
+    ];
+    const CLOSE: &str = "set run_verilator_close=\"\\\"\"";
+    const FILES: &str = "$fn_main $fn $argv";
+    if !RUNS.iter().any(|run| script.contains(run)) || !script.contains(FILES) {
+        return Err(HdlError::NotSupported(
+            "this ngspice's vlnggen script is not one FerroSchem can run on Windows".into(),
+        ));
+    }
+    // Its folder is first on `PATH`, so a folder with a space in its name is no problem.
+    let name = program
+        .file_stem()
+        .map_or_else(|| "verilator_bin".into(), |stem| stem.to_string_lossy());
+    let run = format!("set run_verilator=\"{name}\"");
+    Ok(RUNS
+        .iter()
+        .fold(script.to_owned(), |text, old| text.replace(old, &run))
+        .replace(CLOSE, "set run_verilator_close=\"\"")
+        .replace(" --compiler msvc", "")
+        .replace(FILES, "verilator_main.cpp verilator_shim.cpp $argv"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_windows_script_runs_the_verilator_that_was_found() -> Result<(), HdlError> {
+        let script = "setcs cflags=\"--CFLAGS -fpic --compiler msvc\"\n\
+                      set run_verilator=\"perl $vloc\"      // Verilator is a Perl script\n\
+                      + $fn_main $fn $argv$run_verilator_close\n";
+        assert_eq!(
+            windows_script(script, Path::new("tools/verilator_bin.exe"))?,
+            "setcs cflags=\"--CFLAGS -fpic\"\n\
+             set run_verilator=\"verilator_bin\"      // Verilator is a Perl script\n\
+             + verilator_main.cpp verilator_shim.cpp $argv$run_verilator_close\n"
+        );
+        assert!(windows_script("another script", Path::new("verilator_bin.exe")).is_err());
+        Ok(())
     }
 }

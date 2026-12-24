@@ -43,9 +43,9 @@ pub use behavioral::{
     validate_bsource_expr, validate_deck_behavioral_lines,
 };
 pub use config::{
-    AcConfig, AcSweepKind, AnalysisConfig, AnalysisMode, DcConfig, PrepareDiagnostic, PreparedDeck,
-    TranConfig, expand_pdk_model_vars, format_spice_eng, prepare_deck,
-    validate_bridge_control_safety, validate_deck_safety,
+    AcConfig, AcSweepKind, AnalysisConfig, AnalysisMode, DEFAULT_TRTOL, DcConfig,
+    IntegrationMethod, PrepareDiagnostic, PreparedDeck, TranConfig, expand_pdk_model_vars,
+    format_spice_eng, prepare_deck, validate_bridge_control_safety, validate_deck_safety,
 };
 pub use corners::{
     CornerSpec, MAX_CORNERS, apply_corner_to_deck, corner_decks, default_pvt_corners,

@@ -1334,6 +1334,7 @@ dependencies = [
  "ferrolayout-engine",
  "ferrolayout-verify",
  "ferroschem-core",
+ "ferroschem-files",
  "ferroschem-format",
  "ferroschem-hdl",
  "ferroschem-netlist",
@@ -1427,6 +1428,7 @@ name = "ferroschem-sim"
 version = "0.1.0"
 dependencies = [
  "ferroschem-core",
+ "ferroschem-files",
  "ferroschem-toolpaths",
  "ferrowave",
  "ferrowave-raw",

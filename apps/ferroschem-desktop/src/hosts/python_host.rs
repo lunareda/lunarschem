@@ -10,7 +10,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::ffi::{OsStr, OsString};
-use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -91,7 +90,7 @@ impl DesktopPythonHost {
             self.notify_wake();
             return;
         }
-        let resolved_script = fs::canonicalize(&script_path).unwrap_or_else(|_| {
+        let resolved_script = ferroschem_files::real_path(&script_path).unwrap_or_else(|_| {
             if script_path.is_relative() {
                 env::current_dir()
                     .map_or_else(|_| script_path.clone(), |cwd| cwd.join(&script_path))
@@ -245,6 +244,7 @@ fn run_python_subprocess(
         cmd.env("PYTHONPATH", pp);
     }
 
+    ferroschem_toolpaths::launch::without_window(&mut cmd);
     let started = Instant::now();
     let mut child = cmd
         .spawn()

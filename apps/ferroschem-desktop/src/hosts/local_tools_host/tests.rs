@@ -7,7 +7,9 @@ use std::net::TcpListener;
 use ferroschem_assistant::local::{LocalCatalog, RunnerStatus};
 use ferroschem_assistant::{AiSettings, SecretString};
 
-use super::{RunnerKeys, detect_with, expand_path};
+#[cfg(unix)]
+use super::expand_path;
+use super::{RunnerKeys, detect_with};
 
 /// A one-shot fake runner on a free loopback port that answers one request.
 fn fake_runner(body: &'static str) -> std::io::Result<u16> {
@@ -128,13 +130,16 @@ fn runner_with_files(dir: &std::path::Path, port: u16, fake_key: &str) -> std::i
         r#"{{"version":"1.0","server":{{"host":"127.0.0.1","port":{port}}},
             "model":{{"model_dirs":["{}"]}},
             "auth":{{"api_key":"{fake_key}","secret_key":"{fake_key}"}}}}"#,
-        models.display()
+        models.display().to_string().replace('\\', "/")
     );
     std::fs::write(dir.join("settings.json"), settings)?;
     Ok(format!(
         "[[runner]]\nid = \"keyed\"\nname = \"Keyed\"\nport = 1\napi_base = \"/v1\"\n\
          models_path = \"/v1/models\"\nprograms = []\nsettings_file = \"{}\"\n",
-        dir.join("settings.json").display()
+        dir.join("settings.json")
+            .display()
+            .to_string()
+            .replace('\\', "/")
     ))
 }
 

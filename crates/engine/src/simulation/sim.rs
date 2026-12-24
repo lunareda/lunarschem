@@ -16,6 +16,7 @@ use ferroschem_sim::{
     parse_raw_bytes, parse_raw_bytes_with_options, parse_raw_reader, prepare_deck,
     validate_corners,
 };
+use ferroschem_sim::{DEFAULT_TRTOL, IntegrationMethod};
 #[cfg(not(target_arch = "wasm32"))]
 use ferroschem_sim::{MAX_SPICEINIT_BYTES, discover_pdk_spiceinit_checked, model_dirs_of_deck};
 use ferrowave::{MAX_PLOTS_PER_DATASET, Plot, WaveformDataset};
@@ -26,6 +27,21 @@ use crate::project::{SessionScriptHost, default_session_vfs};
 use crate::{EngineError, Session, base64, parse_bool_param};
 
 impl Session {
+    /// The integration method and `trtol` a run uses, from this session, the project, or ngspice.
+    #[must_use]
+    pub fn solver_in_effect(&self) -> (IntegrationMethod, String) {
+        let project = &self.project_config().sim;
+        let method = self
+            .sim_config
+            .method
+            .or_else(|| IntegrationMethod::from_id(project.method.as_deref()?));
+        let trtol = self.sim_config.trtol.as_ref().or(project.trtol.as_ref());
+        (
+            method.unwrap_or_default(),
+            trtol.map_or_else(|| DEFAULT_TRTOL.to_owned(), Clone::clone),
+        )
+    }
+
     pub(crate) fn cmd_sim_config_get(&self) -> Result<Value, EngineError> {
         let config = serde_json::to_value(&self.sim_config).map_err(|e| {
             EngineError::InvalidParams(format!("failed to serialize sim_config: {e}"))
@@ -609,10 +625,23 @@ impl Session {
         &mut self,
         params: &Value,
     ) -> Result<(PreparedDeck, AnalysisConfig, Option<SanitizedSpiceInit>), EngineError> {
-        let cfg = match params.get("config") {
+        let mut cfg = match params.get("config") {
             None | Some(Value::Null) => self.sim_config.clone(),
             Some(patch) => merge_analysis_config(&self.sim_config, patch)?,
         };
+        let project = &self.project_config().sim;
+        if cfg.method.is_none()
+            && let Some(id) = &project.method
+        {
+            cfg.method = Some(IntegrationMethod::from_id(id).ok_or_else(|| {
+                EngineError::InvalidParams(format!(
+                    "unknown `method` `{id}` under [sim] in the workspace file (expected trap or gear)"
+                ))
+            })?);
+        }
+        if cfg.trtol.is_none() {
+            cfg.trtol.clone_from(&project.trtol);
+        }
         let hier_path = self.hier_path();
         let families = self.logic_families();
         let connect_rules = self.connect_rules();
@@ -957,6 +986,22 @@ pub(crate) fn merge_analysis_config(
         next.save_currents = sc_val.as_bool().ok_or_else(|| {
             EngineError::InvalidParams("`save_currents` must be a boolean".into())
         })?;
+    }
+    if let Some(method) = obj.get("method") {
+        next.method = serde_json::from_value(method.clone())
+            .map_err(|e| EngineError::InvalidParams(format!("invalid `method`: {e}")))?;
+    }
+    if let Some(trtol) = obj.get("trtol") {
+        next.trtol = match trtol {
+            Value::Null => None,
+            Value::String(s) => Some(s.trim().to_owned()),
+            Value::Number(n) => Some(n.to_string()),
+            _ => {
+                return Err(EngineError::InvalidParams(
+                    "`trtol` must be a number".into(),
+                ));
+            }
+        };
     }
     if let Some(timeout_val) = obj.get("timeout_ms") {
         next.timeout_ms = if timeout_val.is_null() {

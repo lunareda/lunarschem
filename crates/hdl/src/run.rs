@@ -72,12 +72,13 @@ impl DumpFormat {
     }
 
     /// The format a dump file's first bytes show, whatever its name: a VCD starts with a
-    /// `$` keyword, an FST file with a header block of type 0.
+    /// `$` keyword, an FST file with a header block of type 0, or 254 when gzip wraps the whole
+    /// file, as GHDL writes it.
     #[must_use]
     pub fn sniff(bytes: &[u8]) -> Option<Self> {
         let first_text = bytes.iter().find(|b| !b.is_ascii_whitespace());
         match (bytes.first(), first_text) {
-            (Some(0), _) => Some(Self::Fst),
+            (Some(0 | 254), _) => Some(Self::Fst),
             (_, Some(b'$')) => Some(Self::Vcd),
             _ => None,
         }

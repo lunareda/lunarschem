@@ -82,3 +82,22 @@ fn an_ac_result_is_no_operating_point() -> Result<(), Box<dyn std::error::Error>
     assert!(err.is_err_and(|e| e.to_string().contains(".op")));
     Ok(())
 }
+
+/// A picture of an op-amp used to show the currents inside its resistors, which come first in the file.
+#[test]
+fn a_picture_shows_the_nets_of_the_top_sheet_and_outputs_first()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut s = Session::new();
+    let raw = "Title: t\nDate: today\nPlotname: Transient Analysis\nFlags: real\n\
+        No. Variables: 7\nNo. Points: 2\nVariables:\n\t0\ttime\ttime\n\
+        \t1\ti(@b.x1.r1[i])\tcurrent\n\t2\tv(x1.n1)\tvoltage\n\t3\tv(vdd)\tvoltage\n\
+        \t4\tv(a)\tvoltage\n\t5\tv(b)\tvoltage\n\t6\tv(vout)\tvoltage\nValues:\n\
+        0\t0\n\t1\n\t1\n\t1.8\n\t0\n\t0\n\t0\n1\t1\n\t2\n\t2\n\t1.8\n\t1\n\t1\n\t1\n";
+    s.execute("sim.load_raw", &json!({ "raw_ascii": raw }))?;
+    let plot = s
+        .sim_dataset()
+        .and_then(|d| d.plots.first())
+        .ok_or("no plot")?;
+    assert_eq!(signals_to_show(plot), ["v(a)", "v(b)", "v(vout)"]);
+    Ok(())
+}

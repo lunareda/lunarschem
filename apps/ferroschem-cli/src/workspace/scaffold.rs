@@ -104,7 +104,7 @@ pub(crate) fn run_init(args: &[String]) -> Result<(), String> {
         .one("name")
         .map(str::to_owned)
         .or_else(|| {
-            std::fs::canonicalize(&dir)
+            ferroschem_files::real_path(&dir)
                 .ok()
                 .and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()))
         })
@@ -147,16 +147,14 @@ fn convert_xschemrc(rc: &Path, name: &str) -> Result<ProjectConfig, String> {
     config.workspace.schema = Some(ferroschem_script::WORKSPACE_SCHEMA);
     // Paths inside the folder are written relative to it, so the file works on any machine,
     // and the install folder the converter fills in is left to be found on each machine.
-    let root = rc.parent().and_then(|p| std::fs::canonicalize(p).ok());
+    let root = rc
+        .parent()
+        .and_then(|p| ferroschem_files::real_path(p).ok());
     if let Some(root) = &root {
         for dir in &mut config.libraries.search_paths {
             if let Ok(rel) = Path::new(dir.as_str()).strip_prefix(root) {
-                let rel = rel.to_string_lossy();
-                *dir = if rel.is_empty() {
-                    ".".to_owned()
-                } else {
-                    rel.into_owned()
-                };
+                let rel = rel.to_string_lossy().replace('\\', "/");
+                *dir = if rel.is_empty() { ".".to_owned() } else { rel };
             }
         }
     }

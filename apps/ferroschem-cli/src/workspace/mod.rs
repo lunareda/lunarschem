@@ -8,7 +8,7 @@ mod config;
 pub(crate) mod globals;
 mod maint;
 mod scaffold;
-mod testbench;
+pub(crate) mod testbench;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -68,7 +68,7 @@ pub(crate) fn run_lib_add(args: &[String]) -> Result<(), String> {
 /// The workspace folder: `--workspace`, else the nearest one above the current folder.
 pub(crate) fn find_root() -> Result<PathBuf, String> {
     if let Some(dir) = globals::workspace_dir() {
-        return std::fs::canonicalize(dir).map_err(|e| format!("{}: {e}", dir.display()));
+        return ferroschem_files::real_path(dir).map_err(|e| format!("{}: {e}", dir.display()));
     }
     let cwd =
         std::env::current_dir().map_err(|e| format!("cannot read the current folder: {e}"))?;

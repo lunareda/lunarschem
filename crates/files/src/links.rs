@@ -62,6 +62,16 @@ fn push_new(out: &mut Vec<PathBuf>, path: PathBuf) {
     }
 }
 
+/// The real place of `path`, with every link resolved, as [`fs::canonicalize`] gives it but
+/// without the `\\?\` prefix Windows adds: a `/` does not separate folders in such a path, and
+/// many programs cannot read it. Use this instead of `canonicalize` everywhere.
+///
+/// # Errors
+/// When `path` does not exist or cannot be read.
+pub fn real_path(path: impl AsRef<Path>) -> std::io::Result<PathBuf> {
+    fs::canonicalize(path).map(|real| without_verbatim_prefix(&real))
+}
+
 /// `path` without the `\\?\` (or `\\?\UNC\`) prefix Windows adds when a path is resolved, which
 /// many programs cannot read. Paths on other systems, and paths that need the prefix (no drive
 /// letter or server after it), are returned unchanged.
@@ -89,7 +99,7 @@ fn strip_verbatim(text: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::strip_verbatim;
+    use super::{real_path, strip_verbatim};
 
     #[test]
     fn verbatim_windows_paths_lose_only_their_prefix() {
@@ -104,5 +114,15 @@ mod tests {
         // A volume name has no plain form, and a plain path is not verbatim.
         assert_eq!(strip_verbatim(r"\\?\Volume{1234}\bin\ngspice.exe"), None);
         assert_eq!(strip_verbatim(r"C:\Spice64\bin\ngspice.exe"), None);
+    }
+
+    /// On Windows the resolved folder of a workspace came back in a form in which `/` does not
+    /// separate folders, so its `ferroschem.toml` and libraries were not found.
+    #[test]
+    fn a_real_path_takes_a_slash() -> std::io::Result<()> {
+        let real = real_path(env!("CARGO_MANIFEST_DIR"))?;
+        assert!(std::path::Path::new(&format!("{}/src/lib.rs", real.display())).is_file());
+        assert!(!real.to_string_lossy().starts_with(r"\\?\"));
+        Ok(())
     }
 }

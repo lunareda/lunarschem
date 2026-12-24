@@ -72,7 +72,7 @@ pub fn probe_version(program: &Path, args: &[&str], limit: Duration) -> Option<S
     use std::io::Read;
     use std::process::{Command, Stdio};
 
-    let mut child = Command::new(program)
+    let mut child = crate::launch::prepare(&mut Command::new(program))
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

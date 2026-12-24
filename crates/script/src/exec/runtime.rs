@@ -305,7 +305,7 @@ impl RuntimeEvaluator<'_> {
         }
         let name = path.trim_start_matches("./");
         dirs.iter()
-            .find_map(|dir| read(&dir.join(name).to_string_lossy()))
+            .find_map(|dir| read(&format!("{}/{name}", dir.display())))
             .or_else(|| read(path))
     }
 }

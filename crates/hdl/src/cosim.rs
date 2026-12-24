@@ -4,9 +4,9 @@
 //! ngspice's `d_cosim` model loads a compiled design and steps it with the analog solution.
 //! A [`CosimJob`] says which module to compile and from which files; a backend that can build
 //! one returns a [`CosimLibrary`] whose `model_params` go into the `d_cosim` model line. Which
-//! simulator builds a block follows [`cosim_candidates`]: for Verilog, Icarus through ngspice's
-//! `ivlng` library (the project's default simulator), then Verilator through ngspice's
-//! `vlnggen` script; for VHDL, GHDL through ngspice's `ghnggen` script.
+//! simulator builds a block follows [`cosim_candidates`]: for Verilog, the one the request names,
+//! then the other of Icarus through ngspice's `ivlng` library (the default) and Verilator through
+//! ngspice's `vlnggen` script; for VHDL, GHDL through ngspice's `ghnggen` script.
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -20,7 +20,7 @@ use crate::{HdlBackend, HdlError, HdlLanguage, HdlRequest, Simulator};
 pub struct CosimJob {
     pub module: String,
     pub language: HdlLanguage,
-    /// The files and options; `top` is the module, `simulator` is replaced by the one chosen.
+    /// The files and options; `top` is the module, `simulator` is the one to try first.
     pub request: HdlRequest,
 }
 
@@ -166,11 +166,17 @@ impl CosimPorts {
     }
 }
 
-/// The simulators that may build a block in `language`, in the order they are tried.
+/// Time limit of a block's build when its request gives none. Verilator compiles C++ for it, which takes
+/// longer than a minute on a small or busy computer.
+const BUILD_TIMEOUT_MS: u64 = 10 * 60_000;
+
+/// The simulators that may build a block in `language`, in the order they are tried when `preferred`
+/// is asked for. One that cannot build blocks in `language` changes nothing.
 #[must_use]
-pub fn cosim_candidates(language: HdlLanguage) -> &'static [Simulator] {
-    match language {
-        HdlLanguage::Vhdl => &[Simulator::Ghdl],
+pub fn cosim_candidates(language: HdlLanguage, preferred: Simulator) -> &'static [Simulator] {
+    match (language, preferred) {
+        (HdlLanguage::Vhdl, _) => &[Simulator::Ghdl],
+        (_, Simulator::Verilator) => &[Simulator::Verilator, Simulator::Icarus],
         _ => &[Simulator::Icarus, Simulator::Verilator],
     }
 }
@@ -186,7 +192,7 @@ pub fn build_cosim(
     cancel: &AtomicBool,
 ) -> Result<CosimLibrary, HdlError> {
     let mut missing: Vec<String> = Vec::new();
-    for simulator in cosim_candidates(job.language) {
+    for simulator in cosim_candidates(job.language, job.request.simulator) {
         let Some(backend) = backends.iter().find(|b| b.simulator() == *simulator) else {
             missing.push(format!("{} is not set up", simulator.id()));
             continue;
@@ -196,6 +202,9 @@ pub fn build_cosim(
                 let mut request = job.request.clone();
                 request.simulator = *simulator;
                 request.top = Some(job.module.clone());
+                if request.timeout_ms == 0 {
+                    request.timeout_ms = BUILD_TIMEOUT_MS;
+                }
                 return backend.build_cosim(&request, cancel);
             }
             Err(e) => missing.push(e.to_string()),
@@ -292,7 +301,7 @@ mod tests {
     }
 
     #[test]
-    fn verilog_tries_icarus_then_verilator() -> Result<(), HdlError> {
+    fn verilog_tries_the_simulator_asked_for_first() -> Result<(), HdlError> {
         let cancel = AtomicBool::new(false);
         let both: Vec<Arc<dyn HdlBackend>> = vec![
             Arc::new(Fake(Simulator::Icarus, true)),
@@ -301,6 +310,11 @@ mod tests {
         let built = build_cosim(&both, &job(HdlLanguage::Verilog), &cancel)?;
         assert_eq!(built.simulator, Simulator::Icarus);
         assert_eq!(built.module, "counter");
+
+        let mut asked = job(HdlLanguage::Verilog);
+        asked.request.simulator = Simulator::Verilator;
+        let built = build_cosim(&both, &asked, &cancel)?;
+        assert_eq!(built.simulator, Simulator::Verilator);
 
         let no_icarus: Vec<Arc<dyn HdlBackend>> = vec![
             Arc::new(Fake(Simulator::Icarus, false)),

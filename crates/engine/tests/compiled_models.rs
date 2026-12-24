@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use serde_json::{Value, json};
+#[cfg(unix)]
+use serde_json::Value;
+use serde_json::json;
 
-use ferroschem_engine::{EngineError, Session};
+#[cfg(unix)]
+use ferroschem_engine::EngineError;
+use ferroschem_engine::Session;
 
 const VA_RES: &str = r#"
 module va_res(p, m);

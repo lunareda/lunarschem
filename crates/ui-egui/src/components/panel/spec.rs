@@ -317,7 +317,7 @@ pub const SIM_SETUP: PanelSpec = PanelSpec {
     collapsed_window_id: "quick_sim_drawer_collapsed",
     close_shortcut: None,
     expand_tooltip: "Expand Simulation Setup",
-    min_size: Vec2::new(300.0, 360.0),
+    min_size: Vec2::new(300.0, 392.0),
     default_size: Vec2::new(466.0, 580.0),
     anchor: PanelAnchor::TopLeft,
     requires_schematic: true,

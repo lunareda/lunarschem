@@ -109,12 +109,12 @@ fn new_config_and_check_report_mistakes_with_exit_codes() -> TestResult {
 fn init_converts_xschemrc_with_paths_relative_to_the_workspace() -> TestResult {
     let tmp = TempDir::new("init")?;
     fs::create_dir_all(tmp.0.join("syms"))?;
-    let root = fs::canonicalize(&tmp.0)?;
+    let root = ferroschem_files::real_path(&tmp.0)?;
     fs::write(
         tmp.0.join("xschemrc"),
         format!(
             "set XSCHEM_LIBRARY_PATH {{}}\nappend XSCHEM_LIBRARY_PATH :{}/syms\nset SKYWATER_MODELS /pdk/models\n",
-            root.display()
+            root.display().to_string().replace('\\', "/")
         ),
     )?;
     let out = cli(&tmp.0, &["init", "--yaml"])?;
@@ -156,6 +156,36 @@ fn test_command_checks_limits_at_each_corner() -> TestResult {
     let half = cli(&tmp.0, &["test", "half"])?;
     assert!(half.status.success(), "{}", text(&half));
     assert!(text(&half).contains("[hot]"), "{}", text(&half));
+
+    // `sim --corner <name>` runs the workspace's corner of that name, not the nominal circuit.
+    fs::write(
+        tmp.0.join("sup.spice"),
+        "* supply\n.param supply=1\nV1 in 0 DC {supply}\nR1 in 0 1k\n.end\n",
+    )?;
+    fs::write(
+        tmp.0.join("ferroschem.toml"),
+        "[corners.high]\nsupply = 2\n",
+    )?;
+    let high = cli(
+        &tmp.0,
+        &[
+            "sim",
+            "sup.spice",
+            "--op",
+            "--corner",
+            "high",
+            "--measure",
+            "v(in)",
+            "--json",
+        ],
+    )?;
+    let report: serde_json::Value = serde_json::from_slice(&high.stdout)?;
+    assert_eq!(
+        report["measures"][0]["corners"][0]["stats"]["max"], 2.0,
+        "{report}"
+    );
+    let unknown = cli(&tmp.0, &["sim", "sup.spice", "--op", "--corner", "hgih"])?;
+    assert!(!unknown.status.success() && text(&unknown).contains("high"));
     Ok(())
 }
 

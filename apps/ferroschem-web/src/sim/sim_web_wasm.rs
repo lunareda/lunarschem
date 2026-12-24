@@ -62,7 +62,7 @@ export function js_run_wasm_sim(runId, deck, timeoutMs, modelFilesJson, spiceini
       resolve(payload);
     };
 
-    const clampedMs = Math.max(500, Math.min(Number(timeoutMs) || 30000, 300000));
+    const clampedMs = Math.max(500, Math.min(Number(timeoutMs) || 300000, 3600000));
     const timer = setTimeout(() => {
       finish({
         ok: false,
@@ -123,15 +123,19 @@ export function js_cancel_sim(runId) {
   }
 }
 
-export async function js_bridge_health(bridgeUrl) {
+export async function js_bridge_health(bridgeUrl, token) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5000);
   try {
     const resp = await fetch(bridgeUrl + "/health", {
       method: "GET",
       mode: "cors",
+      headers: token ? { "Authorization": "Bearer " + token } : {},
       signal: controller.signal,
     });
+    if (resp.status === 401) {
+      return { ok: false, error: "Wrong token: paste the one sim-bridge printed" };
+    }
     const text = await resp.text();
     let json = {};
     try {
@@ -144,6 +148,9 @@ export async function js_bridge_health(bridgeUrl) {
         ok: false,
         error: json.error || ("HTTP " + resp.status),
       };
+    }
+    if (!token) {
+      return { ok: false, error: "sim-bridge answers; paste the token it printed" };
     }
     const baseVersion = json.ngspice_version || json.backend || "connected";
     const openvafVersion = typeof json.openvaf_version === "string" ? json.openvaf_version : "";
@@ -173,8 +180,10 @@ export async function js_bridge_health(bridgeUrl) {
 export async function js_bridge_run_sim(runId, bridgeUrl, token, deck, timeoutMs, modelFilesJson, spiceinitText, cosimJson) {
   const controller = new AbortController();
   activeFetchControllers.set(runId, controller);
-  const clampedMs = Math.max(500, Math.min(Number(timeoutMs) || 30000, 300000));
-  const timer = setTimeout(() => controller.abort(), clampedMs + 5000);
+  const clampedMs = Math.max(500, Math.min(Number(timeoutMs) || 300000, 3600000));
+  // The bridge builds the Verilog and VHDL blocks before the simulation starts.
+  const buildMs = cosimJson ? 600000 : 0;
+  const timer = setTimeout(() => controller.abort(), clampedMs + buildMs + 5000);
   let modelFiles = [];
   try {
     modelFiles = JSON.parse(modelFilesJson || "[]");
@@ -241,7 +250,7 @@ extern "C" {
         spiceinit_text: String,
     ) -> js_sys::Promise;
     fn js_cancel_sim(run_id: f64);
-    fn js_bridge_health(bridge_url: String) -> js_sys::Promise;
+    fn js_bridge_health(bridge_url: String, token: String) -> js_sys::Promise;
     fn js_bridge_run_sim(
         run_id: f64,
         bridge_url: String,
@@ -263,8 +272,8 @@ pub fn dispatch_action(action: WebSimAction, channel: WebSimChannel) {
             bridge_url,
             token,
         } => spawn_bridge_run(request, bridge_url, token, channel),
-        WebSimAction::CheckBridgeHealth { bridge_url } => {
-            spawn_bridge_health(bridge_url, channel);
+        WebSimAction::CheckBridgeHealth { bridge_url, token } => {
+            spawn_bridge_health(bridge_url, token, channel);
         }
         WebSimAction::CancelRun { run_id } => {
             js_cancel_sim(run_id as f64);
@@ -331,8 +340,8 @@ fn spawn_wasm_run(req: WebSimRunRequest, channel: WebSimChannel) {
     });
 }
 
-fn spawn_bridge_health(bridge_url: String, channel: WebSimChannel) {
-    let promise = js_bridge_health(bridge_url);
+fn spawn_bridge_health(bridge_url: String, token: String, channel: WebSimChannel) {
+    let promise = js_bridge_health(bridge_url, token);
     spawn_local(async move {
         let outcome = match JsFuture::from(promise).await {
             Ok(val) => {

@@ -228,3 +228,13 @@ fn diagnostics_from_each_simulator_share_one_shape() {
     assert_eq!(capped[0].file.as_deref(), Some("C:\\work\\a.v"));
     assert_eq!(Simulator::from_id("IVERILOG"), Some(Simulator::Icarus));
 }
+
+/// GHDL wraps its FST files in gzip, and their waveforms were read as VCD.
+#[test]
+fn a_waveform_is_known_by_its_first_bytes() {
+    let sniff = ferroschem_hdl::DumpFormat::sniff;
+    assert_eq!(sniff(&[0, 0, 0]), Some(ferroschem_hdl::DumpFormat::Fst));
+    assert_eq!(sniff(&[254, 0, 0]), Some(ferroschem_hdl::DumpFormat::Fst));
+    assert_eq!(sniff(b"\n$date"), Some(ferroschem_hdl::DumpFormat::Vcd));
+    assert_eq!(sniff(b"text"), None);
+}

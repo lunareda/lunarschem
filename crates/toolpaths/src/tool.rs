@@ -106,20 +106,41 @@ impl Tool {
     /// The program's usual name, looked for on `PATH`; `None` for a folder.
     #[must_use]
     pub const fn program_name(self) -> Option<&'static str> {
+        self.program_names().first().copied()
+    }
+
+    /// Every name the program goes by on this system, the preferred one first; empty for a folder.
+    ///
+    /// Windows builds differ: ngspice's plain name opens a window there and waits for the user,
+    /// so its console program comes first.
+    #[must_use]
+    pub const fn program_names(self) -> &'static [&'static str] {
+        if cfg!(windows) {
+            match self {
+                Self::Ngspice => return &["ngspice_con", "ngspice"],
+                Self::Openvaf => return &["openvaf", "openvaf-r"],
+                Self::Cc => return &["cc", "gcc", "clang"],
+                // `verilator` is a Perl script there, which Windows cannot start.
+                Self::Verilator => return &["verilator_bin"],
+                Self::Klayout => return &["klayout", "klayout_app"],
+                Self::Python => return &["python", "python3"],
+                _ => {}
+            }
+        }
         match self {
-            Self::Ngspice => Some("ngspice"),
-            Self::Openvaf => Some("openvaf"),
-            Self::Cc => Some("cc"),
-            Self::Iverilog => Some("iverilog"),
-            Self::Vvp => Some("vvp"),
-            Self::Verilator => Some("verilator"),
-            Self::Ghdl => Some("ghdl"),
-            Self::Magic => Some("magic"),
-            Self::Netgen => Some("netgen"),
-            Self::Klayout => Some("klayout"),
-            Self::Python => Some("python3"),
-            Self::Tclsh => Some("tclsh"),
-            Self::NgspiceScripts | Self::NgspiceLibs | Self::PdkRoot => None,
+            Self::Ngspice => &["ngspice"],
+            Self::Openvaf => &["openvaf"],
+            Self::Cc => &["cc"],
+            Self::Iverilog => &["iverilog"],
+            Self::Vvp => &["vvp"],
+            Self::Verilator => &["verilator"],
+            Self::Ghdl => &["ghdl"],
+            Self::Magic => &["magic"],
+            Self::Netgen => &["netgen"],
+            Self::Klayout => &["klayout"],
+            Self::Python => &["python3"],
+            Self::Tclsh => &["tclsh"],
+            Self::NgspiceScripts | Self::NgspiceLibs | Self::PdkRoot => &[],
         }
     }
 

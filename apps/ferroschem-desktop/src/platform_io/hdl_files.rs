@@ -16,8 +16,8 @@ use super::{FileDialogProvider, write_output_file};
 
 /// `path` from `root`, with `/`, when it is inside `root`.
 fn relative_to(root: &Path, path: &Path) -> Option<String> {
-    let root = std::fs::canonicalize(root).ok()?;
-    let path = std::fs::canonicalize(path).ok()?;
+    let root = ferroschem_files::real_path(root).ok()?;
+    let path = ferroschem_files::real_path(path).ok()?;
     let rel = path.strip_prefix(&root).ok()?;
     let parts: Vec<String> = rel
         .components()

@@ -294,7 +294,7 @@ fn powershell(script: &str) -> std::io::Result<()> {
 }
 
 /// The portable swap without the restart, for tests.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn swap_portable_for_test(dir: &Path, staged: &Path) -> Result<PathBuf, String> {
     portable::swap(dir, staged)
 }

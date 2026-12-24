@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::ScriptError;
-use crate::config::digital::DigitalConfig;
+use crate::config::digital::{DigitalConfig, text_or_number};
 use crate::config::sections::{
     AiChoice, CornerConfig, SessionState, TestbenchConfig, WorkspaceMeta,
 };
@@ -78,6 +78,11 @@ pub struct SimConfig {
     pub osdi_libs: Vec<String>,
     pub codemodels: Vec<String>,
     pub extra_options: Vec<String>,
+    /// How ngspice steps a transient analysis: `trap` (its default) or `gear`.
+    pub method: Option<String>,
+    /// ngspice's `trtol`, 7 unless set.
+    #[serde(deserialize_with = "text_or_number")]
+    pub trtol: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -167,6 +172,12 @@ impl ProjectConfig {
         extend_unique(&mut self.sim.osdi_libs, overlay.sim.osdi_libs);
         extend_unique(&mut self.sim.codemodels, overlay.sim.codemodels);
         extend_unique(&mut self.sim.extra_options, overlay.sim.extra_options);
+        if overlay.sim.method.is_some() {
+            self.sim.method = overlay.sim.method;
+        }
+        if overlay.sim.trtol.is_some() {
+            self.sim.trtol = overlay.sim.trtol;
+        }
 
         extend_unique(&mut self.scripts.startup, overlay.scripts.startup);
         if overlay.scripts.allow_tcl_fallback {

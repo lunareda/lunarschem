@@ -106,7 +106,10 @@ fn link_chain(path: &Path) -> Vec<PathBuf> {
         out.push(next.clone());
         current = next;
     }
-    if let Ok(real) = std::fs::canonicalize(path)
+    // Windows writes the real path as `\\?\C:\...`, which ngspice cannot use, and the links above
+    // have led there already.
+    if cfg!(not(windows))
+        && let Ok(real) = std::fs::canonicalize(path)
         && !out.contains(&real)
     {
         out.push(real);

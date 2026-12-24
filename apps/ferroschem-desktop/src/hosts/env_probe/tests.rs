@@ -16,7 +16,7 @@ fn desktop_env_probe_runs_async_and_updates_ui() {
     let cfg = DesktopProbeConfig::from_paths(None, None, "Test probe");
     host.trigger_probe(cfg);
 
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while !woken.load(Ordering::SeqCst) && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(5));
     }

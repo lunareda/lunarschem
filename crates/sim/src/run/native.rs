@@ -92,6 +92,7 @@ impl NativeNgspiceBackend {
         let program = self.program();
         let mut cmd = Command::new(&program);
         cmd.arg("--version").stdin(Stdio::null());
+        ferroschem_toolpaths::launch::prepare(&mut cmd);
         let out = retry_busy(|| cmd.output()).map_err(|e| {
             SimError::BackendUnavailable(format!("failed to launch `{}`: {e}", program.display()))
         })?;
@@ -252,6 +253,8 @@ impl SimBackend for NativeNgspiceBackend {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
 
+        ferroschem_toolpaths::launch::prepare(&mut cmd);
+
         let mut child = retry_busy(|| cmd.spawn()).map_err(|e| {
             if e.kind() == io::ErrorKind::NotFound {
                 SimError::BackendUnavailable(format!(
@@ -347,7 +350,7 @@ pub fn validate_sandbox_includes(
 ) -> Result<(), SimError> {
     let mut canonical_roots = Vec::with_capacity(allowed_dirs.len());
     for dir in allowed_dirs {
-        let canon = fs::canonicalize(dir).map_err(|e| {
+        let canon = ferroschem_files::real_path(dir).map_err(|e| {
             SimError::InvalidConfig(format!(
                 "invalid sandbox include dir `{}`: {e}",
                 dir.display()
@@ -390,7 +393,7 @@ pub fn validate_sandbox_includes(
         } else {
             base_dir.join(candidate)
         };
-        let canon = fs::canonicalize(&resolved).map_err(|_| {
+        let canon = ferroschem_files::real_path(&resolved).map_err(|_| {
             SimError::UnsafeDeck(format!(
                 "include path `{}` at line {line_no} could not be resolved inside sandbox",
                 candidate.display()
@@ -415,7 +418,7 @@ pub fn validate_sandbox_spiceinit(
 ) -> Result<(), SimError> {
     let mut canonical_roots = Vec::with_capacity(allowed_dirs.len());
     for dir in allowed_dirs {
-        let canon = fs::canonicalize(dir).map_err(|e| {
+        let canon = ferroschem_files::real_path(dir).map_err(|e| {
             SimError::InvalidConfig(format!(
                 "invalid sandbox include dir `{}`: {e}",
                 dir.display()
@@ -498,7 +501,7 @@ fn check_sandbox_path(
     } else {
         base_dir.join(candidate)
     };
-    let canon = fs::canonicalize(&resolved).map_err(|_| {
+    let canon = ferroschem_files::real_path(&resolved).map_err(|_| {
         SimError::UnsafeDeck(format!(
             "`{directive}` path `{}` at spiceinit line {line_no} could not be resolved inside sandbox",
             candidate.display()
@@ -612,7 +615,7 @@ fn read_bounded_file(path: &Path, max_bytes: usize) -> Result<Vec<u8>, SimError>
         .map_err(|e| SimError::ExecutionFailed(format!("cannot read {}: {e}", path.display())))?;
     if buf.len() > max_bytes {
         return Err(SimError::LimitExceeded(
-            "the result file is too large: save fewer signals or simulate a shorter time",
+            "the result file is too large: save fewer signals, turn off Save device currents (`--no-currents`), or simulate a shorter time",
         ));
     }
     Ok(buf)

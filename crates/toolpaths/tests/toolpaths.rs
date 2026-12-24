@@ -14,7 +14,7 @@ fn layer(tool: Tool, value: &str) -> BTreeMap<Tool, String> {
 #[test]
 fn each_layer_wins_over_the_ones_below_it() {
     let env = |name: &str| (name == "NGSPICE_BIN").then(|| "/env/ngspice".to_owned());
-    let find = |name: &str| Some(PathBuf::from(format!("/auto/{name}")));
+    let find = |name: &str| (name == "ngspice").then(|| PathBuf::from("/auto/ngspice"));
     let mut paths = ToolPaths::new();
 
     let got = |p: &ToolPaths| p.resolve_with(Tool::Ngspice, &env, &find);
@@ -62,7 +62,7 @@ fn bundled_acts_as_lowest_priority_fallback() {
 
     // Auto-detected system/PATH binary wins over Bundled.
     let r = paths.resolve_with(Tool::Ngspice, &|_| None, &|name| {
-        Some(PathBuf::from(format!("/opt/homebrew/bin/{name}")))
+        (name == "ngspice").then(|| PathBuf::from("/opt/homebrew/bin/ngspice"))
     });
     assert_eq!(
         r.map(|r| (r.path, r.source)),
@@ -187,4 +187,57 @@ fn login_shell_output_keeps_only_the_marked_variables() {
     );
     assert_eq!(vars.get("X").map(String::as_str), Some("a=b"));
     assert_eq!(parse_marked_env("no markers"), None);
+}
+
+/// Windows programs have names of their own, and `ngspice.exe` opens a window that waits for the
+/// user: with it, `sim-bridge` never started.
+#[cfg(windows)]
+#[test]
+fn windows_program_names_are_found_and_ngspice_is_the_console_one() {
+    let find = |name: &str| {
+        ["ngspice", "ngspice_con", "klayout_app", "openvaf-r"]
+            .contains(&name)
+            .then(|| PathBuf::from(format!("C:\\tools\\{name}.exe")))
+    };
+    let paths = ToolPaths::new();
+    let got = |tool| paths.resolve_with(tool, &|_| None, &find).map(|r| r.path);
+    for (tool, name) in [
+        (Tool::Ngspice, "ngspice_con"),
+        (Tool::Klayout, "klayout_app"),
+        (Tool::Openvaf, "openvaf-r"),
+    ] {
+        let program = PathBuf::from(format!("C:\\tools\\{name}.exe"));
+        assert_eq!(got(tool), Some(program));
+    }
+
+    // A path that names the windowed program uses the console one beside it.
+    let dir = std::env::temp_dir().join(format!("ferroschem_twin_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).ok();
+    std::fs::write(dir.join("ngspice_con.exe"), "").ok();
+    let named = dir.join("ngspice.exe").to_string_lossy().into_owned();
+    let env = |name: &str| (name == "NGSPICE_BIN").then(|| named.clone());
+    let twin = paths.resolve_with(Tool::Ngspice, &env, &find);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(twin.map(|r| r.path), Some(dir.join("ngspice_con.exe")));
+}
+
+/// The command line of the installer and the archives never looked for the ngspice beside it.
+#[test]
+fn the_ngspice_beside_the_program_is_found() -> std::io::Result<()> {
+    let dir = std::env::temp_dir().join(format!("ferroschem-bundled-{}", std::process::id()));
+    let root = dir.join("ngspice");
+    std::fs::create_dir_all(root.join("bin"))?;
+    std::fs::create_dir_all(root.join("share/ngspice/scripts"))?;
+    assert!(ferroschem_toolpaths::bundled_beside(&dir).is_empty());
+    let name = if cfg!(windows) {
+        "bin/ngspice_con.exe"
+    } else {
+        "bin/ngspice"
+    };
+    std::fs::write(root.join(name), "")?;
+    let found = ferroschem_toolpaths::bundled_beside(&dir);
+    std::fs::remove_dir_all(&dir)?;
+    assert_eq!(found.get(&Tool::Ngspice), Some(&root.join(name)));
+    assert!(found.contains_key(&Tool::NgspiceScripts));
+    Ok(())
 }

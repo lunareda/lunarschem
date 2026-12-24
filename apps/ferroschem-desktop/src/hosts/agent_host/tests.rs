@@ -25,7 +25,6 @@ echo '{"jsonrpc":"2.0","id":4,"result":{"stopReason":"end_turn"}}'
 echo 'fake is done' >&2
 "#;
 
-#[cfg(unix)]
 #[test]
 fn a_fake_assistant_switches_model_answers_a_prompt_and_its_end_is_reported()
 -> Result<(), Box<dyn std::error::Error>> {

@@ -87,7 +87,7 @@ impl AgentProcess {
         tool_server: AgentMcpServer,
         wake: Arc<dyn Fn() + Send + Sync>,
     ) -> Result<Self, String> {
-        let mut child = Command::new(program)
+        let mut child = ferroschem_toolpaths::launch::without_window(&mut Command::new(program))
             .args(args)
             .current_dir(cwd)
             .stdin(Stdio::piped())
@@ -281,5 +281,5 @@ fn spawn_stderr_tail(stderr: impl Read + Send + 'static, tail: Arc<Mutex<String>
         });
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

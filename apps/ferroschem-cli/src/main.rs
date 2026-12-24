@@ -33,6 +33,7 @@ use ferroschem_engine::Session;
 use serde_json::Value;
 
 fn main() -> ExitCode {
+    ferroschem_toolpaths::register_bundled_tools();
     let mut args: Vec<String> = env::args().skip(1).collect();
     if let Err(err) = workspace::globals::take(&mut args) {
         eprintln!("error: {err}");

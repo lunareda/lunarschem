@@ -49,6 +49,40 @@ impl AcSweepKind {
     }
 }
 
+/// How ngspice steps a transient analysis (`.options method=`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum IntegrationMethod {
+    /// ngspice's own default: accurate, and keeps real ringing.
+    #[default]
+    #[serde(rename = "trap", alias = "trapezoidal")]
+    Trapezoidal,
+    /// Damps ringing between time steps; for switching circuits such as converters.
+    #[serde(rename = "gear")]
+    Gear,
+}
+
+impl IntegrationMethod {
+    #[must_use]
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Trapezoidal => "trap",
+            Self::Gear => "gear",
+        }
+    }
+
+    #[must_use]
+    pub fn from_id(id: &str) -> Option<Self> {
+        match id.trim().to_ascii_lowercase().as_str() {
+            "trap" | "trapezoidal" => Some(Self::Trapezoidal),
+            "gear" => Some(Self::Gear),
+            _ => None,
+        }
+    }
+}
+
+/// ngspice's own `trtol`.
+pub const DEFAULT_TRTOL: &str = "7";
+
 /// Parameters for a SPICE `.tran` transient analysis.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TranConfig {
@@ -106,6 +140,12 @@ pub struct AnalysisConfig {
     pub save_currents: bool,
     #[serde(default)]
     pub timeout_ms: Option<u64>,
+    /// `None` leaves the choice to the project, and then to ngspice.
+    #[serde(default)]
+    pub method: Option<IntegrationMethod>,
+    /// ngspice's `trtol`, a positive number: smaller takes smaller time steps.
+    #[serde(default)]
+    pub trtol: Option<String>,
 }
 
 impl Default for AnalysisConfig {
@@ -120,6 +160,8 @@ impl Default for AnalysisConfig {
             extra_options: Vec::new(),
             save_currents: true,
             timeout_ms: None,
+            method: None,
+            trtol: None,
         }
     }
 }
@@ -149,6 +191,16 @@ impl AnalysisConfig {
         }
         for opt in &self.extra_options {
             validate_single_line_token("extra_options entry", opt)?;
+        }
+        if let Some(trtol) = &self.trtol
+            && !trtol
+                .trim()
+                .parse::<f64>()
+                .is_ok_and(|v| v.is_finite() && v > 0.0)
+        {
+            return Err(SimError::InvalidConfig(format!(
+                "trtol must be a number above 0, not `{trtol}`"
+            )));
         }
 
         match self.mode {
@@ -519,6 +571,13 @@ pub fn prepare_deck(netlist_text: &str, config: &AnalysisConfig) -> Result<Prepa
             let _ = writeln!(out, ".options {trimmed}");
         }
     }
+    append_solver_options(
+        &body_lines,
+        !needs_title,
+        config,
+        &mut out,
+        &mut diagnostics,
+    );
     if !config.save_signals.is_empty() {
         let _ = write!(out, ".save");
         for sig in &config.save_signals {
@@ -622,6 +681,52 @@ pub fn prepare_deck(netlist_text: &str, config: &AnalysisConfig) -> Result<Prepa
         analysis_summary,
         diagnostics,
     })
+}
+
+/// Write the integration method and `trtol`, except those that the netlist sets itself.
+fn append_solver_options(
+    body_lines: &[String],
+    first_is_title: bool,
+    config: &AnalysisConfig,
+    out: &mut String,
+    diagnostics: &mut Vec<PrepareDiagnostic>,
+) {
+    let mut own = join_spice_continuations(body_lines, first_is_title);
+    if let Some(custom) = config.custom_directives.as_deref() {
+        let lines: Vec<String> = custom.lines().map(str::to_owned).collect();
+        own.extend(join_spice_continuations(&lines, false));
+    }
+    own.retain(|line| {
+        line.split_ascii_whitespace()
+            .next()
+            .is_some_and(|w| w.to_ascii_lowercase().starts_with(".opt"))
+    });
+    own.extend(config.extra_options.iter().cloned());
+    let sets = |name: &str| {
+        own.iter().any(|line| {
+            line.to_ascii_lowercase()
+                .replace('=', " = ")
+                .split_ascii_whitespace()
+                .any(|word| word == name)
+        })
+    };
+    for (name, value) in [
+        ("method", config.method.map(IntegrationMethod::id)),
+        ("trtol", config.trtol.as_deref().map(str::trim)),
+    ] {
+        let Some(value) = value else { continue };
+        if sets(name) {
+            diagnostics.push(PrepareDiagnostic {
+                severity: "info".to_owned(),
+                line: None,
+                message: format!(
+                    "the schematic sets `{name}` itself, so `{name}={value}` from the settings is not used"
+                ),
+            });
+        } else {
+            let _ = writeln!(out, ".options {name}={value}");
+        }
+    }
 }
 
 struct GenericDefaultModel {

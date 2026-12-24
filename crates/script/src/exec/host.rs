@@ -258,7 +258,7 @@ impl TclFallbackHost for NativeTclFallbackHost {
             });
         }
 
-        let mut child = Command::new(&self.tclsh_bin)
+        let mut child = ferroschem_toolpaths::launch::prepare(&mut Command::new(&self.tclsh_bin))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

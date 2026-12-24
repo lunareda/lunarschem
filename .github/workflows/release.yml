@@ -118,7 +118,8 @@ jobs:
               "https://downloads.sourceforge.net/project/ngspice/ng-spice-rework/47/ngspice-47_64.7z"
             echo "59225971bd68cdd1199443649aa4615a9e6d684933f205ab49006a3942518f5a *ngspice-win.7z" | sha256sum -c -
             7z x -y -odist/ngspice_tmp ngspice-win.7z >/dev/null
-            mv dist/ngspice_tmp/Spice64/* dist/ngspice/
+            # Not its examples: the .msi cannot hold their Russian and Korean file names.
+            mv dist/ngspice_tmp/Spice64/{bin,docs,lib,share} dist/ngspice/
             rm -rf dist/ngspice_tmp ngspice-win.7z
           else
             OUT_DIR=target/ngspice-native bash scripts/build-ngspice-native.sh

@@ -145,6 +145,7 @@ impl CheckDir {
             "ferroschem-bridge-{}-{nanos}-{n}",
             std::process::id()
         ));
+        #[cfg_attr(not(unix), allow(unused_mut))] // only changed on Unix
         let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
         {

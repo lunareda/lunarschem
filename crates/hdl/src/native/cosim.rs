@@ -226,6 +226,18 @@ fn script_env(tools: Option<&Path>) -> Vec<(OsString, OsString)> {
 /// its full path; a link would not do, since some GHDL builds find their libraries from the name
 /// they were started by.
 fn make_alias(run: &Path, alias: ToolAlias<'_>) -> Result<PathBuf, HdlError> {
+    // A copy of a Windows GHDL cannot find its libraries, so its own folder is used when the
+    // program already has the plain name.
+    if cfg!(windows)
+        && alias
+            .program
+            .file_stem()
+            .is_some_and(|stem| stem.eq_ignore_ascii_case(alias.name))
+        && let Some(dir) = alias.program.parent()
+        && dir.is_absolute()
+    {
+        return Ok(dir.to_path_buf());
+    }
     let dir = run.join("ferro_tools");
     std::fs::create_dir_all(&dir)
         .map_err(|e| HdlError::Run(format!("cannot make {}: {e}", dir.display())))?;

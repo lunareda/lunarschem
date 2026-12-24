@@ -264,7 +264,7 @@ impl Session {
         }
 
         let vfs = NativeVfs;
-        let resolved_start = std::fs::canonicalize(start_dir).unwrap_or_else(|_| {
+        let resolved_start = ferroschem_files::real_path(start_dir).unwrap_or_else(|_| {
             if start_dir.is_relative() {
                 std::env::current_dir()
                     .map_or_else(|_| start_dir.to_path_buf(), |cwd| cwd.join(start_dir))
@@ -316,7 +316,7 @@ impl Session {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn open_workspace(&mut self, dir: &Path) -> Result<Value, EngineError> {
         let vfs = NativeVfs;
-        let dir = std::fs::canonicalize(dir).map_err(|e| {
+        let dir = ferroschem_files::real_path(dir).map_err(|e| {
             EngineError::InvalidParams(format!("cannot open the folder {}: {e}", dir.display()))
         })?;
         if !dir.is_dir() {

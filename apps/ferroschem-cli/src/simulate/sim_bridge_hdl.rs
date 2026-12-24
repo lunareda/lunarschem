@@ -159,7 +159,7 @@ impl HdlBridge {
             }
             // Each block is built by the first simulator that can; check the files against
             // the first one tried, since validate() needs a simulator for its language rule.
-            if let Some(first) = cosim_candidates(job.language).first() {
+            if let Some(first) = cosim_candidates(job.language, job.request.simulator).first() {
                 job.request.simulator = *first;
             }
             job.request.top = Some(job.module.clone());

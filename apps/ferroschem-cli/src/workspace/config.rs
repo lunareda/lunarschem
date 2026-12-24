@@ -171,7 +171,7 @@ pub(crate) fn run_lib_add(args: &[String]) -> Result<(), String> {
 
 /// `dir` written relative to the workspace when it is inside it, so the file stays portable.
 fn relative_to(root: &Path, dir: &Path) -> String {
-    let absolute = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let absolute = ferroschem_files::real_path(dir).unwrap_or_else(|_| dir.to_path_buf());
     absolute.strip_prefix(root).map_or_else(
         |_| dir.to_string_lossy().into_owned(),
         |p| p.to_string_lossy().into_owned(),

@@ -38,8 +38,9 @@ pub(crate) fn open_workspace(
     dir: &Path,
     lib_dirs: &[PathBuf],
 ) -> Result<(), String> {
-    let root = fs::canonicalize(dir).map_err(|e| format!("cannot open {}: {e}", dir.display()))?;
-    let root_str = root.to_string_lossy().into_owned();
+    let root = ferroschem_files::real_path(dir)
+        .map_err(|e| format!("cannot open {}: {e}", dir.display()))?;
+    let root_str = ferroschem_script::normalize_dir(&root.to_string_lossy());
     if let Some((prev_root, state)) = ui.workspace_open_files()
         && prev_root != root_str
     {
@@ -48,7 +49,7 @@ pub(crate) fn open_workspace(
     let elsewhere = ui
         .source_path
         .as_deref()
-        .map(|p| fs::canonicalize(p).unwrap_or_else(|_| PathBuf::from(p)))
+        .map(|p| ferroschem_files::real_path(p).unwrap_or_else(|_| PathBuf::from(p)))
         .is_some_and(|p| !p.starts_with(&root));
     if elsewhere {
         ui.open_new_tab();
@@ -70,12 +71,14 @@ pub(crate) fn open_workspace(
 
 /// Attach an additional workspace/project folder to the multi-root explorer.
 pub(crate) fn add_workspace_folder(ui: &mut FerroSchemUi, dir: &Path) -> Result<(), String> {
-    let canon = fs::canonicalize(dir).map_err(|e| format!("cannot open {}: {e}", dir.display()))?;
+    let canon = ferroschem_files::real_path(dir)
+        .map_err(|e| format!("cannot open {}: {e}", dir.display()))?;
     if !canon.is_dir() {
         return Err(format!("{} is not a folder", dir.display()));
     }
     let (files, dirs) = list_workspace_entries(&canon);
-    ui.attach_workspace_folder(canon.to_string_lossy().into_owned(), files, dirs);
+    let root = ferroschem_script::normalize_dir(&canon.to_string_lossy());
+    ui.attach_workspace_folder(root, files, dirs);
     Ok(())
 }
 
@@ -100,11 +103,13 @@ pub(crate) fn refresh_workspace_files(ui: &mut FerroSchemUi, root: Option<&str>)
 
 /// Re-scan whichever open workspace root contains `saved_path`.
 pub(crate) fn refresh_if_inside_workspace(ui: &mut FerroSchemUi, saved_path: &Path) {
-    let canon_saved = fs::canonicalize(saved_path).unwrap_or_else(|_| saved_path.to_path_buf());
+    let canon_saved =
+        ferroschem_files::real_path(saved_path).unwrap_or_else(|_| saved_path.to_path_buf());
     let mut roots: Vec<String> = ui.workspace_ui.root.iter().cloned().collect();
     roots.extend(ui.workspace_ui.extra_folders.iter().map(|e| e.root.clone()));
     for root in roots {
-        let canon_root = fs::canonicalize(&root).unwrap_or_else(|_| PathBuf::from(&root));
+        let canon_root =
+            ferroschem_files::real_path(&root).unwrap_or_else(|_| PathBuf::from(&root));
         if canon_saved.starts_with(&canon_root) {
             let (files, dirs) = list_workspace_entries(&canon_root);
             ui.refresh_workspace_files(&root, files, dirs);

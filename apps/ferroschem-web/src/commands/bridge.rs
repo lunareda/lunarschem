@@ -672,7 +672,12 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
                 ui.mark_hdl_saved(&path, None, &text);
             }
             PlatformRequest::TestSimBridge { url } => {
-                hosts.sim.dispatch_health_check(url);
+                let token = ui
+                    .web_sim
+                    .as_ref()
+                    .map(|cfg| cfg.bridge_token.trim().to_owned())
+                    .unwrap_or_default();
+                hosts.sim.dispatch_health_check(url, token);
             }
             PlatformRequest::ImportRawFile { tab_id, append } => {
                 hosts.file.dispatch_open_raw_dialog(tab_id, append);

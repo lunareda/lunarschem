@@ -12,9 +12,9 @@ use ferroschem_sim::NativeNgspiceBackend;
 use serde_json::{Value, json};
 
 use crate::assets::{
-    MAX_BATCH_INPUT_BYTES, autoload_referenced_symbols, build_search_dirs, infer_doc_format,
-    infer_render_format, open_session_from_file, preload_symbols_from_commands, read_bounded_utf8,
-    write_file_with_dirs,
+    MAX_BATCH_INPUT_BYTES, autoload_for_command, autoload_referenced_symbols, build_search_dirs,
+    infer_doc_format, infer_render_format, open_session_from_file, preload_symbols_from_commands,
+    read_bounded_utf8, write_file_with_dirs,
 };
 use crate::netlist::{SpiceExportOpts, netlist_session};
 use crate::print_usage;
@@ -320,6 +320,13 @@ pub(crate) fn run_exec_with_stdin<R: Read>(args: &[String], stdin_reader: R) -> 
 
     let mut step_outputs = Vec::with_capacity(commands.len());
     for (cmd_id, params) in &commands {
+        autoload_for_command(
+            &mut session,
+            cmd_id,
+            params,
+            &search_dirs,
+            &mut loaded_files,
+        )?;
         let result = session
             .execute(cmd_id, params)
             .map_err(|e| format!("command `{cmd_id}` failed: {e}"))?;

@@ -36,8 +36,9 @@ impl Drop for TempTestDir {
 #[test]
 fn discovers_pdk_root_and_lazily_loads_symbols() -> Result<(), Box<dyn std::error::Error>> {
     let tmp = TempTestDir::new()?;
-    let sky_xschem = tmp.path().join("sky130A/libs.tech/xschem/sky130_fd_pr");
-    let sky_models = tmp.path().join("sky130A/libs.tech/ngspice");
+    let tech = tmp.path().join("sky130A").join("libs.tech");
+    let sky_xschem = tech.join("xschem").join("sky130_fd_pr");
+    let sky_models = tech.join("ngspice");
     let extra_dir = tmp.path().join("custom_lib");
     fs::create_dir_all(&sky_xschem)?;
     fs::create_dir_all(&sky_models)?;

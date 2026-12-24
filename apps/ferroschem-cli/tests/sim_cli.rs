@@ -309,6 +309,14 @@ fn cli_sim_bridge_serves_health_cors_auth_safety_and_live_ngspice()
     let health: Value = serde_json::from_slice(&body)?;
     assert_eq!(health["status"], json!("ok"));
 
+    // A token sent along is checked.
+    let right = format!("Bearer {token}");
+    for (sent, want) in [(right.as_str(), 200), ("Bearer wrong-token", 401)] {
+        let (status, _, _) =
+            send_http_request(addr, "GET", "/health", &[("Authorization", sent)], None)?;
+        assert_eq!(status, want);
+    }
+
     // 2. Disallowed Origin rejected with 403 and no ACAO header
     let (status_bad_origin, head_bad_origin, _) = send_http_request(
         addr,

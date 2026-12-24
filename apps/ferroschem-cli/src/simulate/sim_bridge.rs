@@ -467,6 +467,17 @@ fn handle_http_connection(mut stream: TcpStream, state: &BridgeState) -> io::Res
     }
 
     if req.method == "GET" && req.path == "/health" {
+        // The answer is open to all, but a caller that sends a token learns whether it is right.
+        if req.authorization.is_some() && !verify_bearer(req.authorization.as_deref(), &state.token)
+        {
+            return write_json_response(
+                &mut stream,
+                401,
+                "Unauthorized",
+                allowed_origin,
+                &json!({ "error": "missing or invalid Bearer token" }),
+            );
+        }
         return write_json_response(
             &mut stream,
             200,

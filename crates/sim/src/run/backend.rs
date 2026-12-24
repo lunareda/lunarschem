@@ -5,10 +5,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::SimError;
 
-/// Default simulation timeout (30 seconds).
-pub const DEFAULT_TIMEOUT_MS: u64 = 30_000;
-/// Maximum configurable simulation timeout (5 minutes).
-pub const MAX_TIMEOUT_MS: u64 = 300_000;
+/// Default simulation timeout (5 minutes). Loading SKY130 alone takes ngspice up to 2 minutes on a busy
+/// computer, and longer on a small one.
+pub const DEFAULT_TIMEOUT_MS: u64 = 300_000;
+/// Maximum configurable simulation timeout (1 hour).
+pub const MAX_TIMEOUT_MS: u64 = 3_600_000;
 /// Maximum SPICE deck size accepted by backends (2 MiB).
 pub const MAX_DECK_BYTES: usize = 2 * 1024 * 1024;
 /// Maximum combined stdout/stderr log size captured from a backend (2 MiB).

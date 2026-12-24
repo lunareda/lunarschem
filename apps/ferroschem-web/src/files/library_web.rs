@@ -13,6 +13,7 @@ use ferroschem_engine::{
 };
 use ferroschem_format::parse_document;
 use ferroschem_ui_egui::FerroSchemUi;
+use ferroschem_ui_egui::workspace::WorkspaceFileKind;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -42,16 +43,25 @@ pub struct PersistedLibraryBundle {
     pub models: BTreeMap<String, String>,
     #[serde(default)]
     pub scripts: BTreeMap<String, String>,
+    /// Verilog and VHDL files.
+    #[serde(default)]
+    pub hdl: BTreeMap<String, String>,
 }
 
 impl PersistedLibraryBundle {
     /// Bytes of text in all files of the bundle.
     fn text_bytes(&self) -> usize {
-        [&self.symbols, &self.schematics, &self.models, &self.scripts]
-            .into_iter()
-            .flat_map(BTreeMap::values)
-            .map(String::len)
-            .sum()
+        [
+            &self.symbols,
+            &self.schematics,
+            &self.models,
+            &self.scripts,
+            &self.hdl,
+        ]
+        .into_iter()
+        .flat_map(BTreeMap::values)
+        .map(String::len)
+        .sum()
     }
 }
 
@@ -445,7 +455,7 @@ impl WebLibraryHost {
         ui.set_pdk_pack_status(pack_id, PdkPackStatus::NotInstalled);
     }
 
-    /// The text of schematic or symbol `rel` in the imported folder `bundle`.
+    /// The text of schematic, symbol, Verilog or VHDL file `rel` in the imported folder `bundle`.
     #[must_use]
     pub fn design_text(&self, bundle: &str, rel: &str) -> Option<&str> {
         let entry = self.bundles.iter().find(|b| b.name == bundle)?;
@@ -453,6 +463,7 @@ impl WebLibraryHost {
             .schematics
             .get(rel)
             .or_else(|| entry.symbols.get(rel))
+            .or_else(|| entry.hdl.get(rel))
             .map(String::as_str)
     }
 
@@ -560,6 +571,7 @@ impl WebLibraryHost {
         let mut schematics = BTreeMap::new();
         let mut models = BTreeMap::new();
         let mut scripts = BTreeMap::new();
+        let mut hdl = BTreeMap::new();
         let mut skipped_count = 0usize;
 
         for file in files {
@@ -606,12 +618,18 @@ impl WebLibraryHost {
                 } else {
                     skipped_count += 1;
                 }
+            } else if WorkspaceFileKind::classify(&rel) == WorkspaceFileKind::Hdl {
+                if hdl.len() < MAX_WEB_LIB_MODELS {
+                    hdl.insert(rel, text);
+                } else {
+                    skipped_count += 1;
+                }
             } else {
                 skipped_count += 1;
             }
         }
 
-        if symbols.is_empty() && schematics.is_empty() && scripts.is_empty() {
+        if symbols.is_empty() && schematics.is_empty() && scripts.is_empty() && hdl.is_empty() {
             return Err(format!(
                 "folder `{clean_name}` contained no valid `.sym`/`.fsym`, `.sch`/`.fsch`, or script files"
             ));
@@ -635,6 +653,7 @@ impl WebLibraryHost {
             schematics,
             models,
             scripts,
+            hdl,
         };
         let others = self.bundles.iter().filter(|b| b.name != clean_name);
         let (count, total) = others.fold((0, bundle.text_bytes()), |(n, sum), b| {

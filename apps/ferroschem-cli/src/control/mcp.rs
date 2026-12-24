@@ -13,8 +13,8 @@ use ferroschem_sim::NativeNgspiceBackend;
 use serde_json::Value;
 
 use crate::assets::{
-    autoload_hierarchy_for_netlist, autoload_referenced_symbols, build_search_dirs,
-    open_session_from_file, preload_symbols_from_commands,
+    autoload_for_command, autoload_referenced_symbols, build_search_dirs, open_session_from_file,
+    preload_symbols_from_commands,
 };
 use crate::connect::build_control_client;
 use crate::print_usage;
@@ -162,20 +162,13 @@ impl CommandBackend for CliMcpBackend {
             )?;
         }
 
-        if matches!(
+        autoload_for_command(
+            &mut self.session,
             command_id,
-            "netlist.spice" | "netlist.verilog" | "netlist.vhdl" | "doc.export_xschem"
-        ) && params
-            .get("hierarchical")
-            .and_then(Value::as_bool)
-            .unwrap_or(true)
-        {
-            autoload_hierarchy_for_netlist(
-                &mut self.session,
-                &self.search_dirs,
-                &mut self.loaded_files,
-            )?;
-        }
+            params,
+            &self.search_dirs,
+            &mut self.loaded_files,
+        )?;
 
         let result = self
             .session

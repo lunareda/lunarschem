@@ -100,6 +100,17 @@ A crash loses a user's design. This outranks feature work.
   - Overlays, menus, and forms must fit narrow screens, stay clear of `keyboard_inset`, and keep
     essential actions reachable without hover, right-click, or keyboard-only shortcuts.
   - Verify non-trivial UI changes on both desktop and mobile viewports (tests and live WASM QA).
+- **One program on every system.** FerroSchem behaves the same on macOS, Linux, Windows and the web.
+  A fix for one system must not change the others:
+  - Prefer code that is right on every system. Where systems really differ, keep the difference in
+    one small helper behind `cfg` (`cfg!(windows)`, `#[cfg(unix)]`), not spread over callers.
+  - Use `ferroschem_files::real_path` instead of `canonicalize` for paths that are searched, shown or
+    given to another program: Windows answers `\\?\C:\...`, which many programs refuse. Build paths with `join`, never with a fixed
+    `/` or `\`, and compare them as `Path`, not as text.
+  - Program names, install folders, links and line endings differ between systems. Look tools up
+    through `crates/toolpaths` only.
+  - A change to shared code (paths, tool lookup, starting programs) is checked on macOS, Linux and
+    Windows. `plan/STATUS.md` names any system it has not been checked on.
 - **Layering** is enforced by `cargo xtask layers`: L0 `core` → L1 `format`, `netlist`, `render` →
   L2 `engine` → L3 `mcp`, `assistant` (headless adapters) → L4 `ui-egui` → apps. Nothing below L4
   depends on egui/eframe/winit/wgpu/rfd. The UI crate is swappable.

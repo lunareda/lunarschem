@@ -459,3 +459,49 @@ fn structured_settings_save_project_name_and_library_paths() -> Result<(), Strin
     );
     Ok(())
 }
+
+#[test]
+fn the_integration_method_is_saved_in_the_workspace_or_kept_in_the_session() -> Result<(), String> {
+    let mut app = FerroSchemUi::new_on_home();
+    app.set_solver_option("method", "gear")?;
+    assert_eq!(app.session.solver_in_effect().0.id(), "gear");
+    assert!(app.drain_platform_requests().is_empty());
+
+    app.session
+        .execute(
+            "workspace.load",
+            &json!({
+                "root": "/amp",
+                "files": { "/amp/ferroschem.toml": "[workspace]\nschema = 1\n" }
+            }),
+        )
+        .map_err(|e| e.to_string())?;
+    app.set_solver_option("method", "gear")?;
+    app.set_solver_option("trtol", "1")?;
+    assert!(app.set_solver_option("trtol", "none").is_err());
+    let save = |key: &str, value: &str| PlatformRequest::SaveWorkspaceSetting {
+        root: "/amp".to_owned(),
+        key: key.to_owned(),
+        value: Some(value.to_owned()),
+        local: false,
+    };
+    assert_eq!(
+        app.drain_platform_requests(),
+        vec![save("sim.method", "gear"), save("sim.trtol", "1")]
+    );
+    // The file has the say from now on, and the panel shows what it says.
+    assert_eq!(app.session.solver_in_effect().0.id(), "trap");
+    app.sync_sim_drafts_from_session();
+    app.session
+        .execute(
+            "workspace.load",
+            &json!({
+                "root": "/amp",
+                "files": { "/amp/ferroschem.toml": "[workspace]\nschema = 1\n[sim]\ntrtol = 1\n" }
+            }),
+        )
+        .map_err(|e| e.to_string())?;
+    app.sync_sim_drafts_from_session();
+    assert_eq!(app.sim_ui.trtol, "1");
+    Ok(())
+}

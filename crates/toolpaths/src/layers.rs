@@ -184,6 +184,10 @@ impl ToolPaths {
             } else {
                 PathBuf::from(raw)
             };
+            let path = match tool {
+                Tool::Ngspice => crate::search::console_twin(path),
+                _ => path,
+            };
             ResolvedTool { tool, path, source }
         };
         for layer in Layer::BY_PRIORITY {
@@ -198,7 +202,7 @@ impl ToolPaths {
             return Some(pick(raw.trim(), Source::LoginShell));
         }
         let found = match tool.program_name() {
-            Some(name) => find(name),
+            Some(_) => tool.program_names().iter().find_map(|name| find(name)),
             None => {
                 let ngspice = match tool {
                     Tool::NgspiceScripts | Tool::NgspiceLibs => {

@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value, json};
 
-use ferroschem_ui_egui::FerroSchemUi;
+use ferroschem_ui_egui::{FerroSchemUi, OpenedHdlFile};
 
 use crate::file_io::{WebPickedFile, is_schematic_filename, is_symbol_filename};
 use crate::files::library_web::{WebLibraryHost, normalize_rel_path, sanitize_bundle_name};
@@ -196,7 +196,7 @@ fn to_picked_files(files: &BTreeMap<String, String>) -> Vec<WebPickedFile> {
         .collect()
 }
 
-/// Open `id` when it names a design of the open browser workspace or an attached folder.
+/// Open `id` when it names a design, Verilog or VHDL file of the open browser workspace or an attached folder.
 /// `None` when it is not one, so the caller treats it as an ordinary recent file.
 pub fn open_workspace_design(
     ui: &mut FerroSchemUi,
@@ -214,6 +214,14 @@ pub fn open_workspace_design(
             return Some(Err(format!("{rel} was not read from the folder")));
         };
         let text = text.to_owned();
+        if WorkspaceFileKind::classify(rel) == WorkspaceFileKind::Hdl {
+            ui.deliver_hdl_files(vec![OpenedHdlFile {
+                path: rel.to_owned(),
+                text,
+                disk_path: None,
+            }]);
+            return Some(Ok(()));
+        }
         let name = rel.rsplit('/').next().unwrap_or(rel).to_owned();
         return Some(
             ui.open_document(&name, &text, Some(id.to_owned()))
@@ -271,5 +279,18 @@ mod tests {
         assert_eq!(ui.workspace_ui.dirs, vec!["designs".to_owned()]);
         // The browser starts no programs, so it never asks about tool paths.
         assert!(ui.workspace_ui.trust_prompt.is_none());
+    }
+
+    /// The workspace listed Verilog and VHDL files, and a click on one only gave an error.
+    #[test]
+    fn a_verilog_or_vhdl_file_of_the_folder_opens_in_digital_sources() {
+        let mut ui = FerroSchemUi::new();
+        let mut library = WebLibraryHost::default();
+        let files = BTreeMap::from([("rtl/counter.vhd".to_owned(), "entity counter".to_owned())]);
+        assert!(open_workspace_bundle(&mut ui, &mut library, "chip", &files, &[]).is_ok());
+        let opened = open_workspace_design(&mut ui, &library, "/chip/rtl/counter.vhd");
+        assert_eq!(opened, Some(Ok(())));
+        let shown = ui.digital.active_file();
+        assert_eq!(shown.map(|f| f.text.as_str()), Some("entity counter"));
     }
 }

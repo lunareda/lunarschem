@@ -75,7 +75,7 @@ fn netlist_cli_autodiscovers_xschemrc_and_respects_toml_norcfile_and_strict()
         pdk_xschem.join("xschemrc"),
         format!(
             "set XSCHEM_LIBRARY_PATH {}\nset SKYWATER_MODELS /pdk/models_from_rc\n",
-            pdk_xschem.display()
+            pdk_xschem.display().to_string().replace('\\', "/")
         ),
     )?;
 
@@ -171,7 +171,7 @@ fn a_cell_with_a_computed_type_and_its_sheet_in_another_folder_is_defined()
         &rc,
         format!(
             "append XSCHEM_LIBRARY_PATH :{}\nproc symtype {{}} {{ return subcircuit }}\n",
-            symbols.display()
+            symbols.display().to_string().replace('\\', "/")
         ),
     )?;
     let sheet = design.join("top.sch");

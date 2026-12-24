@@ -302,7 +302,7 @@ fn print_outside_includes(session: &Session, input: &std::path::Path, result: &V
                 .filter(|p| !p.as_os_str().is_empty())
                 .map_or_else(|| PathBuf::from("."), std::path::Path::to_path_buf)
         });
-    let Ok(dir) = std::fs::canonicalize(&folder) else {
+    let Ok(dir) = ferroschem_files::real_path(&folder) else {
         return;
     };
     let dir = dir.display().to_string();

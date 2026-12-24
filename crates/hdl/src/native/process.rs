@@ -62,6 +62,7 @@ pub(crate) fn run_step(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .envs(limits.env.iter().map(|(k, v)| (k, v)));
+    ferroschem_toolpaths::launch::prepare(&mut command);
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt as _;

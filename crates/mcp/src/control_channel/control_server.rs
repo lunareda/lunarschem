@@ -24,13 +24,15 @@ use crate::server::{LineRead, read_bounded_line, write_json_line};
 
 const CONTROL_QUEUE_CAP: usize = 64;
 const CONTROL_IO_TIMEOUT: Duration = Duration::from_secs(5);
-const CONTROL_REPLY_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a command may wait for the app to start on it. Once started, it takes as long as it needs.
+const CONTROL_START_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Pending command dispatched from the control channel to the UI/session thread.
 pub struct ControlRequest {
     pub command_id: String,
     pub params: Value,
     reply_tx: mpsc::SyncSender<Result<Value, String>>,
+    started: Arc<AtomicBool>,
 }
 
 impl ControlRequest {
@@ -140,7 +142,9 @@ impl ControlServer {
 
     #[must_use]
     pub fn try_recv(&self) -> Option<ControlRequest> {
-        self.rx.try_recv().ok()
+        let req = self.rx.try_recv().ok()?;
+        req.started.store(true, Ordering::Release);
+        Some(req)
     }
 
     /// Drain all currently queued requests directly against `session`.
@@ -337,17 +341,25 @@ fn handle_control_line(
             let cmd_params = params_obj.get("params").cloned().unwrap_or(Value::Null);
 
             let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+            let started = Arc::new(AtomicBool::new(false));
             let req = ControlRequest {
                 command_id: command_id.to_owned(),
                 params: cmd_params,
                 reply_tx,
+                started: Arc::clone(&started),
             };
             if tx.try_send(req).is_err() {
                 return jsonrpc_err(req_id, ERR_INTERNAL, "control queue is full", None);
             }
             (on_request)();
 
-            match reply_rx.recv_timeout(CONTROL_REPLY_TIMEOUT) {
+            let mut reply = reply_rx.recv_timeout(CONTROL_START_TIMEOUT);
+            while matches!(reply, Err(mpsc::RecvTimeoutError::Timeout))
+                && started.load(Ordering::Acquire)
+            {
+                reply = reply_rx.recv_timeout(CONTROL_START_TIMEOUT);
+            }
+            match reply {
                 Ok(Ok(result)) => jsonrpc_ok(req_id, result),
                 Ok(Err(err)) => jsonrpc_err(req_id, ERR_COMMAND_FAILED, err, None),
                 Err(_) => jsonrpc_err(

@@ -317,3 +317,40 @@ fn expands_single_arg_tran_shorthand_and_preserves_multi_arg()
     );
     Ok(())
 }
+
+#[test]
+fn the_integration_method_is_written_unless_the_netlist_sets_it() -> Result<(), SimError> {
+    let cfg = AnalysisConfig {
+        method: Some(IntegrationMethod::Gear),
+        trtol: Some("1".to_owned()),
+        ..AnalysisConfig::default()
+    };
+    let plain = prepare_deck("* t\nR1 a 0 1k\n.tran 1n 1u\n.end\n", &cfg)?;
+    assert!(plain.deck.contains(".options method=gear\n"));
+    assert!(plain.deck.contains(".options trtol=1\n"));
+
+    let own =
+        "* method = gear\nR1 a 0 1k\n.options reltol=1e-4\n+ METHOD = trap\n.tran 1n 1u\n.end\n";
+    let own = prepare_deck(own, &cfg)?;
+    assert!(!own.deck.contains("method=gear"));
+    assert!(own.deck.contains(".options trtol=1\n"));
+    assert!(
+        own.diagnostics
+            .iter()
+            .any(|d| d.message.contains("`method`"))
+    );
+
+    let unset = prepare_deck(
+        "* t\nR1 a 0 1k\n.tran 1n 1u\n.end\n",
+        &AnalysisConfig::default(),
+    )?;
+    assert!(!unset.deck.contains("method=") && !unset.deck.contains("trtol"));
+    for bad in ["0", "-1", "nan", "1\n.shell"] {
+        let cfg = AnalysisConfig {
+            trtol: Some(bad.to_owned()),
+            ..AnalysisConfig::default()
+        };
+        assert!(cfg.validate().is_err(), "{bad}");
+    }
+    Ok(())
+}

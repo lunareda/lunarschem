@@ -317,7 +317,8 @@ pub fn model_dirs_of_deck(deck: &str, model_dirs: &[String], active: Option<&str
         return Vec::new();
     }
     let pdk_folder = |dir: &str| Path::new(dir).ancestors().nth(2).map(Path::to_path_buf);
-    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let real =
+        |path: &Path| ferroschem_files::real_path(path).unwrap_or_else(|_| path.to_path_buf());
     let used: Vec<String> = model_dirs
         .iter()
         .filter(|dir| {

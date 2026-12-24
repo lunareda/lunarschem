@@ -23,6 +23,17 @@ pub fn usual_install_dirs(home: Option<&Path>) -> Vec<PathBuf> {
                 }
             }
         }
+        // Where ngspice's own archive unpacks to, and the two installers that need no
+        // administrator: KLayout's and Python's.
+        out.push(PathBuf::from("C:\\Spice64\\bin"));
+        if let Some(base) = std::env::var_os("APPDATA") {
+            out.push(PathBuf::from(base).join("KLayout"));
+        }
+        if let Some(base) = std::env::var_os("LOCALAPPDATA") {
+            out.extend(python_dirs(&PathBuf::from(base).join("Programs\\Python")));
+        }
+        // The compilers of MSYS2, which the Verilog-A and code model steps use.
+        out.push(PathBuf::from("C:\\msys64\\ucrt64\\bin"));
         if let Some(home) = home {
             out.push(home.join("scoop").join("shims"));
         }
@@ -48,6 +59,42 @@ pub fn usual_install_dirs(home: Option<&Path>) -> Vec<PathBuf> {
     out
 }
 
+/// The `Python3*` folders in `base`, the newest version first.
+fn python_dirs(base: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<(u32, PathBuf)> = std::fs::read_dir(base)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .take(256)
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let digits: String = name
+                .strip_prefix("Python3")?
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect();
+            Some((digits.parse().ok()?, entry.path()))
+        })
+        .collect();
+    found.sort_by(|a, b| b.cmp(a));
+    found.into_iter().map(|(_, dir)| dir).collect()
+}
+
+/// On Windows, `ngspice_con.exe` for an `ngspice.exe` that has it beside it. `ngspice.exe` opens
+/// a window and waits there for the user, so a run started with it never ends.
+pub(crate) fn console_twin(program: PathBuf) -> PathBuf {
+    let plain = program
+        .file_stem()
+        .is_some_and(|stem| stem.eq_ignore_ascii_case("ngspice"));
+    if cfg!(windows) && plain {
+        let twin = program.with_file_name("ngspice_con.exe");
+        if twin.is_file() {
+            return twin;
+        }
+    }
+    program
+}
+
 /// The first `name` (or `name.exe`) on `PATH`, then in `extra`. A name with a folder in it
 /// is checked as it is.
 #[must_use]
@@ -64,6 +111,11 @@ pub fn find_program(name: &str, extra: &[PathBuf]) -> Option<PathBuf> {
         .map(|p| std::env::split_paths(&p).collect())
         .unwrap_or_default();
     dirs.extend(extra.iter().cloned());
+    if cfg!(windows) {
+        // Windows puts placeholders here that only offer to install a program (Python), so
+        // a program installed anywhere else comes first.
+        dirs.sort_by_key(|dir| dir.ends_with("WindowsApps"));
+    }
     dirs.iter().find_map(|dir| {
         [dir.join(name), dir.join(format!("{name}.exe"))]
             .into_iter()

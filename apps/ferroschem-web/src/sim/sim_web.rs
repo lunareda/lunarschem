@@ -120,6 +120,7 @@ pub enum WebSimAction {
     },
     CheckBridgeHealth {
         bridge_url: String,
+        token: String,
     },
     CancelRun {
         run_id: u64,
@@ -177,9 +178,10 @@ impl fmt::Debug for WebSimAction {
                 .field("bridge_url", bridge_url)
                 .field("token", &if token.is_empty() { "" } else { "[REDACTED]" })
                 .finish(),
-            Self::CheckBridgeHealth { bridge_url } => f
+            Self::CheckBridgeHealth { bridge_url, .. } => f
                 .debug_struct("CheckBridgeHealth")
                 .field("bridge_url", bridge_url)
+                .field("token", &"[REDACTED]")
                 .finish(),
             Self::CancelRun { run_id } => {
                 f.debug_struct("CancelRun").field("run_id", run_id).finish()
@@ -490,12 +492,13 @@ impl WebSimHost {
         self.emit_action(WebSimAction::CancelRun { run_id });
     }
 
-    /// Probe `GET <url>/health` on `ferroschem-cli sim-bridge`.
-    pub fn dispatch_health_check(&self, url: String) {
+    /// Probe `GET <url>/health` on `ferroschem-cli sim-bridge`, which also checks `token`.
+    pub fn dispatch_health_check(&self, url: String, token: String) {
         match validate_sim_bridge_url(&url) {
             Ok(clean_url) => {
                 self.emit_action(WebSimAction::CheckBridgeHealth {
                     bridge_url: clean_url,
+                    token,
                 });
             }
             Err(err) => {

@@ -513,7 +513,7 @@ fn web_platform_handles_raw_import_export_and_web_sim_backends() -> Result<(), S
                             }),
                         });
                     }
-                    WebSimAction::CheckBridgeHealth { bridge_url } => {
+                    WebSimAction::CheckBridgeHealth { bridge_url, .. } => {
                         guard.push(format!("health:{bridge_url}"));
                         channel.push_event(WebSimEvent::BridgeHealth(Ok(BridgeHealthInfo {
                             version: "ngspice-47".to_owned(),

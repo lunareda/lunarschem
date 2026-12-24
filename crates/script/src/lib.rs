@@ -29,7 +29,9 @@ pub mod tcl;
 
 pub use config::{digital, discover, edit, project, sections, validate, workspace};
 pub use digital::{ConnectRuleConfig, DigitalConfig, LogicFamilyConfig};
-pub use discover::{DEFAULT_DISCOVERY_MAX_DEPTH, DiscoveredProjectFiles, discover_project_files};
+pub use discover::{
+    DEFAULT_DISCOVERY_MAX_DEPTH, DiscoveredProjectFiles, discover_project_files, normalize_dir,
+};
 pub use edit::{SettingLayer, SettingRow};
 pub use exec::{host, runtime};
 pub use host::{ExprEvaluator, MemoryVfs, NoopHost, ScriptHost, ScriptVfs};
