@@ -499,6 +499,7 @@ impl Session {
             _ => LayoutSource::unsaved(
                 l.path.as_deref().unwrap_or(&l.layout().name),
                 l.to_gds("", None)?.bytes,
+                l.layout(),
             ),
         };
         Ok(ToCheck {

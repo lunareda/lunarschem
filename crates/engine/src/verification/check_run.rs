@@ -178,7 +178,7 @@ impl VerifyRun {
                 };
                 let mut report = run(host, &job.source, &job.pdk, &job.cell, side, &options);
                 if let Ok(report) = &mut report {
-                    report.find_places(&job.layout, &job.pdk.name, &side);
+                    report.find_places(&job.layout, &job.pdk.name, &side, host);
                 }
                 Outcome::Lvs {
                     report,

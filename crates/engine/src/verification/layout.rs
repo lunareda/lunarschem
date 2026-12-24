@@ -15,7 +15,7 @@ use ferrolayout::{
 };
 use ferrolayout_engine::Editor;
 use ferrolayout_verify::{
-    FileStamp, LayoutSource, Pdk, ToolHost, VerifyError, find_pdk, load_layout, open_layout,
+    FileStamp, LayoutSource, Pdk, ToolHost, VerifyError, find_pdk, load_layout_with, open_layout,
 };
 use serde_json::{Value, json};
 
@@ -249,7 +249,7 @@ impl Session {
                     Ok(o) => (o.layout, Some(o.source.path), Some(o.pdk)),
                     Err(pdk) => {
                         let source = LayoutSource::find(host.as_ref(), path)?;
-                        let layout = load_layout(host.as_ref(), &source, pdk.as_ref())?;
+                        let layout = load_layout_with(host.as_ref(), &source, choice)?;
                         (layout, Some(source.path), pdk)
                     }
                 }

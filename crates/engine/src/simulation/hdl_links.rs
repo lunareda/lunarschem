@@ -6,7 +6,7 @@
 //! that the flow leaves beside its GDSII, in the same coordinates.
 
 use ferrolayout::{Hierarchy, Layout, find_names, names_at};
-use ferrolayout_verify::{FileStamp, LayoutSource, load_layout};
+use ferrolayout_verify::{FileStamp, LayoutSource, load_layout_with};
 use ferroschem_hdl::Paths;
 use serde_json::{Value, json};
 
@@ -133,7 +133,7 @@ impl Session {
         let stamp = host.stamp(&source.path);
         let known = self.hdl_block.as_ref();
         if known.is_none_or(|b| b.path != source.path || b.stamp != stamp) {
-            let layout = load_layout(host.as_ref(), &source, None)?;
+            let layout = load_layout_with(host.as_ref(), &source, self.pdk_choice(params)?)?;
             self.hdl_block = Some(NamedBlock {
                 path: source.path,
                 stamp,
