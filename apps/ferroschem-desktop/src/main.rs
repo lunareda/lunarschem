@@ -303,6 +303,11 @@ impl DesktopApp {
         if let Some(wait) = journal.tick(&mut self.ui, now) {
             ctx.request_repaint_after(Duration::from_secs_f64(wait));
         }
+        if let Some(why) = journal.take_failure() {
+            self.ui.report_error(format!(
+                "Save your work: no copy of it can be kept for after a crash. {why}"
+            ));
+        }
     }
 
     /// Keep the history of every open file with no unsaved edits.

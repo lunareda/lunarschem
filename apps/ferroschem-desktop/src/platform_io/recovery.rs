@@ -132,18 +132,32 @@ pub(crate) struct RecoveryJournal {
     written: bool,
     /// The layouts kept in files of their own.
     layouts: Vec<KeptLayout>,
+    /// Copies of layouts saved or closed since, deleted once the record no longer names them.
+    unused: Vec<String>,
+    /// Why the last copy could not be written, until the user was told.
+    failed: Option<String>,
+    /// The user was told, and nothing was kept since.
+    told: bool,
     orphans: Option<Orphans>,
 }
 
 /// See [`RecoveryJournal::last_key`].
 type ChangeKey = (Vec<(u64, u64, bool)>, Vec<(u64, String)>);
 
-/// A layout as it was last written, or could not be.
+/// An unsaved layout and its copy.
 struct KeptLayout {
     unsaved: UnsavedLayout,
-    /// When, on the clock of [`RecoveryJournal::tick`].
+    /// When it was last written, or could not be, on the clock of [`RecoveryJournal::tick`].
     at: Option<f64>,
     file: Option<String>,
+    /// The edits that `file` holds: an older copy is better than none.
+    written: Option<u64>,
+}
+
+impl KeptLayout {
+    fn is_current(&self) -> bool {
+        self.written == Some(self.unsaved.edits)
+    }
 }
 
 impl RecoveryJournal {
@@ -166,6 +180,9 @@ impl RecoveryJournal {
             pending_since: None,
             written: false,
             layouts: Vec::new(),
+            unused: Vec::new(),
+            failed: None,
+            told: false,
             orphans,
         })
     }
@@ -210,8 +227,8 @@ impl RecoveryJournal {
                 let (opened, unread) = self.open_layouts(ui, orphans.layouts, &mut errors);
                 let refused = open_sources(ui, orphans.sources, &mut errors);
                 let mut files = orphans.files;
-                self.keep_layouts(ui, None);
-                let kept = self.write(ui).and_then(|()| {
+                let copies = self.keep_layouts(ui, None).map(|_| ());
+                let kept = copies.and_then(|()| self.write(ui)).and_then(|()| {
                     if unopened.is_empty() && unread.is_empty() && refused.is_empty() {
                         return Ok(());
                     }
@@ -254,60 +271,85 @@ impl RecoveryJournal {
         if elapsed < DEBOUNCE_SECS || ui.pointer_held() {
             return Some((DEBOUNCE_SECS - elapsed).max(0.1));
         }
-        let wait = self.keep_layouts(ui, Some(now));
+        let layouts = self.keep_layouts(ui, Some(now));
+        let written = self.write(ui);
+        let wait = match (layouts, written) {
+            (Ok(wait), Ok(())) => {
+                self.told = false;
+                wait
+            }
+            // Tried again, and also at exit.
+            (Err(why), _) | (_, Err(why)) => {
+                if !std::mem::replace(&mut self.told, true) {
+                    self.failed = Some(why);
+                }
+                Some(LAYOUT_SECS)
+            }
+        };
         self.pending_since = wait.map(|_| since);
-        // A failed write is tried again at the next change or at exit.
-        let _ = self.write(ui);
         wait
     }
 
+    /// Why unsaved work is not kept, once each time that starts to fail.
+    pub(crate) fn take_failure(&mut self) -> Option<String> {
+        self.failed.take()
+    }
+
     /// Bring the copies of the unsaved layouts up to date, each at most every [`LAYOUT_SECS`], or
-    /// all of them without a time. Returns how long until the next one is due.
-    fn keep_layouts(&mut self, ui: &FerroSchemUi, now: Option<f64>) -> Option<f64> {
+    /// all of them without a time. Returns how long until the next one is due, or why one of them
+    /// could not be written.
+    fn keep_layouts(&mut self, ui: &FerroSchemUi, now: Option<f64>) -> Result<Option<f64>, String> {
         let mut old = std::mem::take(&mut self.layouts);
         let mut due: Option<f64> = None;
+        let mut failed = None;
         for unsaved in ui.unsaved_layouts() {
             let last = old
                 .iter()
                 .position(|kept| kept.unsaved.tab_id == unsaved.tab_id)
                 .map(|i| old.swap_remove(i));
-            let mut file = None;
-            if let Some(mut kept) = last {
-                let wait = match (now, kept.at) {
-                    (Some(now), Some(at)) => LAYOUT_SECS - (now - at),
-                    _ => 0.0,
-                };
-                if kept.unsaved.edits == unsaved.edits || wait > 0.0 {
-                    if kept.unsaved.edits != unsaved.edits {
-                        due = Some(due.map_or(wait, |d| d.min(wait)));
-                    }
-                    let edits = kept.unsaved.edits;
-                    kept.unsaved = UnsavedLayout { edits, ..unsaved };
-                    self.layouts.push(kept);
-                    continue;
-                }
-                // An older copy is better than none if this one cannot be written.
-                file = kept.file;
+            let mut kept = match last {
+                Some(kept) => KeptLayout { unsaved, ..kept },
+                None => KeptLayout {
+                    unsaved,
+                    at: None,
+                    file: None,
+                    written: None,
+                },
+            };
+            let wait = match (now, kept.at) {
+                (Some(now), Some(at)) => LAYOUT_SECS - (now - at),
+                _ => 0.0,
+            };
+            if kept.is_current() {
+                self.layouts.push(kept);
+                continue;
+            }
+            if wait > 0.0 {
+                due = Some(due.map_or(wait, |d| d.min(wait)));
+                self.layouts.push(kept);
+                continue;
             }
             let name = self.file.file_stem().unwrap_or_default().to_string_lossy();
-            let copy = format!("{name}-layout-{}.gds", unsaved.tab_id);
-            let written = ui
-                .layout_contents(unsaved.tab_id)
-                .and_then(|gds| {
-                    write_file(&self.file.with_file_name(&copy), &gds).map_err(|e| e.to_string())
-                })
-                .is_ok();
-            self.layouts.push(KeptLayout {
-                unsaved,
-                at: now,
-                file: if written { Some(copy) } else { file },
+            let copy = format!("{name}-layout-{}.gds", kept.unsaved.tab_id);
+            let written = ui.layout_contents(kept.unsaved.tab_id).and_then(|gds| {
+                write_file(&self.file.with_file_name(&copy), &gds).map_err(|e| e.to_string())
             });
+            match written {
+                Ok(()) => {
+                    kept.file = Some(copy);
+                    kept.written = Some(kept.unsaved.edits);
+                }
+                Err(why) => {
+                    failed = Some(format!("failed to keep {}: {why}", kept.unsaved.name));
+                }
+            }
+            kept.at = now;
+            self.layouts.push(kept);
         }
         // Saved or closed since.
-        for file in old.into_iter().filter_map(|kept| kept.file) {
-            let _ = fs::remove_file(self.file.with_file_name(file));
-        }
-        due
+        self.unused
+            .extend(old.into_iter().filter_map(|kept| kept.file));
+        failed.map_or(Ok(due), Err)
     }
 
     /// Open layouts of an app that is gone: those that did, and those that could not be read.
@@ -347,7 +389,7 @@ impl RecoveryJournal {
     /// The app is closing: write what is unsaved (or remove the file when
     /// nothing is), then let go of the lock.
     pub(crate) fn finish(&mut self, ui: &mut FerroSchemUi) {
-        self.keep_layouts(ui, None);
+        let _ = self.keep_layouts(ui, None);
         let _ = self.write(ui);
         self.lock = None;
         let _ = fs::remove_file(&self.lock_path);
@@ -355,9 +397,9 @@ impl RecoveryJournal {
 
     /// The app is closing and the user gave up what is unsaved: nothing of it is kept.
     pub(crate) fn give_up(&mut self) {
-        for file in self.layouts.drain(..).filter_map(|kept| kept.file) {
-            let _ = fs::remove_file(self.file.with_file_name(file));
-        }
+        self.unused
+            .extend(self.layouts.drain(..).filter_map(|kept| kept.file));
+        self.remove_unused();
         if std::mem::take(&mut self.written) {
             let _ = fs::remove_file(&self.file);
         }
@@ -387,11 +429,22 @@ impl RecoveryJournal {
                     .map_err(|e| format!("failed to remove {}: {e}", self.file.display()))?;
                 self.written = false;
             }
+            self.remove_unused();
             return Ok(());
         }
         write_record(&self.file, tabs, layouts, sources)?;
         self.written = true;
+        self.remove_unused();
         Ok(())
+    }
+
+    fn remove_unused(&mut self) {
+        for file in self.unused.drain(..) {
+            // A tab may have been saved and changed again.
+            if !self.layouts.iter().any(|l| l.file.as_ref() == Some(&file)) {
+                let _ = fs::remove_file(self.file.with_file_name(file));
+            }
+        }
     }
 }
 

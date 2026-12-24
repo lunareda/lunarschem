@@ -12,6 +12,13 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Unsaved layouts are kept safely (2026-12-24, from the review of FerroLayout `v0.4.2`):** the last good copy of an
+  unsaved layout stays until a newer one is written and recorded. If no copy can be kept, the app says so once and tries again.
+  Save As offers `chip.gds` for `chip.GDS`, no longer `chip.GDS.gds`.
+  - *Next:* pin FerroLayout to `v0.4.3` once it is tagged. It needs four one-line changes, listed in
+    `plan/review-0.4.2-fixes.md` of its repository, and makes DRC, LVS and extraction refuse blocks from DEF and LEF. Tested in a
+    copy: all tests pass, and on screen in the macOS app and the web app.
+  - *Not checked:* Linux and Windows.
 - **Fixes from the first hands-on try (2026-12-24):**
   - A workspace inside a bigger one did not find its own `[digital]` sources: Run, the mixed simulation and Make Symbol failed in
     `ferroschem-examples/pwm-led-driver`. They start from `Session::digital_folder` now (ADR 0042 point 15).

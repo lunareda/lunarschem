@@ -120,13 +120,23 @@ fn unsaved_layouts_of_an_app_that_stopped_come_back() -> Result<(), String> {
     draw(&mut ui)?;
     let mut journal = start()?;
     assert!(journal.tick(&mut ui, 0.0).is_some(), "waits a little");
-    assert_eq!(journal.tick(&mut ui, 5.0), None);
+    // Something is in the way of the copy at first: it is tried again without another edit.
+    let lock = fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten();
+    let lock = lock.map(|f| f.path()).next().ok_or("no lock")?;
+    let stem = lock.file_stem().unwrap_or_default().to_string_lossy();
+    let tab = ui.unsaved_layouts().first().map_or(0, |l| l.tab_id);
+    let blocked = dir.join(format!("{stem}-layout-{tab}.gds"));
+    fs::create_dir(&blocked).map_err(|e| e.to_string())?;
+    let wait = journal.tick(&mut ui, 5.0).ok_or("not tried again")?;
+    assert!(journal.take_failure().is_some());
+    fs::remove_dir(&blocked).map_err(|e| e.to_string())?;
+    assert_eq!(journal.tick(&mut ui, 5.0 + wait), None);
     assert_eq!(copies(), 1);
     // A large chip is not written again for every change, but the last one is not forgotten.
     draw(&mut ui)?;
-    assert!(journal.tick(&mut ui, 6.0).is_some());
-    let wait = journal.tick(&mut ui, 9.0).ok_or("the change is due")?;
-    assert_eq!(journal.tick(&mut ui, 9.0 + wait), None);
+    assert!(journal.tick(&mut ui, 16.0).is_some());
+    let wait = journal.tick(&mut ui, 19.0).ok_or("the change is due")?;
+    assert_eq!(journal.tick(&mut ui, 19.0 + wait), None);
     drop(journal);
 
     let mut journal = start()?;

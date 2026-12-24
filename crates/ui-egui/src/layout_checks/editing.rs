@@ -59,9 +59,12 @@ fn is_gds(name: &str) -> bool {
 
 /// A name for Save As: `inv.gds` for `inv.mag` or `inv.def`, and for a new layout `inv`.
 fn gds_name(name: &str) -> String {
-    let mut stems = [".mag", ".gds", ".def", ".lef", ".tlef"].into_iter();
-    let stem = stems.find_map(|ending| name.strip_suffix(ending));
-    format!("{}.gds", stem.unwrap_or(name))
+    let ending = |ending: &str| {
+        let endings = ["mag", "gds", "def", "lef", "tlef"];
+        endings.iter().any(|e| ending.eq_ignore_ascii_case(e))
+    };
+    let stem = name.rsplit_once('.').filter(|(_, e)| ending(e));
+    format!("{}.gds", stem.map_or(name, |(stem, _)| stem))
 }
 
 impl FerroSchemUi {
