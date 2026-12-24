@@ -33,7 +33,8 @@ pub(crate) fn read_source(path: &Path) -> Result<String, String> {
 
 /// `path` as the project names it: from the project folder, or by its file name outside of one.
 fn project_name(ui: &FerroSchemUi, path: &Path) -> Result<String, String> {
-    ui.project_folder()
+    ui.session
+        .digital_folder()
         .and_then(|root| relative_to(Path::new(&root), path))
         .or_else(|| path.file_name().map(|n| n.to_string_lossy().into_owned()))
         .ok_or_else(|| format!("{} has no file name", path.display()))
@@ -71,7 +72,11 @@ pub(super) fn load_project(
     let found =
         collect_project_files(dir, sources, include_dirs, &[]).map_err(|e| e.to_string())?;
     if found.sources.is_empty() {
-        return Err("no file in the project matches the [digital] sources".to_owned());
+        return Err(format!(
+            "no file in {} matches the [digital] sources: {}",
+            dir.display(),
+            sources.join(", ")
+        ));
     }
     let files = found
         .files

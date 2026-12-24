@@ -3,6 +3,7 @@
 //! paths, the Workspace page, the Start page's workspace list and Preferences > Tools.
 
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
+use ferroschem_ui_egui::workspace::NewFileKind;
 use ferroschem_ui_egui::{
     AppView, FerroSchemUi, HomeSection, PanelId, PlatformRequest, PrefsCategory, ToolPathRow,
     WorkspaceDialogState, search_texts,
@@ -339,7 +340,11 @@ fn top_switcher_and_workspace_dialogs_emit_requests_and_close_on_esc() -> Result
     );
 
     // New File dialog creates a schematic in the chosen folder, and Esc closes an open dialog.
-    app.open_new_file_dialog("/amp".to_owned(), "designs".to_owned(), false);
+    app.open_new_file_dialog(
+        "/amp".to_owned(),
+        "designs".to_owned(),
+        NewFileKind::Schematic,
+    );
     if let Some(WorkspaceDialogState::NewFile { name, .. }) = &mut app.workspace_ui.dialog {
         *name = "inv_1".to_owned();
     }
@@ -354,7 +359,7 @@ fn top_switcher_and_workspace_dialogs_emit_requests_and_close_on_esc() -> Result
         vec![PlatformRequest::CreateWorkspaceFile {
             root: "/amp".to_owned(),
             rel_path: "designs/inv_1.fsch".to_owned(),
-            is_symbol: false,
+            kind: NewFileKind::Schematic,
         }]
     );
 

@@ -214,7 +214,10 @@ pub fn open_workspace_design(
             return Some(Err(format!("{rel} was not read from the folder")));
         };
         let text = text.to_owned();
-        if WorkspaceFileKind::classify(rel) == WorkspaceFileKind::Hdl {
+        if !matches!(
+            WorkspaceFileKind::classify(rel),
+            WorkspaceFileKind::Schematic | WorkspaceFileKind::Symbol
+        ) {
             ui.deliver_hdl_files(vec![OpenedHdlFile {
                 path: rel.to_owned(),
                 text,

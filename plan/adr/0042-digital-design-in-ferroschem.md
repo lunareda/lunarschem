@@ -51,6 +51,9 @@ that mix analog and digital.
    checks and tests them (`hdl.source.read`, `hdl.lint`, `hdl.test.run`), and `hdl.source.edit` is staged with the changed lines
    shown, like an edit of the schematic. When approved it goes into the tab, unsaved. It is stale when the source changed since;
    a changed schematic does not matter to it. An agent cannot name a folder, pass files of its own, or mark a run as trusted.
+15. **Digital paths start from the workspace that lists them.** `[digital]` patterns, the sources of blocks and `layout`
+   are found from the folder of the nearest `ferroschem.toml` with `[digital]` sources (`Session::digital_folder`), also
+   when that workspace is a member of a bigger one. The project folder of ADR 0027 stays the outermost one.
 
 ## Tried before deciding (2026-12-24, macOS on Apple silicon, LibreLane 3.1.0 in its container)
 - An 8-bit counter on sky130A went from Verilog to GDSII in 56 seconds: 0 errors in Magic and KLayout DRC and in LVS, no

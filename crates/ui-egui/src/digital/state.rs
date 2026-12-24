@@ -17,6 +17,7 @@ use serde_json::{Map, Value, json};
 use crate::digital::assist::{Completion, RenameDraft};
 use crate::digital::layout_flow::LayoutFlowState;
 use crate::digital::tests::TestList;
+use crate::workspace::WorkspaceFileKind;
 
 /// Which simulator a run asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -101,6 +102,28 @@ impl DigitalFile {
     #[must_use]
     pub fn is_dirty(&self) -> bool {
         self.text != self.saved
+    }
+
+    /// Verilog, VHDL, a Python test, or data that these read: what the simulators and the lists of
+    /// sources get. Any other text, such as a SPICE netlist, is only shown and edited.
+    #[must_use]
+    pub fn is_source(&self) -> bool {
+        let extension = self.path.rsplit_once('.').map_or("", |(_, ext)| ext);
+        self.in_project
+            || WorkspaceFileKind::classify(&self.path) == WorkspaceFileKind::Hdl
+            || ["hex", "mem", "dat"]
+                .iter()
+                .any(|data| extension.eq_ignore_ascii_case(data))
+    }
+
+    pub(crate) fn syntax(&self) -> HdlSyntax {
+        if self.is_source() {
+            HdlSyntax::for_path(&self.path)
+        } else if WorkspaceFileKind::classify(&self.path) == WorkspaceFileKind::Model {
+            HdlSyntax::Spice
+        } else {
+            HdlSyntax::Text
+        }
     }
 
     #[must_use]
@@ -379,12 +402,21 @@ impl DigitalUiState {
         }
     }
 
+    /// The files that are sources, without the texts that are only shown.
+    pub(crate) fn sources(&self) -> impl Iterator<Item = &DigitalFile> {
+        self.files.iter().filter(|file| file.is_source())
+    }
+
+    #[must_use]
+    pub fn has_sources(&self) -> bool {
+        self.sources().next().is_some()
+    }
+
     /// The `files` parameter of the `hdl.*` commands.
     #[must_use]
     pub fn files_param(&self) -> Value {
         Value::Array(
-            self.files
-                .iter()
+            self.sources()
                 .map(|f| json!({ "path": f.path, "text": f.text }))
                 .collect(),
         )
@@ -413,7 +445,7 @@ impl DigitalUiState {
     pub(crate) fn sources_key(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        for file in &self.files {
+        for file in self.sources() {
             file.path.hash(&mut hasher);
             file.text.hash(&mut hasher);
         }
@@ -428,7 +460,7 @@ impl DigitalUiState {
             (&file.path, &file.text).hash(&mut hasher);
             let key = Some(hasher.finish());
             if file.outline_key != key {
-                file.outline = outline(HdlSyntax::for_path(&file.path), &file.text);
+                file.outline = outline(file.syntax(), &file.text);
                 file.outline_key = key;
             }
         }

@@ -67,7 +67,7 @@ impl LayoutFlowState {
 impl FerroSchemUi {
     /// The folder that results go to: `layout` in the project, or beside the sources.
     fn layouts_folder(&self) -> Option<String> {
-        let folder = self.project_folder().or_else(|| {
+        let folder = self.session.digital_folder().or_else(|| {
             let path = self
                 .digital
                 .files

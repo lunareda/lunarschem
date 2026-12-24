@@ -23,18 +23,18 @@ pub(crate) fn show_browser_section(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) -> bool {
-    let has_project = ui_state.project_folder().is_some()
+    let has_project = ui_state.session.digital_folder().is_some()
         && !ui_state.session.project_config().digital.sources.is_empty()
         && ui_state.web_sim.is_none();
     let digital = &ui_state.digital;
-    if digital.files.is_empty() && !has_project {
+    if !digital.has_sources() && !has_project {
         return false;
     }
     ui.label(section_heading(
-        format!("Digital Sources ({})", digital.files.len()),
+        format!("Digital Sources ({})", digital.sources().count()),
         theme,
     ));
-    if digital.files.is_empty() {
+    if !digital.has_sources() {
         ui.label(muted_caption("No Verilog or VHDL files open", theme));
     }
     let show = source_rows(ui_state, ui, theme, layout, "browser.digital");
@@ -157,8 +157,13 @@ pub(crate) fn source_rows(
     id: &str,
 ) -> Option<usize> {
     let digital = &ui_state.digital;
+    let front = ui_state
+        .front_source()
+        .and_then(|tab| ui_state.source_file(tab))
+        .map(|file| file.id);
     let mut clicked = None;
-    for (index, file) in digital.files.iter().enumerate() {
+    let sources = digital.files.iter().enumerate();
+    for (index, file) in sources.filter(|(_, file)| file.is_source()) {
         let folder = file.path.rsplit_once('/').map_or("", |(folder, _)| folder);
         let mark = if file.is_dirty() { "*" } else { "" };
         let name = format!("{}{mark}", file.file_name());
@@ -166,7 +171,7 @@ pub(crate) fn source_rows(
         if !folder.is_empty() {
             row = row.trailing(folder);
         }
-        let response = list_row(ui, &row, index == digital.active, theme);
+        let response = list_row(ui, &row, front == Some(file.id), theme);
         if response.clicked() {
             clicked = Some(index);
         }

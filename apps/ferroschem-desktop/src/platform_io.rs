@@ -1043,8 +1043,10 @@ pub(crate) fn process_platform_requests_with_env(
                 disk_path,
                 text,
             } => {
+                // A file that is there already is only written over when the user picks it.
                 let path = disk_path
                     .map(PathBuf::from)
+                    .filter(|path| !path.exists())
                     .or_else(|| dialogs.pick_save_file(&name, true));
                 path.map_or(Ok(()), |path| write_output_file(&path, text.as_bytes()))
             }
@@ -1196,10 +1198,8 @@ pub(crate) fn process_platform_requests_with_env(
             PlatformRequest::CreateWorkspaceFile {
                 root,
                 rel_path,
-                is_symbol,
-            } => workspace_files::ops::create_workspace_file(
-                ui, &root, &rel_path, is_symbol, lib_dirs,
-            ),
+                kind,
+            } => workspace_files::ops::create_workspace_file(ui, &root, &rel_path, kind, lib_dirs),
             PlatformRequest::CreateWorkspaceDir { root, rel_path } => {
                 workspace_files::ops::create_workspace_dir(ui, &root, &rel_path)
             }

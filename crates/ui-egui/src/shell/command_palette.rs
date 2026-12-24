@@ -10,6 +10,7 @@ use crate::components::overlay::Overlay;
 use crate::components::search_box::SearchBox;
 use crate::components::select_list::{ListRow, SelectList};
 use crate::components::status::empty_state;
+use crate::shell::native_menu::MAKE_SYMBOL_ID;
 use crate::shell::ribbon::menu_title;
 use crate::shell::tool_actions;
 use crate::shell::tools::{TOOLS, tool};
@@ -66,6 +67,7 @@ fn search_terms(id: &str) -> &'static str {
         "inspect.layout_checks" => "magic klayout netgen extraction pex",
         NEW_LAYOUT_ID | OPEN_LAYOUT_ID => "gds draw ferrolayout",
         OPEN_WAVEFORMS_ID => "raw vcd plot",
+        MAKE_SYMBOL_ID => "hdl vhdl block convert digital",
         "inspect.erc" => "electrical rule check",
         _ => "",
     }
@@ -210,6 +212,7 @@ pub fn show_command_palette(
 pub(crate) const RESET_LAYOUT_ID: &str = "ui.layout.reset";
 /// Files that open in a tab of their own, as in the File menu.
 pub(crate) const NEW_LAYOUT_ID: &str = "file.new_layout";
+pub(crate) const NEW_VERILOG_ID: &str = "file.new_verilog";
 pub(crate) const OPEN_LAYOUT_ID: &str = "file.open_layout";
 pub(crate) const OPEN_WAVEFORMS_ID: &str = "file.open_waveforms";
 /// Opens Preferences. The app's own command, not the engine's.
@@ -245,6 +248,13 @@ fn query_commands(ui_state: &mut FerroSchemUi) -> Vec<PaletteEntry> {
         .filter(|e| ENGINE_COMMANDS.contains(&e.id.as_str()));
     let ws_open = ui_state.workspace_ui.root.is_some();
     let app = [
+        (NEW_VERILOG_ID, "New Verilog File", "file", true),
+        (
+            MAKE_SYMBOL_ID,
+            "Make Symbol from Verilog Module",
+            "digital",
+            ui_state.front_module_source().is_some(),
+        ),
         (NEW_LAYOUT_ID, "New Layout", "file", true),
         (OPEN_LAYOUT_ID, "Open Layout...", "file", true),
         (OPEN_WAVEFORMS_ID, "Open Waveforms...", "file", true),

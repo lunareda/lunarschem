@@ -60,7 +60,7 @@ impl FerroSchemUi {
     /// Ask the host to read the sources the project's `[digital]` patterns pick.
     pub fn request_load_project_hdl(&mut self) {
         let digital = &self.session.project_config().digital;
-        let Some(dir) = self.project_folder() else {
+        let Some(dir) = self.session.digital_folder() else {
             self.digital.status = DigitalRunStatus::Failed(
                 "Open a schematic from a project with a ferroschem.toml first".to_owned(),
             );
@@ -77,7 +77,7 @@ impl FerroSchemUi {
             sources: digital.sources.clone(),
             include_dirs: digital.include_dirs.clone(),
         };
-        self.digital.project = self.project_folder();
+        self.digital.project = self.session.digital_folder();
         self.digital.project_beside = false;
         self.platform_requests.push(request);
     }
@@ -85,7 +85,7 @@ impl FerroSchemUi {
     /// Read the other sources of the project, once, when one of them is opened: a check, a
     /// definition and a rename need them all.
     pub(crate) fn load_project_beside(&mut self) {
-        let dir = self.project_folder();
+        let dir = self.session.digital_folder();
         let listed = !self.session.project_config().digital.sources.is_empty();
         // The browser has no project folder to read.
         if !listed || self.web_sim.is_some() || dir.is_none() || dir == self.digital.project {
@@ -278,7 +278,7 @@ impl FerroSchemUi {
         self.digital.design_top = None;
         self.digital.modules_error = None;
         self.digital.tests.python.clear();
-        if self.digital.files.is_empty() {
+        if !self.digital.has_sources() {
             return;
         }
         let params = json!({ "files": self.digital.files_param() });

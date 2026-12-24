@@ -273,7 +273,7 @@ impl Session {
             .get("project_dir")
             .and_then(Value::as_str)
             .map(ToOwned::to_owned)
-            .or_else(|| self.project_folder())
+            .or_else(|| self.digital_folder())
             .or_else(|| {
                 params
                     .get("working_dir")
@@ -334,6 +334,23 @@ impl Session {
                 p.rsplit_once('/').map(|(dir, _)| dir.to_owned())
             })
             .or_else(|| self.workspace_folders().pop())
+    }
+
+    /// The folder that `[digital]` paths, the sources of blocks and `layout` start from: that of
+    /// the nearest workspace whose own files list sources, else the open workspace's. In a
+    /// workspace inside another one this is not [`Self::project_folder`].
+    #[must_use]
+    pub fn digital_folder(&self) -> Option<String> {
+        std::iter::successors(self.workspace(), |ws| ws.parent.as_deref())
+            .find(|ws| {
+                [&ws.shared, &ws.local]
+                    .iter()
+                    .any(|config| !config.digital.sources.is_empty())
+            })
+            .or_else(|| self.workspace())
+            .map(|ws| ws.root.replace('\\', "/"))
+            .filter(|root| !root.is_empty())
+            .or_else(|| self.project_folder())
     }
 
     /// The files a block's symbol names: the module's own file first, then each other source

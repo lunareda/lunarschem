@@ -149,7 +149,7 @@ impl FerroSchemUi {
 
     /// Above digital waveforms: go to where one of the signals shown is declared.
     pub(crate) fn wave_sources(&mut self, ui: &mut Ui) -> Option<egui::Rect> {
-        if self.digital.files.is_empty() {
+        if !self.digital.has_sources() {
             return None;
         }
         let known = self.digital_signals();

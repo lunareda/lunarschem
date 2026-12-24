@@ -90,9 +90,16 @@ impl WorkspaceFileKind {
         }
     }
 
+    /// The short name of the kind of `path`.
     #[must_use]
-    pub const fn badge(self) -> &'static str {
-        match self {
+    pub fn badge(path: &str) -> &'static str {
+        let lower = path.to_ascii_lowercase();
+        let ends = |endings: &[&str]| endings.iter().any(|ending| lower.ends_with(ending));
+        match Self::classify(path) {
+            Self::Layout if ends(&[".def"]) => "DEF",
+            Self::Layout if ends(&["lef"]) => "LEF",
+            Self::Layout if ends(&[".mag"]) => "MAG",
+            Self::Model if ends(&[".spice", ".sp", ".spi", ".cir", ".ckt"]) => "SPI",
             Self::Schematic => "SCH",
             Self::Symbol => "SYM",
             Self::Hdl => "HDL",
@@ -104,6 +111,69 @@ impl WorkspaceFileKind {
             Self::Other => "",
         }
     }
+}
+
+/// What a new file in a workspace is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NewFileKind {
+    Schematic,
+    Symbol,
+    Verilog,
+}
+
+impl NewFileKind {
+    pub const ALL: [Self; 3] = [Self::Schematic, Self::Symbol, Self::Verilog];
+
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Schematic => "New Schematic",
+            Self::Symbol => "New Symbol",
+            Self::Verilog => "New Verilog File",
+        }
+    }
+
+    /// Added to a name that has no extension of this kind of file.
+    #[must_use]
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::Schematic => ".fsch",
+            Self::Symbol => ".fsym",
+            Self::Verilog => ".v",
+        }
+    }
+
+    #[must_use]
+    pub fn file_name(self, name: &str) -> String {
+        let kind = match self {
+            Self::Schematic => WorkspaceFileKind::Schematic,
+            Self::Symbol => WorkspaceFileKind::Symbol,
+            Self::Verilog => WorkspaceFileKind::Hdl,
+        };
+        if WorkspaceFileKind::classify(name) == kind {
+            name.to_owned()
+        } else {
+            format!("{name}{}", self.extension())
+        }
+    }
+}
+
+/// What a new Verilog file starts with: an empty module named as the file. Empty for another language.
+#[must_use]
+pub fn new_source_text(file_name: &str) -> String {
+    let (stem, extension) = file_name.rsplit_once('.').unwrap_or((file_name, ""));
+    if !["v", "sv"]
+        .iter()
+        .any(|v| extension.eq_ignore_ascii_case(v))
+    {
+        return String::new();
+    }
+    let word = |c: char| if c.is_ascii_alphanumeric() { c } else { '_' };
+    let mut name: String = stem.chars().map(word).collect();
+    if !name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') {
+        name.insert(0, '_');
+    }
+    format!("module {name} (\n);\n\nendmodule\n")
 }
 
 /// Validate a single file or folder name entered in a workspace dialog.

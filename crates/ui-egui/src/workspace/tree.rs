@@ -14,7 +14,7 @@ use crate::style::icons::{IconId, paint_icon};
 use crate::style::theme::UiTheme;
 use crate::style::typography::muted_caption;
 use crate::workspace::{
-    WorkspaceFileKind, duplicate_rel_path, normalize_path, validate_move_target,
+    NewFileKind, WorkspaceFileKind, duplicate_rel_path, normalize_path, validate_move_target,
 };
 
 /// Most files shown in one root before asking the user to filter.
@@ -57,7 +57,7 @@ impl FolderNode {
 
 enum TreeAction {
     OpenFile(String),
-    NewFile { dir: String, is_symbol: bool },
+    NewFile { dir: String, kind: NewFileKind },
     NewFolder { dir: String },
     Rename { rel: String },
     Move { old_rel: String, new_rel: String },
@@ -118,13 +118,16 @@ pub(crate) fn show_root_tree(
         tree.insert_file(file);
     }
 
-    let active_path = ui_state.source_path.as_deref().map(normalize_path);
+    let active_path = ui_state.front_path().map(|path| normalize_path(&path));
     let dirty_paths: BTreeSet<String> = ui_state
-        .tab_summaries()
-        .into_iter()
-        .filter(|t| t.dirty)
-        .filter_map(|t| t.source_path.as_deref().map(normalize_path))
+        .unsaved_paths()
+        .map(|path| normalize_path(&path))
         .collect();
+    // Another file came to the front: open its folders once, so that it is seen.
+    let memory = egui::Id::new(("workspace_tree_shown", id_prefix, root));
+    let before: Option<Option<String>> = ui.data(|d| d.get_temp(memory));
+    let reveal = before.as_ref() != Some(&active_path);
+    ui.data_mut(|d| d.insert_temp(memory, active_path.clone()));
 
     let readonly = ui_state.env_status.runtime == crate::app::types::HostRuntimeKind::WebWasm;
     let ctx_info = TreeRenderContext {
@@ -132,6 +135,7 @@ pub(crate) fn show_root_tree(
         id_prefix,
         active_path: active_path.as_deref(),
         dirty_paths: &dirty_paths,
+        reveal,
         files,
         filtering: !needle.is_empty(),
         is_primary,
@@ -215,6 +219,8 @@ struct TreeRenderContext<'a> {
     id_prefix: &'a str,
     active_path: Option<&'a str>,
     dirty_paths: &'a BTreeSet<String>,
+    /// The active file has just come to the front.
+    reveal: bool,
     files: &'a [String],
     filtering: bool,
     is_primary: bool,
@@ -238,7 +244,14 @@ fn render_node(
         };
         let count = child.file_count();
         let default_open = count <= OPEN_FOLDER_FILES;
-        let open_override = cx.filtering.then_some(true);
+        let inside = || {
+            let path = cx.active_path?;
+            let rel = path
+                .strip_prefix(&normalize_path(cx.root))?
+                .strip_prefix('/')?;
+            rel.strip_prefix(&rel_dir)?.strip_prefix('/')
+        };
+        let open_override = (cx.filtering || (cx.reveal && inside().is_some())).then_some(true);
         let label = if count == 0 {
             format!("{dir_name}/  (empty)")
         } else {
@@ -326,7 +339,7 @@ fn render_node(
         } else {
             file_name.to_owned()
         };
-        let badge = kind.badge();
+        let badge = WorkspaceFileKind::badge(rel_file);
         let mut row = ListRow::new(&display_name)
             .icon(Some(kind.icon()))
             .draggable(!cx.readonly);
@@ -343,6 +356,9 @@ fn render_node(
             .inner
             .on_hover_text(rel_file);
         layout.register_rect(format!("{}.file.{rel_file}", cx.id_prefix), resp.rect);
+        if is_active && cx.reveal {
+            resp.scroll_to_me(None);
+        }
         if !cx.readonly && resp.drag_started() {
             resp.dnd_set_drag_payload(WorkspaceDragPayload {
                 root: cx.root.to_owned(),
@@ -360,31 +376,31 @@ fn render_node(
     }
 }
 
+/// The menu rows for a new file of each kind. Returns the one chosen.
+pub(crate) fn new_file_items(ui: &mut egui::Ui) -> Option<NewFileKind> {
+    let mut chosen = None;
+    for kind in NewFileKind::ALL {
+        if ui.button(format!("{}...", kind.title())).clicked() {
+            chosen = Some(kind);
+            ui.close_menu();
+        }
+    }
+    chosen
+}
+
 fn folder_context_menu(
     ui: &mut egui::Ui,
     rel_dir: &str,
     cx: &TreeRenderContext<'_>,
     actions: &mut Vec<TreeAction>,
 ) {
-    if ui
-        .add_enabled(!cx.readonly, egui::Button::new("New Schematic..."))
-        .clicked()
+    if !cx.readonly
+        && let Some(kind) = new_file_items(ui)
     {
         actions.push(TreeAction::NewFile {
             dir: rel_dir.to_owned(),
-            is_symbol: false,
+            kind,
         });
-        ui.close_menu();
-    }
-    if ui
-        .add_enabled(!cx.readonly, egui::Button::new("New Symbol..."))
-        .clicked()
-    {
-        actions.push(TreeAction::NewFile {
-            dir: rel_dir.to_owned(),
-            is_symbol: true,
-        });
-        ui.close_menu();
     }
     if ui
         .add_enabled(!cx.readonly, egui::Button::new("New Folder..."))
@@ -515,8 +531,8 @@ fn apply_actions(
                     ui_state.close_panel(crate::components::panel::PanelId::Workspace);
                 }
             }
-            TreeAction::NewFile { dir, is_symbol } => {
-                ui_state.open_new_file_dialog(root.to_owned(), dir, is_symbol);
+            TreeAction::NewFile { dir, kind } => {
+                ui_state.open_new_file_dialog(root.to_owned(), dir, kind);
             }
             TreeAction::NewFolder { dir } => {
                 ui_state.open_new_folder_dialog(root.to_owned(), dir);

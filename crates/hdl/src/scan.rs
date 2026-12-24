@@ -10,6 +10,10 @@ pub enum HdlSyntax {
     Vhdl,
     /// Tests for cocotb.
     Python,
+    /// A SPICE netlist or model file.
+    Spice,
+    /// Any other text, which is not coloured.
+    Text,
 }
 
 impl HdlSyntax {
@@ -323,6 +327,9 @@ fn verilog_number_end(bytes: &[u8], mut i: usize) -> usize {
 /// Split `text` into stretches of one class, as byte ranges that cover all of it.
 #[must_use]
 pub fn tokens(syntax: HdlSyntax, text: &str) -> Vec<(Token, usize, usize)> {
+    if syntax == HdlSyntax::Text {
+        return vec![(Token::Plain, 0, text.len())];
+    }
     let bytes = text.as_bytes();
     let mut out: Vec<(Token, usize, usize)> = Vec::new();
     let mut push = |token: Token, start: usize, end: usize| {
@@ -341,7 +348,17 @@ pub fn tokens(syntax: HdlSyntax, text: &str) -> Vec<(Token, usize, usize)> {
             (HdlSyntax::Verilog, b'/', Some(b'/')) | (HdlSyntax::Vhdl, b'-', Some(b'-')) => {
                 (Token::Comment, line_end(bytes, i))
             }
-            (HdlSyntax::Python, b'#', _) => (Token::Comment, line_end(bytes, i)),
+            (HdlSyntax::Python, b'#', _) | (HdlSyntax::Spice, b';', _) => {
+                (Token::Comment, line_end(bytes, i))
+            }
+            // `*` starts a comment and `.` a command only at the start of a line.
+            (HdlSyntax::Spice, b'*' | b'.', _) if i == 0 || bytes.get(i - 1) == Some(&b'\n') => {
+                if b == b'*' {
+                    (Token::Comment, line_end(bytes, i))
+                } else {
+                    (Token::Keyword, word_end(bytes, i + 1))
+                }
+            }
             (HdlSyntax::Python, b'"' | b'\'', _) => (Token::String, python_string_end(text, i)),
             (HdlSyntax::Python, b'@', Some(n)) if n.is_ascii_alphabetic() => {
                 (Token::Builtin, word_end(bytes, i + 1))
@@ -363,7 +380,9 @@ pub fn tokens(syntax: HdlSyntax, text: &str) -> Vec<(Token, usize, usize)> {
             (HdlSyntax::Verilog, d, _) if d.is_ascii_digit() => {
                 (Token::Number, verilog_number_end(bytes, i))
             }
-            (HdlSyntax::Vhdl | HdlSyntax::Python, d, _) if d.is_ascii_digit() => {
+            (HdlSyntax::Vhdl | HdlSyntax::Python | HdlSyntax::Spice, d, _)
+                if d.is_ascii_digit() =>
+            {
                 let mut j = i;
                 while bytes
                     .get(j)
@@ -392,7 +411,7 @@ pub fn tokens(syntax: HdlSyntax, text: &str) -> Vec<(Token, usize, usize)> {
                             Token::Plain
                         }
                     }
-                    HdlSyntax::Verilog | HdlSyntax::Python => Token::Plain,
+                    _ => Token::Plain,
                 };
                 let end = if token == Token::String {
                     string_end(bytes, end, true)

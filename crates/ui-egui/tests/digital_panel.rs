@@ -4,7 +4,7 @@
 mod dock_support;
 
 use dock_support::{Harness, placements};
-use egui::{Event, Key, Modifiers};
+use egui::{Event, Key, Modifiers, MouseWheelUnit, Vec2};
 use ferroschem_hdl::{Diagnostic, DumpFormat, HdlOutput, Severity};
 use ferroschem_ui_egui::digital::actions::RUNS_NEED_HOST;
 use ferroschem_ui_egui::{
@@ -70,6 +70,37 @@ fn an_empty_panel_starts_a_testbench_and_shows_the_setup() -> Result<(), String>
             .iter()
             .any(|m| m.name == "testbench" && m.testbench)
     );
+    Ok(())
+}
+
+/// What does not fit in a low panel is reached by scrolling.
+#[test]
+fn a_low_panel_scrolls_to_its_last_rows() -> Result<(), String> {
+    let mut h = with_sources(true);
+    h.open(PanelId::Digital, PanelPlacement::DockBottom);
+    h.app.digital.diagnostics = (1..=40)
+        .map(|line| Diagnostic {
+            severity: Severity::Warning,
+            file: Some("tb.v".to_owned()),
+            line: Some(line),
+            column: None,
+            message: "unused".to_owned(),
+            code: None,
+        })
+        .collect();
+    h.idle(3);
+    let before = h.control("digital.settings")?;
+    h.frame(vec![
+        Event::PointerMoved(before.center()),
+        Event::MouseWheel {
+            unit: MouseWheelUnit::Point,
+            delta: Vec2::new(0.0, -120.0),
+            modifiers: Modifiers::NONE,
+        },
+    ]);
+    h.idle(10);
+    let after = h.control("digital.settings")?;
+    assert!(after.top() < before.top() - 20.0, "{before:?} {after:?}");
     Ok(())
 }
 

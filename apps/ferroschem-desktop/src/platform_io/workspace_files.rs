@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use ferroschem_files::write_file;
 use ferroschem_script::SessionState;
 use ferroschem_toolpaths::{Layer, Tool};
+use ferroschem_ui_egui::workspace::WorkspaceFileKind;
 use ferroschem_ui_egui::{FerroSchemUi, Severity};
 
 pub(crate) mod ops;
@@ -127,7 +128,14 @@ fn reopen_saved_files(ui: &mut FerroSchemUi, lib_dirs: &[PathBuf]) {
         if !path.is_file() {
             continue;
         }
-        match super::open_any_file(ui, &path, lib_dirs) {
+        let kind = WorkspaceFileKind::classify(&path.to_string_lossy());
+        let result = if kind == WorkspaceFileKind::Model {
+            // As the workspace opens it, not to import it.
+            super::hdl_files::open_picked(ui, &[path])
+        } else {
+            super::open_any_file(ui, &path, lib_dirs)
+        };
+        match result {
             Ok(()) => opened = true,
             Err(err) => ui.report_error(err),
         }

@@ -84,6 +84,22 @@ fn make_symbol_saves_the_symbol_and_starts_placing_it() -> Result<(), String> {
     Ok(())
 }
 
+/// The editor makes a symbol of the module it shows, and not of a testbench.
+#[test]
+fn the_editor_makes_a_symbol_of_its_module() -> Result<(), String> {
+    let mut h = with_schematic()?;
+    h.app.open_source(1);
+    h.idle(2);
+    h.click("source.make_symbol")?;
+    assert_ne!(h.app.active_tool, ActiveTool::Place);
+    h.app.open_source(0);
+    h.idle(2);
+    h.click("source.make_symbol")?;
+    assert_eq!(h.app.active_tool, ActiveTool::Place);
+    assert_eq!(h.app.place_tool.symbol, "counter.fsym");
+    Ok(())
+}
+
 #[test]
 fn descend_on_a_block_shows_its_source() -> Result<(), String> {
     let mut h = with_block()?;

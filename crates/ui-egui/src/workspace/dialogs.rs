@@ -198,14 +198,9 @@ pub(crate) fn show_workspace_dialog(
             root,
             dir,
             name,
-            is_symbol,
+            kind,
         } => {
-            let title = if *is_symbol {
-                "New Symbol"
-            } else {
-                "New Schematic"
-            };
-            let ext = if *is_symbol { ".fsym" } else { ".fsch" };
+            let (title, ext) = (kind.title(), kind.extension());
             let validation = validate_entry_name(name);
             let error_msg = validation.as_ref().err().copied();
             let outcome = Dialog::new(
@@ -241,21 +236,12 @@ pub(crate) fn show_workspace_dialog(
             );
             match outcome {
                 Some(DialogOutcome::Primary) if validation.is_ok() => {
-                    let mut file_name = validation.unwrap_or_default();
-                    let lower = file_name.to_ascii_lowercase();
-                    let has_ext = if *is_symbol {
-                        lower.ends_with(".fsym") || lower.ends_with(".sym")
-                    } else {
-                        lower.ends_with(".fsch") || lower.ends_with(".sch")
-                    };
-                    if !has_ext {
-                        file_name.push_str(ext);
-                    }
+                    let file_name = kind.file_name(&validation.unwrap_or_default());
                     let rel_path = join_rel(dir, &file_name);
                     Outcome::Submit(vec![PlatformRequest::CreateWorkspaceFile {
                         root: root.clone(),
                         rel_path,
-                        is_symbol: *is_symbol,
+                        kind: *kind,
                     }])
                 }
                 Some(DialogOutcome::Cancel) => Outcome::Cancel,

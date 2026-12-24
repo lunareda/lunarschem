@@ -43,8 +43,7 @@ use egui::{Align, CornerRadius, Frame, Layout, Margin, RichText, Stroke, Vec2};
 
 use crate::app::FerroSchemUi;
 use crate::app::types::{
-    AppView, NetlistExportFormat, PersistenceStatus, ShellLayoutSnapshot, primary_mod_label,
-    shift_mod_label,
+    AppView, PersistenceStatus, ShellLayoutSnapshot, primary_mod_label, shift_mod_label,
 };
 use crate::components::menu::menu_button;
 use crate::components::panel::PanelId;
@@ -118,172 +117,43 @@ pub fn show_top_app_bar(
 
                 // With the menus in the system menu bar, File lives there.
                 if !ui_state.native_menu_bar() {
+                    let mut chosen = None;
+                    let items = native_menu::file_items(ui_state);
                     let file = menu_button(ui, "File", |ui| {
-                        if ui.button(format!("New Schematic   [{mod_key}N]")).clicked() {
-                            ui_state.open_new_tab();
-                            ui_state.view = AppView::Workspace;
-                            ui.close_menu();
-                        }
-                        layout.register("file.new");
-
-                        if ui.button("New Symbol").clicked() {
-                            ui_state.open_new_symbol_tab();
-                            ui.close_menu();
-                        }
-                        layout.register("file.new_symbol");
-
-                        if ui.button(format!("Open...   [{mod_key}O]")).clicked() {
-                            ui_state.request_open_file();
-                            ui.close_menu();
-                        }
-                        layout.register("file.open");
-
-                        if ui.button("New Layout").clicked() {
-                            ui_state.new_layout();
-                            ui.close_menu();
-                        }
-                        layout.register("file.new_layout");
-
-                        if ui.button("Open Layout...").clicked() {
-                            ui_state.request_open_layout();
-                            ui.close_menu();
-                        }
-                        layout.register("file.open_layout");
-
-                        if ui.button("Open Waveforms...").clicked() {
-                            ui_state.request_open_waveforms();
-                            ui.close_menu();
-                        }
-                        layout.register("file.open_waveforms");
-
-                        ui.separator();
-
-                        let readonly = ui_state.env_status.runtime
-                            == crate::app::types::HostRuntimeKind::WebWasm;
-                        if !readonly {
-                            if ui.button("New Workspace...").clicked() {
-                                ui_state.open_new_workspace_dialog();
+                        for item in &items {
+                            let native_menu::NativeItem::Command(command) = item else {
+                                ui.separator();
+                                continue;
+                            };
+                            let keys = command
+                                .shortcut
+                                .replace("Shift+Cmd+", shift_mod)
+                                .replace("Cmd+", mod_key);
+                            let label = if keys.is_empty() {
+                                command.label.clone()
+                            } else {
+                                format!("{}   [{keys}]", command.label)
+                            };
+                            let row = egui::Button::new(label);
+                            if ui.add_enabled(command.enabled, row).clicked() {
+                                chosen = Some(command.id.clone());
                                 ui.close_menu();
                             }
-                            layout.register("file.new_workspace");
+                            layout.register(command.id.as_str());
                         }
-                        if ui.button("Open Workspace...").clicked() {
-                            ui_state.request_open_workspace();
-                            ui.close_menu();
-                        }
-                        layout.register("file.open_workspace");
-
-                        let ws_open = ui_state.workspace_ui.root.is_some();
-                        if ui
-                            .add_enabled(ws_open, egui::Button::new("Add Folder to Workspace..."))
-                            .clicked()
-                        {
-                            ui_state.request_add_workspace_folder();
-                            ui.close_menu();
-                        }
-                        layout.register("file.add_workspace_folder");
-
-                        if ui
-                            .add_enabled(ws_open, egui::Button::new("Close Workspace"))
-                            .clicked()
-                        {
-                            ui_state.close_window_workspace();
-                            ui.close_menu();
-                        }
-                        layout.register("file.close_workspace");
-
-                        ui.separator();
-
-                        if ui.button(format!("Save   [{mod_key}S]")).clicked() {
-                            ui_state.request_save();
-                            ui.close_menu();
-                        }
-                        layout.register("file.save");
-
-                        if ui.button(format!("Save As...   [{shift_mod}S]")).clicked() {
-                            ui_state.request_save_as();
-                            ui.close_menu();
-                        }
-                        layout.register("file.save_as");
-
-                        let can_export_netlist = ui_state.session.document.as_schematic().is_some();
-                        if ui
-                            .add_enabled(can_export_netlist, egui::Button::new("Export SPICE..."))
-                            .clicked()
-                        {
-                            ui_state.request_export_netlist(NetlistExportFormat::Spice);
-                            ui.close_menu();
-                        }
-                        layout.register("file.export_spice");
-
-                        if ui
-                            .add_enabled(can_export_netlist, egui::Button::new("Export Verilog..."))
-                            .clicked()
-                        {
-                            ui_state.request_export_netlist(NetlistExportFormat::Verilog);
-                            ui.close_menu();
-                        }
-                        layout.register("file.export_verilog");
-
-                        if ui
-                            .add_enabled(can_export_netlist, egui::Button::new("Export VHDL..."))
-                            .clicked()
-                        {
-                            ui_state.request_export_netlist(NetlistExportFormat::Vhdl);
-                            ui.close_menu();
-                        }
-                        layout.register("file.export_vhdl");
-
-                        if ui.button("Export for xschem...").clicked() {
-                            ui_state.request_export_xschem();
-                            ui.close_menu();
-                        }
-                        layout.register("file.export_xschem");
-
-                        if can_export_netlist {
-                            ui.separator();
-                            if ui.button("Make Symbol from Schematic").clicked() {
-                                let _ = ui_state.make_symbol_from_active_schematic("classic");
-                                ui.close_menu();
-                            }
-                            layout.register("file.make_symbol");
-
-                            if ui.button("Make Symbol (Power Top/Bottom)").clicked() {
-                                let _ = ui_state.make_symbol_from_active_schematic("power_tb");
-                                ui.close_menu();
-                            }
-                            layout.register("file.make_symbol_power_tb");
-                        }
-
-                        ui.separator();
-
-                        let windows = ui_state.panels.os_windows();
-                        if ui
-                            .add_enabled(windows, egui::Button::new("Move Tab to New Window"))
-                            .on_disabled_hover_text("Needs the desktop app")
-                            .clicked()
-                        {
-                            let _ = ui_state.move_tab_to_window(ui_state.active_tab_id());
-                            ui.close_menu();
-                        }
-                        layout.register("file.move_to_window");
-
-                        if ui.button(format!("Close Tab   [{mod_key}W]")).clicked() {
-                            ui_state.close_active_tab();
-                            ui.close_menu();
-                        }
-                        layout.register("file.close_tab");
-
                         // Only a host that installs updates offers to look for them.
                         if ui_state.app_updates().supported() {
                             ui.separator();
                             if ui.button("Check for Updates...").clicked() {
-                                ui_state.check_for_updates();
+                                chosen = Some("app.update.check".to_owned());
                                 ui.close_menu();
                             }
                             layout.register("file.check_updates");
                         }
                     });
+                    if let Some(id) = chosen {
+                        ui_state.run_menu_command(ctx, &id);
+                    }
                     layout.register_rect("top.file", file.response.rect);
                 }
 

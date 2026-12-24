@@ -175,6 +175,7 @@ pub fn outline(syntax: HdlSyntax, text: &str) -> Outline {
         HdlSyntax::Verilog => reader.verilog(),
         HdlSyntax::Vhdl => reader.vhdl(),
         HdlSyntax::Python => reader.python(),
+        HdlSyntax::Spice | HdlSyntax::Text => {}
     }
     reader.close_scope();
     reader.out

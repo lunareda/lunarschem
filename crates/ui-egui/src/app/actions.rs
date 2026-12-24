@@ -9,8 +9,9 @@ use crate::app::FerroSchemUi;
 use crate::app::types::{ActiveTool, GRID_PRESETS, WireElbowMode};
 use crate::canvas::HitTarget;
 use crate::shell::command_palette::{
-    NEW_LAYOUT_ID, OPEN_LAYOUT_ID, OPEN_WAVEFORMS_ID, RESET_LAYOUT_ID,
+    NEW_LAYOUT_ID, NEW_VERILOG_ID, OPEN_LAYOUT_ID, OPEN_WAVEFORMS_ID, RESET_LAYOUT_ID,
 };
+use crate::shell::native_menu::MAKE_SYMBOL_ID;
 use ferroschem_engine::Obstacles;
 
 impl FerroSchemUi {
@@ -676,6 +677,13 @@ impl FerroSchemUi {
         }
         match id {
             NEW_LAYOUT_ID => return self.new_layout(),
+            NEW_VERILOG_ID => return self.new_verilog_file(),
+            MAKE_SYMBOL_ID => {
+                if let Some(tab) = self.front_module_source() {
+                    self.make_symbol_of_source(tab);
+                }
+                return;
+            }
             OPEN_LAYOUT_ID => return self.request_open_layout(),
             OPEN_WAVEFORMS_ID => return self.request_open_waveforms(),
             _ => {}

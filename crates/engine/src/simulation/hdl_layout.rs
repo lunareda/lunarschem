@@ -190,7 +190,7 @@ impl Session {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let timeout_ms = (seconds * 1000.0).clamp(0.0, most) as u64;
 
-        let folder = optional_string(params, "project_dir")?.or_else(|| self.project_folder());
+        let folder = optional_string(params, "project_dir")?.or_else(|| self.digital_folder());
         let out_dir = match (optional_string(params, "out_dir")?, folder) {
             (Some(out_dir), _) => out_dir,
             (None, Some(folder)) => {

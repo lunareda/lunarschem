@@ -12,6 +12,16 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Fixes from the first hands-on try (2026-12-24, branch `feat/digital-first-class`):**
+  - A workspace inside a bigger one did not find its own `[digital]` sources: Run, the mixed simulation and Make Symbol failed in
+    `ferroschem-examples/pwm-led-driver`. They start from `Session::digital_folder` now (ADR 0042 point 15).
+  - The file tree marks the file in front, whatever it is, and opens its folder. SPICE files open as text, apart from the sources.
+  - One File menu for the system menu bar and the window (`shell/native_menu.rs`), with New Verilog File. File tabs have the same
+    close commands as documents, and both kinds are closed together.
+  - Make Symbol is also in the editor's toolbar, its menu, the File menu and the command search. The Digital panel scrolls.
+  - *Found with it:* an open Verilog file or layout did not follow a rename in the tree, so Save wrote the old file again; a new symbol
+    could replace one on disk that was not loaded.
+  - *Checked:* each on screen in the macOS app. *Not checked:* Linux, Windows, and these changes in the web app by hand.
 - **Digital design finished for 0.1.0 (2026-12-24, branch `feat/digital-first-class`):** the rest of target 11 of
   [`digital-plan.md`](./digital-plan.md). Assistants in the desktop app can check and test sources: `hdl.lint` and `hdl.test.run` asked over
   the control channel run beside the window, not in it. The guide (`docs.ferroeda.org`, branch `feat/digital-guide`) and the worked

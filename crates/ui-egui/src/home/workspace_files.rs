@@ -9,7 +9,7 @@ use crate::app::types::{HostRuntimeKind, ShellLayoutSnapshot};
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, section_heading, small_mono_font_id};
-use crate::workspace::panel::default_design_subdir;
+use crate::workspace::NewFileKind;
 use crate::workspace::tree::show_root_tree;
 
 /// The Search Inside Files button, and the hits of the last search.
@@ -94,14 +94,17 @@ pub(crate) fn show_files(
             let new_sch = UiButton::new().label("+ Schematic...").show(ui, theme);
             layout.register_rect("workspace.new_schematic", new_sch.rect);
             if new_sch.clicked() {
-                let dir = default_design_subdir(ui_state);
-                ui_state.open_new_file_dialog(root.clone(), dir, false);
+                ui_state.new_workspace_file(&root, NewFileKind::Schematic);
             }
             let new_sym = UiButton::new().label("+ Symbol...").show(ui, theme);
             layout.register_rect("workspace.new_symbol", new_sym.rect);
             if new_sym.clicked() {
-                let dir = default_design_subdir(ui_state);
-                ui_state.open_new_file_dialog(root.clone(), dir, true);
+                ui_state.new_workspace_file(&root, NewFileKind::Symbol);
+            }
+            let new_hdl = UiButton::new().label("+ Verilog...").show(ui, theme);
+            layout.register_rect("workspace.new_verilog", new_hdl.rect);
+            if new_hdl.clicked() {
+                ui_state.new_workspace_file(&root, NewFileKind::Verilog);
             }
             let new_dir = UiButton::new().label("+ Folder...").show(ui, theme);
             layout.register_rect("workspace.new_folder", new_dir.rect);

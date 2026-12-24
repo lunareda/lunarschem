@@ -92,9 +92,10 @@ impl FerroSchemUi {
             .push(PlatformRequest::SearchWorkspace { root, query });
     }
 
-    /// Open the file of `hit`; a Verilog or VHDL source at its line.
+    /// Open the file of `hit`; one that opens as text at its line.
     pub(crate) fn open_search_hit(&mut self, root: &str, hit: &SearchHit) {
-        if WorkspaceFileKind::classify(&hit.file) == WorkspaceFileKind::Hdl {
+        let kind = WorkspaceFileKind::classify(&hit.file);
+        if matches!(kind, WorkspaceFileKind::Hdl | WorkspaceFileKind::Model) {
             let line = u32::try_from(hit.line).unwrap_or(u32::MAX);
             if self.show_source_line(&hit.file, line) {
                 return;

@@ -12,9 +12,11 @@ use ferroschem_script::LoadedWorkspace;
 use serde::{Deserialize, Serialize};
 
 use crate::app::FerroSchemUi;
+use crate::app::file_tabs::FileTabKind;
 use crate::app::tabs::{PlatformRequest, TabSlot, file_name_from_path};
 use crate::app::types::{AppView, HomeSection, HostRuntimeKind};
 use crate::components::panel::PanelId;
+use crate::workspace::NewFileKind;
 
 /// How many recent workspaces are kept.
 pub const MAX_RECENT_WORKSPACES: usize = 12;
@@ -92,7 +94,7 @@ pub enum WorkspaceDialogState {
         root: String,
         dir: String,
         name: String,
-        is_symbol: bool,
+        kind: NewFileKind,
     },
     NewFolder {
         root: String,
@@ -451,13 +453,13 @@ impl FerroSchemUi {
         }
     }
 
-    /// Open the New Schematic or New Symbol dialog inside `(root, dir)`.
-    pub fn open_new_file_dialog(&mut self, root: String, dir: String, is_symbol: bool) {
+    /// Open the dialog for a new file of `kind` inside `(root, dir)`.
+    pub fn open_new_file_dialog(&mut self, root: String, dir: String, kind: NewFileKind) {
         self.workspace_ui.dialog = Some(WorkspaceDialogState::NewFile {
             root,
             dir,
             name: String::new(),
-            is_symbol,
+            kind,
         });
     }
 
@@ -535,6 +537,31 @@ impl FerroSchemUi {
                 tab.session.document_name = Some(file_name_from_path(&updated).to_owned());
                 tab.source_path = Some(updated);
             }
+        }
+        for tab in &mut self.file_tabs {
+            let Some(updated) = tab.path.as_deref().and_then(remap) else {
+                continue;
+            };
+            tab.name = file_name_from_path(&updated).to_owned();
+            if let FileTabKind::Layout { layout, .. } = &mut tab.kind {
+                layout.path = Some(updated.clone());
+            }
+            tab.path = Some(updated);
+        }
+        for file in &mut self.digital.files {
+            let Some(old) = file.disk_path.take() else {
+                continue;
+            };
+            let updated = remap(&old);
+            if let Some(updated) = &updated {
+                // The project's part of the path, or the name of a file outside of it.
+                let base = old.strip_suffix(file.path.as_str());
+                let path = base.and_then(|base| updated.strip_prefix(base));
+                file.path = path
+                    .unwrap_or_else(|| file_name_from_path(updated))
+                    .to_owned();
+            }
+            file.disk_path = Some(updated.unwrap_or(old));
         }
     }
 

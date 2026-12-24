@@ -47,9 +47,9 @@ impl FerroSchemUi {
         let lent = self.session.lent_sources();
         let same =
             |(own, lent): (&DigitalFile, &HdlFile)| own.path == lent.path && own.text == lent.text;
-        let files = &self.digital.files;
-        if files.len() != lent.len() || !files.iter().zip(lent).all(same) {
-            let files = files.iter().map(|f| HdlFile {
+        let sources = &self.digital;
+        if sources.sources().count() != lent.len() || !sources.sources().zip(lent).all(same) {
+            let files = sources.sources().map(|f| HdlFile {
                 path: f.path.clone(),
                 text: f.text.clone(),
             });

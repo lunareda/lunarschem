@@ -16,7 +16,8 @@ use crate::components::select::Select;
 use crate::components::select_list::{ListRow, list_row};
 use crate::components::text_access::{AcceptSetValue, select_text};
 use crate::digital::assist::{char_index, comment_mark, complete, line_column};
-use crate::digital::highlight::{HdlSyntax, highlight_hdl};
+use crate::digital::highlight::highlight_hdl;
+use crate::digital::state::DigitalFile;
 use crate::digital::typing;
 use crate::layout_checks::editing::SaveTo;
 use crate::shell::phone::is_phone;
@@ -73,6 +74,9 @@ fn toolbar(
     let theme = frame.theme;
     let modified = ui_state.source_file(tab).is_some_and(|f| f.is_dirty());
     let runs = ui_state.digital.runs_available && !ui_state.digital.is_running();
+    // A SPICE netlist or another text is only shown and edited.
+    let source = ui_state.source_file(tab).is_some_and(|f| f.is_source());
+    let desktop = !phone && ui_state.web_sim.is_none();
     ui.horizontal_wrapped(|ui| {
         if !phone {
             let save = UiButton::new()
@@ -106,7 +110,7 @@ fn toolbar(
             }
         }
         // A browser cannot start the formatter.
-        if !phone && ui_state.web_sim.is_none() {
+        if source && desktop {
             let format = UiButton::new()
                 .icon(IconId::Sparkles)
                 .label("Format")
@@ -117,7 +121,18 @@ fn toolbar(
                 ui_state.format_source(tab);
             }
         }
-        if !phone && ui_state.web_sim.is_none() {
+        if source && !phone {
+            let make = UiButton::new()
+                .icon(IconId::EditSymbol)
+                .label("Make Symbol")
+                .tooltip("Make a schematic symbol of the module at the cursor, and place it")
+                .show(ui, theme);
+            frame.layout.register_rect("source.make_symbol", make.rect);
+            if make.clicked() {
+                ui_state.make_symbol_of_source(tab);
+            }
+        }
+        if source && desktop {
             let draw = UiButton::new()
                 .icon(IconId::Place)
                 .label("Schematic")
@@ -140,6 +155,9 @@ fn toolbar(
             if beside.clicked() {
                 ui_state.toggle_beside(tab, !on);
             }
+        }
+        if !source {
+            return;
         }
         let check = UiButton::new()
             .icon(IconId::Eye)
@@ -339,7 +357,7 @@ fn editing_keys(ui_state: &mut FerroSchemUi, ui: &Ui, tab: u64) -> Option<std::o
         return None;
     }
     let file = ui_state.source_file_mut(tab)?;
-    let mark = comment_mark(HdlSyntax::for_path(&file.path));
+    let mark = comment_mark(file.syntax());
     let text = &mut file.text;
     if pressed(Modifiers::COMMAND, Key::Slash) {
         return Some(typing::toggle_comment(text, &selected, mark));
@@ -404,7 +422,7 @@ fn text(
     let Some(file) = ui_state.source_file_mut(tab) else {
         return;
     };
-    let syntax = HdlSyntax::for_path(&file.path);
+    let syntax = file.syntax();
     let reveal = select.map(|(start, _)| start);
     let view = CodeView::new(("source_text", file.id), font.clone())
         .height(height)
@@ -455,21 +473,25 @@ fn text(
         ui_state.digital.menu_at = index;
     }
     let mut chosen: Option<AtName> = None;
-    shown.response.context_menu(|ui| {
-        mark_menu_open(ui.ctx());
-        let items: [(&str, AtName); 4] = [
-            ("Go to Definition [F12]", FerroSchemUi::go_to_definition),
-            ("Rename... [F2]", FerroSchemUi::begin_rename),
-            ("Show in Waveforms", FerroSchemUi::show_name_in_waveforms),
-            ("Show in Layout", FerroSchemUi::show_name_in_layout),
-        ];
-        for (label, act) in items {
-            if ui.button(label).clicked() {
-                chosen = Some(act);
-                ui.close_menu();
+    let source = ui_state.source_file(tab).is_some_and(|f| f.is_source());
+    if source {
+        shown.response.context_menu(|ui| {
+            mark_menu_open(ui.ctx());
+            let items: [(&str, AtName); 5] = [
+                ("Go to Definition [F12]", FerroSchemUi::go_to_definition),
+                ("Rename... [F2]", FerroSchemUi::begin_rename),
+                ("Show in Waveforms", FerroSchemUi::show_name_in_waveforms),
+                ("Show in Layout", FerroSchemUi::show_name_in_layout),
+                ("Make Symbol", |ui, tab, _| ui.make_symbol_of_source(tab)),
+            ];
+            for (label, act) in items {
+                if ui.button(label).clicked() {
+                    chosen = Some(act);
+                    ui.close_menu();
+                }
             }
-        }
-    });
+        });
+    }
     if let Some(act) = chosen {
         ui_state.digital.editor_note.clear();
         act(ui_state, tab, ui_state.digital.menu_at);
@@ -582,7 +604,7 @@ fn status_row(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'
                 .layout
                 .register_rect("source.names", pick.response.rect);
         }
-        if ui_state.digital.runs_available {
+        if ui_state.digital.runs_available && file.is_source() {
             let check = ui.checkbox(&mut live, "Check while typing");
             frame.layout.register_rect("source.live", check.rect);
         }
@@ -665,6 +687,9 @@ impl FerroSchemUi {
             return;
         }
         self.digital.typed_at = None;
-        self.start_hdl(true, true);
+        let source = self.front_source().and_then(|tab| self.source_file(tab));
+        if source.is_some_and(DigitalFile::is_source) {
+            self.start_hdl(true, true);
+        }
     }
 }

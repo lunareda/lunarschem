@@ -15,7 +15,8 @@ use crate::components::select_list::{ListRow, list_row};
 use crate::style::icons::{IconId, icon_button};
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, section_heading, small_mono_font_id};
-use crate::workspace::tree::show_root_tree;
+use crate::workspace::NewFileKind;
+use crate::workspace::tree::{new_file_items, show_root_tree};
 
 /// Body of the `Workspace` Explorer panel.
 pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
@@ -189,9 +190,8 @@ fn show_workspace_contents(
                 switch_root = Some(extra.root.clone());
                 ui.close_menu();
             }
-            if !readonly && ui.button("New Schematic...").clicked() {
-                ui_state.open_new_file_dialog(extra.root.clone(), String::new(), false);
-                ui.close_menu();
+            if !readonly && let Some(kind) = new_file_items(ui) {
+                ui_state.open_new_file_dialog(extra.root.clone(), String::new(), kind);
             }
             if !readonly && ui.button("New Folder...").clicked() {
                 ui_state.open_new_folder_dialog(extra.root.clone(), String::new());
@@ -297,8 +297,7 @@ fn show_action_bar(
             );
             layout.register_rect("workspace_explorer.new_schematic", new_sch.rect);
             if new_sch.clicked() {
-                let default_dir = default_design_subdir(ui_state);
-                ui_state.open_new_file_dialog(root.to_owned(), default_dir, false);
+                ui_state.new_workspace_file(root, NewFileKind::Schematic);
             }
 
             let new_sym = icon_button(
@@ -310,8 +309,19 @@ fn show_action_bar(
             );
             layout.register_rect("workspace_explorer.new_symbol", new_sym.rect);
             if new_sym.clicked() {
-                let default_dir = default_design_subdir(ui_state);
-                ui_state.open_new_file_dialog(root.to_owned(), default_dir, true);
+                ui_state.new_workspace_file(root, NewFileKind::Symbol);
+            }
+
+            let new_hdl = icon_button(
+                ui,
+                IconId::FileText,
+                "New Verilog File in Workspace...",
+                theme.text_primary,
+                true,
+            );
+            layout.register_rect("workspace_explorer.new_verilog", new_hdl.rect);
+            if new_hdl.clicked() {
+                ui_state.new_workspace_file(root, NewFileKind::Verilog);
             }
 
             let new_dir = icon_button(
@@ -463,13 +473,8 @@ fn primary_root_context_menu(
 ) {
     response.context_menu(|ui| {
         mark_menu_open(ui.ctx());
-        if !readonly && ui.button("New Schematic...").clicked() {
-            ui_state.open_new_file_dialog(root.to_owned(), String::new(), false);
-            ui.close_menu();
-        }
-        if !readonly && ui.button("New Symbol...").clicked() {
-            ui_state.open_new_file_dialog(root.to_owned(), String::new(), true);
-            ui.close_menu();
+        if !readonly && let Some(kind) = new_file_items(ui) {
+            ui_state.open_new_file_dialog(root.to_owned(), String::new(), kind);
         }
         if !readonly && ui.button("New Folder...").clicked() {
             ui_state.open_new_folder_dialog(root.to_owned(), String::new());
@@ -612,22 +617,40 @@ fn show_workspace_sections(
     }
 }
 
-/// Prefer `designs` when present in the workspace so new schematics/symbols land there cleanly.
-pub(crate) fn default_design_subdir(ui_state: &FerroSchemUi) -> String {
-    if ui_state
-        .workspace_ui
-        .dirs
-        .iter()
-        .any(|d| d == "designs" || d.starts_with("designs/"))
-        || ui_state
-            .workspace_ui
-            .files
-            .iter()
-            .any(|f| f.starts_with("designs/"))
-    {
-        "designs".to_owned()
+/// The folder that new files of `kind` go to: `designs`, or `rtl` for Verilog, when the workspace
+/// has it.
+pub(crate) fn default_subdir(ui_state: &FerroSchemUi, kind: NewFileKind) -> String {
+    let folder = match kind {
+        NewFileKind::Schematic | NewFileKind::Symbol => "designs",
+        NewFileKind::Verilog => "rtl",
+    };
+    let inside = |path: &String| {
+        path.strip_prefix(folder)
+            .is_some_and(|r| r.starts_with('/'))
+    };
+    let listed = &ui_state.workspace_ui;
+    if listed.dirs.iter().any(|d| d == folder) || listed.files.iter().any(inside) {
+        folder.to_owned()
     } else {
         String::new()
+    }
+}
+
+impl FerroSchemUi {
+    /// Ask for the name of a new file of `kind`, in the folder of the workspace for it.
+    pub(crate) fn new_workspace_file(&mut self, root: &str, kind: NewFileKind) {
+        let dir = default_subdir(self, kind);
+        self.open_new_file_dialog(root.to_owned(), dir, kind);
+    }
+
+    /// Start a new Verilog file: in the workspace when one is open, else in a tab.
+    pub(crate) fn new_verilog_file(&mut self) {
+        match self.workspace_ui.root.clone() {
+            Some(root) if self.web_sim.is_none() => {
+                self.new_workspace_file(&root, NewFileKind::Verilog);
+            }
+            _ => self.new_hdl_file(),
+        }
     }
 }
 

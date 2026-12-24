@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Closing several document tabs at once, from a tab's menu: the others, those
+//! Closing several tabs at once, documents and files, from a tab's menu: the others, those
 //! to its left or right, the saved ones, or all. Tabs without unsaved changes
 //! close at once; each one with changes is then asked about in turn, and
 //! Cancel stops the rest.
 
 use crate::app::FerroSchemUi;
-use crate::app::tabs::TabSummary;
 
 /// Which tabs a menu action closes, seen from the tab it was opened on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,14 +26,14 @@ impl TabCloseScope {
         (Self::All, "Close All"),
     ];
 
-    /// Whether `tab` is among those closed from the tab at `index`.
+    /// Whether the tab at `other` in the row is among those closed from the tab at `index`.
     #[must_use]
-    pub fn includes(self, tab: &TabSummary, index: usize) -> bool {
+    pub const fn includes(self, other: usize, dirty: bool, index: usize) -> bool {
         match self {
-            Self::Others => tab.index != index,
-            Self::Left => tab.index < index,
-            Self::Right => tab.index > index,
-            Self::Saved => !tab.dirty,
+            Self::Others => other != index,
+            Self::Left => other < index,
+            Self::Right => other > index,
+            Self::Saved => !dirty,
             Self::All => true,
         }
     }
@@ -53,13 +52,23 @@ impl TabCloseScope {
 }
 
 impl FerroSchemUi {
-    /// Ids of the tabs `scope` closes, seen from the tab at `index`, in tab order.
+    /// The tabs as they stand in the row, documents and then files: the id of each, and whether it
+    /// has unsaved changes.
+    pub(crate) fn tab_row(&self) -> Vec<(u64, bool)> {
+        let documents = self.tab_summaries().into_iter();
+        let files = self.file_tabs().iter();
+        documents
+            .map(|tab| (tab.id, tab.dirty))
+            .chain(files.map(|tab| (tab.id(), self.file_tab_modified(tab))))
+            .collect()
+    }
+
+    /// Ids of the tabs `scope` closes, seen from the tab at `index` of the row, in tab order.
     #[must_use]
     pub fn tabs_in_close_scope(&self, index: usize, scope: TabCloseScope) -> Vec<u64> {
-        self.tab_summaries()
-            .into_iter()
-            .filter(|tab| scope.includes(tab, index))
-            .map(|tab| tab.id)
+        let row = self.tab_row().into_iter().enumerate();
+        row.filter(|&(other, (_, dirty))| scope.includes(other, dirty, index))
+            .map(|(_, (id, _))| id)
             .collect()
     }
 
@@ -73,15 +82,18 @@ impl FerroSchemUi {
     /// Close the tabs `ids`: those without unsaved changes now, the others one
     /// question at a time.
     pub fn close_tabs(&mut self, ids: &[u64]) {
-        let dirty: Vec<u64> = self
-            .tab_summaries()
-            .into_iter()
-            .filter(|tab| tab.dirty && ids.contains(&tab.id))
-            .map(|tab| tab.id)
+        let row = self.tab_row().into_iter();
+        let dirty: Vec<u64> = row
+            .filter(|(id, dirty)| *dirty && ids.contains(id))
+            .map(|(id, _)| id)
             .collect();
         for &id in ids.iter().filter(|id| !dirty.contains(id)) {
+            if self.file_tab(id).is_some() {
+                self.close_file_tab(id);
+                continue;
+            }
             if self.tabs.len() == 1 && self.is_active_blank() {
-                break;
+                continue;
             }
             if let Some(index) = self.find_tab_index_by_id(id) {
                 let _ = self.close_tab(index);
@@ -97,6 +109,8 @@ impl FerroSchemUi {
             let id = self.tab_close_queue.remove(0);
             if let Some(index) = self.find_tab_index_by_id(id) {
                 let _ = self.request_close_tab(index);
+            } else {
+                self.request_close_file_tab(id);
             }
         }
     }
@@ -175,6 +189,28 @@ mod tests {
         assert!(ui.pending_tab_close.is_none());
         assert!(ui.tab_close_queue.is_empty());
         assert_eq!(titles(&ui), ["b.fsch"]);
+    }
+
+    /// Files stand after the documents, and are closed with them.
+    #[test]
+    fn files_are_among_the_tabs_that_are_closed() {
+        let mut ui = four_tabs();
+        for name in ["top.v", "models.spice"] {
+            ui.deliver_hdl_files(vec![crate::OpenedHdlFile {
+                path: name.to_owned(),
+                text: String::new(),
+                disk_path: None,
+            }]);
+        }
+        let names = |ui: &FerroSchemUi| -> Vec<String> {
+            let tabs = ui.file_tabs().iter();
+            tabs.map(|tab| tab.name().to_owned()).collect()
+        };
+        ui.close_tabs_in_scope(4, TabCloseScope::Right);
+        assert_eq!(names(&ui), ["top.v"]);
+        ui.close_tabs_in_scope(0, TabCloseScope::Saved);
+        assert_eq!(titles(&ui), ["b.fsch", "d.fsch"]);
+        assert!(names(&ui).is_empty());
     }
 
     /// Close Saved never asks a question and never loses an edit.

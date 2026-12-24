@@ -12,11 +12,12 @@ use ferroschem_script::starter::{
 };
 use ferroschem_script::workspace::LOCK_FILE_NAME;
 use ferroschem_script::{ProjectConfig, WorkspaceFormat, to_text};
+use ferroschem_ui_egui::workspace::{NewFileKind, WorkspaceFileKind, new_source_text};
 use ferroschem_ui_egui::{AppView, FerroSchemUi, HomeSection, ScriptLang, Severity};
 use serde_json::json;
 
 use super::{open_workspace, refresh_workspace_files, save_setting};
-use crate::platform_io::{design_files, load_file_into_ui, open_any_file};
+use crate::platform_io::{design_files, hdl_files, load_file_into_ui, open_any_file};
 
 /// Resolve `rel` safely inside `root`, rejecting empty names, absolute paths, `..`,
 /// and any symlink ancestor that points outside `root`.
@@ -186,7 +187,7 @@ pub(crate) fn create_workspace_file(
     ui: &mut FerroSchemUi,
     root: &str,
     rel_path: &str,
-    is_symbol: bool,
+    kind: NewFileKind,
     lib_dirs: &[PathBuf],
 ) -> Result<(), String> {
     let target = resolve_inside_root(Path::new(root), rel_path)?;
@@ -199,9 +200,19 @@ pub(crate) fn create_workspace_file(
     let file_name = target
         .file_name()
         .and_then(|s| s.to_str())
-        .unwrap_or(if is_symbol { "part.fsym" } else { "sheet.fsch" });
+        .unwrap_or_default();
     let format = ferroschem_ui_egui::infer_export_format(file_name);
-    let kind = if is_symbol { "symbol" } else { "schematic" };
+    let kind = match kind {
+        NewFileKind::Schematic => "schematic",
+        NewFileKind::Symbol => "symbol",
+        NewFileKind::Verilog => {
+            let text = new_source_text(file_name);
+            write_file(&target, text.as_bytes())
+                .map_err(|e| format!("{}: {e}", target.display()))?;
+            refresh_workspace_files(ui, Some(root));
+            return hdl_files::open_picked(ui, &[target]);
+        }
+    };
     let mut session = Session::new();
     session
         .execute("doc.new", &json!({ "kind": kind, "name": file_name }))
@@ -315,29 +326,22 @@ pub(crate) fn open_workspace_file(
     if !target.is_file() {
         return Err(format!("file `{rel_path}` was not found"));
     }
-    match ferroschem_ui_egui::workspace::WorkspaceFileKind::classify(rel_path) {
-        ferroschem_ui_egui::workspace::WorkspaceFileKind::Schematic
-        | ferroschem_ui_egui::workspace::WorkspaceFileKind::Symbol => {
+    match WorkspaceFileKind::classify(rel_path) {
+        WorkspaceFileKind::Schematic | WorkspaceFileKind::Symbol => {
             load_file_into_ui(ui, &target, lib_dirs, true)
         }
-        ferroschem_ui_egui::workspace::WorkspaceFileKind::Hdl
-        | ferroschem_ui_egui::workspace::WorkspaceFileKind::Layout
-        | ferroschem_ui_egui::workspace::WorkspaceFileKind::Waveform => {
+        WorkspaceFileKind::Hdl | WorkspaceFileKind::Layout | WorkspaceFileKind::Waveform => {
             open_any_file(ui, &target, lib_dirs)
         }
-        ferroschem_ui_egui::workspace::WorkspaceFileKind::Script => open_script(ui, &target),
-        ferroschem_ui_egui::workspace::WorkspaceFileKind::Config => {
+        WorkspaceFileKind::Script => open_script(ui, &target),
+        WorkspaceFileKind::Config => {
             ui.view = AppView::Home;
             ui.home_section = HomeSection::Workspace;
             Ok(())
         }
-        ferroschem_ui_egui::workspace::WorkspaceFileKind::Model
-        | ferroschem_ui_egui::workspace::WorkspaceFileKind::Other => {
-            ui.toasts.push(
-                Severity::Info,
-                format!("`{rel_path}` is in the workspace ({})", target.display()),
-            );
-            Ok(())
+        // To read and edit. A model is imported from the component library.
+        WorkspaceFileKind::Model | WorkspaceFileKind::Other => {
+            hdl_files::open_picked(ui, &[target])
         }
     }
 }

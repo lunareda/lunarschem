@@ -34,7 +34,7 @@ fn caption(ui_state: &FerroSchemUi) -> String {
     match &digital.status {
         DigitalRunStatus::Running { lint: true, .. } => "Checking".to_owned(),
         DigitalRunStatus::Running { .. } => "Running".to_owned(),
-        _ => match digital.files.len() {
+        _ => match digital.sources().count() {
             0 => "No sources".to_owned(),
             1 => "1 file".to_owned(),
             n => format!("{n} files"),
@@ -61,7 +61,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let mut pressed = Pressed::default();
 
     let blocks = !ui_state.hdl_blocks().is_empty();
-    if ui_state.digital.files.is_empty() {
+    if !ui_state.digital.has_sources() {
         file_toolbar(ui_state, ui, frame, phone, &mut pressed);
         ui.add_space(8.0);
         let text = if blocks {
@@ -76,21 +76,28 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
             return;
         }
     }
+    // Run and how it went stay in place; everything below them scrolls.
     run_row(ui_state, ui, frame, &mut pressed);
-    block_row(ui_state, ui, frame, blocks, &mut pressed);
-    tests::show(ui_state, ui, frame);
-    layout_section::show(ui_state, ui, frame);
-    let mut open = ui_state.digital.settings_open;
-    let shown = Section::new("Run Settings", &mut open).show(
-        ui,
-        theme,
-        |_| {},
-        |ui| setup_rows(ui_state, ui, frame),
-    );
-    let header = shown.header.rect;
-    frame.layout.register_rect("digital.settings", header);
-    ui_state.digital.settings_open = open;
-    message_list(ui_state, ui, frame, &mut pressed);
+    let height = ui.available_height();
+    egui::ScrollArea::vertical()
+        .id_salt("digital_panel")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            block_row(ui_state, ui, frame, blocks, &mut pressed);
+            tests::show(ui_state, ui, frame);
+            layout_section::show(ui_state, ui, frame);
+            let mut open = ui_state.digital.settings_open;
+            let shown = Section::new("Run Settings", &mut open).show(
+                ui,
+                theme,
+                |_| {},
+                |ui| setup_rows(ui_state, ui, frame),
+            );
+            let header = shown.header.rect;
+            frame.layout.register_rect("digital.settings", header);
+            ui_state.digital.settings_open = open;
+            message_list(ui_state, ui, frame, height, &mut pressed);
+        });
     apply(ui_state, pressed);
 }
 
@@ -102,7 +109,7 @@ fn file_toolbar(
     pressed: &mut Pressed,
 ) {
     let theme = frame.theme;
-    let has_project = ui_state.project_folder().is_some()
+    let has_project = ui_state.session.digital_folder().is_some()
         && !ui_state.session.project_config().digital.sources.is_empty();
     ui.horizontal_wrapped(|ui| {
         let open = UiButton::new()
@@ -316,6 +323,7 @@ fn message_list(
     ui_state: &mut FerroSchemUi,
     ui: &mut Ui,
     frame: &mut PanelFrame<'_>,
+    height: f32,
     pressed: &mut Pressed,
 ) {
     let theme = frame.theme;
@@ -343,51 +351,45 @@ fn message_list(
     });
     if digital.show_log {
         let log = CodeView::new("digital_log", small_mono_font_id(ui))
-            .height(ui.available_height().max(60.0))
+            .height((height * 0.75).max(120.0))
             .show_read_only(ui, theme, &digital.log, None);
         frame.layout.register_rect("digital.log", log.visible_rect);
         return;
     }
     let font = small_mono_font_id(ui);
-    egui::ScrollArea::vertical()
-        .id_salt("digital_messages")
-        .auto_shrink([false, true])
-        .max_height(ui.available_height().max(24.0))
-        .show(ui, |ui| {
-            for (index, diagnostic) in digital.diagnostics.iter().enumerate().take(200) {
-                let color = match diagnostic.severity {
-                    Severity::Error => theme.danger,
-                    Severity::Warning => theme.warning,
-                    Severity::Note => theme.text_muted,
-                };
-                let place = match (&diagnostic.file, diagnostic.line) {
-                    (Some(file), Some(line)) => format!("{file}:{line}  "),
-                    (Some(file), None) => format!("{file}  "),
-                    _ => String::new(),
-                };
-                let kind = match diagnostic.severity {
-                    Severity::Error => "error",
-                    Severity::Warning => "warning",
-                    Severity::Note => "note",
-                };
-                let text = RichText::new(format!("{kind}  {place}{}", diagnostic.message))
-                    .font(font.clone())
-                    .color(color);
-                let row = ui.add(egui::Label::new(text).wrap().sense(egui::Sense::click()));
-                let row = if diagnostic.line.is_some() {
-                    row.on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .on_hover_text("Show this line")
-                } else {
-                    row
-                };
-                if row.clicked() {
-                    pressed.jump = Some(index);
-                }
-                frame
-                    .layout
-                    .register_rect(format!("digital.diag.{index}"), row.rect);
-            }
-        });
+    for (index, diagnostic) in digital.diagnostics.iter().enumerate().take(200) {
+        let color = match diagnostic.severity {
+            Severity::Error => theme.danger,
+            Severity::Warning => theme.warning,
+            Severity::Note => theme.text_muted,
+        };
+        let place = match (&diagnostic.file, diagnostic.line) {
+            (Some(file), Some(line)) => format!("{file}:{line}  "),
+            (Some(file), None) => format!("{file}  "),
+            _ => String::new(),
+        };
+        let kind = match diagnostic.severity {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+            Severity::Note => "note",
+        };
+        let text = RichText::new(format!("{kind}  {place}{}", diagnostic.message))
+            .font(font.clone())
+            .color(color);
+        let row = ui.add(egui::Label::new(text).wrap().sense(egui::Sense::click()));
+        let row = if diagnostic.line.is_some() {
+            row.on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text("Show this line")
+        } else {
+            row
+        };
+        if row.clicked() {
+            pressed.jump = Some(index);
+        }
+        frame
+            .layout
+            .register_rect(format!("digital.diag.{index}"), row.rect);
+    }
 }
 
 fn apply(ui_state: &mut FerroSchemUi, pressed: Pressed) {

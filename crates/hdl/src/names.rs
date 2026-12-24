@@ -67,7 +67,7 @@ impl Read<'_> {
                 .get(start.saturating_add(length)..)?
                 .trim_start()
                 .starts_with("=>"),
-            HdlSyntax::Python => false,
+            HdlSyntax::Python | HdlSyntax::Spice | HdlSyntax::Text => false,
         };
         if !named {
             return None;
@@ -88,8 +88,8 @@ fn scope_name(scope: &Symbol) -> &str {
 
 pub(crate) fn same(syntax: HdlSyntax, a: &str, b: &str) -> bool {
     match syntax {
-        HdlSyntax::Verilog | HdlSyntax::Python => a == b,
         HdlSyntax::Vhdl => a.eq_ignore_ascii_case(b),
+        _ => a == b,
     }
 }
 
@@ -196,7 +196,9 @@ pub fn rename(
     let lower = new.to_ascii_lowercase();
     let reserved = match here.syntax {
         HdlSyntax::Verilog => VERILOG_KEYWORDS.contains(&new),
-        HdlSyntax::Python => return invalid("not supported yet: renaming in Python".to_owned()),
+        HdlSyntax::Python | HdlSyntax::Spice | HdlSyntax::Text => {
+            return invalid("not supported yet: renaming in this language".to_owned());
+        }
         HdlSyntax::Vhdl => {
             VHDL_KEYWORDS.contains(&lower.as_str()) || VHDL_TYPES.contains(&lower.as_str())
         }

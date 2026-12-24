@@ -5,6 +5,7 @@ use std::env;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use ferroschem_script::starter::{Starter, WorkspaceKind};
+use ferroschem_ui_egui::workspace::NewFileKind;
 use ferroschem_ui_egui::{AppView, HomeSection, PanelId};
 
 use super::*;
@@ -244,7 +245,13 @@ fn desktop_workspace_crud_clean_lock_and_traversal_safety() -> Result<(), String
     ops::create_workspace_dir(&mut ui, &root, "designs/blocks")?;
     assert!(ui.workspace_ui.dirs.contains(&"designs/blocks".to_owned()));
 
-    ops::create_workspace_file(&mut ui, &root, "designs/blocks/inv.fsch", false, &[])?;
+    ops::create_workspace_file(
+        &mut ui,
+        &root,
+        "designs/blocks/inv.fsch",
+        NewFileKind::Schematic,
+        &[],
+    )?;
     assert!(ws_dir.join("designs/blocks/inv.fsch").is_file());
     assert!(
         ui.workspace_ui
@@ -333,5 +340,65 @@ fn a_design_opened_through_a_link_stays_in_front_with_a_simulator() -> Result<()
         .execute("sim.config.get", &serde_json::json!({}))
         .map_err(|e| e.to_string())?;
     assert_eq!(config["has_backend"], true);
+    Ok(())
+}
+
+/// A workspace inside another one finds its own Verilog sources, by the names its patterns use.
+#[test]
+fn a_member_workspace_reads_its_own_digital_sources() -> Result<(), String> {
+    let parent = temp_workspace("digital_member")?;
+    let member = parent.join("pwm");
+    fs::create_dir_all(member.join("rtl")).map_err(|e| e.to_string())?;
+    let source = member.join("rtl/pwm.v");
+    for (path, text) in [
+        (
+            parent.join("ferroschem.toml"),
+            "[workspace]\nmembers = [\"pwm\"]\n",
+        ),
+        (
+            member.join("ferroschem.toml"),
+            "[digital]\nsources = [\"rtl/*.v\"]\n",
+        ),
+        (source.clone(), "module pwm; endmodule\n"),
+    ] {
+        fs::write(path, text).map_err(|e| e.to_string())?;
+    }
+    let mut ui = FerroSchemUi::new();
+    open_workspace(&mut ui, &member, &[])?;
+    super::super::hdl_files::open_picked(&mut ui, &[source])?;
+    let dir = ui.session.digital_folder().ok_or("no folder")?;
+    super::super::hdl_files::load_project(&mut ui, Path::new(&dir), &["rtl/*.v".to_owned()], &[])?;
+    let _ = fs::remove_dir_all(&parent);
+    let names: Vec<&str> = ui.digital.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(names, ["rtl/pwm.v"]);
+    Ok(())
+}
+
+/// A SPICE file of the workspace opens as text, which no simulator gets. When an open file is
+/// renamed, its tab goes with it, so that Save does not bring the old file back.
+#[test]
+fn a_netlist_opens_as_text_and_open_files_follow_a_rename() -> Result<(), String> {
+    let dir = temp_workspace("netlist")?;
+    fs::create_dir_all(dir.join("rtl")).map_err(|e| e.to_string())?;
+    fs::write(dir.join("rtl/inv.spice"), "* inverter\n.end\n").map_err(|e| e.to_string())?;
+    let root = dir.to_string_lossy().into_owned();
+    let mut ui = FerroSchemUi::new();
+    open_workspace(&mut ui, &dir, &[])?;
+    ops::open_workspace_file(&mut ui, &root, "rtl/inv.spice", &[])?;
+    assert_eq!(ui.front_path(), Some(format!("{root}/rtl/inv.spice")));
+    assert!(!ui.digital.has_sources());
+
+    ops::create_workspace_file(&mut ui, &root, "rtl/pwm.v", NewFileKind::Verilog, &[])?;
+    assert!(ui.digital.has_sources());
+    ops::rename_workspace_entry(&mut ui, &root, "rtl/pwm.v", "rtl/timer.v")?;
+    assert_eq!(ui.front_path(), Some(format!("{root}/rtl/timer.v")));
+    ops::rename_workspace_entry(&mut ui, &root, "rtl", "hdl")?;
+    let _ = fs::remove_dir_all(&dir);
+    let files = ui.digital.files.iter();
+    let files: Vec<_> = files
+        .map(|f| (f.path.clone(), f.disk_path.clone().unwrap_or_default()))
+        .collect();
+    let at = |name: &str| (format!("hdl/{name}"), format!("{root}/hdl/{name}"));
+    assert_eq!(files, [at("inv.spice"), at("timer.v")]);
     Ok(())
 }

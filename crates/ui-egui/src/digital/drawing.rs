@@ -21,6 +21,37 @@ impl FerroSchemUi {
         here.or_else(|| modules().next()).map(|m| m.name.clone())
     }
 
+    /// The Verilog or VHDL source in front, when it has a module.
+    pub(crate) fn front_module_source(&self) -> Option<u64> {
+        let tab = self.front_source()?;
+        let symbols = &self.source_file(tab)?.outline.symbols;
+        let has = symbols.iter().any(|s| s.kind == SymbolKind::Module);
+        has.then_some(tab)
+    }
+
+    /// Make a symbol of the module at the cursor and start to place it on the schematic.
+    pub(crate) fn make_symbol_of_source(&mut self, tab: u64) {
+        self.refresh_hdl_modules();
+        self.digital.refresh_outlines();
+        let Some(module) = self.module_in_front(tab) else {
+            self.digital.editor_note = "There is no module here to make a symbol of".to_owned();
+            return;
+        };
+        let known = self.digital.modules.iter().find(|m| m.name == module);
+        if known.is_some_and(|m| m.testbench) {
+            self.digital.editor_note =
+                format!("{module} is a testbench. Put the cursor in the module it tests");
+            return;
+        }
+        // A file that the project does not list is the only one that has the module.
+        let own = known.is_none().then(|| self.source_file(tab)).flatten();
+        let own = own.map(|file| file.path.clone());
+        match self.make_symbol_from(&module, own.as_deref()) {
+            Ok(done) => self.toasts.push(Severity::Success, done),
+            Err(problem) => self.digital.editor_note = problem,
+        }
+    }
+
     /// Draw the module at the cursor as a schematic, in a tab of its own.
     pub fn draw_source(&mut self, tab: u64) {
         let Some(module) = self.module_in_front(tab) else {

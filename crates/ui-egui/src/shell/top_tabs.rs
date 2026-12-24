@@ -14,7 +14,7 @@ use crate::app::document_panels::document_bound;
 use crate::app::file_tabs::FileTab;
 use crate::app::tab_close::TabCloseScope;
 use crate::app::tabs::TabSummary;
-use crate::app::types::{ShellLayoutSnapshot, primary_mod_label};
+use crate::app::types::{HostRuntimeKind, ShellLayoutSnapshot, primary_mod_label};
 use crate::app::{AppView, FerroSchemUi};
 use crate::components::menu::{dropdown_max_height, mark_menu_open};
 use crate::components::panel::{PanelId, PanelLayout, PanelPlacement, spec as panel_spec};
@@ -180,16 +180,21 @@ fn show_tab_list(
     let content = shown.content_size.y;
     ui.data_mut(|d| d.insert_temp(memory, content));
     layout.register_rect("top.tab.list", shown.inner_rect);
-    if tabs.len() > 1 {
+    let row = ui_state.tab_row();
+    if row.len() > 1 {
         // A gap, not a separator: a separator spans the widest the list may be.
         ui.add_space(6.0);
-        let active = ui_state.active_tab_index();
+        let front = ui_state.active_file_tab().map(FileTab::id);
+        let active = front
+            .and_then(|file| row.iter().position(|(id, _)| *id == file))
+            .unwrap_or_else(|| ui_state.active_tab_index());
         for (scope, label) in [
             (TabCloseScope::Others, "Close Others"),
             (TabCloseScope::Saved, "Close Saved"),
             (TabCloseScope::All, "Close All"),
         ] {
-            let any = tabs.iter().any(|tab| scope.includes(tab, active));
+            let mut others = row.iter().enumerate();
+            let any = others.any(|(other, (_, dirty))| scope.includes(other, *dirty, active));
             // In a row of its own, as the tabs are: a menu stretches a bare
             // button to its full width, which moved the list under the finger.
             let button = ui
@@ -221,7 +226,7 @@ fn shown_title(ui_state: &FerroSchemUi, tabs: &[TabSummary]) -> String {
         return "Home".to_owned();
     }
     if let Some(tab) = ui_state.active_file_tab() {
-        return tab.name().to_owned();
+        return ui_state.file_tab_label(tab);
     }
     if let Some(id) = ui_state.active_panel_tab() {
         return panel_spec(id).short_title.to_owned();
@@ -383,6 +388,9 @@ fn show_document_tabs(
     let mut switch_to: Option<usize> = None;
     let mut close_idx: Option<usize> = None;
     let mut close_scope: Option<(usize, TabCloseScope)> = None;
+    let row = ui_state.tab_row();
+    let web = ui_state.env_status.runtime == HostRuntimeKind::WebWasm;
+    let mut reveal: Option<String> = None;
     let mut to_window: Option<u64> = None;
     let mut to_main: Option<u64> = None;
     let windows = ui_state.panels.os_windows();
@@ -409,23 +417,11 @@ fn show_document_tabs(
                     close_idx = Some(tab.index);
                     ui.close_menu();
                 }
-                for (scope, label) in TabCloseScope::MENU {
-                    let any = tabs.iter().any(|other| scope.includes(other, tab.index));
-                    if ui.add_enabled(any, egui::Button::new(label)).clicked() {
-                        close_scope = Some((tab.index, scope));
-                        ui.close_menu();
-                    }
+                if let Some(scope) = close_items(ui, &row, tab.index) {
+                    close_scope = Some((tab.index, scope));
                 }
                 ui.separator();
-                if ui
-                    .add_enabled(tab.source_path.is_some(), egui::Button::new("Copy Path"))
-                    .clicked()
-                {
-                    if let Some(path) = &tab.source_path {
-                        ui.ctx().copy_text(path.clone());
-                    }
-                    ui.close_menu();
-                }
+                path_items(ui, tab.source_path.as_deref(), web, &mut reveal);
                 if in_window {
                     if ui.button("Back to Main Window").clicked() {
                         to_main = Some(tab.id);
@@ -505,11 +501,40 @@ fn show_document_tabs(
     if let Some((index, scope)) = close_scope {
         ui_state.close_tabs_in_scope(index, scope);
     }
+    ui_state.reveal_file(reveal);
     if let Some(tab_id) = to_window {
         let _ = ui_state.move_tab_to_window(tab_id);
     }
     if let Some(tab_id) = to_main {
         let _ = ui_state.return_tab_to_main(tab_id);
+    }
+}
+
+/// The menu rows that close several tabs, for the tab at `index` of the `row`.
+fn close_items(ui: &mut Ui, row: &[(u64, bool)], index: usize) -> Option<TabCloseScope> {
+    let mut chosen = None;
+    for (scope, label) in TabCloseScope::MENU {
+        let mut others = row.iter().enumerate();
+        let any = others.any(|(other, (_, dirty))| scope.includes(other, *dirty, index));
+        if ui.add_enabled(any, egui::Button::new(label)).clicked() {
+            chosen = Some(scope);
+            ui.close_menu();
+        }
+    }
+    chosen
+}
+
+/// The menu rows for the file of a tab. `reveal` gets the path to show in the file manager.
+fn path_items(ui: &mut Ui, path: Option<&str>, web: bool, reveal: &mut Option<String>) {
+    let copy = egui::Button::new("Copy Path");
+    if ui.add_enabled(path.is_some(), copy).clicked() {
+        ui.ctx().copy_text(path.unwrap_or_default().to_owned());
+        ui.close_menu();
+    }
+    let show = egui::Button::new("Reveal in File Manager");
+    if !web && ui.add_enabled(path.is_some(), show).clicked() {
+        *reveal = path.map(str::to_owned);
+        ui.close_menu();
     }
 }
 
@@ -529,6 +554,11 @@ fn show_file_tabs(
     let front = ui_state.active_file_tab().map(FileTab::id);
     let beside = ui_state.beside();
     let phone = ui_state.panels.phone();
+    let web = ui_state.env_status.runtime == HostRuntimeKind::WebWasm;
+    let row = ui_state.tab_row();
+    let documents = row.len().saturating_sub(ui_state.file_tabs().len());
+    let mut close_scope = None;
+    let mut reveal: Option<String> = None;
     let mut show = None;
     let mut to_side = None;
     let mut close = None;
@@ -549,6 +579,11 @@ fn show_file_tabs(
                     close = Some(tab.id());
                     ui.close_menu();
                 }
+                let place = documents + index;
+                if let Some(scope) = close_items(ui, &row, place) {
+                    close_scope = Some((place, scope));
+                }
+                ui.separator();
                 if !phone && FerroSchemUi::can_be_beside(tab) {
                     let on = beside == Some(tab.id());
                     let label = if on { "Show Alone" } else { "Show Beside" };
@@ -557,13 +592,7 @@ fn show_file_tabs(
                         ui.close_menu();
                     }
                 }
-                if ui
-                    .add_enabled(tab.path.is_some(), egui::Button::new("Copy Path"))
-                    .clicked()
-                {
-                    ui.ctx().copy_text(tab.tooltip());
-                    ui.close_menu();
-                }
+                path_items(ui, tab.path.as_deref(), web, &mut reveal);
             });
             if resp.clicked() && (!selected || beside.is_some()) {
                 show = Some(tab.id());
@@ -600,6 +629,10 @@ fn show_file_tabs(
     if let Some(id) = close {
         ui_state.request_close_file_tab(id);
     }
+    if let Some((index, scope)) = close_scope {
+        ui_state.close_tabs_in_scope(index, scope);
+    }
+    ui_state.reveal_file(reveal);
 }
 
 /// The tabs of panels that are not bound to a document, after all documents.

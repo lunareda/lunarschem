@@ -104,18 +104,18 @@ const fn note(kind: SymbolKind) -> &'static str {
 /// `counter u_counter (.clk(clk), ...);`, with the ports in lines of their own.
 fn instance_text(syntax: HdlSyntax, module: &str, ports: &[String], space: &str) -> String {
     let (open, link, close) = match syntax {
-        HdlSyntax::Verilog | HdlSyntax::Python => (format!("{module} u_{module} ("), "", ");"),
         HdlSyntax::Vhdl => (
             format!("u_{module} : entity work.{module} port map ("),
             " => ",
             ");",
         ),
+        _ => (format!("{module} u_{module} ("), "", ");"),
     };
     let ports: Vec<String> = ports
         .iter()
         .map(|port| match syntax {
-            HdlSyntax::Verilog | HdlSyntax::Python => format!("{space}  .{port}({port})"),
             HdlSyntax::Vhdl => format!("{space}  {port}{link}{port}"),
+            _ => format!("{space}  .{port}({port})"),
         })
         .collect();
     if ports.is_empty() {
@@ -132,8 +132,11 @@ pub(crate) fn complete(
     index: usize,
     asked: bool,
 ) -> Option<Completion> {
+    if !file.is_source() {
+        return None;
+    }
     let text = file.text.as_str();
-    let syntax = HdlSyntax::for_path(&file.path);
+    let syntax = file.syntax();
     let end = byte_index(text, index);
     let word = word_at(text, end).filter(|w| w.start < end);
     let start = word.map_or(end, |w| w.start);
@@ -212,6 +215,7 @@ pub(crate) fn complete(
             HdlSyntax::Verilog => &[VERILOG_KEYWORDS],
             HdlSyntax::Vhdl => &[VHDL_KEYWORDS, VHDL_TYPES],
             HdlSyntax::Python => &[PYTHON_KEYWORDS],
+            HdlSyntax::Spice | HdlSyntax::Text => &[],
         };
         for keyword in keywords.iter().copied().flatten() {
             offer(keyword, "keyword", None);
@@ -236,6 +240,7 @@ pub(crate) fn complete(
         HdlSyntax::Verilog => VERILOG_KEYWORDS.contains(&typed),
         HdlSyntax::Vhdl => VHDL_KEYWORDS.contains(&lower.as_str()),
         HdlSyntax::Python => PYTHON_KEYWORDS.contains(&typed),
+        HdlSyntax::Spice | HdlSyntax::Text => false,
     };
     let whole = typed.is_empty() || keyword || known(typed);
     (!offers.is_empty()).then_some(Completion {
@@ -251,7 +256,8 @@ pub(crate) const fn comment_mark(syntax: HdlSyntax) -> &'static str {
     match syntax {
         HdlSyntax::Verilog => "//",
         HdlSyntax::Vhdl => "--",
-        HdlSyntax::Python => "#",
+        HdlSyntax::Python | HdlSyntax::Text => "#",
+        HdlSyntax::Spice => "*",
     }
 }
 

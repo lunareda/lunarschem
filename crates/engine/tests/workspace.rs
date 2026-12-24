@@ -59,6 +59,18 @@ fn member_workspace_layers_parent_shared_and_local_settings() -> TestResult {
     // outermost folder is the project that an include outside of gets a warning.
     assert_eq!(s.workspace_folders(), ["/ws/amp", "/ws"]);
     assert_eq!(s.project_folder().as_deref(), Some("/ws"));
+
+    // `[digital]` paths start from the folder whose file lists them.
+    assert_eq!(s.digital_folder().as_deref(), Some("/ws/amp"));
+    let shared = json!({
+        "/ws/ferroschem.toml": "[workspace]\nmembers = [\"amp\"]\n[digital]\nsources = [\"rtl/*.v\"]\n",
+        "/ws/amp/ferroschem.toml": "[project]\nname = \"amp\"\n",
+    });
+    s.execute(
+        "workspace.load",
+        &json!({ "root": "/ws/amp", "files": shared }),
+    )?;
+    assert_eq!(s.digital_folder().as_deref(), Some("/ws"));
     Ok(())
 }
 

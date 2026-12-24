@@ -18,7 +18,7 @@ impl Session {
     /// The folder with the finished layouts of the project.
     #[must_use]
     pub fn finished_layouts_folder(&self) -> Option<String> {
-        let project = self.project_folder()?;
+        let project = self.digital_folder()?;
         Some(format!("{}/layout", project.trim_end_matches(['/', '\\'])))
     }
 

@@ -12,6 +12,8 @@ use crate::app::FerroSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::components::panel::PanelId;
 use crate::digital::state::DigitalRunStatus;
+use crate::workspace::panel::default_subdir;
+use crate::workspace::{NewFileKind, join_rel, normalize_path};
 
 impl FerroSchemUi {
     /// The blocks on the open schematic that stand for Verilog or VHDL modules.
@@ -74,31 +76,52 @@ impl FerroSchemUi {
 
     /// Make a symbol from `module`'s header and start placing it on the schematic.
     ///
-    /// The host saves `<module>.fsym` in the project folder; when there is none, or a
+    /// The host saves `<module>.fsym` in the project, in `designs` when it has that folder; when there is none, or a
     /// symbol of that name is already known, the desktop asks where and the web page
     /// downloads it.
     pub fn make_hdl_symbol(&mut self, module: &str) {
+        self.digital.status = match self.make_symbol_from(module, None) {
+            Ok(summary) => DigitalRunStatus::Finished { summary, ok: true },
+            Err(problem) => DigitalRunStatus::Failed(problem),
+        };
+    }
+
+    /// See [`Self::make_hdl_symbol`]. `source` is the module's file when the project does not list
+    /// it. Returns what to do next.
+    pub(crate) fn make_symbol_from(
+        &mut self,
+        module: &str,
+        source: Option<&str>,
+    ) -> Result<String, String> {
         let file_name = ferroschem_hdl::hdl_symbol_file_name(module);
         let known = {
             use ferroschem_core::SymbolResolver;
             self.session.resolver().resolve_symbol(&file_name).is_some()
         };
-        let params = json!({ "files": self.digital.files_param(), "module": module });
+        let mut params = json!({ "files": self.digital.files_param(), "module": module });
+        if let Some(source) = source {
+            params["sources"] = json!([source]);
+        }
         // A finished layout of the module is on disk.
         self.lend_layout_tool_host();
-        let made = match self.session.execute("hdl.symbol.generate", &params) {
-            Ok(made) => made,
-            Err(e) => {
-                self.digital.status = DigitalRunStatus::Failed(e.to_string());
-                return;
-            }
-        };
+        let made = self
+            .session
+            .execute("hdl.symbol.generate", &params)
+            .map_err(|e| e.to_string())?;
         let text = made["fsym"].as_str().unwrap_or("").to_owned();
         let disk_path = if known || self.web_sim.is_some() {
             None
         } else {
-            self.project_folder()
-                .map(|dir| format!("{dir}/{file_name}"))
+            self.session.digital_folder().map(|dir| {
+                // With the other symbols, where schematics find it.
+                let root = self.workspace_ui.root.as_deref().map(normalize_path);
+                let folder = if root == Some(normalize_path(&dir)) {
+                    default_subdir(self, NewFileKind::Symbol)
+                } else {
+                    String::new()
+                };
+                format!("{dir}/{}", join_rel(&folder, &file_name))
+            })
         };
         self.platform_requests
             .push(PlatformRequest::SaveBlockSymbol {
@@ -112,11 +135,11 @@ impl FerroSchemUi {
         } else {
             format!("Made {file_name}; open a schematic to place it")
         };
-        self.digital.status = DigitalRunStatus::Finished { summary, ok: true };
         if placing {
             self.show_document_view();
             self.activate_component_placement(&file_name, &BTreeMap::new());
         }
+        Ok(summary)
     }
 
     /// When `instance` is a block made from a Verilog or VHDL module, show its source
@@ -144,7 +167,7 @@ impl FerroSchemUi {
             return true;
         }
         self.open_panel(PanelId::Digital);
-        match self.project_folder() {
+        match self.session.digital_folder() {
             Some(dir) if self.web_sim.is_none() => {
                 self.digital.pending_reveal = Some((source, line));
                 let include_dirs = self.session.project_config().digital.include_dirs.clone();

@@ -141,6 +141,43 @@ impl FerroSchemUi {
         }
     }
 
+    /// Where the file of `tab` is. In a browser a source has only its path in the workspace.
+    fn file_tab_path(&self, tab: &FileTab) -> Option<String> {
+        tab.path.clone().or_else(|| {
+            let root = self.workspace_ui.root.as_deref()?;
+            let path = &self.digital.file_by_id(tab.source()?)?.path;
+            let listed = self.workspace_ui.files.contains(path);
+            listed.then(|| format!("{}/{path}", root.trim_end_matches(['/', '\\'])))
+        })
+    }
+
+    /// The path of what is in use: the file in front or beside, else the document.
+    #[must_use]
+    pub fn front_path(&self) -> Option<String> {
+        match self.file_in_use().and_then(|id| self.file_tab(id)) {
+            Some(tab) => self.file_tab_path(tab),
+            None => self.source_path.clone(),
+        }
+    }
+
+    /// Ask the host to show the file at `path` in the system's file manager.
+    pub(crate) fn reveal_file(&mut self, path: Option<String>) {
+        if let Some(path) = path {
+            self.platform_requests
+                .push(PlatformRequest::RevealInFileManager { path });
+        }
+    }
+
+    /// The paths of the open files and documents that have unsaved changes.
+    pub(crate) fn unsaved_paths(&self) -> impl Iterator<Item = String> {
+        let documents = self.tab_summaries().into_iter().filter(|tab| tab.dirty);
+        let files = self.file_tabs.iter();
+        let files = files.filter(|tab| self.file_tab_modified(tab));
+        documents
+            .filter_map(|tab| tab.source_path)
+            .chain(files.filter_map(|tab| self.file_tab_path(tab)))
+    }
+
     /// The name of `tab` as it is shown, marked while there are unsaved changes.
     pub(crate) fn file_tab_label(&self, tab: &FileTab) -> String {
         let mark = if self.file_tab_modified(tab) { "*" } else { "" };

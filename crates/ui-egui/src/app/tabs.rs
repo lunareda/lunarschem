@@ -27,6 +27,7 @@ use crate::components::panel::PanelLayout;
 use crate::home::samples::builtin_samples;
 use crate::sim::panel::SimUiState;
 use crate::waveform::state::WaveformUiState;
+use crate::workspace::NewFileKind;
 
 /// Platform-agnostic file I/O intent emitted by [`FerroSchemUi`] and drained by the host runner
 /// (`apps/ferroschem-desktop` via `rfd` + `std::fs`, or `apps/ferroschem-web` via browser APIs).
@@ -324,7 +325,7 @@ pub enum PlatformRequest {
     CreateWorkspaceFile {
         root: String,
         rel_path: String,
-        is_symbol: bool,
+        kind: NewFileKind,
     },
     /// Create a new folder inside `root` at `rel_path`.
     CreateWorkspaceDir { root: String, rel_path: String },
