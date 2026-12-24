@@ -373,7 +373,7 @@ impl Session {
         let module: ferroschem_hdl::HdlModule = serde_json::from_value(inspected["module"].clone())
             .map_err(|e| invalid(format!("cannot read the module: {e}")))?;
         let sources = self.block_sources(params, &path)?;
-        let fsym = generate_hdl_fsym(&module, &sources.join(" "))?;
+        let fsym = generate_hdl_fsym(&module, &sources.join(" "), &self.supply_pins(&module))?;
         let file_name = hdl_symbol_file_name(&module.name);
         let symbol = ferroschem_format::parse_symbol(&fsym)?;
         let pins: Vec<Value> = symbol

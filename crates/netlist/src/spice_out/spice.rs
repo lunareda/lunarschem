@@ -27,6 +27,7 @@ use crate::spice_format::{
     subcircuit_port_names, symbol_cell_name,
 };
 use crate::spice_out::cosim::{CosimReport, LogicFamily, plan_sheet};
+use crate::spice_out::hdl_cells::HdlCells;
 
 /// Maximum hierarchical `.subckt` nesting depth allowed in [`generate_spice`].
 pub const MAX_SUBCKT_DEPTH: usize = 32;
@@ -45,6 +46,9 @@ pub struct SpiceOptions {
     pub lvs_netlist: bool,
     #[serde(default)]
     pub lvs_ignore: bool,
+    /// Write Verilog and VHDL blocks as cells of a layout, not as code to run. LVS always does.
+    #[serde(default)]
+    pub hdl_cells: bool,
     /// Logic levels for the converters next to Verilog and VHDL blocks, by family name.
     #[serde(default)]
     pub logic_families: BTreeMap<String, LogicFamily>,
@@ -67,6 +71,7 @@ impl Default for SpiceOptions {
             strict_scripts: false,
             lvs_netlist: false,
             lvs_ignore: false,
+            hdl_cells: false,
             logic_families: BTreeMap::new(),
             connect_rules: Vec::new(),
             bus_replacement_char: None,
@@ -84,6 +89,9 @@ pub struct SpiceNetlist {
     /// The Verilog and VHDL blocks written as `d_cosim` instances, and what was added for them.
     #[serde(default)]
     pub cosim: CosimReport,
+    /// The blocks written as cells: their subcircuits have pins only.
+    #[serde(default)]
+    pub hdl_cells: Vec<String>,
 }
 
 /// Generate a flat or hierarchical SPICE netlist from `schematic` using `resolver`.
@@ -124,6 +132,7 @@ pub fn generate_spice_with_evaluator<'e>(
         parent_stack: Vec::new(),
         diagnostics: Vec::new(),
         cosim: CosimReport::default(),
+        hdl_cells: (options.hdl_cells || effective_lvs_netlist).then(HdlCells::default),
     };
 
     let _ = writeln!(out, "** sch_path: {}", options.top_name);
@@ -274,6 +283,12 @@ pub fn generate_spice_with_evaluator<'e>(
         emit_subcircuit_recursive(&inst, &sym, &mut state, &mut out)?;
     }
 
+    let hdl_cells = state
+        .hdl_cells
+        .as_ref()
+        .map(|cells| cells.write(&mut out, &state.subcircuits))
+        .unwrap_or_default();
+
     // 8. `.GLOBAL` declarations (both `global=1` and `global=ground`, excluding ground `"0"`).
     let globals: Vec<String> = state.globals.iter().cloned().collect();
     for sig in &globals {
@@ -319,6 +334,7 @@ pub fn generate_spice_with_evaluator<'e>(
             globals,
             diagnostics: state.diagnostics,
             cosim: state.cosim,
+            hdl_cells,
         });
     }
 
@@ -328,6 +344,7 @@ pub fn generate_spice_with_evaluator<'e>(
         globals,
         diagnostics: state.diagnostics,
         cosim: state.cosim,
+        hdl_cells,
     })
 }
 
@@ -424,6 +441,7 @@ struct EmitState<'r, 'e> {
     parent_stack: Vec<(Properties, Properties)>,
     diagnostics: Vec<ConnectivityDiagnostic>,
     cosim: CosimReport,
+    hdl_cells: Option<HdlCells>,
 }
 
 impl EmitState<'_, '_> {
@@ -769,7 +787,7 @@ fn emit_sheet_instances(
     let strict_scripts = state.options.strict_scripts;
     let effective_lvs_netlist = state.effective_lvs_netlist;
     let effective_lvs_ignore = state.effective_lvs_ignore;
-    let cosim = if effective_lvs_netlist {
+    let cosim = if state.hdl_cells.is_some() {
         None
     } else {
         plan_sheet(
@@ -798,6 +816,9 @@ fn emit_sheet_instances(
         if role != SymbolRole::Device {
             continue;
         }
+        let cells = state.hdl_cells.as_mut();
+        let block = cells.and_then(|cells| cells.as_cell(inst, sym));
+        let sym = block.as_ref().unwrap_or(sym);
         let sym_type = sym.props.get("type").map(str::trim);
         if sym_type == Some("netlist_commands") {
             continue;
@@ -1106,7 +1127,7 @@ fn resolve_inst_symbol<'a>(
     ferroschem_core::resolve_instance_symbol(inst, resolver)
 }
 
-fn expand_signal_list(raw: &str) -> Vec<String> {
+pub(super) fn expand_signal_list(raw: &str) -> Vec<String> {
     match expand_label(raw) {
         Ok(exp) if !exp.is_empty() => exp.items,
         _ => vec![raw.trim().to_owned()],

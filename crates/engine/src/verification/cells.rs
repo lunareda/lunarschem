@@ -38,17 +38,20 @@ impl Session {
     }
 
     pub(super) fn cell_files(&mut self) -> Option<Arc<dyn CellFiles>> {
+        let own = self.finished_layouts_folder();
         if let Some(files) = &self.cell_source.lent {
+            files.choose_own(own);
             return Some(files.clone());
         }
         let host = self.tool_host.as_ref()?;
-        let own = self.cell_source.own.take();
-        let own = own.filter(|(of, _)| Arc::ptr_eq(of, host));
-        let (host, files) = own.unwrap_or_else(|| {
+        let last = self.cell_source.own.take();
+        let last = last.filter(|(of, _)| Arc::ptr_eq(of, host));
+        let (host, files) = last.unwrap_or_else(|| {
             let files = CellLibraries::new(Arc::clone(host));
             (Arc::clone(host), Arc::new(files))
         });
         files.choose(None, self.project_pdk());
+        files.choose_own(own);
         self.cell_source.own = Some((host, Arc::clone(&files)));
         Some(files)
     }

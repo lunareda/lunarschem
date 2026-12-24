@@ -7,7 +7,7 @@
 //! `Approve` / `Force Apply` / `Reject` actions.
 
 use egui::{Align, Color32, Layout, RichText};
-use ferroschem_engine::{DocumentDiff, LayoutMatch, PropChange, StagedProposal};
+use ferroschem_engine::{DocumentDiff, LayoutMatch, PropChange, SourceChange, StagedProposal};
 
 use crate::app::FerroSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
@@ -15,6 +15,8 @@ use crate::style::theme::UiTheme;
 use crate::style::typography::section_heading;
 
 const MAX_DIFF_LINES: usize = 12;
+/// How high the changes of a source get before they scroll.
+const SOURCE_CHANGE_HEIGHT: f32 = 260.0;
 
 enum ProposalAction {
     Approve { id: u64, force: bool },
@@ -44,12 +46,14 @@ pub(crate) fn show_pending_proposals(
 
     let mut action: Option<ProposalAction> = None;
     for prop in &proposals {
-        let sheet_mismatch = prop.base_hier_path != hier_path;
-        let rev_stale = prop.base_document_revision != doc_rev;
+        let of_sheet = !prop.only_sources();
+        let sheet_mismatch = of_sheet && prop.base_hier_path != hier_path;
+        let rev_stale = of_sheet && prop.base_document_revision != doc_rev;
+        let source_changed = !ui_state.session.sources_as_staged(prop);
         let layout_match = ui_state.session.layout_state(prop);
         // Another sheet or layout is in front, so there is nothing to apply it to.
         let elsewhere = sheet_mismatch || layout_match == LayoutMatch::Other;
-        let outdated = rev_stale || layout_match == LayoutMatch::Changed;
+        let outdated = rev_stale || layout_match == LayoutMatch::Changed || source_changed;
         let stale = elsewhere || outdated;
 
         egui::Frame::NONE
@@ -104,6 +108,10 @@ pub(crate) fn show_pending_proposals(
                     let text = "Stale: layout changed since staging";
                     ui.label(RichText::new(text).small().color(theme.danger));
                     layout.register(format!("ai.proposal.stale.{}", prop.id));
+                } else if source_changed {
+                    let text = "Stale: a source changed since staging";
+                    ui.label(RichText::new(text).small().color(theme.danger));
+                    layout.register(format!("ai.proposal.stale.{}", prop.id));
                 } else if rev_stale {
                     ui.label(
                         RichText::new("Stale: schematic changed since staging")
@@ -114,6 +122,9 @@ pub(crate) fn show_pending_proposals(
                 }
 
                 show_diff_details(ui, &prop.diff, theme);
+                for change in &prop.sources {
+                    show_source_change(ui, (prop.id, change), theme);
+                }
 
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
@@ -173,6 +184,25 @@ fn show_diff_details(ui: &mut egui::Ui, diff: &DocumentDiff, theme: &UiTheme) {
             .color(theme.text_muted),
         );
     }
+}
+
+/// The changed lines of one source, all of them: they are what the user says yes to.
+fn show_source_change(ui: &mut egui::Ui, (id, change): (u64, &SourceChange), theme: &UiTheme) {
+    ui.label(RichText::new(change.summary()).small().strong());
+    egui::ScrollArea::both()
+        .id_salt(("ai.proposal.source", id, &change.path))
+        .max_height(SOURCE_CHANGE_HEIGHT)
+        .show(ui, |ui| {
+            for line in &change.lines {
+                let color = match line.chars().next() {
+                    Some('+') => theme.success,
+                    Some('-') => theme.danger,
+                    _ => theme.text_muted,
+                };
+                let text = RichText::new(line).monospace().small().color(color);
+                ui.add(egui::Label::new(text).extend());
+            }
+        });
 }
 
 /// Format structured [`DocumentDiff`] entries into color-tagged single-line strings.

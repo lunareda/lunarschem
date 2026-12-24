@@ -155,10 +155,12 @@ impl Session {
         lvs_format: bool,
     ) -> Result<SchematicSide, EngineError> {
         let out = self.cmd_netlist_spice(&json!({
-            "lvs_netlist": lvs_format, "lvs_ignore": true, "top_is_subckt": true
+            "lvs_netlist": lvs_format, "lvs_ignore": true, "top_is_subckt": true, "hdl_cells": true
         }))?;
-        let problems = incomplete_instances(out.get("diagnostics"));
-        let mut spice = netlist_text(&out).to_owned();
+        let mut problems = incomplete_instances(out.get("diagnostics"));
+        let blocks: Vec<String> =
+            serde_json::from_value(out["hdl_cells"].clone()).map_err(|e| invalid(e.to_string()))?;
+        let mut spice = self.fill_blocks(netlist_text(&out).to_owned(), &blocks, &mut problems);
         for global in self.globals_above()? {
             spice.push_str(&global);
             spice.push('\n');

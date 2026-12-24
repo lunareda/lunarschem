@@ -161,6 +161,7 @@ impl Session {
         let strict_scripts = parse_bool_param(params, "strict_scripts", false)?;
         let lvs_netlist = parse_bool_param(params, "lvs_netlist", false)?;
         let lvs_ignore = parse_bool_param(params, "lvs_ignore", false)?;
+        let hdl_cells = parse_bool_param(params, "hdl_cells", false)?;
         let simulator_override = match params.get("simulator") {
             None | Some(Value::Null) => None,
             Some(v) => {
@@ -212,6 +213,7 @@ impl Session {
             strict_scripts,
             lvs_netlist,
             lvs_ignore,
+            hdl_cells,
             logic_families: self.logic_families(),
             connect_rules: self.connect_rules(),
             bus_replacement_char,
@@ -232,6 +234,7 @@ impl Session {
             "subcircuits": result.subcircuits,
             "globals": result.globals,
             "diagnostics": result.diagnostics,
+            "hdl_cells": result.hdl_cells,
             "cosim": (!result.cosim.is_empty()).then_some(&result.cosim),
         }))
     }

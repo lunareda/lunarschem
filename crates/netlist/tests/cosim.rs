@@ -266,3 +266,44 @@ fn connect_rules_choose_levels_and_problems_are_reported() -> Result<(), Netlist
     );
     Ok(())
 }
+
+/// For LVS a block is a cell with all its pins, also the supplies that its code has not; for a run it is code.
+#[test]
+fn a_block_is_a_cell_for_lvs() -> Result<(), NetlistError> {
+    let mut lib = MemoryLibrary::new();
+    let pins = [
+        ("d[1:0]", PinDirection::In, -20.0, 0.0),
+        ("VPWR", PinDirection::InOut, 0.0, 20.0),
+    ];
+    let mut block = block_sym("adder", &pins);
+    if let Some(supply) = block.pins.last_mut() {
+        supply.props.set("verilog_ignore", "true");
+    }
+    lib.insert_symbol("adder.sym", block);
+    let mut sheet = Schematic::default();
+    sheet.instances.push(inst("adder.sym", 0.0, 0.0, "U1"));
+    sheet
+        .wires
+        .push(wire((-20.0, 0.0), (-60.0, 0.0), "in[1:0]"));
+    sheet.wires.push(wire((0.0, 20.0), (0.0, 60.0), "VDD"));
+    let options = SpiceOptions::default();
+    let run = generate_spice(&sheet, &lib, &options)?;
+    assert!(run.text.contains("AU1 [") && !run.text.contains("VDD"));
+    let options = SpiceOptions {
+        lvs_netlist: true,
+        ..options
+    };
+    let lvs = generate_spice(&sheet, &lib, &options)?;
+    assert!(
+        lvs.text.contains("XU1 in[1] in[0] VDD adder"),
+        "{}",
+        lvs.text
+    );
+    assert!(
+        lvs.text.contains(".subckt adder d[1] d[0] VPWR"),
+        "{}",
+        lvs.text
+    );
+    assert_eq!(lvs.hdl_cells, ["adder"]);
+    Ok(())
+}

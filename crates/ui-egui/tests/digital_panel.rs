@@ -10,6 +10,7 @@ use ferroschem_ui_egui::digital::actions::RUNS_NEED_HOST;
 use ferroschem_ui_egui::{
     DigitalRunStatus, OpenedHdlFile, PanelId, PanelPlacement, PlatformRequest,
 };
+use serde_json::json;
 
 const COUNTER: &str = "module counter(input clk, output reg [3:0] q);\n  always @(posedge clk) q <= q + 1;\nendmodule\n";
 const TESTBENCH: &str = "`timescale 1ns/1ps\nmodule tb;\n  reg clk = 0;\n  wire [3:0] q;\n  counter dut(.clk(clk), .q(q));\n  always #5 clk = ~clk;\n  initial #100 $finish;\nendmodule\n";
@@ -466,5 +467,54 @@ fn two_sources_are_worked_on_side_by_side() -> Result<(), String> {
     h.idle(2);
     assert!(h.app.beside().is_none());
     assert_eq!(h.app.front_source(), Some(first));
+    Ok(())
+}
+
+/// An assistant sees the text as it is in the tab, and its edit gets there only with the user's yes.
+#[test]
+fn an_assistants_edit_of_a_source_goes_into_its_tab_when_approved() -> Result<(), String> {
+    let mut h = with_sources(true);
+    h.idle(2);
+    let read = |h: &mut Harness| {
+        let path = h.app.digital.files.first().map(|f| f.path.clone());
+        let params = json!({ "path": path });
+        let read = h.app.session.execute("hdl.source.read", &params);
+        read.map_err(|e| e.to_string())
+    };
+    let before = read(&mut h)?;
+    let (path, text) = (
+        before["path"].clone(),
+        before["text"].as_str().unwrap_or_default(),
+    );
+    let edit = json!({ "path": path, "text": format!("// from an agent\n{text}\n") });
+    let staged = json!({ "commands": [{ "id": "hdl.source.edit", "params": edit }] });
+    let session = &mut h.app.session;
+    session
+        .execute("ai.proposal.stage", &staged)
+        .map_err(|e| e.to_string())?;
+    h.idle(2);
+    let in_tab = |h: &Harness| {
+        h.app
+            .digital
+            .files
+            .first()
+            .is_some_and(|f| f.text.starts_with("// from an agent"))
+    };
+    assert!(!in_tab(&h));
+    h.app.approve_proposal(1, false)?;
+    h.idle(2);
+    assert!(in_tab(&h));
+    let changed = h
+        .app
+        .digital
+        .files
+        .first()
+        .is_some_and(|f| f.text != f.saved);
+    assert!(changed, "it is not saved by itself");
+    assert!(
+        read(&mut h)?["text"]
+            .as_str()
+            .is_some_and(|t| t.starts_with("// from an agent"))
+    );
     Ok(())
 }

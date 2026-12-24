@@ -26,15 +26,15 @@ pub const CELLS_NEED_BRIDGE: &str = "The PDK is on your computer, where a web pa
 #[derive(Debug, Clone, Default)]
 pub(crate) struct LayoutCells {
     pub(crate) files: Arc<CellLibraries>,
-    /// The folder of the PDKs and the PDK, as last set.
-    chosen: (Option<String>, Option<String>),
+    /// The folder of the PDKs, the PDK, and the folder of the project's finished layouts, as last set.
+    chosen: (Option<String>, Option<String>, Option<String>),
 }
 
 impl LayoutCells {
     pub(crate) fn new(files: CellLibraries) -> Self {
         Self {
             files: Arc::new(files),
-            chosen: (None, None),
+            chosen: (None, None, None),
         }
     }
 }
@@ -109,12 +109,14 @@ impl FerroSchemUi {
         let now = (
             given(&self.layout_checks.pdk_root),
             given(&self.layout_checks.pdk).or_else(project),
+            self.session.finished_layouts_folder(),
         );
         if self.layout_cells.chosen == now {
             return;
         }
         let (root, pdk) = (now.0.as_deref(), now.1.as_deref());
         self.layout_cells.files.choose(root, pdk);
+        self.layout_cells.files.choose_own(now.2.clone());
         self.layout_cells.chosen = now;
         self.every_layout_view(ferrolayout_egui::LayoutViewState::forget_libraries);
     }

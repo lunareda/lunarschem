@@ -353,6 +353,17 @@ impl FerroSchemUi {
     /// which read the open schematic live, unsaved edits included.
     #[must_use]
     pub fn schematic_note(&self) -> (String, String) {
+        let source = self.front_source().and_then(|tab| self.source_file(tab));
+        if let Some(file) = source {
+            let note = format!(
+                "[FerroSchem] The user has the source \"{}\" open in FerroSchem. \"This file\" or \"this \
+                 module\" means that one. Read the sources with the `ferroschem` tools `hdl_sources_list` and \
+                 `hdl_source_read`, which see edits that are not saved, and change them with \
+                 `hdl_source_edit`, not on disk, so that the user can review it.",
+                file.path
+            );
+            return (format!("source:{}", file.path), note);
+        }
         let active = self.tab_summaries().into_iter().find(|t| t.active);
         let Some(tab) = active else {
             return (

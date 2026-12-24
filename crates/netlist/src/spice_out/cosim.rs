@@ -27,6 +27,7 @@ use crate::connectivity::{ConnectivityGraph, InstanceIgnoreMode, SymbolRole};
 use crate::cosim_ports::{COSIM_PORTS_COMMENT, port_list_text};
 use crate::cosim_rules::{self, ConnectRule};
 use crate::spice_format::is_pin_spice_ignored;
+use crate::verilog_format::is_pin_verilog_ignored;
 
 /// The text a `d_cosim` model carries in place of its library until the host builds it.
 pub const COSIM_PLACEHOLDER: &str = "ferro-cosim:";
@@ -268,7 +269,8 @@ pub(crate) fn plan_sheet(
             .is_some_and(|n| n.trim_start().starts_with(['A', 'a']));
         let block_index = blocks.len();
         for (pin_index, pin) in sym.pins.iter().enumerate() {
-            if is_pin_spice_ignored(pin) {
+            // The supply pins of a block's layout are not in its code.
+            if is_pin_spice_ignored(pin) || (block_here && is_pin_verilog_ignored(pin)) {
                 continue;
             }
             let net = graph.net_for_pin(idx, pin_index);
@@ -335,12 +337,7 @@ pub(crate) fn plan_sheet(
         }
         if block_here {
             handled.insert(idx);
-            let module = sym
-                .props
-                .get("hdl_module")
-                .map(str::trim)
-                .filter(|m| !m.is_empty())
-                .map_or_else(|| cell_stem(&inst.symbol), ToOwned::to_owned);
+            let module = block_module(inst, sym);
             let family = inst
                 .props
                 .get("logic_family")
@@ -715,6 +712,13 @@ fn expand_bits(raw: &str) -> Vec<String> {
         Ok(exp) if !exp.is_empty() => exp.items,
         _ => vec![raw.trim().to_owned()],
     }
+}
+
+/// The module that the block `inst` stands for.
+pub(crate) fn block_module(inst: &Instance, sym: &Symbol) -> String {
+    let named = sym.props.get("hdl_module").map(str::trim);
+    let named = named.filter(|m| !m.is_empty());
+    named.map_or_else(|| cell_stem(&inst.symbol), ToOwned::to_owned)
 }
 
 fn cell_stem(symbol: &str) -> String {

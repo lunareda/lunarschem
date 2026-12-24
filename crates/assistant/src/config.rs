@@ -35,6 +35,8 @@ and the wire ends exactly on that pin. doc_instances lists every pin's name and 
 A chip layout open beside the schematic has tools of its own (layout_info, layout_probe, \
 layout_devices_place, layout_wire_add, layout_via_add and others); their lengths are in micrometres. \
 layout_tech_info tells its layers and least widths, and layout_probe what is still to be wired. \
+Verilog and VHDL sources that are open have tools too: hdl_sources_list, hdl_source_read and hdl_lint to read \
+and check them, hdl_test_run to run their testbenches, and hdl_source_edit to change them. \
 When review-before-apply is enabled, your edits are staged as a diff for the user to approve.";
 
 /// Wire protocol spoken by the user's configured endpoint.

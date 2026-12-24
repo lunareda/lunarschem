@@ -17,6 +17,9 @@ use crate::edit::MAX_BATCH_COMMANDS;
 use crate::history::LibraryDelta;
 use crate::layout::edit::{LayoutMatch, LayoutProposal, edits_layout, replaces_layout};
 use crate::registry::command_catalog;
+use crate::simulation::hdl_sources::{
+    SourceChange, assistant_may_use, assistant_refusal, edits_sources,
+};
 use crate::{EngineError, Session, parse_bool_param};
 
 /// Maximum number of pending staged proposals retained in a [`Session`].
@@ -42,17 +45,26 @@ pub struct StagedProposal {
     pub diff: DocumentDiff,
     /// What it does to the open layout, when it changes one.
     pub layout: Option<LayoutProposal>,
+    /// What it does to Verilog and VHDL sources.
+    pub sources: Vec<SourceChange>,
 }
 
 impl StagedProposal {
     /// What it changes, in one line.
     #[must_use]
     pub fn change_summary(&self) -> String {
-        match &self.layout {
-            None => self.diff.summary(),
-            Some(layout) if self.diff.is_empty() => layout.summary(),
-            Some(layout) => format!("{}. {}", self.diff.summary(), layout.summary()),
+        let mut parts: Vec<String> = self.sources.iter().map(SourceChange::summary).collect();
+        parts.extend(self.layout.as_ref().map(LayoutProposal::summary));
+        if parts.is_empty() || !self.diff.is_empty() {
+            parts.insert(0, self.diff.summary());
         }
+        parts.join(". ")
+    }
+
+    /// Whether it is about sources only, so that the schematic may be changed or left meanwhile.
+    #[must_use]
+    pub fn only_sources(&self) -> bool {
+        self.commands.iter().all(|step| edits_sources(&step.id))
     }
 }
 
@@ -89,7 +101,7 @@ pub fn is_assistant_allowed_command(command_id: &str) -> bool {
             | "app.update.auto_check"
     ) && !command_id.starts_with("verify.")
         && !replaces_layout(command_id)
-        && (!command_id.starts_with("hdl.") || command_id == "hdl.sim.status")
+        && (!command_id.starts_with("hdl.") || assistant_may_use(command_id))
 }
 
 /// Whether command `command_id` edits the document or the open layout, so that an assistant's use of it is
@@ -113,6 +125,9 @@ pub fn assistant_param_refusal(command_id: &str, params: &serde_json::Value) -> 
             "an AI assistant can place cells of the layout and of the PDK's libraries, not of files on disk"
                 .to_owned(),
         );
+    }
+    if let Some(why) = assistant_refusal(command_id, params) {
+        return Some(why);
     }
     let steps = params.get("commands").and_then(Value::as_array);
     if matches!(
@@ -267,7 +282,7 @@ pub(crate) fn parse_batch_steps(
                 | "model.remove"
         ) || cmd_id.starts_with("verify.")
             || replaces_layout(cmd_id)
-            || (cmd_id.starts_with("hdl.") && cmd_id != "hdl.sim.status")
+            || (cmd_id.starts_with("hdl.") && cmd_id != "hdl.sim.status" && !edits_sources(cmd_id))
             || (!allow_library
                 && matches!(
                     cmd_id,
@@ -330,6 +345,7 @@ impl Session {
         let prev_rev = self.revision;
         let prev_doc_rev = self.document_revision;
         let prev_layout = self.layout_before(steps.iter().map(|s| s.id.as_str()));
+        let prev_sources = self.lent_sources.clone();
 
         self.in_batch = true;
         let mut results = Vec::with_capacity(steps.len());
@@ -357,6 +373,7 @@ impl Session {
             self.revision = prev_rev;
             self.document_revision = prev_doc_rev;
             self.restore_layout(prev_layout);
+            self.lent_sources = prev_sources;
             return Err(EngineError::InvalidParams(format!(
                 "batch aborted at step {step_idx} (`{cmd_id}`): {err}"
             )));
@@ -427,7 +444,7 @@ impl Session {
     fn dry_run_batch_steps(
         &mut self,
         steps: &[BatchStep],
-    ) -> Result<(DocumentDiff, Option<LayoutProposal>), EngineError> {
+    ) -> Result<(DocumentDiff, Option<LayoutProposal>, Vec<SourceChange>), EngineError> {
         if self.in_batch {
             return Err(EngineError::InvalidParams(
                 "cannot stage a proposal inside an active batch".into(),
@@ -445,6 +462,7 @@ impl Session {
         let prev_doc_rev = self.document_revision;
         let edits_layout = steps.iter().any(|s| edits_layout(&s.id));
         let prev_layout = self.layout_before(steps.iter().map(|s| s.id.as_str()));
+        let prev_sources = self.lent_sources.clone();
 
         self.in_batch = true;
         let mut step_err: Option<(usize, &str, EngineError)> = None;
@@ -460,6 +478,7 @@ impl Session {
         let layout = self
             .layout_proposal(prev_layout.as_ref())
             .filter(|_| edits_layout);
+        let sources = self.lent_sources.changes_since(&prev_sources);
 
         // Always restore the session so staging never mutates the live schematic.
         self.document = prev_doc.clone();
@@ -472,6 +491,7 @@ impl Session {
         self.revision = prev_rev;
         self.document_revision = prev_doc_rev;
         self.restore_layout(prev_layout);
+        self.lent_sources = prev_sources;
 
         if let Some((step_idx, cmd_id, err)) = step_err {
             return Err(EngineError::InvalidParams(format!(
@@ -479,7 +499,18 @@ impl Session {
             )));
         }
 
-        Ok((compute_document_diff(&prev_doc, &after_doc), layout))
+        Ok((
+            compute_document_diff(&prev_doc, &after_doc),
+            layout,
+            sources,
+        ))
+    }
+
+    /// Whether the sources a proposal changes are as they were when that was made.
+    #[must_use]
+    pub fn sources_as_staged(&self, proposal: &StagedProposal) -> bool {
+        let mut changes = proposal.sources.iter();
+        changes.all(|change| self.lent_sources.fits(change))
     }
 
     /// Whether the layout a proposal changes is as it was when that was made.
@@ -490,9 +521,11 @@ impl Session {
     }
 
     fn proposal_to_json(&self, proposal: &StagedProposal) -> Value {
-        let stale = proposal.base_document_revision != self.document_revision
-            || proposal.base_hier_path != self.hier_path()
-            || self.layout_state(proposal) != LayoutMatch::Same;
+        let moved_on = proposal.base_document_revision != self.document_revision
+            || proposal.base_hier_path != self.hier_path();
+        let stale = (moved_on && !proposal.only_sources())
+            || self.layout_state(proposal) != LayoutMatch::Same
+            || !self.sources_as_staged(proposal);
         json!({
             "id": proposal.id,
             "label": proposal.label,
@@ -504,9 +537,11 @@ impl Session {
             "stale": stale,
             "diff_summary": proposal.change_summary(),
             "has_changes": !proposal.diff.is_empty()
-                || proposal.layout.as_ref().is_some_and(|l| !l.changes.is_empty()),
+                || proposal.layout.as_ref().is_some_and(|l| !l.changes.is_empty())
+                || !proposal.sources.is_empty(),
             "diff": proposal.diff,
             "layout": proposal.layout,
+            "sources": proposal.sources,
             "commands": proposal.commands,
         })
     }
@@ -529,7 +564,7 @@ impl Session {
             // The user can open another cell or select something else before saying yes.
             steps.splice(..0, self.layout_set_up());
         }
-        let (diff, layout) = self.dry_run_batch_steps(&steps)?;
+        let (diff, layout, sources) = self.dry_run_batch_steps(&steps)?;
         let id = self.next_proposal_id;
         self.next_proposal_id = self.next_proposal_id.saturating_add(1);
 
@@ -543,6 +578,7 @@ impl Session {
             commands: steps,
             diff,
             layout,
+            sources,
         };
         let payload = self.proposal_to_json(&proposal);
         self.proposals.push_back(proposal);
@@ -627,13 +663,19 @@ impl Session {
             .ok_or_else(|| EngineError::InvalidParams(format!("proposal #{id} not found")))?;
 
         let current_hier = self.hier_path();
-        if proposal.base_hier_path != current_hier {
+        let only_sources = proposal.only_sources();
+        if proposal.base_hier_path != current_hier && !only_sources {
             return Err(EngineError::InvalidParams(format!(
                 "proposal #{id} was staged on sheet `{}` but active sheet is `{current_hier}`",
                 proposal.base_hier_path
             )));
         }
-        if proposal.base_document_revision != self.document_revision && !force {
+        if !self.sources_as_staged(&proposal) && !force {
+            return Err(EngineError::InvalidParams(format!(
+                "proposal #{id} is stale: a source was changed since; re-stage or pass force: true"
+            )));
+        }
+        if proposal.base_document_revision != self.document_revision && !force && !only_sources {
             return Err(EngineError::InvalidParams(format!(
                 "proposal #{id} is stale (staged at doc rev {}, current is {}); re-stage or pass force: true",
                 proposal.base_document_revision, self.document_revision

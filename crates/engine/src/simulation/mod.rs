@@ -6,6 +6,7 @@ pub(crate) mod compiled_models;
 pub(crate) mod cosim;
 pub(crate) mod ext_models;
 pub(crate) mod hdl;
+pub(crate) mod hdl_block;
 pub(crate) mod hdl_design;
 pub(crate) mod hdl_drawing;
 pub(crate) mod hdl_layout;
@@ -13,6 +14,7 @@ pub(crate) mod hdl_links;
 mod hdl_names;
 pub(crate) mod hdl_run;
 pub(crate) mod hdl_schematic;
+pub(crate) mod hdl_sources;
 pub(crate) mod one_way;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod osdi_libs;

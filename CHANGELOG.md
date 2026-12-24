@@ -20,6 +20,8 @@ First public release of FerroSchem across Desktop (`macOS`, `Windows`, `Linux`),
   - From Verilog to a finished layout with **LibreLane** (Yosys, OpenROAD, Magic, KLayout, Netgen), from the Digital panel or `ferroschem-cli hdl layout`, with timing, area, power, DRC and LVS results. It uses the tools installed on the computer, or LibreLane's container.
   - From a signal in the source to its waveform and to its wires in the finished layout, and back from both. `.def` and `.lef` files open as layouts.
   - A schematic drawn from a Verilog module (with Yosys): its registers, operations and instances, each leading to its line (`ferroschem-cli hdl draw`).
+  - A finished digital block in an analog chip: its symbol with supply pins, its cell in the layout editor, and LVS down to the transistors in it.
+  - Assistants read, check and test Verilog and VHDL sources and propose edits, which are reviewed line by line before they go into the tab.
   - A list of testbenches with pass or fail, run one by one or all together, including Python tests with cocotb (`ferroschem-cli hdl test`).
   - Digital and mixed workspaces with a starter design and testbench, and a tree of the modules.
   - Verilog/VHDL testbench simulation and layout verification panels (`Magic` DRC, `KLayout` DRC, `Netgen` LVS, parasitic extraction, GDS/MAG layout preview).

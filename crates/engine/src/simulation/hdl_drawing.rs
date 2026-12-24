@@ -364,7 +364,7 @@ fn module_draft(
         line: cell.place.as_ref().map_or(1, |(_, line)| *line),
         is_testbench_like: false,
     };
-    let fsym = generate_hdl_fsym(&module, source)?;
+    let fsym = generate_hdl_fsym(&module, source, &[])?;
     let symbol = ferroschem_format::parse_symbol(&fsym)?;
     let label = |i: usize| {
         let name = symbol.pins.get(i)?.name.split('[').next()?.to_owned();

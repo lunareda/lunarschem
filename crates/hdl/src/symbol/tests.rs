@@ -35,7 +35,7 @@ fn verilog_ports_become_pins_on_their_sides() -> Result<(), HdlError> {
         "rtl/counter.v",
         "module counter #(parameter WIDTH = 8) (input clk, input rst_n,\n  output reg [WIDTH-1:0] q, inout sda);\nendmodule\n",
     );
-    let fsym = generate_hdl_fsym(&m, "rtl/counter.v")?;
+    let fsym = generate_hdl_fsym(&m, "rtl/counter.v", &[])?;
     assert_eq!(
         pins(&fsym),
         [
@@ -63,7 +63,7 @@ fn vhdl_vectors_become_bus_pins() -> Result<(), HdlError> {
         "rtl/reg8.vhd",
         "library ieee; use ieee.std_logic_1164.all;\nentity reg8 is\n  port (clk : in std_logic; d : in std_logic_vector(7 downto 0);\n        q : out std_logic_vector(7 downto 0));\nend entity;\n",
     );
-    let fsym = generate_hdl_fsym(&m, "rtl/reg8.vhd")?;
+    let fsym = generate_hdl_fsym(&m, "rtl/reg8.vhd", &[])?;
     let names: Vec<String> = pins(&fsym).into_iter().map(|(n, _)| n).collect();
     assert_eq!(names, ["clk", "d[7:0]", "q[7:0]"]);
     assert!(fsym.contains("(prop \"hdl_language\" \"vhdl\")"));
@@ -76,9 +76,9 @@ fn ports_that_cannot_be_pins_are_refused() {
         "a.v",
         "module a #(parameter W) (input [W-1:0] d);\nendmodule\n",
     );
-    assert!(generate_hdl_fsym(&unknown, "a.v").is_err());
+    assert!(generate_hdl_fsym(&unknown, "a.v", &[]).is_err());
     let record = module("b.vhd", "entity b is port (n : in integer); end entity;\n");
-    let error = generate_hdl_fsym(&record, "b.vhd")
+    let error = generate_hdl_fsym(&record, "b.vhd", &[])
         .err()
         .map(|e| e.to_string());
     assert!(error.is_some_and(|e| e.contains("`n`")), "{record:?}");

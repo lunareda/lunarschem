@@ -190,6 +190,8 @@ impl FerroSchemUi {
         flow.looked = Some(flow.out_dir.clone());
         flow.report = Some(report);
         if made {
+            // It is a cell to place in other layouts now.
+            self.every_layout_view(ferrolayout_egui::LayoutViewState::forget_libraries);
             self.open_made_layout();
         }
         self.open_panel(PanelId::Digital);

@@ -43,7 +43,8 @@ impl Session {
         }
         // The simulation form, which has the size of every device for all PDKs.
         let out = self.cmd_netlist_spice(&json!({
-            "lvs_ignore": true, "top_is_subckt": true, "whole_document": true
+            "lvs_ignore": true, "top_is_subckt": true, "whole_document": true,
+            "hdl_cells": true
         }))?;
         let spice = out.get("spice").and_then(Value::as_str).unwrap_or_default();
         Ok(CrossProbe {

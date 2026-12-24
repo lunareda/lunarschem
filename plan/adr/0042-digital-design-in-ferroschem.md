@@ -43,6 +43,14 @@ that mix analog and digital.
    netlist is the module again, which is how it was tested. It opens as a new, unsaved schematic; nothing follows later
    changes in the source. Each part knows its line (`hdl_src`). At most 400 parts. Parts that have no Verilog here, such as
    memories, are shown and named in a message.
+13. **A finished block is its module's symbol, with supply pins.** Make Symbol adds the pins that `layout/<module>` has and
+   the code has not. Runs and Verilog netlists leave them out: there the block stays code. For LVS and for the layout editor it
+   is a cell: a call of a subcircuit, filled in from the layout's own netlist. The editor lists the project's finished layouts
+   with the PDK's libraries, so Place Missing Devices puts the block beside the transistors.
+14. **An assistant edits sources through the app, not on disk.** The app lends the session the texts of its tabs. An agent reads,
+   checks and tests them (`hdl.source.read`, `hdl.lint`, `hdl.test.run`), and `hdl.source.edit` is staged with the changed lines
+   shown, like an edit of the schematic. When approved it goes into the tab, unsaved. It is stale when the source changed since;
+   a changed schematic does not matter to it. An agent cannot name a folder, pass files of its own, or mark a run as trusted.
 
 ## Tried before deciding (2026-12-24, macOS on Apple silicon, LibreLane 3.1.0 in its container)
 - An 8-bit counter on sky130A went from Verilog to GDSII in 56 seconds: 0 errors in Magic and KLayout DRC and in LVS, no

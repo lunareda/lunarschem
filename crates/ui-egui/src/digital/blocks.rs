@@ -84,6 +84,8 @@ impl FerroSchemUi {
             self.session.resolver().resolve_symbol(&file_name).is_some()
         };
         let params = json!({ "files": self.digital.files_param(), "module": module });
+        // A finished layout of the module is on disk.
+        self.lend_layout_tool_host();
         let made = match self.session.execute("hdl.symbol.generate", &params) {
             Ok(made) => made,
             Err(e) => {

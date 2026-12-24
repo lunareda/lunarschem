@@ -98,6 +98,7 @@ pub use simulation::cosim::{
 };
 pub use simulation::hdl_drawing::DRAWN_FROM;
 pub use simulation::hdl_schematic::HdlBlock;
+pub use simulation::hdl_sources::SourceChange;
 pub use simulation::one_way::{
     MAX_ONE_WAY_POINTS, MAX_ONE_WAY_SOURCES, OneWayReport, one_way_deck,
 };
@@ -212,6 +213,8 @@ pub struct Session {
     layout_netlist: Option<String>,
     /// The last extraction, for `verify.pex.decks`.
     last_pex: Option<ferrolayout_verify::PexReport>,
+    /// The Verilog and VHDL sources that the app has open (`simulation/hdl_sources.rs`).
+    lent_sources: simulation::hdl_sources::LentSources,
     /// Work left for the host, such as a layout reset (`host.rs`).
     host_requests: Vec<HostRequest>,
     /// Model downloads waiting on the user or the host (`library/fetch.rs`).
@@ -296,6 +299,7 @@ impl Default for Session {
             cell_source: verification::cells::CellSource::default(),
             layout: None,
             layout_changed: false,
+            lent_sources: Default::default(),
             verify_log: None,
             layout_netlist: None,
             last_pex: None,

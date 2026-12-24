@@ -13,6 +13,7 @@ pub mod layout_flow;
 mod layout_section;
 pub(crate) mod links;
 pub mod panel;
+mod shared;
 pub mod sources;
 pub mod state;
 pub mod tests;

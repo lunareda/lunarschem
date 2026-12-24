@@ -192,6 +192,7 @@ pub(crate) fn catalog() -> Vec<CommandMeta> {
         ),
     ];
     list.extend(super::hdl_links::metas(meta));
+    list.extend(super::hdl_sources::metas(meta));
     list
 }
 
@@ -375,6 +376,8 @@ impl Session {
         match id {
             "hdl.sources.list" => self.cmd_hdl_sources_list(params),
             "hdl.inspect" => self.cmd_hdl_inspect(params),
+            "hdl.source.read" => self.cmd_hdl_source_read(params),
+            "hdl.source.edit" => self.cmd_hdl_source_edit(params),
             "hdl.outline" => self.cmd_hdl_outline(params),
             "hdl.definition" => self.cmd_hdl_definition(params),
             "hdl.rename" => self.cmd_hdl_rename(params),
@@ -410,11 +413,17 @@ impl Session {
             .unwrap_or_else(|| digital.sources.clone());
         let data = string_list(params, "data")?.unwrap_or_default();
 
-        let (files, sources) = if let Some(items) = params.get("files") {
-            let items = items
-                .as_array()
-                .ok_or_else(|| invalid("`files` must be an array"))?;
-            let files = files_param(items)?;
+        let dir = optional_string(params, "project_dir")?;
+        let given = match params.get("files") {
+            Some(Value::Array(items)) => Some(files_param(items)?),
+            Some(_) => return Err(invalid("`files` must be an array")),
+            // The app's own.
+            None if dir.is_none() && !self.lent_sources().is_empty() => {
+                Some(self.lent_sources().to_vec())
+            }
+            None => None,
+        };
+        let (files, sources) = if let Some(files) = given {
             let mut sources: Vec<String> = Vec::new();
             if patterns.is_empty() {
                 sources.extend(
@@ -433,7 +442,7 @@ impl Session {
                 }
             }
             (files, sources)
-        } else if let Some(dir) = optional_string(params, "project_dir")? {
+        } else if let Some(dir) = dir {
             // A schematic's blocks name their own sources.
             if patterns.is_empty() && parse_bool_param(params, "schematic", false)? {
                 (Vec::new(), Vec::new())

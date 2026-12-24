@@ -66,6 +66,9 @@ fn open_project(flags: &Flags) -> Result<(Session, Map<String, Value>), String> 
         Some(file) => crate::assets::open_session_from_file(Path::new(file), &[], &[])?.0,
         None => Session::new(),
     };
+    session.set_tool_host(Some(std::sync::Arc::new(
+        ferroschem_engine::native_tool_host(),
+    )));
     session.set_hdl_backends(native_backends());
     let folder = Path::new(dir);
     let settings = ferroschem_script::SHARED_FILE_NAMES;
@@ -215,9 +218,6 @@ fn layout(args: &[String]) -> Result<bool, String> {
         &["trusted", "container", "no-container", "json"],
     )?;
     let (mut session, mut params) = open_project(&flags)?;
-    session.set_tool_host(Some(std::sync::Arc::new(
-        ferroschem_engine::native_tool_host(),
-    )));
     params.remove("schematic");
     flags.copy_text(&TEXT, &mut params);
     for (flag, param) in NUMBERS {

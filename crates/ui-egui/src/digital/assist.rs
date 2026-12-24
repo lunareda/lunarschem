@@ -390,18 +390,7 @@ impl FerroSchemUi {
             let (Some(path), Some(text)) = (file["path"].as_str(), file["text"].as_str()) else {
                 continue;
             };
-            let index = self.digital.files.iter().position(|f| f.path == path);
-            let Some(index) = index else {
-                continue;
-            };
-            // A file is only changed where it can be saved and undone: in a tab.
-            self.open_source(index);
-            let shown = self
-                .front_source()
-                .and_then(|tab| self.source_file_mut(tab));
-            if let Some(file) = shown.filter(|f| f.path == path) {
-                text.clone_into(&mut file.text);
-            }
+            self.put_source_text(path, text);
         }
         self.show_file_tab(tab);
         let count = renamed["changes"].as_u64().unwrap_or(0);

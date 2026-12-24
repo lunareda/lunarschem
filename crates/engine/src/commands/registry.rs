@@ -2,6 +2,7 @@
 //! Command metadata registry (`CommandMeta`), enablement rules, and `cmd.list`.
 
 use crate::layout::edit::edits_layout;
+use crate::simulation::hdl_sources::edits_sources;
 use serde_json::{Value, json};
 
 use crate::Session;
@@ -17,10 +18,10 @@ pub struct CommandMeta {
 }
 
 impl CommandMeta {
-    /// Whether it edits the document or the open layout, so that an assistant's use of it is staged for review.
+    /// Whether it edits the document, the open layout or a source, so that an assistant's use of it is staged for review.
     #[must_use]
     pub fn edits(&self) -> bool {
-        self.mutates_document || edits_layout(self.id)
+        self.mutates_document || edits_layout(self.id) || edits_sources(self.id)
     }
 }
 
@@ -705,6 +706,7 @@ fn schematic_catalog() -> Vec<CommandMeta> {
                     "strict_scripts": { "type": "boolean" },
                     "lvs_netlist": { "type": "boolean" },
                     "lvs_ignore": { "type": "boolean" },
+                    "hdl_cells": { "type": "boolean", "description": "Write Verilog and VHDL blocks as cells of a layout, not as code to run; always with `lvs_netlist`" },
                     "whole_document": { "type": "boolean", "description": "From the top sheet, also when a subcircuit's sheet is shown" },
                     "simulator": { "type": "string" }
                 }

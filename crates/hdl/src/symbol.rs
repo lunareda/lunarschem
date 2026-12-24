@@ -16,12 +16,17 @@ const STEP: i64 = 20;
 /// Length of a pin's stub outside the body.
 const STUB: i64 = 20;
 
-/// The symbol for `module`, read from `source` (a project-relative path).
+/// The symbol for `module`, read from `source` (a project-relative path). `supplies` are pins that its layout
+/// has and its code has not: they are no part of what is simulated.
 ///
 /// Fails for a port that cannot be a pin: a bus whose width depends on something
 /// the header reader could not work out, or a VHDL port of a type that is not a
 /// logic type.
-pub fn generate_hdl_fsym(module: &HdlModule, source: &str) -> Result<String, HdlError> {
+pub fn generate_hdl_fsym(
+    module: &HdlModule,
+    source: &str,
+    supplies: &[String],
+) -> Result<String, HdlError> {
     let mut left = Vec::new();
     let mut right = Vec::new();
     let mut bottom = Vec::new();
@@ -49,6 +54,9 @@ pub fn generate_hdl_fsym(module: &HdlModule, source: &str) -> Result<String, Hdl
             PortDir::InOut => bottom.push(pin),
         }
     }
+
+    let code_pins = bottom.len();
+    bottom.extend_from_slice(supplies);
 
     let longest = module
         .ports
@@ -120,7 +128,16 @@ pub fn generate_hdl_fsym(module: &HdlModule, source: &str) -> Result<String, Hdl
     }
     for (index, pin) in bottom.iter().enumerate() {
         let x = row_y(index, bottom.len());
-        pin_line(&mut out, pin, "inout", x, half_h + STUB);
+        if index < code_pins {
+            pin_line(&mut out, pin, "inout", x, half_h + STUB);
+        } else {
+            let _ = writeln!(
+                out,
+                "  (pin \"{}\" (dir inout) (at {x} {}) (size 2.5 2.5) (prop \"verilog_ignore\" \"true\") (prop \"vhdl_ignore\" \"true\"))",
+                escape(pin),
+                half_h + STUB
+            );
+        }
         let _ = writeln!(
             lines,
             "  (line (layer symbol_body) (from {x} {half_h}) (to {x} {}))",

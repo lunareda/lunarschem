@@ -80,6 +80,7 @@ impl FerroSchemUi {
         {
             self.assistant.defer_secret = false;
         }
+        self.share_sources();
         // An agent asked through `ui.layout.reset` (engine `host.rs`).
         for request in self.session.take_host_requests() {
             match request {

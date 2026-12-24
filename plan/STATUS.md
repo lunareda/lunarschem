@@ -12,6 +12,14 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **A digital block in an analog chip, and assistants that edit sources (2026-12-24,
+  [ADR 0042](./adr/0042-digital-design-in-ferroschem.md) points 13 and 14, branch `feat/digital-first-class`):** target 10 and
+  the assistant part of 11 of [`digital-plan.md`](./digital-plan.md).
+  - *Checked:* a chip of the `blinker` block (sky130A, 83 cells) and an inverter: symbol, simulation netlist, Place Missing
+    Devices, wires, and LVS with Netgen (match). A wrong wire and a changed cell inside the block are both found. On screen in the
+    macOS app up to placing the devices.
+  - *Known limits:* KLayout's LVS does not match such a chip: it leaves out cells without devices, such as fill and tap cells.
+    A symbol made before the layout has no supply pins; LVS says to make it again.
 - **A schematic drawn from Verilog (2026-12-24, [ADR 0042](./adr/0042-digital-design-in-ferroschem.md) point 12, branch
   `feat/digital-first-class`):** target 9 of [`digital-plan.md`](./digital-plan.md). Schematic in the editor's toolbar,
   `hdl.schematic.make` and `ferroschem-cli hdl draw` draw a module as Yosys reads it. Show in Source on a part goes to its line.
