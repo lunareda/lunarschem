@@ -194,6 +194,7 @@ impl DesktopApp {
         let library_provider = Arc::new(NativeLibraryProvider::discover(&combined_lib_dirs));
         ui.set_library_provider(Some(library_provider));
         ui.set_sim_backend(|| Box::new(NativeNgspiceBackend::default()));
+        ui.set_hdl_backends(ferroschem_hdl::native::native_backends());
         // Model files imported earlier, before any document is opened.
         if let Some(dir) = prefs_path
             .as_deref()
@@ -392,6 +393,16 @@ impl DesktopApp {
             };
             handled += 1;
             let cmd_id = req.command_id.clone();
+            // A testbench can take a minute, in which the window must not stand still.
+            let is_digital_check = matches!(cmd_id.as_str(), "hdl.lint" | "hdl.test.run");
+            if is_digital_check && req.params.get("schematic").is_none() {
+                let mut session = self.ui.session.for_digital_checks();
+                std::thread::spawn(move || {
+                    let outcome = session.execute(&req.command_id, &req.params);
+                    req.reply(outcome.map_err(|e| e.to_string()));
+                });
+                continue;
+            }
             let outcome = self
                 .ui
                 .session

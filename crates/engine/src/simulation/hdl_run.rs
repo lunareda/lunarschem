@@ -71,6 +71,17 @@ impl Session {
         self.hdl_backends = backends;
     }
 
+    /// A session with the same sources, project settings and simulators and nothing else, so that a host can
+    /// run `hdl.lint` and `hdl.test.run` on a thread of its own.
+    #[must_use]
+    pub fn for_digital_checks(&self) -> Self {
+        let mut session = Self::new();
+        session.script_runtime.config = self.script_runtime.config.clone();
+        session.lent_sources = self.lent_sources.clone();
+        session.hdl_backends = self.hdl_backends.clone();
+        session
+    }
+
     /// A flag that stops the running `hdl.lint` or `hdl.sim.run` when set from another
     /// thread. Each run clears it as it starts.
     #[must_use]

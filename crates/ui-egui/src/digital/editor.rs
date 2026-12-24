@@ -299,6 +299,16 @@ fn rename_row(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'
     }
 }
 
+/// Let the text field `id` go back to the text `before`. By itself it keeps only the steps made while
+/// it has the focus.
+fn keep_undo_step(ctx: &egui::Context, id: Id, before: String) {
+    let mut state = TextEdit::load_state(ctx, id).unwrap_or_default();
+    let mut undoer = state.undoer();
+    undoer.add_undo(&(state.cursor.char_range().unwrap_or_default(), before));
+    state.set_undoer(undoer);
+    state.store(ctx, id);
+}
+
 /// The keys the text takes before its field sees them. Returns the selection they leave.
 fn editing_keys(ui_state: &mut FerroSchemUi, ui: &Ui, tab: u64) -> Option<std::ops::Range<usize>> {
     let pressed =
@@ -364,6 +374,12 @@ fn text(
         return;
     };
     let now = ui.input(|i| i.time);
+    if let Some(before) = ui_state
+        .source_file_mut(tab)
+        .and_then(|file| file.undo_to.take())
+    {
+        keep_undo_step(ui.ctx(), id, before);
+    }
     let mut edited = ui_state.undo_step(ui.ctx(), tab, id);
     if !phone && ui.memory(|m| m.has_focus(id)) {
         let before = ui_state.source_file(tab).map(|file| file.text.len());

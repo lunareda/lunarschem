@@ -10,7 +10,7 @@
 //! - Supports flat single-sheet checks and cycle/depth-guarded hierarchical
 //!   subcircuit traversal with full `hier_path` reporting for click-to-jump UI.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use ferroschem_core::{
     InlineEvaluator, Instance, Pin, PinDirection, Point, Properties, Schematic, Symbol,
@@ -617,6 +617,59 @@ fn check_single_sheet(
     Ok(())
 }
 
+/// What the whole sheet does with each single net, so that `d[2]`, `d[3:0]` and `0,VDD` are judged
+/// by the same nets however they are written.
+#[derive(Default)]
+struct NetMembers {
+    driven: HashSet<String>,
+    device_pins: HashMap<String, usize>,
+}
+
+impl NetMembers {
+    fn of(schematic: &Schematic, resolver: &dyn SymbolResolver, graph: &ConnectivityGraph) -> Self {
+        let mut members = Self::default();
+        for (name, net) in &graph.nets {
+            let drives = |pin_ref: &crate::connectivity::PinRef| {
+                schematic
+                    .instances
+                    .get(pin_ref.instance_index)
+                    .and_then(|inst| resolve_inst_symbol(inst, resolver))
+                    .and_then(|sym| sym.pins.get(pin_ref.pin_index))
+                    .is_some_and(|pin| pin.dir != PinDirection::In)
+            };
+            let driven = net.is_global
+                || name == "0"
+                || net.device_pins.iter().any(drives)
+                || graph
+                    .ports
+                    .iter()
+                    .any(|port| port.net == *name && port.direction != PinDirection::Out);
+            for member in member_names(name) {
+                if driven {
+                    members.driven.insert(member.clone());
+                }
+                *members.device_pins.entry(member).or_default() += net.device_pins.len();
+            }
+        }
+        members
+    }
+
+    fn all_driven(&self, net: &str) -> bool {
+        member_names(net).iter().all(|m| self.driven.contains(m))
+    }
+
+    /// Every member reaches more than one device pin, or is ground.
+    fn all_connected(&self, net: &str) -> bool {
+        member_names(net)
+            .iter()
+            .all(|m| m == "0" || self.device_pins.get(m).is_some_and(|pins| *pins > 1))
+    }
+}
+
+fn member_names(net: &str) -> Vec<String> {
+    expand_label(net).map_or_else(|_| vec![net.to_owned()], |e| e.items)
+}
+
 fn check_net_rules(
     schematic: &Schematic,
     resolver: &dyn SymbolResolver,
@@ -627,6 +680,7 @@ fn check_net_rules(
     report: &mut ErcReport,
 ) {
     let max_issues = options.max_issues;
+    let members = NetMembers::of(schematic, resolver, graph);
 
     for (net_name, net) in &graph.nets {
         if net_is_fully_erc_ignored(schematic, resolver, net) {
@@ -808,6 +862,7 @@ fn check_net_rules(
             && !net.is_global
             && !net.is_noconn
             && net_name != "0"
+            && !members.all_driven(net_name)
         {
             report.push(
                 ErcIssue {
@@ -833,6 +888,7 @@ fn check_net_rules(
             && !net.is_global
             && net_name != "0"
             && net.device_pins.len() <= 1
+            && !members.all_connected(net_name)
         {
             report.push(
                 ErcIssue {

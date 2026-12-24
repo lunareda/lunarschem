@@ -12,6 +12,17 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Digital design finished for 0.1.0 (2026-12-24, branch `feat/digital-first-class`):** the rest of target 11 of
+  [`digital-plan.md`](./digital-plan.md). Assistants in the desktop app can check and test sources: `hdl.lint` and `hdl.test.run` asked over
+  the control channel run beside the window, not in it. The guide (`docs.ferroeda.org`, branch `feat/digital-guide`) and the worked
+  example `pwm-led-driver` (`ferroschem-examples`, branch `feat/digital-example`) are written.
+  - *Fixed with it:* Undo after a change from outside the text (an approved edit, Format, Rename, Replace All) in a tab that was never
+    clicked; ERC judged `d[2]` and `0,VDD` apart from the nets they are made of and warned about driven ones; `ferroschem-cli test`
+    printed times as 0.
+  - *Checked:* the example from Verilog to a chip that is clean in Magic's and KLayout's DRC and matches in Netgen, with a mixed run at
+    seven corners. On screen in the macOS app: an assistant's edits reviewed, approved, undone and brought back.
+  - *Not checked:* Linux and Windows; LibreLane with its tools installed (only its container was tried); Verilator and GHDL
+    for the new parts.
 - **A digital block in an analog chip, and assistants that edit sources (2026-12-24,
   [ADR 0042](./adr/0042-digital-design-in-ferroschem.md) points 13 and 14, branch `feat/digital-first-class`):** target 10 and
   the assistant part of 11 of [`digital-plan.md`](./digital-plan.md).
@@ -334,7 +345,8 @@
   in a stand-in app.
 
 ## Immediate Next Slices
-0d. **Digital design:** targets 4 to 11 of [`digital-plan.md`](./digital-plan.md), next 7 (LibreLane from the app) and 4.
+0d. **Digital design:** all targets of [`digital-plan.md`](./digital-plan.md) are built. Left: tag FerroLayout with `feat/lef-def` and pin
+   it here, merge the branches of the four repositories together, and check on Linux and Windows.
 0u. **Updater follow-ups:** look at the update notice and Preferences > Updates on desktop and a
    phone width; add `FERROSCHEM_UPDATE_KEY` to the public repository before the first tag. The
    release now builds `windows-arm64` (portable zip only: WiX 3 cannot build an ARM64 `.msi`) and

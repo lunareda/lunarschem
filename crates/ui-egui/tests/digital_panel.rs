@@ -516,5 +516,12 @@ fn an_assistants_edit_of_a_source_goes_into_its_tab_when_approved() -> Result<()
             .as_str()
             .is_some_and(|t| t.starts_with("// from an agent"))
     );
+    // The text was never clicked, and the edit can still be taken back and brought again.
+    for (redo, there) in [(false, false), (true, true)] {
+        h.app
+            .execute_palette_command(if redo { "edit.redo" } else { "edit.undo" });
+        h.idle(3);
+        assert_eq!(in_tab(&h), there);
+    }
     Ok(())
 }

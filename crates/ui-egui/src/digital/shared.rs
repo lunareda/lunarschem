@@ -19,7 +19,7 @@ impl FerroSchemUi {
             .front_source()
             .and_then(|tab| self.source_file_mut(tab));
         if let Some(file) = shown.filter(|f| f.path == path) {
-            text.clone_into(&mut file.text);
+            file.replace_text(text.to_owned());
         }
     }
 

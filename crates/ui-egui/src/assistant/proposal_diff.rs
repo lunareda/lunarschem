@@ -123,6 +123,9 @@ pub(crate) fn show_pending_proposals(
 
                 show_diff_details(ui, &prop.diff, theme);
                 for change in &prop.sources {
+                    if prop.sources.len() > 1 {
+                        ui.label(RichText::new(change.summary()).small().strong());
+                    }
                     show_source_change(ui, (prop.id, change), theme);
                 }
 
@@ -188,7 +191,6 @@ fn show_diff_details(ui: &mut egui::Ui, diff: &DocumentDiff, theme: &UiTheme) {
 
 /// The changed lines of one source, all of them: they are what the user says yes to.
 fn show_source_change(ui: &mut egui::Ui, (id, change): (u64, &SourceChange), theme: &UiTheme) {
-    ui.label(RichText::new(change.summary()).small().strong());
     egui::ScrollArea::both()
         .id_salt(("ai.proposal.source", id, &change.path))
         .max_height(SOURCE_CHANGE_HEIGHT)

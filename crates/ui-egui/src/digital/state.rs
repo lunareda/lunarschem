@@ -62,6 +62,8 @@ pub struct DigitalFile {
     /// Project-relative path, as the simulator and its messages name it.
     pub path: String,
     pub text: String,
+    /// The text before [`Self::replace_text`] changed it, until its editor keeps it as an undo step.
+    pub(crate) undo_to: Option<String>,
     /// The text as last read or saved.
     pub saved: String,
     /// Where the file is on disk, when the host read it from there.
@@ -88,6 +90,14 @@ pub(crate) struct PendingSourceSave {
 }
 
 impl DigitalFile {
+    /// Change the whole text from outside its editor, as one step that can be undone.
+    pub(crate) fn replace_text(&mut self, text: String) {
+        if text != self.text {
+            let before = std::mem::replace(&mut self.text, text);
+            self.undo_to.get_or_insert(before);
+        }
+    }
+
     #[must_use]
     pub fn is_dirty(&self) -> bool {
         self.text != self.saved
@@ -322,6 +332,7 @@ impl DigitalUiState {
             path,
             saved: text.clone(),
             text,
+            undo_to: None,
             disk_path,
             on_disk: None,
             disk_text: None,
@@ -535,7 +546,9 @@ impl DigitalUiState {
             let range = byte(at)..byte(at.saturating_add(length));
             let same = file.text.get(range.clone()).map(str::to_lowercase);
             if same == Some(self.find.to_lowercase()) {
-                file.text.replace_range(range, &self.replace);
+                let mut text = file.text.clone();
+                text.replace_range(range, &self.replace);
+                file.replace_text(text);
                 // Go on after what was just put in, which may hold the text looked for.
                 let last = at.saturating_add(self.replace.chars().count());
                 self.find_at = last.checked_sub(1);
@@ -559,7 +572,7 @@ impl DigitalUiState {
         if lower.len() != file.text.len() {
             // A letter whose lower case is longer would shift the places.
             let count = file.text.matches(&self.find).count();
-            file.text = file.text.replace(&self.find, &self.replace);
+            file.replace_text(file.text.replace(&self.find, &self.replace));
             return count;
         }
         let mut out = String::with_capacity(file.text.len());
@@ -575,7 +588,7 @@ impl DigitalUiState {
             count = count.saturating_add(1);
         }
         out.push_str(file.text.get(done..).unwrap_or_default());
-        file.text = out;
+        file.replace_text(out);
         count
     }
 

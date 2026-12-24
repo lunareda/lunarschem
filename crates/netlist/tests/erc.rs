@@ -293,6 +293,55 @@ fn detects_all_core_erc_rules_and_respects_erc_ignore() -> Result<(), NetlistErr
     Ok(())
 }
 
+/// A bus pin wired to a list of nets, and to a bus with one undriven bit.
+#[test]
+fn a_bus_is_judged_by_the_nets_it_is_made_of() -> Result<(), NetlistError> {
+    let lib = base_library();
+    let warnings = |bus: &str| -> Result<Vec<ErcRule>, NetlistError> {
+        let mut sch = Schematic::default();
+        for (index, net) in ["a", "b", "c"].iter().enumerate() {
+            let y = index as f64 * 200.0;
+            let name = format!("R{index}");
+            sch.instances.push(make_inst(
+                "res.sym",
+                Point::new(0.0, y),
+                &[("name", name.as_str()), ("value", "1k")],
+            ));
+            sch.instances.push(make_inst(
+                "gnd.sym",
+                Point::new(0.0, y + 20.0),
+                &[("lab", "0")],
+            ));
+            sch.wires.push(make_wire(
+                Point::new(0.0, y - 20.0),
+                Point::new(40.0, y - 20.0),
+                Some(net),
+            ));
+        }
+        sch.instances.push(make_inst(
+            "bus_sink.sym",
+            Point::new(400.0, 0.0),
+            &[("name", "U2")],
+        ));
+        sch.wires.push(make_wire(
+            Point::new(400.0, 0.0),
+            Point::new(440.0, 0.0),
+            Some(bus),
+        ));
+        let report = run_erc(&sch, &lib, None, "bus.sch", &ErcOptions::default())?;
+        Ok(report
+            .issues
+            .iter()
+            .filter(|i| i.net.as_deref() == Some(bus))
+            .map(|i| i.rule)
+            .collect())
+    };
+    assert_eq!(warnings("0,a,b,c")?, []);
+    let undriven = warnings("0,a,b,nowhere")?;
+    assert!(undriven.contains(&ErcRule::UndrivenInput), "{undriven:?}");
+    Ok(())
+}
+
 #[test]
 fn hierarchical_erc_tracks_subcircuit_hier_path() -> Result<(), NetlistError> {
     let mut lib = base_library();

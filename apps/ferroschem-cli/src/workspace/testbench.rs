@@ -165,16 +165,11 @@ fn print_result(value: &Value) {
     }
 }
 
-/// A number with six significant digits, or `-` when there is none.
+/// A number with six significant digits and its engineering suffix (`319.98n`), or `-` when there is none.
 fn number(value: &Value) -> String {
     value.as_f64().map_or_else(
         || "-".to_owned(),
-        |v| {
-            format!("{v:.6}")
-                .trim_end_matches('0')
-                .trim_end_matches('.')
-                .to_owned()
-        },
+        |v| ferroschem_script::eng::format_eng_value(v, 6),
     )
 }
 

@@ -194,8 +194,9 @@ impl SourceChange {
         if self.created {
             return format!("{}: new, {} lines", self.path, self.added);
         }
+        let ending = if self.added == 1 { "" } else { "s" };
         format!(
-            "{}: {} lines added, {} removed",
+            "{}: {} line{ending} added, {} removed",
             self.path, self.added, self.removed
         )
     }

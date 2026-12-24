@@ -312,6 +312,7 @@ pub struct FerroSchemUi {
     pub(crate) library_provider: Option<Arc<dyn LibraryProvider>>,
     /// Makes the simulator `sim.run` uses in each tab; `None` where runs are only asynchronous.
     pub(crate) sim_backend: Option<fn() -> Box<dyn ferroschem_sim::SimBackend>>,
+    pub(crate) hdl_backends: Vec<Arc<dyn ferroschem_hdl::HdlBackend>>,
     pub(crate) pdk_vars_override: BTreeMap<String, String>,
     /// Live install status of opt-in lazy-loaded PDK packs (keyed by pack id).
     pub pdk_pack_states: BTreeMap<String, ferroschem_engine::PdkPackStatus>,
@@ -512,6 +513,7 @@ impl FerroSchemUi {
             platform_requests: Vec::new(),
             library_provider: None,
             sim_backend: None,
+            hdl_backends: Vec::new(),
             pdk_vars_override: BTreeMap::new(),
             pdk_pack_states: BTreeMap::new(),
             pending_pdk_sample: None,
@@ -589,6 +591,17 @@ impl FerroSchemUi {
                 tab.session.set_sim_backend(Some(make()));
             }
         }
+    }
+
+    /// Give every open and future tab the digital simulators, for the runs an agent asks for.
+    pub fn set_hdl_backends(&mut self, backends: Vec<Arc<dyn ferroschem_hdl::HdlBackend>>) {
+        self.session.set_hdl_backends(backends.clone());
+        for slot in &mut self.tabs {
+            if let TabSlot::Inactive(tab) = slot {
+                tab.session.set_hdl_backends(backends.clone());
+            }
+        }
+        self.hdl_backends = backends;
     }
 
     /// Attach or clear an external library provider (PDKs / user dirs) across all open and future tabs.

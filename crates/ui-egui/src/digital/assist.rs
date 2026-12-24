@@ -335,7 +335,7 @@ impl FerroSchemUi {
             Ok(done) if done["changed"] == true => {
                 if let (Some(file), Some(text)) = (self.source_file_mut(tab), done["text"].as_str())
                 {
-                    text.clone_into(&mut file.text);
+                    file.replace_text(text.to_owned());
                 }
                 "Formatted".to_owned()
             }

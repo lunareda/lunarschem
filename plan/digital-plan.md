@@ -14,4 +14,4 @@ Decision: [ADR 0042](./adr/0042-digital-design-in-ferroschem.md). Branch `feat/d
 | 8 | Links between waveform, source, netlist and layout | 2 | Built for source, waveform and layout |
 | 9 | A schematic drawn from Verilog | 2 | Built |
 | 10 | A finished digital block as a cell with a symbol in an analog layout | 1.5 | Built; LVS of such a chip with Netgen, not with KLayout |
-| 11 | The assistant edits sources with review; docs; an example; checks on every system | 3 | Open |
+| 11 | The assistant edits sources with review; docs; an example; checks on every system | 3 | Built; checked on macOS and in the browser, not on Linux and Windows |

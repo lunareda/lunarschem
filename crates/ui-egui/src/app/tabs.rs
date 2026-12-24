@@ -606,6 +606,7 @@ impl FerroSchemUi {
         let mut session = Session::new();
         session.set_library_provider(self.library_provider.clone());
         session.set_sim_backend(self.sim_backend.map(|make| make()));
+        session.set_hdl_backends(self.hdl_backends.clone());
         if !self.pdk_vars_override.is_empty() {
             session.sync_pdk_vars(&self.pdk_vars_override, true);
         }
