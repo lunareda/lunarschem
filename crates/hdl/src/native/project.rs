@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use crate::{
     HdlError, HdlFile, HdlLanguage, MAX_RUN_BYTES, MAX_RUN_FILES, MAX_SOURCE_BYTES,
-    check_relative_path, glob_match,
+    check_relative_path, glob_match, is_python,
 };
 
 /// Most folder entries looked at while gathering files.
@@ -48,11 +48,15 @@ pub fn collect_project_files(
     for pattern in source_patterns {
         let mut matched: Vec<&String> = all
             .iter()
-            .filter(|p| glob_match(pattern, p) && HdlLanguage::from_path(p).is_some())
+            .filter(|p| glob_match(pattern, p))
+            .filter(|p| HdlLanguage::from_path(p).is_some() || is_python(p))
             .collect();
         matched.sort();
         for path in matched {
-            if !found.sources.contains(path) {
+            // A Python test goes with the sources, and is not compiled.
+            if is_python(path) {
+                add(&root, path, &mut found.files, &mut total)?;
+            } else if !found.sources.contains(path) {
                 found.sources.push(path.clone());
                 add(&root, path, &mut found.files, &mut total)?;
             }

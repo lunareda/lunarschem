@@ -315,6 +315,12 @@ pub(crate) fn search_workspace(ui: &mut FerroSchemUi, root: &str, query: &str) {
         .into_iter()
         .filter_map(|rel| {
             let path = base.join(&rel);
+            // A source is searched as it is on screen.
+            let mut open = ui.digital.files.iter();
+            let open = open.find(|f| f.disk_path.as_deref().map(Path::new) == Some(&path));
+            if let Some(open) = open {
+                return Some((rel, open.text.clone()));
+            }
             let small = fs::metadata(&path).is_ok_and(|m| m.len() <= MAX_SEARCH_FILE_BYTES);
             let text = small.then(|| fs::read_to_string(&path).ok()).flatten()?;
             Some((rel, text))

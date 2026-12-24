@@ -449,7 +449,7 @@ impl FileDialogProvider for NativeFileDialogs {
 }
 
 /// Files the Digital panel opens.
-const HDL_EXTENSIONS: &[&str] = &["v", "sv", "vh", "svh", "vhd", "vhdl"];
+const HDL_EXTENSIONS: &[&str] = &["v", "sv", "vh", "svh", "vhd", "vhdl", "py"];
 
 pub(crate) mod deferred_dialogs;
 mod design_files;

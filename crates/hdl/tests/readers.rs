@@ -221,6 +221,28 @@ fn diagnostics_from_each_simulator_share_one_shape() {
     );
     assert_eq!(ghdl[0].message, "missing \";\" at end of port clause");
 
+    // What a running testbench reports itself: a failed check must not pass for a clean run.
+    for (simulator, log) in [
+        (
+            Simulator::Icarus,
+            "ERROR: tb/tb.v:23: count is 20\n       Time: 120  Scope: tb\n",
+        ),
+        (
+            Simulator::Verilator,
+            "[120000] %Error: tb/tb.v:23: count is 20\n",
+        ),
+    ] {
+        let found = parse_diagnostics(simulator, log);
+        assert_eq!(found.len(), 1, "{found:?}");
+        let error = &found[0];
+        assert_eq!(error.severity, Severity::Error);
+        assert_eq!(
+            (error.file.as_deref(), error.line),
+            (Some("tb/tb.v"), Some(23))
+        );
+        assert_eq!(error.message, "count is 20");
+    }
+
     // A flood stays bounded, and a Windows path keeps its drive letter.
     let flood = "C:\\work\\a.v:3: error: x\n".repeat(ferroschem_hdl::MAX_DIAGNOSTICS + 50);
     let capped = parse_diagnostics(Simulator::Icarus, &flood);

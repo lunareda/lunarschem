@@ -236,15 +236,55 @@ pub fn show_full_panel<C>(
     let rect = egui::CentralPanel::default()
         .frame(dock_frame(theme, 10))
         .show(ctx, |ui| {
-            let mut ui = fixed_child(ui);
-            let parts = HeaderParts {
-                title: true,
-                collapse: false,
-                close: true,
-                placement: PanelPlacement::FullTab,
-                instance: title,
-            };
-            event = show_content(cx, &mut ui, theme, tab, layout, parts).map(|e| (tab.spec.id, e));
+            event = full_content(cx, ui, theme, tab, title, layout)
+        })
+        .response
+        .rect;
+    DockOutput {
+        event,
+        rect,
+        keep_size: None,
+    }
+}
+
+fn full_content<C>(
+    cx: &mut C,
+    ui: &mut Ui,
+    theme: &UiTheme,
+    tab: &DockTab<C>,
+    title: Option<&InstanceTitle>,
+    layout: &mut ShellLayoutSnapshot,
+) -> Option<(PanelId, PanelEvent)> {
+    let mut ui = fixed_child(ui);
+    let parts = HeaderParts {
+        title: true,
+        collapse: false,
+        close: true,
+        placement: PanelPlacement::FullTab,
+        instance: title,
+    };
+    show_content(cx, &mut ui, theme, tab, layout, parts).map(|e| (tab.spec.id, e))
+}
+
+/// [`show_full_panel`] in the right part of the space, with an edge that can be dragged. What is
+/// drawn after it takes the rest.
+pub fn show_beside_panel<C>(
+    cx: &mut C,
+    ctx: &egui::Context,
+    theme: &UiTheme,
+    tab: &DockTab<C>,
+    title: Option<&InstanceTitle>,
+    layout: &mut ShellLayoutSnapshot,
+) -> DockOutput {
+    let room = ctx.available_rect().width();
+    let least = (room * 0.2).min(200.0);
+    let mut event = None;
+    let rect = egui::SidePanel::right("beside_panel")
+        .frame(dock_frame(theme, 10))
+        .default_width(room / 2.0)
+        .width_range(least..=(room - least).max(least))
+        .show(ctx, |ui| {
+            event = full_content(cx, ui, theme, tab, title, layout)
         })
         .response
         .rect;

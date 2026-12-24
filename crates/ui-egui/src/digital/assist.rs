@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use ferroschem_hdl::{
-    HdlSyntax, SymbolKind, VERILOG_KEYWORDS, VHDL_KEYWORDS, VHDL_TYPES, WordSpan, outline, word_at,
-    words,
+    HdlSyntax, PYTHON_KEYWORDS, SymbolKind, VERILOG_KEYWORDS, VHDL_KEYWORDS, VHDL_TYPES, WordSpan,
+    outline, tested_module, word_at, words,
 };
 use serde_json::{Value, json};
 
@@ -104,7 +104,7 @@ const fn note(kind: SymbolKind) -> &'static str {
 /// `counter u_counter (.clk(clk), ...);`, with the ports in lines of their own.
 fn instance_text(syntax: HdlSyntax, module: &str, ports: &[String], space: &str) -> String {
     let (open, link, close) = match syntax {
-        HdlSyntax::Verilog => (format!("{module} u_{module} ("), "", ");"),
+        HdlSyntax::Verilog | HdlSyntax::Python => (format!("{module} u_{module} ("), "", ");"),
         HdlSyntax::Vhdl => (
             format!("u_{module} : entity work.{module} port map ("),
             " => ",
@@ -114,7 +114,7 @@ fn instance_text(syntax: HdlSyntax, module: &str, ports: &[String], space: &str)
     let ports: Vec<String> = ports
         .iter()
         .map(|port| match syntax {
-            HdlSyntax::Verilog => format!("{space}  .{port}({port})"),
+            HdlSyntax::Verilog | HdlSyntax::Python => format!("{space}  .{port}({port})"),
             HdlSyntax::Vhdl => format!("{space}  {port}{link}{port}"),
         })
         .collect();
@@ -179,6 +179,14 @@ pub(crate) fn complete(
                 offer(&symbol.name, note(symbol.kind), None);
             }
         }
+    } else if syntax == HdlSyntax::Python && line.trim_end().ends_with("dut.") {
+        // The module under test: its ports and what is inside.
+        let module = tested_module(&file.path)?;
+        for symbol in files.iter().flat_map(|f| &f.outline.symbols) {
+            if symbol.scope == module {
+                offer(&symbol.name, note(symbol.kind), None);
+            }
+        }
     } else {
         for symbol in &file.outline.symbols {
             offer(&symbol.name, note(symbol.kind), None);
@@ -190,7 +198,7 @@ pub(crate) fn complete(
             }
             offer(&symbol.name, "module", None);
             // At the start of a statement the whole instance can be put in.
-            if line.trim().is_empty() {
+            if line.trim().is_empty() && syntax != HdlSyntax::Python {
                 let of_module = files.iter().flat_map(|f| &f.outline.symbols);
                 let ports: Vec<String> = of_module
                     .filter(|s| s.kind == SymbolKind::Port && s.scope == symbol.name)
@@ -203,6 +211,7 @@ pub(crate) fn complete(
         let keywords: &[&[&str]] = match syntax {
             HdlSyntax::Verilog => &[VERILOG_KEYWORDS],
             HdlSyntax::Vhdl => &[VHDL_KEYWORDS, VHDL_TYPES],
+            HdlSyntax::Python => &[PYTHON_KEYWORDS],
         };
         for keyword in keywords.iter().copied().flatten() {
             offer(keyword, "keyword", None);
@@ -226,6 +235,7 @@ pub(crate) fn complete(
     let keyword = match syntax {
         HdlSyntax::Verilog => VERILOG_KEYWORDS.contains(&typed),
         HdlSyntax::Vhdl => VHDL_KEYWORDS.contains(&lower.as_str()),
+        HdlSyntax::Python => PYTHON_KEYWORDS.contains(&typed),
     };
     let whole = typed.is_empty() || keyword || known(typed);
     (!offers.is_empty()).then_some(Completion {
@@ -241,6 +251,7 @@ pub(crate) const fn comment_mark(syntax: HdlSyntax) -> &'static str {
     match syntax {
         HdlSyntax::Verilog => "//",
         HdlSyntax::Vhdl => "--",
+        HdlSyntax::Python => "#",
     }
 }
 
@@ -312,6 +323,27 @@ impl FerroSchemUi {
             named.find(|s| s.kind == SymbolKind::Module && s.name == module)
         });
         self.show_source_line(&path, line.map_or(1, |symbol| symbol.line));
+    }
+
+    /// Lay the source `tab` out with Verible. It can be undone, and is not saved.
+    pub(crate) fn format_source(&mut self, tab: u64) {
+        let Some(file) = self.source_file(tab) else {
+            return;
+        };
+        let params = json!({ "path": file.path, "text": file.text });
+        let note = match self.session.execute("hdl.format", &params) {
+            Ok(done) if done["changed"] == true => {
+                if let (Some(file), Some(text)) = (self.source_file_mut(tab), done["text"].as_str())
+                {
+                    text.clone_into(&mut file.text);
+                }
+                "Formatted".to_owned()
+            }
+            Ok(_) => "It is formatted already".to_owned(),
+            Err(e) => e.to_string(),
+        };
+        self.digital.editor_note = note;
+        self.digital.refocus = true;
     }
 
     /// Ask for the new name of the word at the character `index`.

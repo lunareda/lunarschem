@@ -527,10 +527,13 @@ fn show_file_tabs(
     let mod_key = primary_mod_label();
     let on_home = ui_state.view == AppView::Home;
     let front = ui_state.active_file_tab().map(FileTab::id);
+    let beside = ui_state.beside();
+    let phone = ui_state.panels.phone();
     let mut show = None;
+    let mut to_side = None;
     let mut close = None;
     for (index, tab) in ui_state.file_tabs().iter().enumerate() {
-        let selected = front == Some(tab.id()) && !on_home;
+        let selected = [front, beside].contains(&Some(tab.id())) && !on_home;
         mode.row(ui, 0.0, |ui| {
             let resp = icon_label_button(
                 ui,
@@ -546,6 +549,14 @@ fn show_file_tabs(
                     close = Some(tab.id());
                     ui.close_menu();
                 }
+                if !phone && FerroSchemUi::can_be_beside(tab) {
+                    let on = beside == Some(tab.id());
+                    let label = if on { "Show Alone" } else { "Show Beside" };
+                    if ui.button(label).clicked() {
+                        to_side = Some((tab.id(), !on));
+                        ui.close_menu();
+                    }
+                }
                 if ui
                     .add_enabled(tab.path.is_some(), egui::Button::new("Copy Path"))
                     .clicked()
@@ -554,7 +565,7 @@ fn show_file_tabs(
                     ui.close_menu();
                 }
             });
-            if resp.clicked() && !selected {
+            if resp.clicked() && (!selected || beside.is_some()) {
                 show = Some(tab.id());
             }
             layout.register_rect(
@@ -579,6 +590,9 @@ fn show_file_tabs(
                 scroll_to_tab(ui, resp.rect.union(x.rect));
             }
         });
+    }
+    if let Some((id, on)) = to_side {
+        ui_state.toggle_beside(id, on);
     }
     if let Some(id) = show {
         ui_state.show_file_tab(id);

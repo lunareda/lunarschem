@@ -6,6 +6,7 @@ pub(crate) mod compiled_models;
 pub(crate) mod cosim;
 pub(crate) mod ext_models;
 pub(crate) mod hdl;
+pub(crate) mod hdl_design;
 pub(crate) mod hdl_layout;
 mod hdl_names;
 pub(crate) mod hdl_run;

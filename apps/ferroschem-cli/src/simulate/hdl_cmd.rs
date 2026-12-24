@@ -44,10 +44,12 @@ pub(crate) fn run_hdl(args: &[String]) -> ExitCode {
         Some("sources") => finish(sources(args.get(1..).unwrap_or(&[])).map(|()| true)),
         Some("lint") => finish(lint_or_sim(args.get(1..).unwrap_or(&[]), false)),
         Some("sim") => finish(lint_or_sim(args.get(1..).unwrap_or(&[]), true)),
+        Some("test") => finish(tests(args.get(1..).unwrap_or(&[]))),
         Some("layout") => finish(layout(args.get(1..).unwrap_or(&[]))),
+        Some("format") => finish(format_files(args.get(1..).unwrap_or(&[]))),
         Some("symbol") => finish(symbol(args.get(1..).unwrap_or(&[])).map(|()| true)),
         _ => finish(Err(
-            "use `hdl sources`, `hdl lint`, `hdl sim`, `hdl layout` or `hdl symbol`; see `ferroschem-cli help`"
+            "use `hdl sources`, `hdl lint`, `hdl sim`, `hdl test`, `hdl layout`, `hdl format` or `hdl symbol`; see `ferroschem-cli help`"
                 .to_owned(),
         )),
     }
@@ -64,16 +66,10 @@ fn open_project(flags: &Flags) -> Result<(Session, Map<String, Value>), String> 
         None => Session::new(),
     };
     session.set_hdl_backends(native_backends());
-    let toml = Path::new(dir).join("ferroschem.toml");
-    if schematic.is_none() && toml.is_file() {
-        let text = std::fs::read_to_string(&toml)
-            .map_err(|e| format!("cannot read {}: {e}", toml.display()))?;
-        session
-            .execute(
-                "project.config.load_toml",
-                &json!({ "text": text, "source": toml.to_string_lossy() }),
-            )
-            .map_err(|e| e.to_string())?;
+    let folder = Path::new(dir);
+    let settings = ferroschem_script::SHARED_FILE_NAMES;
+    if schematic.is_none() && settings.iter().any(|name| folder.join(name).is_file()) {
+        session.open_workspace(folder).map_err(|e| e.to_string())?;
     }
     let mut params = Map::new();
     params.insert("project_dir".to_owned(), Value::from(dir));
@@ -100,6 +96,34 @@ fn open_project(flags: &Flags) -> Result<(Session, Map<String, Value>), String> 
         params.insert("defines".to_owned(), Value::Object(defines));
     }
     Ok((session, params))
+}
+
+/// Lay the named files out with Verible. With `--check` nothing is written, and a file that would change
+/// is a problem.
+fn format_files(args: &[String]) -> Result<bool, String> {
+    let flags = Flags::parse(args, &[], &["check"])?;
+    if flags.positional.is_empty() {
+        return Err("name the files to format".to_owned());
+    }
+    let mut session = Session::new();
+    let mut clean = true;
+    for path in &flags.positional {
+        let old = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+        let done = session
+            .execute("hdl.format", &json!({ "path": path, "text": old }))
+            .map_err(|e| e.to_string())?;
+        if done["changed"] != true {
+            continue;
+        }
+        if flags.has("check") {
+            println!("{path}: not formatted");
+            clean = false;
+        } else {
+            write_file_with_dirs(Path::new(path), text(&done, "text").as_bytes())?;
+            println!("{path}: formatted");
+        }
+    }
+    Ok(clean)
 }
 
 fn sources(args: &[String]) -> Result<(), String> {
@@ -130,6 +154,42 @@ fn sources(args: &[String]) -> Result<(), String> {
         println!("{}: {}", text(source, "path"), modules.join(", "));
     }
     Ok(())
+}
+
+/// Run the testbenches named, or all of them. `Ok(true)` when every one passed.
+fn tests(args: &[String]) -> Result<bool, String> {
+    let with_value: Vec<&str> = SOURCE_FLAGS.iter().chain(RUN_FLAGS).copied().collect();
+    let mut flags = Flags::parse(args, &with_value, &["trusted", "json"])?;
+    let names = std::mem::take(&mut flags.positional);
+    let (mut session, mut params) = open_project(&flags)?;
+    run_params(&flags, &mut params)?;
+    params.insert("tests".to_owned(), json!(names));
+    let report = session
+        .execute("hdl.test.run", &Value::Object(params))
+        .map_err(|e| e.to_string())?;
+    let ok = report["ok"] == true;
+    if flags.has("json") {
+        print_json(&report)?;
+        return Ok(ok);
+    }
+    for result in list(&report, "results") {
+        let word = if result["ok"] == true { "PASS" } else { "FAIL" };
+        println!(
+            "{word} {} ({} ms)",
+            text(result, "name"),
+            result["duration_ms"]
+        );
+        for case in list(result, "tests") {
+            let word = if case["ok"] == true { "PASS" } else { "FAIL" };
+            println!("  {word} {}", text(case, "name"));
+        }
+        print_diagnostics(result);
+        if let Some(error) = result["error"].as_str() {
+            eprintln!("{error}");
+        }
+    }
+    println!("{} passed, {} failed", report["passed"], report["failed"]);
+    Ok(ok)
 }
 
 /// Make a layout with LibreLane. `Ok(true)` when it is clean and meets its clock.
@@ -269,14 +329,11 @@ fn print_diagnostics(result: &Value) {
     }
 }
 
-/// `Ok(true)` when the run or check finished with no errors.
-fn lint_or_sim(args: &[String], run: bool) -> Result<bool, String> {
-    let with_value: Vec<&str> = SOURCE_FLAGS.iter().chain(RUN_FLAGS).copied().collect();
-    let flags = Flags::parse(args, &with_value, &["trusted", "json"])?;
-    let (mut session, mut params) = open_project(&flags)?;
+/// The options of a run or check that `flags` give.
+fn run_params(flags: &Flags, params: &mut Map<String, Value>) -> Result<(), String> {
     flags.copy_text(
         &["simulator", "top", "standard", "vhdl-standard", "dump"],
-        &mut params,
+        params,
     );
     if let Some(seconds) = flags.number("timeout")? {
         params.insert("timeout_s".to_owned(), Value::from(seconds));
@@ -293,6 +350,15 @@ fn lint_or_sim(args: &[String], run: bool) -> Result<bool, String> {
     if flags.has("trusted") {
         params.insert("trusted".to_owned(), Value::Bool(true));
     }
+    Ok(())
+}
+
+/// `Ok(true)` when the run or check finished with no errors.
+fn lint_or_sim(args: &[String], run: bool) -> Result<bool, String> {
+    let with_value: Vec<&str> = SOURCE_FLAGS.iter().chain(RUN_FLAGS).copied().collect();
+    let flags = Flags::parse(args, &with_value, &["trusted", "json"])?;
+    let (mut session, mut params) = open_project(&flags)?;
+    run_params(&flags, &mut params)?;
     let command = if run { "hdl.sim.run" } else { "hdl.lint" };
     let result = session
         .execute(command, &Value::Object(params))

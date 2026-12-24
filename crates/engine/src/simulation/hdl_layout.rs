@@ -5,7 +5,7 @@
 //! A run takes a minute or more. `hdl.layout.run` waits for it; an app takes the request from
 //! [`Session::hdl_layout_prepare`] and runs it on a thread of its own.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use ferrolayout_verify::find_pdk;
 use ferroschem_hdl::{
@@ -15,6 +15,7 @@ use ferroschem_hdl::{
 use serde_json::{Value, json};
 
 use super::hdl::{Sources, invalid, optional_string};
+use super::hdl_design::Design;
 use crate::{EngineError, Session, parse_bool_param};
 
 /// The clock a layout is made for when nothing says otherwise, in nanoseconds.
@@ -36,78 +37,6 @@ pub(super) fn run_properties() -> Value {
         "timeout_s": { "type": "number", "description": "Stop after this many seconds; two hours by default" },
         "trusted": { "type": "boolean", "description": "Allow code and options that run commands or reach outside the run folder" }
     })
-}
-
-/// The modules in the sources: which file each is in, and which modules it uses.
-struct Design {
-    modules: Vec<(String, HdlModule)>,
-    uses: BTreeMap<String, BTreeSet<String>>,
-    /// Sources without a module, such as packages.
-    plain: BTreeSet<String>,
-}
-
-impl Design {
-    fn read(sources: &Sources, defines: &BTreeMap<String, String>) -> Self {
-        let mut design = Self {
-            modules: Vec::new(),
-            uses: sources.uses(),
-            plain: BTreeSet::new(),
-        };
-        for (path, read) in sources.modules(defines) {
-            // A file that cannot be read is left to the tools, which say what is wrong.
-            let modules = read.unwrap_or_default();
-            if modules.is_empty() {
-                design.plain.insert(path.clone());
-            }
-            let modules = modules.into_iter().map(|module| (path.clone(), module));
-            design.modules.extend(modules);
-        }
-        design
-    }
-
-    fn module(&self, name: &str) -> Option<&HdlModule> {
-        let mut modules = self.modules.iter().map(|(_, module)| module);
-        modules.find(|module| module.name == name)
-    }
-
-    /// The only module with ports that no other such module uses.
-    fn top(&self) -> Result<String, EngineError> {
-        let real = || {
-            let modules = self.modules.iter().map(|(_, module)| module);
-            modules.filter(|module| !module.is_testbench_like)
-        };
-        let used: BTreeSet<&String> = real()
-            .filter_map(|module| self.uses.get(&module.name))
-            .flatten()
-            .collect();
-        let tops: Vec<&str> = real()
-            .map(|module| module.name.as_str())
-            .filter(|name| !used.iter().any(|used| used == name))
-            .collect();
-        match tops.as_slice() {
-            [top] => Ok((*top).to_owned()),
-            [] => Err(invalid("no module with ports to make a layout from")),
-            tops => Err(invalid(format!(
-                "which module becomes the layout? Give `top`: {}",
-                tops.join(", ")
-            ))),
-        }
-    }
-
-    /// The sources that `top` needs: a testbench, or a module it does not use, is left out.
-    fn needed(&self, top: &str) -> BTreeSet<String> {
-        let mut needed = self.plain.clone();
-        let mut seen = BTreeSet::new();
-        let mut open = vec![top.to_owned()];
-        while let Some(name) = open.pop() {
-            let file = self.modules.iter().find(|(_, module)| module.name == name);
-            needed.extend(file.map(|(path, _)| path.clone()));
-            if seen.insert(name.clone()) {
-                open.extend(self.uses.get(&name).into_iter().flatten().cloned());
-            }
-        }
-        needed
-    }
 }
 
 /// The input of `module` that is named like a clock.

@@ -166,7 +166,7 @@ impl Starter {
         if self.kind.has_digital() {
             text.push_str(
                 "\n[digital]\n\
-                 sources = [\"rtl/*.v\", \"rtl/*.sv\", \"tb/*.v\", \"tb/*.sv\"]\n\
+                 sources = [\"rtl/*.v\", \"rtl/*.sv\", \"tb/*.v\", \"tb/*.sv\", \"tb/*.py\"]\n\
                  default_testbench = \"tb_counter\"\n\
                  \n\
                  [digital.layout]\n\

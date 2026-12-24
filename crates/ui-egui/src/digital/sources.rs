@@ -37,14 +37,15 @@ pub struct UnsavedSource {
 }
 
 impl FerroSchemUi {
-    /// The source tab in front, if one is.
+    /// The source tab in use: the one in front, or the one beside it.
     #[must_use]
     pub fn front_source(&self) -> Option<u64> {
         // A panel drawn for another document has nothing to do with the tab in front.
         if self.loan.is_some() {
             return None;
         }
-        self.active_file_tab()
+        self.file_in_use()
+            .and_then(|id| self.file_tab(id))
             .filter(|tab| tab.source().is_some())
             .map(FileTab::id)
     }
@@ -96,6 +97,9 @@ impl FerroSchemUi {
         let added = self.add_sources(files, false);
         for &index in added.iter().rev() {
             self.open_source(index);
+        }
+        if let Some((path, line)) = self.digital.pending_reveal.take() {
+            self.show_source_line(&path, line);
         }
         self.load_project_beside();
     }

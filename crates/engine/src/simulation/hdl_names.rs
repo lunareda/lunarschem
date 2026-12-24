@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What the sources declare (`hdl.outline`), where a name comes from (`hdl.definition`) and the same
 //! sources with a name changed (`hdl.rename`). None of them writes a file: a rename returns the new
-//! texts, and whoever asked decides about them.
+//! texts, and whoever asked decides about them, as does `hdl.format`.
 
 use std::collections::BTreeMap;
 
-use ferroschem_hdl::{HdlSyntax, NamedSource, definition, outline, rename, word_at};
+use ferroschem_hdl::{HdlSyntax, NamedSource, definition, is_python, outline, rename, word_at};
 use serde_json::{Value, json};
 
 use super::hdl::{Sources, invalid, optional_string};
@@ -37,8 +37,9 @@ fn byte_at(text: &str, line: u64, column: u64) -> Option<usize> {
     Some(start.saturating_add(places.nth(characters)?))
 }
 
+/// The files with Verilog and VHDL names: a Python test has names of its own.
 fn named(sources: &Sources) -> Vec<NamedSource<'_>> {
-    let files = sources.files.iter();
+    let files = sources.files.iter().filter(|file| !is_python(&file.path));
     files
         .map(|file| NamedSource {
             path: &file.path,
@@ -60,6 +61,26 @@ fn place(sources: &Sources, params: &Value) -> Result<(String, usize), EngineErr
         .and_then(|(line, column)| byte_at(text, line, column))
         .ok_or_else(|| invalid("`line` and `column` must be a place in the source"))?;
     Ok((path, at))
+}
+
+/// The text laid out by Verible. Nothing is written.
+pub(super) fn format(params: &Value) -> Result<Value, EngineError> {
+    let path = optional_string(params, "path")?
+        .ok_or_else(|| invalid("missing string parameter `path`"))?;
+    let text = params.get("text").and_then(Value::as_str);
+    let text = text.ok_or_else(|| invalid("missing string parameter `text`"))?;
+    let new = format_source(&path, text)?;
+    Ok(json!({ "changed": new != text, "text": new }))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn format_source(path: &str, text: &str) -> Result<String, EngineError> {
+    Ok(ferroschem_hdl::native::format_source(path, text)?)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn format_source(_path: &str, _text: &str) -> Result<String, EngineError> {
+    Err(invalid("not supported yet: formatting in a browser"))
 }
 
 impl Session {

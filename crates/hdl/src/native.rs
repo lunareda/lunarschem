@@ -18,7 +18,9 @@ use crate::{
     HdlBackend, HdlError, HdlOutput, HdlRequest, MAX_LOG_BYTES, Severity, parse_diagnostics,
 };
 
+mod cocotb;
 mod cosim;
+mod format;
 mod ghdl;
 mod icarus;
 mod layout_flow;
@@ -27,6 +29,7 @@ mod project;
 mod stage;
 mod verilator;
 
+pub use format::format_source;
 pub use ghdl::GhdlBackend;
 pub use icarus::IcarusBackend;
 pub use layout_flow::{
@@ -166,6 +169,11 @@ impl<'a> Job<'a> {
     /// Set environment variables for the steps that follow.
     pub(crate) fn set_env(&mut self, env: Vec<(OsString, OsString)>) {
         self.limits.env = env;
+    }
+
+    /// The exit code of the last step; `None` when it was stopped.
+    pub(crate) const fn exit_code(&self) -> Option<i32> {
+        self.last_code
     }
 
     /// The log so far.

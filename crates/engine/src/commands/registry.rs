@@ -2228,13 +2228,14 @@ impl Session {
             | "hdl.outline"
             | "hdl.definition"
             | "hdl.rename"
+            | "hdl.format"
             | "hdl.layout.run"
             | "hdl.layout.status"
             | "hdl.layout.report"
             | "hdl.sim.prepare"
             | "hdl.sim.status"
             | "hdl.symbol.generate" => true,
-            "hdl.lint" | "hdl.sim.run" => !self.hdl_backends.is_empty(),
+            "hdl.lint" | "hdl.sim.run" | "hdl.test.run" => !self.hdl_backends.is_empty(),
             id if id.starts_with("model.fetch.") || id.starts_with("model.sources.") => {
                 self.is_model_fetch_enabled(id)
             }

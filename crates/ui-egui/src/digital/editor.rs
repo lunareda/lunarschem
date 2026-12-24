@@ -90,6 +90,42 @@ fn toolbar(
         if find.clicked() {
             ui_state.toggle_source_find();
         }
+        if ui_state.workspace_ui.root.is_some() {
+            let files = UiButton::new()
+                .icon(IconId::Folder)
+                .label("Find in Files")
+                .tooltip("Search all files of the workspace [Ctrl/Cmd+Shift+F]")
+                .show(ui, theme);
+            frame.layout.register_rect("source.find_files", files.rect);
+            if files.clicked() {
+                ui_state.open_workspace_search();
+            }
+        }
+        // A browser cannot start the formatter.
+        if !phone && ui_state.web_sim.is_none() {
+            let format = UiButton::new()
+                .icon(IconId::Sparkles)
+                .label("Format")
+                .tooltip("Lay the text out with Verible")
+                .show(ui, theme);
+            frame.layout.register_rect("source.format", format.rect);
+            if format.clicked() {
+                ui_state.format_source(tab);
+            }
+        }
+        if !phone {
+            let on = ui_state.beside() == Some(tab);
+            let beside = UiButton::new()
+                .icon(IconId::SplitRight)
+                .label("Beside")
+                .selected(on)
+                .tooltip("Show this file on the right, beside another tab or the schematic")
+                .show(ui, theme);
+            frame.layout.register_rect("source.beside", beside.rect);
+            if beside.clicked() {
+                ui_state.toggle_beside(tab, !on);
+            }
+        }
         let check = UiButton::new()
             .icon(IconId::Eye)
             .label("Check")

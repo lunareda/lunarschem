@@ -121,7 +121,9 @@ pub(crate) fn new_line(text: &mut String, range: &Range<usize>) -> usize {
         .rsplit(|c: char| !(c.is_alphanumeric() || c == '_' || c == '('))
         .next();
     let last = last.unwrap_or_default().to_ascii_lowercase();
-    let opens = last.ends_with('(')
+    // Python opens a block with a colon.
+    let opens = body.trim_end().ends_with(':')
+        || last.ends_with('(')
         || matches!(
             last.as_str(),
             "begin" | "then" | "is" | "loop" | "generate" | "fork" | "else"

@@ -170,7 +170,7 @@ impl FerroSchemUi {
 
     /// The viewer state of the waveform file in front.
     pub(crate) fn front_wave_mut(&mut self) -> Option<&mut WaveFile> {
-        let id = self.panels.front_file()?;
+        let id = self.file_in_use()?;
         self.file_tab_mut(id)?.wave_mut()
     }
 
@@ -208,6 +208,11 @@ impl FerroSchemUi {
         if self.file_tab(id).is_none() {
             return;
         }
+        if self.beside() == Some(id) {
+            self.use_beside(true);
+            return;
+        }
+        self.use_beside(false);
         if let Some(index) = self
             .layout_partner(id)
             .filter(|&doc| !self.in_canvas_window(doc))
@@ -234,6 +239,7 @@ impl FerroSchemUi {
             self.change_panels(PanelLayout::show_documents);
         }
         let tab = self.file_tabs.remove(index);
+        self.drop_closed_beside();
         if tab.layout().is_some() {
             self.forget_layout(id);
         }

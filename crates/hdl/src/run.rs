@@ -116,6 +116,9 @@ pub struct HdlRequest {
     /// The module or entity to run; a lint checks every source when unset.
     #[serde(default)]
     pub top: Option<String>,
+    /// The Python file with cocotb tests to run against `top`, one of `files`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub python_test: Option<String>,
     #[serde(default)]
     pub dump: DumpFormat,
     /// Stop the simulation at this time, in picoseconds; the testbench decides when unset.
@@ -145,6 +148,7 @@ impl HdlRequest {
             standard: None,
             vhdl_standard: None,
             top: None,
+            python_test: None,
             dump: DumpFormat::default(),
             end_time_ps: None,
             timeout_ms: 0,
@@ -220,6 +224,18 @@ impl HdlRequest {
                 return Err(HdlError::Invalid(format!("{RUNNER_MODULE} is reserved")));
             }
         }
+        if let Some(test) = &self.python_test {
+            if self.file(test).is_none() || !is_python(test) {
+                return Err(HdlError::Invalid(format!(
+                    "{test} is not a staged Python file"
+                )));
+            }
+            if !self.trusted {
+                return Err(HdlError::Invalid(format!(
+                    "{test} is a Python program, which can do anything on this computer. Trust this design to run it"
+                )));
+            }
+        }
         for (name, value) in &self.defines {
             check_identifier(name, "define")?;
             if value.len() > 256 || value.contains(['\n', '\r', '\0']) {
@@ -265,6 +281,44 @@ impl HdlRequest {
     }
 }
 
+/// True for a Python file, which can hold cocotb tests.
+#[must_use]
+pub fn is_python(path: &str) -> bool {
+    path.rsplit_once('.')
+        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("py"))
+}
+
+/// The module that a test's file name says it is for: `counter` for `tb/test_counter.py`.
+#[must_use]
+pub fn tested_module(path: &str) -> Option<&str> {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    let after = ["test_", "tb_"].iter().find_map(|p| stem.strip_prefix(p));
+    after.or_else(|| ["_test", "_tb"].iter().find_map(|s| stem.strip_suffix(s)))
+}
+
+/// True when the Python `text` has a cocotb test.
+#[must_use]
+pub fn has_cocotb_test(text: &str) -> bool {
+    text.lines()
+        .any(|line| line.trim_start().starts_with("@cocotb."))
+}
+
+/// One test of a Python file.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TestCase {
+    pub name: String,
+    pub ok: bool,
+    #[serde(default)]
+    pub skipped: bool,
+    /// Why it failed.
+    #[serde(default)]
+    pub message: String,
+    /// Where it starts in its file, from 1; 0 when not known.
+    #[serde(default)]
+    pub line: u32,
+}
+
 /// What a lint or run gave back. A run that compiled with errors, or stopped at a limit, is
 /// still a result: `ok` is false and `stop` or `diagnostics` say why.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -281,6 +335,9 @@ pub struct HdlOutput {
     /// Every step's output, capped at [`MAX_LOG_BYTES`].
     pub log: String,
     pub diagnostics: Vec<Diagnostic>,
+    /// What each test of a Python file came to.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tests: Vec<TestCase>,
     /// The last step's exit code; `None` when it was stopped.
     pub exit_code: Option<i32>,
     pub duration_ms: u64,

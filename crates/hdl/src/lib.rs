@@ -48,10 +48,12 @@ pub use outline::{Outline, Symbol, SymbolKind, WordSpan, outline, word_at, words
 pub use run::{
     DEFAULT_MAX_DUMP_BYTES, DEFAULT_TIMEOUT_MS, DUMP_STEM, DumpFormat, HdlBackend, HdlFile,
     HdlOutput, HdlRequest, MAX_DUMP_BYTES, MAX_LOG_BYTES, MAX_RUN_BYTES, MAX_RUN_FILES,
-    MAX_TIMEOUT_MS, RUNNER_MODULE, backend_for, check_relative_path, check_untrusted_code,
-    glob_match,
+    MAX_TIMEOUT_MS, RUNNER_MODULE, TestCase, backend_for, check_relative_path,
+    check_untrusted_code, glob_match, has_cocotb_test, is_python, tested_module,
 };
-pub use scan::{HdlSyntax, Token, VERILOG_KEYWORDS, VHDL_KEYWORDS, VHDL_TYPES, tokens};
+pub use scan::{
+    HdlSyntax, PYTHON_KEYWORDS, Token, VERILOG_KEYWORDS, VHDL_KEYWORDS, VHDL_TYPES, tokens,
+};
 pub use symbol::{generate_hdl_fsym, hdl_symbol_file_name};
 pub use verilog::{VerilogReadOptions, read_verilog_modules};
 pub use verilog_pre::IncludeResolver;

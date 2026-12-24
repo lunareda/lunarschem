@@ -39,6 +39,15 @@ fn cli(args: &[&str]) -> Result<Output, std::io::Error> {
         .output()
 }
 
+fn has_icarus() -> bool {
+    let answer = Command::new("iverilog").arg("-V").output();
+    let found = answer.is_ok_and(|o| o.status.success());
+    if !found {
+        eprintln!("skipping: Icarus Verilog is not installed");
+    }
+    found
+}
+
 /// `hdl symbol --json` for `module`, with the project's sources named.
 fn make_symbol(dir: &Path, module: &str) -> Result<Value, Box<dyn std::error::Error>> {
     let project = dir.to_string_lossy();
@@ -105,12 +114,7 @@ fn hdl_symbol_writes_beside_the_sources_and_keeps_an_existing_file() -> TestResu
 
 #[test]
 fn hdl_sim_runs_a_schematic_of_blocks() -> TestResult {
-    let icarus = Command::new("iverilog")
-        .arg("-V")
-        .output()
-        .is_ok_and(|o| o.status.success());
-    if !icarus {
-        eprintln!("skipping: Icarus Verilog is not installed");
+    if !has_icarus() {
         return Ok(());
     }
     let tmp = TempDir::new("schematic")?;
@@ -154,5 +158,36 @@ fn hdl_sim_runs_a_schematic_of_blocks() -> TestResult {
             .contains("count_top.U2"),
         "{run}"
     );
+    Ok(())
+}
+
+/// A new digital workspace passes its own test, and a counter that is wrong does not. The settings
+/// are read in both formats.
+#[test]
+fn a_new_digital_workspace_is_tested() -> TestResult {
+    if !has_icarus() {
+        return Ok(());
+    }
+    let tmp = TempDir::new("starter")?;
+    let dir = tmp.0.join("chip");
+    let chip = dir.to_string_lossy();
+    let new = ["new", &chip, "--kind", "digital", "--yaml", "--no-git"];
+    assert!(cli(&new)?.status.success());
+    let test = ["hdl", "test", "--project", &chip, "--json"];
+    let report: Value = serde_json::from_slice(&cli(&test)?.stdout)?;
+    assert_eq!(
+        (&report["ok"], &report["passed"]),
+        (&true.into(), &1.into()),
+        "{report}"
+    );
+
+    let source = dir.join("rtl/counter.v");
+    let wrong = fs::read_to_string(&source)?.replace("count + 1'b1", "count + 2'd2");
+    fs::write(&source, wrong)?;
+    let out = cli(&test)?;
+    assert_eq!(out.status.code(), Some(2));
+    let report: Value = serde_json::from_slice(&out.stdout)?;
+    let first = &report["results"][0]["diagnostics"][0];
+    assert_eq!(first["file"], "tb/tb_counter.v", "{report}");
     Ok(())
 }

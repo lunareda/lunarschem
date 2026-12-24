@@ -7,7 +7,8 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
 use ferroschem_hdl::native::{
-    GhdlBackend, IcarusBackend, VerilatorBackend, collect_project_files, skip_live_check,
+    GhdlBackend, IcarusBackend, VerilatorBackend, collect_project_files, format_source,
+    skip_live_check,
 };
 use ferroschem_hdl::{
     DumpFormat, HdlBackend, HdlError, HdlFile, HdlRequest, Severity, Simulator,
@@ -306,6 +307,52 @@ fn project_files_are_gathered_by_pattern_and_stay_inside_the_project() -> Result
         let _ = std::fs::remove_dir_all(&outside);
     }
     let _ = std::fs::remove_dir_all(&root);
+    Ok(())
+}
+
+/// A Python file's tests are told apart, each with its line, and there is a waveform. Skipped when
+/// Python has no cocotb.
+#[test]
+fn python_tests_run_with_cocotb() -> Result<(), HdlError> {
+    const TESTS: &str = "import cocotb\nfrom cocotb.triggers import Timer\n\n\n@cocotb.test()\nasync def starts(dut):\n    await Timer(1, unit=\"ns\")\n\n\n@cocotb.test()\nasync def is_wrong(dut):\n    await Timer(1, unit=\"ns\")\n    assert False, \"on purpose\"\n";
+    let backend = IcarusBackend::default();
+    let mut request = counter_request(Simulator::Icarus);
+    request.files.push(file("tb/test_counter.py", TESTS));
+    request.sources.truncate(1);
+    request.top = Some("counter".into());
+    request.python_test = Some("tb/test_counter.py".into());
+    let never = AtomicBool::new(false);
+    let untrusted = backend.run(&request, &never);
+    assert!(untrusted.is_err_and(|e| e.to_string().contains("Trust")));
+    request.trusted = true;
+    let output = match backend.run(&request, &never) {
+        Ok(output) => output,
+        Err(e) => return skip_live_check(&e.to_string(), false),
+    };
+    let tests: Vec<(&str, bool, u32)> = output
+        .tests
+        .iter()
+        .map(|test| (test.name.as_str(), test.ok, test.line))
+        .collect();
+    assert_eq!(tests, [("starts", true, 6), ("is_wrong", false, 11)]);
+    let told = output.diagnostics.first().map(|d| d.message.as_str());
+    assert_eq!(told, Some("is_wrong: on purpose"));
+    assert!(!output.ok && !output.dump_bytes.is_empty());
+    Ok(())
+}
+
+/// Verible lays a source out and names the line it cannot read. Skipped when it is missing.
+#[test]
+fn verilog_is_formatted_with_verible() -> Result<(), HdlError> {
+    let source = "module a(input b,output c);\nassign c=~b;// not\nendmodule\n";
+    let new = match format_source("rtl/a.v", source) {
+        Ok(new) => new,
+        Err(e) => return skip_live_check(&e.to_string(), false),
+    };
+    assert!(new.contains("\n  assign c = ~b;  // not\n"), "{new}");
+    assert_eq!(format_source("rtl/a.v", &new)?, new);
+    let broken = format_source("rtl/a.v", "module a(;\nendmodule\n");
+    assert!(broken.is_err_and(|e| e.to_string().contains("rtl/a.v:1")));
     Ok(())
 }
 

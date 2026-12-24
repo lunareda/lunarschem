@@ -20,7 +20,7 @@ use crate::shell::canvas_menu::show_canvas_menu;
 use crate::shell::canvas_windows_ui::show_canvas_windows;
 use crate::shell::close_prompt::{show_close_prompt, show_quit_prompt, show_replace_prompt};
 use crate::shell::command_palette::show_command_palette;
-use crate::shell::covering_tab::show_covering_tab;
+use crate::shell::covering_tab::{show_beside_tab, show_covering_tab};
 use crate::shell::empty_hint::show_empty_canvas_hint;
 use crate::shell::panels_ui::{restack_floating, show_docks, show_floating};
 use crate::shell::phone::{is_phone, show_phone_dock, show_phone_overlays};
@@ -311,6 +311,7 @@ impl FerroSchemUi {
                     ctx.screen_rect(),
                     &mut layout,
                 );
+                show_command_palette(self, ctx, &theme, ctx.screen_rect(), &mut layout);
                 let toast_bounds = layout.canvas_rect.unwrap_or_else(|| ctx.screen_rect());
                 self.show_main_toasts(ctx, &theme, toast_bounds, &mut layout);
             }
@@ -354,6 +355,7 @@ impl FerroSchemUi {
         theme: &UiTheme,
         layout: &mut ShellLayoutSnapshot,
     ) {
+        self.follow_press(ctx);
         self.sync_side_docks();
         show_top_app_bar(self, ctx, theme, layout);
         // A phone shows the floating windows as pages, with a strip of tabs
@@ -366,6 +368,7 @@ impl FerroSchemUi {
             let below_top_bar = ctx.available_rect();
             show_docks(self, ctx, theme, layout);
             // Overlays drawn over the tab are kept inside its space.
+            show_beside_tab(self, ctx, theme, layout);
             let bounds = show_covering_tab(self, ctx, theme, layout);
             if !phone {
                 show_floating(self, ctx, theme, PanelId::Workspace, bounds, layout);
@@ -403,6 +406,7 @@ impl FerroSchemUi {
             show_history_scrubber(self, ctx, theme, layout);
         }
         let docked = show_docks(self, ctx, theme, layout);
+        show_beside_tab(self, ctx, theme, layout);
 
         let (canvas_rect_captured, indexed) = self.show_canvas(ctx, docked, layout);
         self.collapse_side_cards_when_narrow(canvas_rect_captured.width(), phone);

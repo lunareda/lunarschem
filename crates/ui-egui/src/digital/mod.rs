@@ -13,4 +13,5 @@ mod layout_section;
 pub mod panel;
 pub mod sources;
 pub mod state;
+pub mod tests;
 pub(crate) mod typing;

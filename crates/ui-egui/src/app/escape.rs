@@ -146,7 +146,7 @@ impl FerroSchemUi {
             picker: canvas && self.component_picker.open,
             quick_open: self.workspace_ui.quick_open.open,
             shortcuts_overlay: workspace && self.shortcuts_overlay_open,
-            palette: workspace && self.command_palette_open,
+            palette: self.command_palette_open,
             preferences: workspace && self.preferences_open,
             error: self.toasts.newest_error().is_some(),
             text_focus: self.text_focus.filter(|focus| match *focus {

@@ -108,8 +108,23 @@ pub(crate) fn last_words(log: &str) -> Option<Diagnostic> {
 }
 
 /// `file:line: error: message`, `file:line: warning: message`, `file:line: syntax error`, and
-/// `error: message` with no place, as for a root module that is not found.
+/// `error: message` with no place, as for a root module that is not found. A running testbench's
+/// `$error` and its kin come as `ERROR: file:line: message`.
 fn parse_icarus_line(line: &str) -> Option<Diagnostic> {
+    const TASKS: [(&str, Severity); 4] = [
+        ("FATAL: ", Severity::Error),
+        ("ERROR: ", Severity::Error),
+        ("WARNING: ", Severity::Warning),
+        ("INFO: ", Severity::Note),
+    ];
+    let mut tasks = TASKS.iter();
+    if let Some((rest, severity)) = tasks.find_map(|(p, s)| Some((line.strip_prefix(p)?, *s)))
+        && let Some((file, rest)) = split_location(rest)
+        && let Some((line_no, message)) = take_number(rest)
+    {
+        let message = message.trim_start_matches(':').trim();
+        return Some(diagnostic(file, line_no, None, severity, message, None));
+    }
     let Some((file, rest)) = split_location(line) else {
         let (severity, message) = if let Some(m) = line.strip_prefix("error:") {
             (Severity::Error, m)
@@ -143,9 +158,15 @@ fn parse_icarus_line(line: &str) -> Option<Diagnostic> {
     Some(diagnostic(file, line_no, None, severity, message, None))
 }
 
-/// `%Error: file:line:col: message` or `%Warning-CODE: file:line:col: message`.
+/// `%Error: file:line:col: message` or `%Warning-CODE: file:line:col: message`. While it runs, the
+/// time comes first: `[120] %Error: file:line: message`.
 fn parse_verilator_line(line: &str) -> Option<Diagnostic> {
-    let rest = line.trim_start().strip_prefix('%')?;
+    let line = line.trim_start();
+    let timed = line
+        .strip_prefix('[')
+        .and_then(|rest| rest.split_once("] "));
+    let line = timed.map_or(line, |(_, rest)| rest);
+    let rest = line.strip_prefix('%')?;
     let (head, rest) = rest.split_once(": ")?;
     let (kind, code) = match head.split_once('-') {
         Some((kind, code)) => (kind, Some(code.to_owned())),

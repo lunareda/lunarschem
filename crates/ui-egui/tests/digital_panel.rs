@@ -148,13 +148,10 @@ fn a_run_asks_the_host_and_its_waveform_opens() -> Result<(), String> {
         h.app.digital.status,
         DigitalRunStatus::Finished { ok: true, .. }
     ));
-    assert!(
-        h.app
-            .session
-            .sim_dataset()
-            .is_some_and(|d| !d.plots.is_empty())
-    );
-    assert!(h.rect(PanelId::Waveforms).is_some());
+    // It has a tab of its own (one without results is closed), and the open schematic has none.
+    let tab = h.app.active_file_tab().ok_or("no tab")?;
+    assert_eq!(tab.name(), "tb.vcd");
+    assert!(h.app.session.sim_dataset().is_none());
     Ok(())
 }
 
@@ -366,5 +363,108 @@ fn a_layout_run_shows_its_steps_and_what_came_of_it() -> Result<(), String> {
     h.idle(2);
     let shown = h.app.digital.last_jump.clone();
     assert_eq!(shown, Some(("rtl/counter.v".to_owned(), 2)));
+    Ok(())
+}
+
+/// Every testbench is run in turn, one that fails or cannot start does not end it, and a row shows
+/// what its testbench said.
+#[test]
+fn all_testbenches_run_and_each_keeps_its_result() -> Result<(), String> {
+    let mut h = with_sources(true);
+    let file = |path: &str, text: &str| OpenedHdlFile {
+        path: path.to_owned(),
+        text: text.to_owned(),
+        disk_path: None,
+    };
+    h.app.deliver_hdl_files(vec![
+        file(
+            "tb_two.v",
+            &TESTBENCH.replace("module tb;", "module tb_two;"),
+        ),
+        // A Python test is not run in a design that is not trusted.
+        file(
+            "test_counter.py",
+            "import cocotb\n@cocotb.test()\nasync def counts(dut):\n    pass\n",
+        ),
+    ]);
+    h.idle(3);
+    assert_eq!(h.app.hdl_tests(), ["tb", "tb_two", "test_counter.py"]);
+    h.click("digital.run_all")?;
+    for (name, ok) in [("tb", false), ("tb_two", true)] {
+        let requests = h.app.drain_platform_requests();
+        let asked = requests.into_iter().find_map(|r| match r {
+            PlatformRequest::RunHdl {
+                run_id,
+                tab_id,
+                request,
+                ..
+            } => Some((run_id, tab_id, request)),
+            _ => None,
+        });
+        let (run_id, tab_id, request) = asked.ok_or("the next one was not started")?;
+        assert_eq!(request.top.as_deref(), Some(name));
+        let mut output = HdlOutput {
+            ok,
+            dump_bytes: DUMP.as_bytes().to_vec(),
+            ..HdlOutput::default()
+        };
+        if !ok {
+            output.diagnostics.push(Diagnostic {
+                file: Some("tb.v".to_owned()),
+                line: Some(2),
+                column: None,
+                severity: Severity::Error,
+                message: "q is wrong".to_owned(),
+                code: None,
+            });
+        }
+        h.app.deliver_hdl_result(run_id, tab_id, false, Ok(output));
+    }
+    h.idle(2);
+    let digital = &h.app.digital;
+    let summary = "1 of 3 testbenches passed".to_owned();
+    assert_eq!(
+        digital.status,
+        DigitalRunStatus::Finished { summary, ok: false }
+    );
+    assert_eq!(digital.diagnostics.len(), 2);
+    assert!(digital.tests.results.get("tb_two").is_some_and(|r| r.ok));
+    h.click("digital.test.0")?;
+    assert_eq!(h.app.digital.top.as_deref(), Some("tb"));
+    assert_eq!(h.app.digital.diagnostics.len(), 1);
+    Ok(())
+}
+
+/// Two sources side by side: a click puts one in use, each keeps its own edits, and closing one
+/// leaves the other.
+#[test]
+fn two_sources_are_worked_on_side_by_side() -> Result<(), String> {
+    let mut h = with_sources(false);
+    h.app.panels.close(PanelId::Digital);
+    let tabs: Vec<u64> = h.app.file_tabs().iter().map(|tab| tab.id()).collect();
+    let [first, second] = tabs[..] else {
+        return Err(format!("{} tabs", tabs.len()));
+    };
+    h.app.show_file_tab(second);
+    h.app.show_beside(second);
+    h.idle(3);
+    assert_eq!(h.app.active_file_tab().map(|tab| tab.id()), Some(first));
+    assert_eq!(h.app.front_source(), Some(second), "it stays in use");
+
+    // The one in front is drawn last, so its text has the name.
+    h.click("source.text")?;
+    assert_eq!(h.app.front_source(), Some(first));
+    h.key(Key::Slash, Modifiers::COMMAND);
+    h.idle(2);
+    let dirty = |h: &Harness, tab| h.app.source_file(tab).is_some_and(|f| f.is_dirty());
+    assert!(dirty(&h, first) && !dirty(&h, second));
+
+    h.app.show_file_tab(second);
+    assert_eq!(h.app.front_source(), Some(second));
+    assert_eq!(h.app.active_file_tab().map(|tab| tab.id()), Some(first));
+    h.app.close_file_tab(second);
+    h.idle(2);
+    assert!(h.app.beside().is_none());
+    assert_eq!(h.app.front_source(), Some(first));
     Ok(())
 }

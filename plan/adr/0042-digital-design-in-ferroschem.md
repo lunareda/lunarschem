@@ -27,6 +27,12 @@ that mix analog and digital.
 6. **A layout is made in two parts.** The first ends with synthesis; the die is then sized from the area of the cells, so
    a small block gets a small die and a large one fits. The work is done in the user's cache folder, and only the results
    go to `layout/<top>` in the project. A layout that was edited since is kept beside the new one.
+7. **Tests are run by the tools made for them.** A testbench is a module that nothing else uses and that uses one of the
+   design's. Python tests go through cocotb's own runner, in the user's Python, and only in a trusted workspace, since they
+   are programs. A test passes when the simulator reported no error of the design or the testbench.
+8. **Formatting is Verible's.** Its result is taken only when it differs from the text in white space alone.
+9. **Two tabs side by side, not a general split.** A source or waveform tab can stand on the right of whatever is in front.
+   One of the two is in use, the one clicked last, and shortcuts, Run and the panels follow it. Not on a phone.
 
 ## Tried before deciding (2026-12-24, macOS on Apple silicon, LibreLane 3.1.0 in its container)
 - An 8-bit counter on sky130A went from Verilog to GDSII in 56 seconds: 0 errors in Magic and KLayout DRC and in LVS, no

@@ -525,13 +525,13 @@ fn show_search_hits(
         (n, true) => format!("First {n} matches; narrow your query."),
     };
     ui.label(muted_caption(summary, theme));
-    let mut open_rel: Option<String> = None;
+    let mut open_hit = None;
     for (idx, hit) in search.hits.iter().take(60).enumerate() {
         let place = format!("{}:{}", hit.file, hit.line);
         let btn = UiButton::new().label(&place).show(ui, theme);
         layout.register_rect(format!("workspace_explorer.hit.{idx}"), btn.rect);
         if btn.clicked() {
-            open_rel = Some(hit.file.clone());
+            open_hit = Some(hit);
         }
         ui.label(
             RichText::new(&hit.text)
@@ -539,8 +539,8 @@ fn show_search_hits(
                 .color(theme.text_muted),
         );
     }
-    if let Some(rel) = open_rel {
-        ui_state.request_open_workspace_file(root, &rel);
+    if let Some(hit) = open_hit {
+        ui_state.open_search_hit(root, hit);
     }
 }
 

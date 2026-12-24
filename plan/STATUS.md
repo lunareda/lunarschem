@@ -12,6 +12,16 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Tests, side by side and formatting for digital design (2026-12-24, [ADR 0042](./adr/0042-digital-design-in-ferroschem.md),
+  branch `feat/digital-first-class`):** targets 2, 3 and 5 of [`digital-plan.md`](./digital-plan.md) are complete. The Digital
+  panel lists the testbenches and runs one or all (`hdl.test.run`, `ferroschem-cli hdl test`), also Python tests through
+  cocotb's own runner. A run's waveform opens in its own tab. A source or waveform can be shown beside another tab or the
+  schematic. Format lays Verilog out with Verible (`hdl.format`, `hdl format`) and refuses a result that differs in more than
+  white space. Find in Files opens a source at its line and searches unsaved text.
+  - *Fixed with it, in the simulator reader:* with Icarus a testbench's `$error` was not read, so a failing test counted as
+    passed. New Workspace offered PDK names that no installed PDK has. The command search did not open on the Home page.
+  - *Checked* on screen in the macOS app. *Not tried:* cocotb with Verilator and GHDL, Linux and Windows.
+  - *Next:* target 6, LEF and DEF, in FerroLayout (branch `feat/lef-def` there).
 - **Verilog to layout, and digital workspaces (2026-12-24, [ADR 0042](./adr/0042-digital-design-in-ferroschem.md), branch
   `feat/digital-first-class`):** targets 4 and 7 of [`digital-plan.md`](./digital-plan.md). The Layout part of the Digital
   panel (and `hdl.layout.run`, `ferroschem-cli hdl layout`) runs LibreLane: it picks the top, its clock and the sources it
@@ -29,7 +39,6 @@
   program's changes unasked. Source, layout and waveform tabs reopen with the workspace. The editor completes names, puts
   in instances with their ports, goes to definitions, renames through all sources and checks when typing pauses. New
   commands: `hdl.outline`, `hdl.definition`, `hdl.rename`.
-  - *Still open in these targets:* two tabs side by side, formatting, find across files.
   - *Checked* on screen in the macOS app (complete, go to definition, rename, save, close) and in the web app (complete,
     reload with an unsaved source, phone width). *Not checked on:* Linux and Windows.
 - **Make Subcircuit and Dissolve Subcircuit (2026-12-23, [ADR 0041](./adr/0041-subcircuit-from-a-selection.md)):** the

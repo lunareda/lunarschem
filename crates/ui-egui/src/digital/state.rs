@@ -16,6 +16,7 @@ use serde_json::{Map, Value, json};
 
 use crate::digital::assist::{Completion, RenameDraft};
 use crate::digital::layout_flow::LayoutFlowState;
+use crate::digital::tests::TestList;
 
 /// Which simulator a run asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -202,6 +203,10 @@ pub struct DigitalUiState {
     pub symbol_module: Option<String>,
     /// Compile the open schematic with the sources; `None` does when it has blocks.
     pub include_schematic: Option<bool>,
+    /// The testbenches and what they came to.
+    pub tests: TestList,
+    /// The run under way compiles the open schematic, so its waveform belongs there.
+    pub(crate) run_in_schematic: bool,
     /// Making a layout from the sources.
     pub layout: LayoutFlowState,
     /// A file and line (from 1) to show once the host has read the file.
@@ -212,7 +217,35 @@ pub struct DigitalUiState {
     pub(crate) project_beside: bool,
 }
 
+/// What the editor keeps for the text of one side, when two sources are shown side by side.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PaneState {
+    active: usize,
+    select: Option<(usize, usize)>,
+    selected: Range<usize>,
+    find_at: Option<usize>,
+    find_open: bool,
+    find_note: String,
+    completion: Option<Completion>,
+    rename: Option<RenameDraft>,
+    editor_note: String,
+}
+
 impl DigitalUiState {
+    /// Put the state of the side in use away in `other`, and take what is there.
+    pub(crate) fn swap_pane(&mut self, other: &mut PaneState) {
+        use std::mem::swap;
+        swap(&mut self.active, &mut other.active);
+        swap(&mut self.select, &mut other.select);
+        swap(&mut self.selected, &mut other.selected);
+        swap(&mut self.find_at, &mut other.find_at);
+        swap(&mut self.find_open, &mut other.find_open);
+        swap(&mut self.find_note, &mut other.find_note);
+        swap(&mut self.completion, &mut other.completion);
+        swap(&mut self.rename, &mut other.rename);
+        swap(&mut self.editor_note, &mut other.editor_note);
+    }
+
     #[must_use]
     pub fn active_file(&self) -> Option<&DigitalFile> {
         self.files.get(self.active)

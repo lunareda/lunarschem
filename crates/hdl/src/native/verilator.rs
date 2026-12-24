@@ -6,7 +6,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
-use super::{Job, cosim, define_args, probe_version, program, runner_module, stage};
+use super::{Job, cocotb, cosim, define_args, probe_version, program, runner_module, stage};
 use crate::{
     CosimLibrary, DUMP_STEM, DumpFormat, HdlBackend, HdlError, HdlFile, HdlOutput, HdlRequest,
     RUNNER_MODULE, Simulator,
@@ -100,6 +100,9 @@ impl HdlBackend for VerilatorBackend {
     }
 
     fn run(&self, request: &HdlRequest, cancel: &AtomicBool) -> Result<HdlOutput, HdlError> {
+        if request.python_test.is_some() {
+            return cocotb::run(request, cancel);
+        }
         let top = request
             .top
             .clone()

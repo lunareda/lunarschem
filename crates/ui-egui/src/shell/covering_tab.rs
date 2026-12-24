@@ -8,7 +8,8 @@ use crate::app::file_tabs::FileTab;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::panel::spec::{SOURCE_FILE, WAVEFORM_FILE};
 use crate::components::panel::{
-    DockTab, PanelEvent, PanelId, PanelPlacement, show_full_panel, show_page_panel, spec,
+    DockTab, PanelEvent, PanelId, PanelPlacement, show_beside_panel, show_full_panel,
+    show_page_panel, spec,
 };
 use crate::digital::editor;
 use crate::shell::panels_ui::{panel_content, record_rect, view};
@@ -23,11 +24,27 @@ pub(crate) fn show_covering_tab(
 ) -> Rect {
     let bounds = ctx.available_rect();
     if let Some(id) = ui_state.active_file_tab().map(FileTab::id) {
-        show_file_tab(ui_state, ctx, theme, id, layout);
+        ui_state.with_side(false, |ui_state| {
+            show_file_tab(ui_state, ctx, theme, id, false, layout);
+        });
     } else if let Some(id) = ui_state.active_panel_tab() {
         show_panel_tab(ui_state, ctx, theme, id, layout);
     }
     bounds
+}
+
+/// Draw the tab beside the one in front, or beside the schematic, on the right.
+pub(crate) fn show_beside_tab(
+    ui_state: &mut FerroSchemUi,
+    ctx: &egui::Context,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    if let Some(id) = ui_state.beside() {
+        ui_state.with_side(true, |ui_state| {
+            show_file_tab(ui_state, ctx, theme, id, true, layout);
+        });
+    }
 }
 
 /// Keep the end of a phone page above an on-screen keyboard.
@@ -48,6 +65,7 @@ fn show_file_tab(
     ctx: &egui::Context,
     theme: &UiTheme,
     id: u64,
+    beside: bool,
     layout: &mut ShellLayoutSnapshot,
 ) {
     let Some(tab) = ui_state.file_tab(id) else {
@@ -78,7 +96,12 @@ fn show_file_tab(
             let output = show_page_panel(ui_state, ctx, theme, &tab, Some(&title), layout);
             (output.rect, output.event, output.back)
         } else {
-            let output = show_full_panel(ui_state, ctx, theme, &tab, Some(&title), layout);
+            let show = if beside {
+                show_beside_panel
+            } else {
+                show_full_panel
+            };
+            let output = show(ui_state, ctx, theme, &tab, Some(&title), layout);
             (output.rect, output.event, false)
         }
     };
@@ -90,6 +113,9 @@ fn show_file_tab(
     } else {
         draw(ui_state)
     };
+    if beside && let Some(state) = &mut ui_state.beside {
+        state.rect = rect;
+    }
     // The Digital panel can be beside a source, in a place of its own.
     if panel == PanelId::Digital {
         layout.panel_rects.insert(SOURCE_FILE.id_prefix, rect);

@@ -15,8 +15,8 @@ use crate::components::select::Select;
 use crate::components::text_access::AcceptSetValue;
 use crate::digital::actions::RUNS_NEED_HOST;
 use crate::digital::browser::source_rows;
-use crate::digital::layout_section;
 use crate::digital::state::{DigitalRunStatus, DigitalSimChoice};
+use crate::digital::{layout_section, tests};
 use crate::shell::phone::is_phone;
 use crate::style::icons::IconId;
 use crate::style::text_roles::small_mono_font_id;
@@ -90,6 +90,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     setup_rows(ui_state, ui, frame);
     block_row(ui_state, ui, frame, blocks, &mut pressed);
     run_row(ui_state, ui, frame, &mut pressed);
+    tests::show(ui_state, ui, frame);
     layout_section::show(ui_state, ui, frame);
     message_list(ui_state, ui, frame, &mut pressed);
     apply(ui_state, pressed);
@@ -160,6 +161,10 @@ fn setup_rows(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'
             };
             (Some(m.name.clone()), label)
         }));
+        for path in &digital.tests.python {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            tops.push((Some(path.clone()), format!("{name} (Python test)")));
+        }
         if include_schematic {
             let name = schematic_module;
             tops.push((Some(name.clone()), format!("{name} (schematic)")));

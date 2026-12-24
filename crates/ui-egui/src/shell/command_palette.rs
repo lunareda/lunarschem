@@ -182,6 +182,8 @@ pub fn show_command_palette(
         });
 
     if let Some(id) = run_id {
+        // From Home it works on the workspace, which comes back into view.
+        ui_state.view = crate::app::AppView::Workspace;
         remember_recent(&mut ui_state.command_palette_recent, &id);
         match tool(&id) {
             Some(found) => {

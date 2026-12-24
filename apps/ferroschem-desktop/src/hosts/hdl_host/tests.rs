@@ -115,9 +115,9 @@ fn a_run_loads_its_waveform_and_a_check_lists_its_errors() {
         "{:?}",
         ui.digital.status
     );
-    let dataset = ui.session.sim_dataset();
-    assert!(dataset.is_some_and(|d| !d.plots.is_empty()));
-    assert!(ui.panels.waveforms.open);
+    // In a tab of its own, which would close without results.
+    let tab = ui.active_file_tab().map(|tab| tab.name().to_owned());
+    assert!(tab.is_some_and(|name| name.ends_with(".vcd")));
 
     ui.run_hdl(true);
     dispatch(&mut ui, &host);

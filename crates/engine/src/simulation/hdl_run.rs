@@ -13,6 +13,7 @@ use ferroschem_hdl::{
 use ferroschem_sim::RawLoadOptions;
 use serde_json::{Value, json};
 
+use super::hdl::{invalid, python_tests, string_list};
 use crate::simulation::wave_load::{WaveFormat, read_wave_bytes};
 use crate::{EngineError, Session, parse_bool_param};
 
@@ -48,6 +49,8 @@ fn output_json(output: &HdlOutput, request: &HdlRequest) -> Value {
         "simulator": request.simulator.id(),
         "version": output.simulator_version,
         "top": request.top,
+        "python_test": request.python_test,
+        "tests": output.tests,
         "errors": count(Severity::Error),
         "warnings": count(Severity::Warning),
         "diagnostics": listed,
@@ -129,12 +132,64 @@ impl Session {
         Ok(result)
     }
 
-    /// Run the testbench and, when it finishes cleanly, load its waveform as the results.
+    /// Run the testbenches and Python tests one after another. One that cannot be started counts
+    /// as failed, and the others still run.
+    pub(crate) fn cmd_hdl_test_run(&mut self, params: &Value) -> Result<Value, EngineError> {
+        let sources = self.hdl_sources(params)?;
+        let defines = self.hdl_defines(params)?;
+        let names = match string_list(params, "tests")?.filter(|names| !names.is_empty()) {
+            Some(names) => names,
+            None => {
+                let modules = sources.modules(&defines);
+                let modules = modules.into_iter().filter_map(|(_, read)| read.ok());
+                let benches = modules.flatten().filter(|m| m.is_testbench_like);
+                let mut names: Vec<String> = benches.map(|module| module.name).collect();
+                names.extend(python_tests(&sources).into_iter().map(str::to_owned));
+                names
+            }
+        };
+        if names.is_empty() {
+            return Err(invalid(
+                "no testbench found: a module with no ports, or a Python file with cocotb tests",
+            ));
+        }
+        self.hdl_cancel.store(false, Ordering::SeqCst);
+        let mut results = Vec::new();
+        let mut passed = 0_usize;
+        for name in &names {
+            let mut params = params.clone();
+            params["top"] = json!(name);
+            let ran = self.hdl_prepare(&params, true).and_then(|request| {
+                let backend = self.hdl_backend(request.simulator)?;
+                let output = backend.run(&request, &self.hdl_cancel)?;
+                Ok((request, output))
+            });
+            let mut result = match ran {
+                Ok((request, output)) => output_json(&output, &request),
+                Err(e) => json!({ "ok": false, "error": e.to_string() }),
+            };
+            result["name"] = json!(name);
+            passed = passed.saturating_add(usize::from(result["ok"] == true));
+            results.push(result);
+            if self.hdl_cancel.load(Ordering::SeqCst) {
+                break;
+            }
+        }
+        Ok(json!({
+            "ok": passed == names.len(),
+            "passed": passed,
+            "failed": results.len().saturating_sub(passed),
+            "not_run": names.len().saturating_sub(results.len()),
+            "results": results,
+        }))
+    }
+
+    /// Run the testbench and load its waveform as the results, also when a check in it failed.
     pub(crate) fn cmd_hdl_sim_run(&mut self, params: &Value) -> Result<Value, EngineError> {
         let append = parse_bool_param(params, "append", false)?;
         let (request, output) = self.hdl_execute(params, true)?;
         let mut result = output_json(&output, &request);
-        if output.ok && !output.dump_bytes.is_empty() {
+        if output.stop.is_none() && !output.dump_bytes.is_empty() {
             let format = match output.dump_format {
                 Some(DumpFormat::Fst) => Some(WaveFormat::Fst),
                 Some(DumpFormat::Vcd) => Some(WaveFormat::Vcd),

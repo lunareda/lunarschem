@@ -8,6 +8,7 @@ use ferroschem_script::SessionState;
 use crate::app::FerroSchemUi;
 use crate::app::file_tabs::FileTab;
 use crate::app::tabs::PlatformRequest;
+use crate::workspace::WorkspaceFileKind;
 
 /// Most search hits kept; the list says when there were more.
 pub const MAX_SEARCH_HITS: usize = 300;
@@ -89,6 +90,18 @@ impl FerroSchemUi {
         }
         self.platform_requests
             .push(PlatformRequest::SearchWorkspace { root, query });
+    }
+
+    /// Open the file of `hit`; a Verilog or VHDL source at its line.
+    pub(crate) fn open_search_hit(&mut self, root: &str, hit: &SearchHit) {
+        if WorkspaceFileKind::classify(&hit.file) == WorkspaceFileKind::Hdl {
+            let line = u32::try_from(hit.line).unwrap_or(u32::MAX);
+            if self.show_source_line(&hit.file, line) {
+                return;
+            }
+            self.digital.pending_reveal = Some((hit.file.clone(), line));
+        }
+        self.request_open_workspace_file(root, &hit.file);
     }
 
     /// The host searched the workspace.

@@ -12,7 +12,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use super::{Job, Limits, RunDir, cosim, probe_version, program, run_step};
+use super::{Job, Limits, RunDir, cocotb, cosim, probe_version, program, run_step};
 use crate::{
     CosimLibrary, DUMP_STEM, DumpFormat, HdlBackend, HdlError, HdlOutput, HdlRequest, Simulator,
 };
@@ -84,6 +84,9 @@ impl HdlBackend for GhdlBackend {
     }
 
     fn run(&self, request: &HdlRequest, cancel: &AtomicBool) -> Result<HdlOutput, HdlError> {
+        if request.python_test.is_some() {
+            return cocotb::run(request, cancel);
+        }
         let top = request
             .top
             .clone()

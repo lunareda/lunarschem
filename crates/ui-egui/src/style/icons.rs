@@ -33,6 +33,7 @@ pub enum IconId {
     Palette,
     Sparkles,
     Close,
+    Check,
     ArrowLeft,
     Clock,
     LayoutGrid,
@@ -132,6 +133,7 @@ impl IconId {
             Self::Palette,
             Self::Sparkles,
             Self::Close,
+            Self::Check,
             Self::ArrowLeft,
             Self::Clock,
             Self::LayoutGrid,
@@ -354,6 +356,9 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: IconId, color: Colo
         IconId::Close => {
             line((4.0, 4.0), (12.0, 12.0));
             line((12.0, 4.0), (4.0, 12.0));
+        }
+        IconId::Check => {
+            poly(&[(3.0, 8.5), (6.5, 12.0), (13.0, 4.5)]);
         }
         IconId::ArrowLeft => {
             line((3.0, 8.0), (13.0, 8.0));

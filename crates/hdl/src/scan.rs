@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! A small scanner of Verilog, SystemVerilog and VHDL text for the editor: comments, strings,
+//! A small scanner of Verilog, SystemVerilog, VHDL and Python text for the editor: comments, strings,
 //! numbers, keywords, system tasks and compiler directives. Not a parser: it takes any text, also
 //! one that is still being typed, and keeps every byte's place.
 
@@ -8,15 +8,19 @@
 pub enum HdlSyntax {
     Verilog,
     Vhdl,
+    /// Tests for cocotb.
+    Python,
 }
 
 impl HdlSyntax {
-    /// VHDL for `.vhd` and `.vhdl`, Verilog for everything else.
+    /// VHDL for `.vhd` and `.vhdl`, Python for `.py`, Verilog for everything else.
     #[must_use]
     pub fn for_path(path: &str) -> Self {
         let lower = path.to_ascii_lowercase();
         if lower.ends_with(".vhd") || lower.ends_with(".vhdl") {
             Self::Vhdl
+        } else if lower.ends_with(".py") {
+            Self::Python
         } else {
             Self::Verilog
         }
@@ -213,6 +217,36 @@ pub const VHDL_TYPES: &[&str] = &[
     "work",
 ];
 
+/// Words of Python, sorted as the language lists them.
+pub const PYTHON_KEYWORDS: &[&str] = &[
+    "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue",
+    "def", "del", "elif", "else", "except", "finally", "for", "from", "global", "if", "import",
+    "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try", "while",
+    "with", "yield",
+];
+
+/// Where the Python string that starts at `i` ends: one in triple quotes can hold lines.
+fn python_string_end(text: &str, i: usize) -> usize {
+    let bytes = text.as_bytes();
+    let quote = bytes.get(i).copied().unwrap_or(b'"');
+    if bytes.get(i..i + 3) == Some(&[quote; 3]) {
+        let close = if quote == b'"' { "\"\"\"" } else { "'''" };
+        let rest = text.get(i + 3..).and_then(|rest| rest.find(close));
+        return rest.map_or(text.len(), |n| i + 3 + n + 3);
+    }
+    let mut j = i + 1;
+    while let Some(&b) = bytes.get(j) {
+        match b {
+            b'\\' => j += 1,
+            b'\n' => return j,
+            b if b == quote => return j + 1,
+            _ => {}
+        }
+        j += 1;
+    }
+    bytes.len()
+}
+
 fn word_end(bytes: &[u8], mut i: usize) -> usize {
     while bytes
         .get(i)
@@ -307,7 +341,14 @@ pub fn tokens(syntax: HdlSyntax, text: &str) -> Vec<(Token, usize, usize)> {
             (HdlSyntax::Verilog, b'/', Some(b'/')) | (HdlSyntax::Vhdl, b'-', Some(b'-')) => {
                 (Token::Comment, line_end(bytes, i))
             }
-            (_, b'/', Some(b'*')) => (Token::Comment, block_comment_end(text, i)),
+            (HdlSyntax::Python, b'#', _) => (Token::Comment, line_end(bytes, i)),
+            (HdlSyntax::Python, b'"' | b'\'', _) => (Token::String, python_string_end(text, i)),
+            (HdlSyntax::Python, b'@', Some(n)) if n.is_ascii_alphabetic() => {
+                (Token::Builtin, word_end(bytes, i + 1))
+            }
+            (HdlSyntax::Verilog | HdlSyntax::Vhdl, b'/', Some(b'*')) => {
+                (Token::Comment, block_comment_end(text, i))
+            }
             (_, b'"', _) => (
                 Token::String,
                 string_end(bytes, i, syntax == HdlSyntax::Vhdl),
@@ -322,7 +363,7 @@ pub fn tokens(syntax: HdlSyntax, text: &str) -> Vec<(Token, usize, usize)> {
             (HdlSyntax::Verilog, d, _) if d.is_ascii_digit() => {
                 (Token::Number, verilog_number_end(bytes, i))
             }
-            (HdlSyntax::Vhdl, d, _) if d.is_ascii_digit() => {
+            (HdlSyntax::Vhdl | HdlSyntax::Python, d, _) if d.is_ascii_digit() => {
                 let mut j = i;
                 while bytes
                     .get(j)
@@ -336,6 +377,7 @@ pub fn tokens(syntax: HdlSyntax, text: &str) -> Vec<(Token, usize, usize)> {
                 let end = word_end(bytes, i);
                 let word = text.get(i..end).unwrap_or("");
                 let token = match syntax {
+                    HdlSyntax::Python if PYTHON_KEYWORDS.contains(&word) => Token::Keyword,
                     HdlSyntax::Verilog if VERILOG_KEYWORDS.contains(&word) => Token::Keyword,
                     HdlSyntax::Vhdl => {
                         let lower = word.to_ascii_lowercase();
@@ -350,7 +392,7 @@ pub fn tokens(syntax: HdlSyntax, text: &str) -> Vec<(Token, usize, usize)> {
                             Token::Plain
                         }
                     }
-                    HdlSyntax::Verilog => Token::Plain,
+                    HdlSyntax::Verilog | HdlSyntax::Python => Token::Plain,
                 };
                 let end = if token == Token::String {
                     string_end(bytes, end, true)

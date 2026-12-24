@@ -106,11 +106,19 @@ impl FerroSchemUi {
     /// run, and gives way to what the user starts.
     pub(crate) fn start_hdl(&mut self, lint: bool, quiet: bool) {
         self.stop_hdl();
+        self.start_run(lint, quiet, None);
+    }
+
+    /// [`Self::start_hdl`] with nothing under way, for the testbench `top` when one is named.
+    pub(super) fn start_run(&mut self, lint: bool, quiet: bool, top: Option<String>) {
         if !self.digital.runs_available {
             self.digital.status = DigitalRunStatus::Failed(RUNS_NEED_HOST.to_owned());
             return;
         }
-        let request = self.digital.run_params().and_then(|params| {
+        let request = self.digital.run_params().and_then(|mut params| {
+            if let Some(top) = top {
+                params["top"] = json!(top);
+            }
             let params = self.with_schematic(params);
             self.session
                 .hdl_prepare(&params, !lint)
@@ -125,6 +133,11 @@ impl FerroSchemUi {
                 return;
             }
         };
+        let test = request.python_test.clone().or_else(|| request.top.clone());
+        self.digital.tests.running = test
+            .filter(|_| !lint)
+            .map(|test| (test, self.digital.sources_key()));
+        self.digital.run_in_schematic = self.hdl_includes_schematic();
         self.digital.quiet_check = quiet;
         self.digital.next_run_id = self.digital.next_run_id.wrapping_add(1);
         let run_id = self.digital.next_run_id;
@@ -134,7 +147,7 @@ impl FerroSchemUi {
             tab_id,
             lint,
         };
-        if !quiet {
+        if !quiet && !self.digital.tests.is_batch() {
             self.digital.diagnostics.clear();
         }
         self.platform_requests.push(PlatformRequest::RunHdl {
@@ -147,6 +160,7 @@ impl FerroSchemUi {
 
     /// Stop the check or run under way.
     pub fn stop_hdl(&mut self) {
+        self.digital.tests.stop();
         if let DigitalRunStatus::Running { run_id, .. } = self.digital.status {
             self.platform_requests
                 .push(PlatformRequest::CancelHdl { run_id });
@@ -161,8 +175,8 @@ impl FerroSchemUi {
     }
 
     /// What a check or run started with [`PlatformRequest::RunHdl`] came to. A run that
-    /// was stopped or replaced is ignored. A clean run's waveform goes to the tab that
-    /// started it, and the Waveforms panel opens.
+    /// was stopped or replaced is ignored. The waveform opens in a tab of its own, or with the
+    /// schematic when that was part of the run. A failed testbench has one too.
     pub fn deliver_hdl_result(
         &mut self,
         run_id: u64,
@@ -183,10 +197,21 @@ impl FerroSchemUi {
                 return;
             }
             Err(message) => {
-                self.digital.status = DigitalRunStatus::Failed(message);
+                self.digital.status = DigitalRunStatus::Failed(message.clone());
+                self.keep_failure(message);
+                self.go_on_with_tests();
                 return;
             }
         };
+        let ran = self
+            .digital
+            .tests
+            .running
+            .as_ref()
+            .map(|(name, _)| name.clone());
+        if !lint {
+            self.keep_test_result(&output);
+        }
         let errors = output
             .diagnostics
             .iter()
@@ -220,17 +245,23 @@ impl FerroSchemUi {
         };
         self.digital.diagnostics = output.diagnostics;
         self.digital.log = output.log;
-        if !lint && output.ok && !output.dump_bytes.is_empty() {
+        if self.digital.tests.is_batch() {
+            self.go_on_with_tests();
+            return;
+        }
+        if !lint && output.stop.is_none() && !output.dump_bytes.is_empty() {
             let extension = output.dump_format.map_or("vcd", |f| f.id());
-            let stem = self
-                .digital
-                .top
-                .clone()
-                .unwrap_or_else(|| "digital".to_owned());
-            let name = format!("{stem}.{extension}");
-            self.deliver_raw_import_to(tab_id, &name, &output.dump_bytes, false, None);
+            let stem = ran.unwrap_or_else(|| "digital".to_owned());
+            let stem = stem.rsplit('/').next().unwrap_or(&stem);
+            let name = format!("{}.{extension}", stem.trim_end_matches(".py"));
+            if self.digital.run_in_schematic {
+                self.deliver_raw_import_to(tab_id, &name, &output.dump_bytes, false, None);
+            } else {
+                self.open_waveform_bytes(&name, &output.dump_bytes);
+            }
             // The waveform is what was asked for, and the full-size panel would hide it.
-            if self.active_tab_id() == tab_id && self.active_panel_tab() == Some(PanelId::Digital) {
+            let here = !self.digital.run_in_schematic || self.active_tab_id() == tab_id;
+            if here && self.active_panel_tab() == Some(PanelId::Digital) {
                 self.show_document_view();
             }
         }
@@ -245,6 +276,7 @@ impl FerroSchemUi {
         self.digital.modules_key = Some(key);
         self.digital.modules.clear();
         self.digital.modules_error = None;
+        self.digital.tests.python.clear();
         if self.digital.files.is_empty() {
             return;
         }
@@ -275,6 +307,9 @@ impl FerroSchemUi {
                         }
                     }
                 }
+                let python = listed["python_tests"].as_array().into_iter().flatten();
+                let python = python.filter_map(|path| path.as_str().map(str::to_owned));
+                self.digital.tests.python = python.collect();
                 if !problems.is_empty() {
                     self.digital.modules_error = Some(problems.join("; "));
                 }
@@ -284,6 +319,7 @@ impl FerroSchemUi {
         // A top that is gone falls back to the testbench.
         if let Some(top) = &self.digital.top
             && !self.digital.modules.iter().any(|m| &m.name == top)
+            && !self.digital.tests.python.contains(top)
         {
             self.digital.top = None;
         }

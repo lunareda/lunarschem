@@ -174,6 +174,7 @@ pub fn outline(syntax: HdlSyntax, text: &str) -> Outline {
     match syntax {
         HdlSyntax::Verilog => reader.verilog(),
         HdlSyntax::Vhdl => reader.vhdl(),
+        HdlSyntax::Python => reader.python(),
     }
     reader.close_scope();
     reader.out
@@ -189,6 +190,30 @@ struct Reader<'a> {
 impl<'a> Reader<'a> {
     fn peek(&self, ahead: usize) -> Option<Item<'a>> {
         self.items.get(self.at.saturating_add(ahead)).copied()
+    }
+
+    /// The functions and classes.
+    fn python(&mut self) {
+        while let Some(item) = self.peek(0) {
+            self.at = self.at.saturating_add(1);
+            let kind = match item.text {
+                "def" => SymbolKind::Function,
+                "class" => SymbolKind::Type,
+                _ => continue,
+            };
+            if let Some(name) = self.peek(0).filter(|name| item.keyword && name.is_name()) {
+                let end = name.start.saturating_add(name.text.len());
+                self.out.symbols.push(Symbol {
+                    name: name.text.to_owned(),
+                    kind,
+                    scope: String::new(),
+                    of: None,
+                    line: name.line,
+                    start: name.start,
+                    span: (name.start, end),
+                });
+            }
+        }
     }
 
     fn is(&self, ahead: usize, text: &str) -> bool {

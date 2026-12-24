@@ -5,6 +5,7 @@
 pub mod actions;
 pub mod appearance;
 mod auto_fit;
+pub(crate) mod beside;
 pub(crate) mod canvas_windows;
 pub(crate) mod document_panels;
 pub(crate) mod escape;
@@ -230,6 +231,8 @@ pub struct FerroSchemUi {
     pub script_console: ScriptConsoleUiState,
     /// The Digital panel: Verilog and VHDL sources and their runs.
     pub digital: DigitalUiState,
+    /// The tab shown beside the one in front.
+    pub(crate) beside: Option<beside::Beside>,
     /// The Layout Checks panel: DRC, LVS and extraction runs and their results.
     pub layout_checks: crate::layout_checks::state::LayoutChecksState,
     /// Which layout goes with which document.
@@ -459,6 +462,7 @@ impl FerroSchemUi {
             python_runner: PythonRunnerUiState::default(),
             script_console: ScriptConsoleUiState::default(),
             digital: DigitalUiState::default(),
+            beside: None,
             layout_checks: crate::layout_checks::state::LayoutChecksState::default(),
             open_layouts: crate::layout_checks::open_layouts::OpenLayouts::new(1),
             layout_tool_host: crate::layout_checks::actions::LayoutToolHost(None),

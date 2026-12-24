@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use ferroschem_hdl::{
     DumpFormat, HdlError, HdlFile, HdlLanguage, HdlModule, HdlRequest, HdlSyntax, MAX_RUN_BYTES,
     MAX_RUN_FILES, MAX_TIMEOUT_MS, Simulator, SymbolKind, VerilogReadOptions, check_relative_path,
-    glob_match, outline, read_hdl_modules,
+    glob_match, has_cocotb_test, is_python, outline, read_hdl_modules,
 };
 use serde_json::{Value, json};
 
@@ -61,7 +61,7 @@ fn schema(extra: Value) -> Value {
 fn run_properties() -> Value {
     json!({
         "simulator": { "type": "string", "enum": ["icarus", "verilator", "ghdl"], "description": "VHDL sources always use ghdl; [digital] simulator, else icarus" },
-        "top": { "type": "string", "description": "The top module or entity; [digital] default_testbench, else the only testbench found" },
+        "top": { "type": "string", "description": "The top module or entity, or a Python file with cocotb tests; [digital] default_testbench, else the only testbench found" },
         "standard": { "type": "string", "enum": ["2001", "2005", "2012"] },
         "vhdl_standard": { "type": "string", "enum": ["93", "02", "08"] },
         "dump": { "type": "string", "enum": ["fst", "vcd"] },
@@ -72,6 +72,18 @@ fn run_properties() -> Value {
         "append": { "type": "boolean", "description": "Add the waveform to the results already loaded" },
         "schematic": { "type": "boolean", "description": "Also compile the open schematic's netlist and the sources of the digital blocks placed on it" }
     })
+}
+
+/// The options of a run, with the testbenches in place of one top.
+fn test_properties() -> Value {
+    let mut properties = run_properties();
+    if let Some(map) = properties.as_object_mut() {
+        for key in ["top", "append", "schematic"] {
+            map.remove(key);
+        }
+    }
+    properties["tests"] = json!({ "type": "array", "items": { "type": "string" }, "description": "Testbench modules and Python test files; every one found by default" });
+    properties
 }
 
 pub(crate) fn catalog() -> Vec<CommandMeta> {
@@ -111,6 +123,18 @@ pub(crate) fn catalog() -> Vec<CommandMeta> {
             schema(super::hdl_names::rename_properties()),
         ),
         meta(
+            "hdl.format",
+            "Format a Verilog Source",
+            json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "The file's name, which says its language" },
+                    "text": { "type": "string" }
+                },
+                "required": ["path", "text"]
+            }),
+        ),
+        meta(
             "hdl.layout.run",
             "Make a Layout from Verilog",
             schema(super::hdl_layout::run_properties()),
@@ -139,6 +163,11 @@ pub(crate) fn catalog() -> Vec<CommandMeta> {
             "hdl.sim.run",
             "Run a Digital Simulation",
             schema(run_properties()),
+        ),
+        meta(
+            "hdl.test.run",
+            "Run Every Testbench",
+            schema(test_properties()),
         ),
         meta(
             "hdl.symbol.generate",
@@ -229,7 +258,7 @@ impl Sources {
     }
 }
 
-fn string_list(params: &Value, key: &str) -> Result<Option<Vec<String>>, EngineError> {
+pub(super) fn string_list(params: &Value, key: &str) -> Result<Option<Vec<String>>, EngineError> {
     match params.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Array(items)) if items.len() <= MAX_RUN_FILES => items
@@ -286,6 +315,15 @@ pub(crate) fn files_param(items: &[Value]) -> Result<Vec<HdlFile>, EngineError> 
         .collect()
 }
 
+/// The Python files with cocotb tests.
+pub(super) fn python_tests(sources: &Sources) -> Vec<&str> {
+    let files = sources.files.iter();
+    files
+        .filter(|file| is_python(&file.path) && has_cocotb_test(&file.text))
+        .map(|file| file.path.as_str())
+        .collect()
+}
+
 /// True for the files a simulator compiles, as opposed to the headers they include.
 fn is_compiled_source(path: &str) -> bool {
     let header = path
@@ -330,12 +368,14 @@ impl Session {
             "hdl.outline" => self.cmd_hdl_outline(params),
             "hdl.definition" => self.cmd_hdl_definition(params),
             "hdl.rename" => self.cmd_hdl_rename(params),
+            "hdl.format" => super::hdl_names::format(params),
             "hdl.layout.run" => self.cmd_hdl_layout_run(params),
             "hdl.layout.status" => Ok(self.cmd_hdl_layout_status(params)),
             "hdl.layout.report" => super::hdl_layout::report(params),
             "hdl.lint" => self.cmd_hdl_lint(params),
             "hdl.sim.prepare" => self.cmd_hdl_sim_prepare(params),
             "hdl.sim.run" => self.cmd_hdl_sim_run(params),
+            "hdl.test.run" => self.cmd_hdl_test_run(params),
             "hdl.sim.status" => Ok(self.cmd_hdl_sim_status()),
             "hdl.symbol.generate" => self.cmd_hdl_symbol_generate(params),
             other => Err(EngineError::UnknownCommand(other.to_owned())),
@@ -470,6 +510,7 @@ impl Session {
             "files": sources.files.len(),
             "include_dirs": sources.include_dirs,
             "testbenches": testbenches,
+            "python_tests": python_tests(&sources),
         }))
     }
 
@@ -548,6 +589,10 @@ impl Session {
                 }
             };
         }
+        let python_test = top.take_if(|top| is_python(top));
+        if let Some(test) = &python_test {
+            top = Some(super::hdl_design::Design::read(&sources, &defines).tested_by(test)?);
+        }
         let dump = match optional_string(params, "dump")?.or_else(|| digital.dump.clone()) {
             Some(id) => DumpFormat::from_id(&id)
                 .ok_or_else(|| invalid(format!("unknown dump `{id}` (expected fst or vcd)")))?,
@@ -600,6 +645,7 @@ impl Session {
         request.vhdl_standard =
             optional_string(params, "vhdl_standard")?.or_else(|| digital.vhdl_standard.clone());
         request.top = top;
+        request.python_test = python_test;
         request.dump = dump;
         request.end_time_ps = end_time_ps;
         request.timeout_ms = timeout_ms;

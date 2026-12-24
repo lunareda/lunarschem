@@ -29,6 +29,8 @@ pub enum Tool {
     Klayout,
     Librelane,
     Openroad,
+    /// Verible's formatter for Verilog and SystemVerilog.
+    Verible,
     Docker,
     Python,
     Tclsh,
@@ -37,7 +39,7 @@ pub enum Tool {
 
 impl Tool {
     /// Every tool, in the order shown on the Tools page and by `doctor`.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Ngspice,
         Self::NgspiceScripts,
         Self::NgspiceLibs,
@@ -52,6 +54,7 @@ impl Tool {
         Self::Klayout,
         Self::Librelane,
         Self::Openroad,
+        Self::Verible,
         Self::Docker,
         Self::Python,
         Self::Tclsh,
@@ -76,6 +79,7 @@ impl Tool {
             Self::Klayout => "klayout",
             Self::Librelane => "librelane",
             Self::Openroad => "openroad",
+            Self::Verible => "verible",
             Self::Docker => "docker",
             Self::Python => "python",
             Self::Tclsh => "tclsh",
@@ -108,6 +112,7 @@ impl Tool {
             Self::Klayout => "KLAYOUT_BIN",
             Self::Librelane => "LIBRELANE_BIN",
             Self::Openroad => "OPENROAD_BIN",
+            Self::Verible => "VERIBLE_BIN",
             Self::Docker => "DOCKER_BIN",
             Self::Python => "FERROSCHEM_PYTHON_BIN",
             Self::Tclsh => "TCLSH_BIN",
@@ -152,6 +157,7 @@ impl Tool {
             Self::Klayout => &["klayout"],
             Self::Librelane => &["librelane"],
             Self::Openroad => &["openroad"],
+            Self::Verible => &["verible-verilog-format"],
             Self::Docker => &["docker", "podman"],
             Self::Python => &["python3"],
             Self::Tclsh => &["tclsh"],
@@ -185,6 +191,7 @@ impl Tool {
             Self::Klayout => "KLayout",
             Self::Librelane => "LibreLane (Verilog to layout)",
             Self::Openroad => "OpenROAD",
+            Self::Verible => "Verible",
             Self::Docker => "Docker or Podman (LibreLane without its tools installed)",
             Self::Python => "Python",
             Self::Tclsh => "Tcl shell",
@@ -200,6 +207,7 @@ impl Tool {
             Self::Iverilog => Some(&["-V"]),
             Self::Vvp => Some(&["-V"]),
             Self::Openroad => Some(&["-version"]),
+            Self::Verible => Some(&["--version"]),
             Self::Magic => Some(&["-dnull", "-noconsole", "--version"]),
             Self::Netgen => None,
             Self::Tclsh => None,

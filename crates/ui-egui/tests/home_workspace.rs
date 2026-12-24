@@ -410,6 +410,16 @@ fn top_switcher_and_workspace_dialogs_emit_requests_and_close_on_esc() -> Result
         &app.workspace_ui.dialog,
         Some(ferroschem_ui_egui::WorkspaceDialogState::NewWorkspace { error: Some(e), .. }) if e == "not empty"
     ));
+    // A click picks what it is for.
+    frame(&mut app, &ctx, Vec::new());
+    click(&mut app, &ctx, "modal.workspace_dialog.digital")?;
+    assert!(matches!(
+        &app.workspace_ui.dialog,
+        Some(ferroschem_ui_egui::WorkspaceDialogState::NewWorkspace {
+            kind: ferroschem_script::starter::WorkspaceKind::Digital,
+            ..
+        })
+    ));
     assert_eq!(app.finish_new_workspace(Ok(())), Ok(()));
     assert!(app.workspace_ui.dialog.is_none());
     Ok(())
@@ -503,5 +513,34 @@ fn the_integration_method_is_saved_in_the_workspace_or_kept_in_the_session() -> 
         .map_err(|e| e.to_string())?;
     app.sync_sim_drafts_from_session();
     assert_eq!(app.sim_ui.trtol, "1");
+    Ok(())
+}
+
+/// The command search opens on the Home page too, and what is chosen there shows the workspace.
+#[test]
+fn the_command_search_works_from_home() -> Result<(), String> {
+    let ctx = egui::Context::default();
+    let mut app = open_amp(false)?;
+    app.view = AppView::Home;
+    app.toggle_command_palette();
+    frame(&mut app, &ctx, Vec::new());
+    frame(
+        &mut app,
+        &ctx,
+        vec![Event::Text("Digital Sources".to_owned())],
+    );
+    frame(&mut app, &ctx, Vec::new());
+    assert!(app.last_layout.control_rects.contains_key("palette.input"));
+    let enter = |pressed| Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    frame(&mut app, &ctx, vec![enter(true), enter(false)]);
+    frame(&mut app, &ctx, Vec::new());
+    assert!(!app.command_palette_open);
+    assert_eq!(app.view, AppView::Workspace);
     Ok(())
 }

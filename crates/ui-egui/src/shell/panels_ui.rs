@@ -8,7 +8,6 @@ use egui::{Rect, RichText};
 
 use crate::app::FerroSchemUi;
 use crate::app::document_panels::document_bound;
-use crate::app::file_tabs::FileTab;
 use crate::app::notices::RESULTS_READY;
 use crate::app::types::{ShellLayoutSnapshot, WaveformViewMode};
 use crate::assistant;
@@ -322,7 +321,7 @@ impl FerroSchemUi {
 
     /// What `Ctrl/Cmd+W` closes: the panel tab in view, else the document.
     pub(crate) fn close_active_tab(&mut self) {
-        if let Some(id) = self.active_file_tab().map(FileTab::id) {
+        if let Some(id) = self.file_in_use() {
             self.request_close_file_tab(id);
             return;
         }
