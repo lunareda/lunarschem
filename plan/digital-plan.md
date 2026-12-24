@@ -1,6 +1,6 @@
 # Digital design: targets for 0.1.0
 
-Decision: [ADR 0042](./adr/0042-digital-design-in-ferroschem.md). Branch `feat/digital-first-class`. Hours are agent hours.
+Decision: [ADR 0042](./adr/0042-digital-design-in-ferroschem.md). Hours are agent hours.
 
 | # | Target | Hours | State |
 |---|---|---|---|

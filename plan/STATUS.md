@@ -12,7 +12,7 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
-- **Fixes from the first hands-on try (2026-12-24, branch `feat/digital-first-class`):**
+- **Fixes from the first hands-on try (2026-12-24):**
   - A workspace inside a bigger one did not find its own `[digital]` sources: Run, the mixed simulation and Make Symbol failed in
     `ferroschem-examples/pwm-led-driver`. They start from `Session::digital_folder` now (ADR 0042 point 15).
   - The file tree marks the file in front, whatever it is, and opens its folder. SPICE files open as text, apart from the sources.
@@ -22,10 +22,10 @@
   - *Found with it:* an open Verilog file or layout did not follow a rename in the tree, so Save wrote the old file again; a new symbol
     could replace one on disk that was not loaded.
   - *Checked:* each on screen in the macOS app. *Not checked:* Linux, Windows, and these changes in the web app by hand.
-- **Digital design finished for 0.1.0 (2026-12-24, branch `feat/digital-first-class`):** the rest of target 11 of
+- **Digital design finished for 0.1.0 (2026-12-24):** the rest of target 11 of
   [`digital-plan.md`](./digital-plan.md). Assistants in the desktop app can check and test sources: `hdl.lint` and `hdl.test.run` asked over
-  the control channel run beside the window, not in it. The guide (`docs.ferroeda.org`, branch `feat/digital-guide`) and the worked
-  example `pwm-led-driver` (`ferroschem-examples`, branch `feat/digital-example`) are written.
+  the control channel run beside the window, not in it. The guide (`docs.ferroeda.org`) and the worked
+  example `pwm-led-driver` (`ferroschem-examples`) are written.
   - *Fixed with it:* Undo after a change from outside the text (an approved edit, Format, Rename, Replace All) in a tab that was never
     clicked; ERC judged `d[2]` and `0,VDD` apart from the nets they are made of and warned about driven ones; `ferroschem-cli test`
     printed times as 0.
@@ -34,34 +34,30 @@
   - *Not checked:* Linux and Windows; LibreLane with its tools installed (only its container was tried); Verilator and GHDL
     for the new parts.
 - **A digital block in an analog chip, and assistants that edit sources (2026-12-24,
-  [ADR 0042](./adr/0042-digital-design-in-ferroschem.md) points 13 and 14, branch `feat/digital-first-class`):** target 10 and
+  [ADR 0042](./adr/0042-digital-design-in-ferroschem.md) points 13 and 14):** target 10 and
   the assistant part of 11 of [`digital-plan.md`](./digital-plan.md).
   - *Checked:* a chip of the `blinker` block (sky130A, 83 cells) and an inverter: symbol, simulation netlist, Place Missing
     Devices, wires, and LVS with Netgen (match). A wrong wire and a changed cell inside the block are both found. On screen in the
     macOS app up to placing the devices.
   - *Known limits:* KLayout's LVS does not match such a chip: it leaves out cells without devices, such as fill and tap cells.
     A symbol made before the layout has no supply pins; LVS says to make it again.
-- **A schematic drawn from Verilog (2026-12-24, [ADR 0042](./adr/0042-digital-design-in-ferroschem.md) point 12, branch
-  `feat/digital-first-class`):** target 9 of [`digital-plan.md`](./digital-plan.md). Schematic in the editor's toolbar,
+- **A schematic drawn from Verilog (2026-12-24, [ADR 0042](./adr/0042-digital-design-in-ferroschem.md) point 12):** target 9 of [`digital-plan.md`](./digital-plan.md). Schematic in the editor's toolbar,
   `hdl.schematic.make` and `ferroschem-cli hdl draw` draw a module as Yosys reads it. Show in Source on a part goes to its line.
   - *Fixed with it, in the Verilog netlister:* a label on one bit of a port declared that bit again, which no simulator reads.
   - *Checked:* the netlist of the drawing is the same circuit as the source for ten own modules and 51 test designs of
     Icarus Verilog (Yosys, `sat`); on screen in the macOS app.
   - *Known limits:* VHDL is not drawn. Memories, latches with odd controls and part selects with a variable place are shown
     but have no Verilog. Not in the web app, which has no Yosys.
-- **Links between source, waveform and layout; DEF and LEF (2026-12-24, [ADR 0042](./adr/0042-digital-design-in-ferroschem.md),
-  branch `feat/digital-first-class`):** targets 6 and 8 of [`digital-plan.md`](./digital-plan.md). The menu of a name in the
+- **Links between source, waveform and layout; DEF and LEF (2026-12-24, [ADR 0042](./adr/0042-digital-design-in-ferroschem.md)):** targets 6 and 8 of [`digital-plan.md`](./digital-plan.md). The menu of a name in the
   editor has Show in Waveforms and Show in Layout; a click in a finished layout names the net and the cell, and leads to
   the source; so does a list above the waveforms. New commands: `hdl.path.find`, `hdl.path.list`, `hdl.layout.find`,
   `hdl.layout.at`. `.def` and `.lef` files open as layouts and are saved as GDSII. The Digital panel is smaller: the files are in
   the Browser only, and the run settings are folded.
-  - **Needs FerroLayout after `v0.4.1`** (branch `feat/lef-def` there). Until that is tagged and `Cargo.toml` names it, build
-    with a `[patch]` for its crates that points to the checkout beside this one; the patch is not committed.
+  - Needs FerroLayout `v0.4.2`, which reads LEF and DEF.
   - *Checked* on screen in the macOS app: source to layout and back, source to waveform and back, the smaller Digital panel.
   - *Known limits:* names come from the `.def` beside the layout, so a layout of another tool needs one. Wires that synthesis
     merged into other logic cannot be shown.
-- **Tests, side by side and formatting for digital design (2026-12-24, [ADR 0042](./adr/0042-digital-design-in-ferroschem.md),
-  branch `feat/digital-first-class`):** targets 2, 3 and 5 of [`digital-plan.md`](./digital-plan.md) are complete. The Digital
+- **Tests, side by side and formatting for digital design (2026-12-24, [ADR 0042](./adr/0042-digital-design-in-ferroschem.md)):** targets 2, 3 and 5 of [`digital-plan.md`](./digital-plan.md) are complete. The Digital
   panel lists the testbenches and runs one or all (`hdl.test.run`, `ferroschem-cli hdl test`), also Python tests through
   cocotb's own runner. A run's waveform opens in its own tab. A source or waveform can be shown beside another tab or the
   schematic. Format lays Verilog out with Verible (`hdl.format`, `hdl format`) and refuses a result that differs in more than
@@ -69,9 +65,8 @@
   - *Fixed with it, in the simulator reader:* with Icarus a testbench's `$error` was not read, so a failing test counted as
     passed. New Workspace offered PDK names that no installed PDK has. The command search did not open on the Home page.
   - *Checked* on screen in the macOS app. *Not tried:* cocotb with Verilator and GHDL, Linux and Windows.
-  - *Next:* target 6, LEF and DEF, in FerroLayout (branch `feat/lef-def` there).
-- **Verilog to layout, and digital workspaces (2026-12-24, [ADR 0042](./adr/0042-digital-design-in-ferroschem.md), branch
-  `feat/digital-first-class`):** targets 4 and 7 of [`digital-plan.md`](./digital-plan.md). The Layout part of the Digital
+  - *Next:* target 6, LEF and DEF, in FerroLayout.
+- **Verilog to layout, and digital workspaces (2026-12-24, [ADR 0042](./adr/0042-digital-design-in-ferroschem.md)):** targets 4 and 7 of [`digital-plan.md`](./digital-plan.md). The Layout part of the Digital
   panel (and `hdl.layout.run`, `ferroschem-cli hdl layout`) runs LibreLane: it picks the top, its clock and the sources it
   needs, sizes the die from the synthesized cells, tells the step it is at, can be stopped, and shows timing, area, power,
   DRC, LVS and antennas. The files go to `layout/<top>`, and the layout opens in its tab. New Workspace and
@@ -81,8 +76,7 @@
     8,938 cells (7 minutes, reported as too slow for the 3 ns asked for); a source with mistakes. On screen in the macOS app.
   - *Not tried:* LibreLane installed without its container, Linux and Windows. *Not supported yet:* VHDL to layout, and
     folders with a space in their name.
-- **Verilog and VHDL in tabs, with a full editor (2026-12-24, [ADR 0042](./adr/0042-digital-design-in-ferroschem.md),
-  branch `feat/digital-first-class`):** targets 1 to 3 of [`digital-plan.md`](./digital-plan.md). A source opens in a tab
+- **Verilog and VHDL in tabs, with a full editor (2026-12-24, [ADR 0042](./adr/0042-digital-design-in-ferroschem.md)):** targets 1 to 3 of [`digital-plan.md`](./digital-plan.md). A source opens in a tab
   of its own; unsaved ones are asked about on close and quit, recovered after a stop, and never saved over another
   program's changes unasked. Source, layout and waveform tabs reopen with the workspace. The editor completes names, puts
   in instances with their ports, goes to definitions, renames through all sources and checks when typing pauses. New
@@ -355,8 +349,8 @@
   in a stand-in app.
 
 ## Immediate Next Slices
-0d. **Digital design:** all targets of [`digital-plan.md`](./digital-plan.md) are built. Left: tag FerroLayout with `feat/lef-def` and pin
-   it here, merge the branches of the four repositories together, and check on Linux and Windows.
+0d. **Digital design:** all targets of [`digital-plan.md`](./digital-plan.md) are built. Left: check it on Linux and
+   Windows.
 0u. **Updater follow-ups:** look at the update notice and Preferences > Updates on desktop and a
    phone width; add `FERROSCHEM_UPDATE_KEY` to the public repository before the first tag. The
    release now builds `windows-arm64` (portable zip only: WiX 3 cannot build an ARM64 `.msi`) and
