@@ -304,3 +304,28 @@ fn a_drawn_layout_is_checked_before_and_after_it_is_saved() -> Result<(), Engine
     assert_eq!(s.history().len(), schematic_steps);
     Ok(())
 }
+
+/// A cell opened from its testbench was compared without the supply that the testbench makes global.
+#[test]
+fn a_cell_opened_from_its_testbench_keeps_the_global_supply() -> Result<(), EngineError> {
+    let mut s = Session::new();
+    s.execute("doc.new", &json!({ "name": "tb.sch" }))?;
+    for (symbol, x, props) in [
+        ("devices/res.sym", 0, json!({ "name": "R1", "value": "2k" })),
+        (
+            "devices/vdd.sym",
+            400,
+            json!({ "name": "l1", "lab": "VDD" }),
+        ),
+    ] {
+        let part = json!({ "symbol": symbol, "pos": [x, 0], "props": props });
+        s.execute("sch.instance.place", &part)?;
+    }
+    let made = json!({ "name": "cell", "indices": [0] });
+    s.execute("sch.subcircuit.make", &made)?;
+    s.execute("hier.descend", &json!({ "instance": "x1" }))?;
+    let cell = s.document_side(None, true)?;
+    assert_eq!(cell.cell, "cell");
+    assert!(cell.spice.contains(".GLOBAL VDD"), "{}", cell.spice);
+    Ok(())
+}

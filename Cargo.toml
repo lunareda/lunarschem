@@ -35,10 +35,10 @@ ferrowave-fst = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.
 ferrowave-egui = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.3" }
 
 # FerroLayout (its own repository), pinned to a release tag
-ferrolayout = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.4.0" }
-ferrolayout-engine = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.4.0" }
-ferrolayout-verify = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.4.0" }
-ferrolayout-egui = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.4.0" }
+ferrolayout = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.4.1" }
+ferrolayout-engine = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.4.1" }
+ferrolayout-verify = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.4.1" }
+ferrolayout-egui = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.4.1" }
 
 # foundation
 thiserror = "2"
@@ -53,6 +53,8 @@ pulldown-cmark = { version = "0.13", default-features = false }
 piccolo = "0.3"
 gc-arena = "0.5"
 tiny-skia = "0.11"
+# Windows only: stops a program with every program it started.
+win32job = "2.1"
 egui = "0.31"
 eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
 

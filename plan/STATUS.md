@@ -36,7 +36,7 @@
     the app that change the same sheet still overwrite each other's saves unasked. Verilog and VHDL
     files of the Digital panel are marked as changed, but Save writes over them unasked.
 - **More for drawing layouts, by hand, script or assistant (2026-12-23, ADR 0039):** pinned to FerroLayout
-  `v0.4.0`. What is new in the editor itself is in FerroLayout's `plan/STATUS.md`.
+  `v0.4.1`. What is new in the editor itself is in FerroLayout's `plan/STATUS.md`.
   - *Beside the schematic:* missing devices also come from the PDK's libraries, lines show what is still to be
     wired, a mark shows where two nets touch, and devices whose size changed in the schematic are marked and
     updated with one click.
@@ -48,7 +48,7 @@
   `sim-bridge`, files always).
 - **Windows, tested and fixed on Windows 11 (2026-12-23):** every tool was installed from official builds or
   built from source, and used from the CLI, the desktop app and the web app with `sim-bridge`. Steps for users:
-  `toolchains/windows.md` in `docs.ferroeda.org`. FerroLayout has fixes of its own, so `Cargo.toml` needs its next tag.
+  `toolchains/windows.md` in `docs.ferroeda.org`. FerroLayout's own fixes are in its `v0.4.1`.
   - *Paths:* `ferroschem_files::real_path` replaces `canonicalize`, whose `\\?\C:\` form broke library folders,
     layout checks, C code models and VHDL blocks.
   - *Tools:* `ngspice_con.exe` before `ngspice.exe` (whose window made `sim-bridge` hang), `openvaf-r.exe`,
@@ -65,6 +65,11 @@
   - *Not checked:* these changes on macOS and Linux.
   - *Known limits:* `connect` runs a simulation on the app's own thread, so its window stands still until the end;
     Magic reports `rpm.1` on single 0.35 um high-resistance poly resistors, also on its own.
+- **Stopped checks and LVS supplies (2026-12-24, issues 26 to 28):** parts are in FerroLayout `v0.4.1`.
+  - *Windows:* a stopped or timed-out Verilog or VHDL run ends every program it started (`toolpaths::group`); Stop
+    waited for the leftover compilers. The same for Magic, KLayout and Netgen is in FerroLayout.
+  - *Time limit:* `ferroschem-cli drc`, `lvs` and `pex` say how to raise it.
+  - *LVS* of a cell opened from its testbench keeps the nets the testbench makes global, such as `VDD`.
 - **Integration method, and four limits (2026-12-24, every system):**
   - *Setup & Log > Integration method:* Trapezoidal (ngspice's default) or Gear, with `trtol`. Saved as `[sim] method`
     and `trtol` in the workspace file; without a workspace, and in the web app, kept with the open schematic. The

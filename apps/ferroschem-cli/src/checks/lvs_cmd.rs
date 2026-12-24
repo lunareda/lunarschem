@@ -15,8 +15,8 @@ use crate::assets::{
 };
 use crate::flags::Flags;
 use crate::verify_cmd::{
-    common, copy_deck_options, finish, list, new_session, print_json, print_problems, text,
-    write_log,
+    common, copy_deck_options, failure, finish, list, new_session, print_json, print_problems,
+    text, write_log,
 };
 
 pub(crate) fn run_lvs(args: &[String]) -> ExitCode {
@@ -101,7 +101,7 @@ fn lvs(args: &[String]) -> Result<bool, String> {
     let mut session = open_schematic(&flags, schematic, &mut params)?;
     let report = session
         .execute("verify.lvs.run", &Value::Object(params))
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| failure(&e))?;
     write_log(&session, &flags)?;
     if let Some(out) = flags.one("layout-netlist") {
         let netlist = session.layout_netlist().unwrap_or_default();

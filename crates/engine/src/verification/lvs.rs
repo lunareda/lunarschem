@@ -96,6 +96,10 @@ fn side(
     })
 }
 
+fn netlist_text(out: &Value) -> &str {
+    out.get("spice").and_then(Value::as_str).unwrap_or_default()
+}
+
 /// One line for every cause, as a missing symbol can be used hundreds of times.
 fn incomplete_instances(diagnostics: Option<&Value>) -> Vec<String> {
     let mut causes: BTreeMap<String, (usize, String)> = BTreeMap::new();
@@ -154,12 +158,26 @@ impl Session {
             "lvs_netlist": lvs_format, "lvs_ignore": true, "top_is_subckt": true
         }))?;
         let problems = incomplete_instances(out.get("diagnostics"));
-        let spice = out
-            .get("spice")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
+        let mut spice = netlist_text(&out).to_owned();
+        for global in self.globals_above()? {
+            spice.push_str(&global);
+            spice.push('\n');
+        }
         side(spice, cell, problems)
+    }
+
+    /// The `.GLOBAL` lines of the sheets above the one shown. A supply symbol in the testbench makes its
+    /// net global in every cell below, which the netlist of one cell alone does not say.
+    fn globals_above(&mut self) -> Result<Vec<String>, EngineError> {
+        if self.hierarchy_stack.is_empty() {
+            return Ok(Vec::new());
+        }
+        let whole = self.cmd_netlist_spice(&json!({ "whole_document": true }))?;
+        let lines = netlist_text(&whole).lines();
+        Ok(lines
+            .filter(|line| line.starts_with(".GLOBAL "))
+            .map(str::to_owned)
+            .collect())
     }
 
     pub(crate) fn prepare_lvs(&mut self, params: &Value) -> Result<VerifyRun, EngineError> {

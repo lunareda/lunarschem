@@ -7,7 +7,8 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use ferroschem_engine::{Session, base64};
+use ferrolayout_verify::VerifyError;
+use ferroschem_engine::{EngineError, Session, base64};
 use serde_json::{Map, Value, json};
 
 use crate::assets::{infer_render_format, write_file_with_dirs};
@@ -28,6 +29,17 @@ pub(crate) fn finish(result: Result<bool, String>) -> ExitCode {
             eprintln!("error: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// What went wrong in a check. A large layout can need more than the time it gets by default.
+pub(crate) fn failure(error: &EngineError) -> String {
+    match error {
+        EngineError::Verify(VerifyError::Timeout { tool, seconds }) => format!(
+            "{tool} reached the time limit of {seconds} s and was stopped, so there is no result. \
+             Raise the limit with --timeout <secs>"
+        ),
+        other => other.to_string(),
     }
 }
 
@@ -144,7 +156,7 @@ fn drc(args: &[String]) -> Result<bool, String> {
     let mut session = new_session();
     let report = session
         .execute(command, &Value::Object(params))
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| failure(&e))?;
     write_log(&session, &flags)?;
     if let Some(out) = flags.one("render") {
         let out = Path::new(out);

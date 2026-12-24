@@ -31,6 +31,8 @@
 mod bundled;
 pub mod folders;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod group;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod launch;
 mod layers;
 pub mod probe;

@@ -6,10 +6,12 @@ use std::ffi::OsString;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
+
+use ferroschem_toolpaths::group::Group;
 
 use crate::HdlError;
 
@@ -63,12 +65,8 @@ pub(crate) fn run_step(
         .stderr(Stdio::piped())
         .envs(limits.env.iter().map(|(k, v)| (k, v)));
     ferroschem_toolpaths::launch::prepare(&mut command);
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt as _;
-        // Its own process group, so a stop also ends the compilers a build step starts.
-        command.process_group(0);
-    }
+    // A stop also ends the compilers a build step starts.
+    Group::prepare(&mut command);
     let mut child = command.spawn().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             HdlError::Run(format!(
@@ -79,6 +77,7 @@ pub(crate) fn run_step(
             HdlError::Run(format!("cannot start `{}`: {e}", program.display()))
         }
     })?;
+    let group = Group::of(&child);
     let cap = log_cap.saturating_sub(log.len()) / 2;
     let out = child
         .stdout
@@ -97,7 +96,7 @@ pub(crate) fn run_step(
             Ok(None) => {}
             Err(e) => {
                 stop = Some(format!("lost track of the program: {e}"));
-                kill(&mut child);
+                group.stop(&mut child);
                 break None;
             }
         }
@@ -120,7 +119,7 @@ pub(crate) fn run_step(
             ));
         }
         if stop.is_some() {
-            kill(&mut child);
+            group.stop(&mut child);
             break None;
         }
         thread::sleep(POLL);
@@ -143,23 +142,6 @@ fn command_line(program: &Path, args: &[OsString]) -> String {
     }
     line.push('\n');
     line
-}
-
-fn kill(child: &mut Child) {
-    #[cfg(unix)]
-    {
-        // Best effort for the whole group; the program itself is killed below either way.
-        let _ = Command::new("kill")
-            .arg("-KILL")
-            .arg("--")
-            .arg(format!("-{}", child.id()))
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 /// The largest `.vcd` or `.fst` file directly in `dir`, with its size.
@@ -231,5 +213,47 @@ pub(crate) fn append_capped(log: &mut String, text: &str, cap: usize) {
     log.push_str(text.get(..end).unwrap_or_default());
     if !log.ends_with('\n') {
         log.push('\n');
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// On Windows a stopped build left its compilers running, and the run waited for them to end.
+    #[test]
+    fn a_stopped_step_does_not_wait_for_what_it_started() -> Result<(), HdlError> {
+        let (shell, args) = if cfg!(windows) {
+            let helper = "start /b ping -n 20 127.0.0.1 & ping -n 20 127.0.0.1";
+            ("cmd", ["/D", "/C", helper])
+        } else {
+            ("sh", ["-e", "-c", "sleep 20 & sleep 20"])
+        };
+        let started = Instant::now();
+        let cancel = AtomicBool::new(false);
+        let limits = Limits {
+            deadline: started + Duration::from_secs(1),
+            timeout_ms: 1000,
+            cancel: &cancel,
+            dump_cap: None,
+            env: Vec::new(),
+        };
+        let args = args.map(OsString::from);
+        let mut log = String::new();
+        let dir = std::env::temp_dir();
+        let step = run_step(
+            "shell",
+            Path::new(shell),
+            &args,
+            &dir,
+            &limits,
+            &mut log,
+            10_000,
+        )?;
+        assert!(
+            step.stop.is_some() && started.elapsed() < Duration::from_secs(10),
+            "{log}"
+        );
+        Ok(())
     }
 }

@@ -4990,22 +4990,22 @@ Source: https://github.com/image-rs/fdeflate
 Same licence text as ab_glyph 0.2.32 (LICENSE).
 Same licence text as android-activity 0.6.1 (LICENSE-MIT).
 
-== ferrolayout 0.4.0
+== ferrolayout 0.4.1
 Licence: GPL-3.0-or-later
 Source: https://github.com/ferro-eda/ferrolayout
 The same licence as FerroSchem.
 
-== ferrolayout-egui 0.4.0
+== ferrolayout-egui 0.4.1
 Licence: GPL-3.0-or-later
 Source: https://github.com/ferro-eda/ferrolayout
 The same licence as FerroSchem.
 
-== ferrolayout-engine 0.4.0
+== ferrolayout-engine 0.4.1
 Licence: GPL-3.0-or-later
 Source: https://github.com/ferro-eda/ferrolayout
 The same licence as FerroSchem.
 
-== ferrolayout-verify 0.4.0
+== ferrolayout-verify 0.4.1
 Licence: GPL-3.0-or-later
 Source: https://github.com/ferro-eda/ferrolayout
 The same licence as FerroSchem.
@@ -13680,6 +13680,12 @@ Source: https://github.com/gfx-rs/wgpu
 Same licence text as ab_glyph 0.2.32 (LICENSE).
 Same licence text as wgpu 24.0.5 (LICENSE.MIT).
 
+== win32job 2.1.0
+Licence: MIT OR Apache-2.0
+Source: https://github.com/ohadravid/win32job-rs
+Same licence text as ahash 0.8.15 (LICENSE-APACHE).
+Same licence text as adler2 2.0.1 (LICENSE-MIT).
+
 == winapi 0.3.9
 Licence: MIT/Apache-2.0
 Source: https://github.com/retep998/winapi-rs
@@ -13971,7 +13977,31 @@ Source: https://github.com/microsoft/windows-rs
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE
 
+== windows 0.62.2
+Licence: MIT OR Apache-2.0
+Source: https://github.com/microsoft/windows-rs
+Same licence text as windows 0.58.0 (license-apache-2.0).
+Same licence text as windows 0.58.0 (license-mit).
+
+== windows-collections 0.3.2
+Licence: MIT OR Apache-2.0
+Source: https://github.com/microsoft/windows-rs
+Same licence text as windows 0.58.0 (license-apache-2.0).
+Same licence text as windows 0.58.0 (license-mit).
+
 == windows-core 0.58.0
+Licence: MIT OR Apache-2.0
+Source: https://github.com/microsoft/windows-rs
+Same licence text as windows 0.58.0 (license-apache-2.0).
+Same licence text as windows 0.58.0 (license-mit).
+
+== windows-core 0.62.2
+Licence: MIT OR Apache-2.0
+Source: https://github.com/microsoft/windows-rs
+Same licence text as windows 0.58.0 (license-apache-2.0).
+Same licence text as windows 0.58.0 (license-mit).
+
+== windows-future 0.3.2
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 Same licence text as windows 0.58.0 (license-apache-2.0).
@@ -13983,13 +14013,31 @@ Source: https://github.com/microsoft/windows-rs
 Same licence text as windows 0.58.0 (license-apache-2.0).
 Same licence text as windows 0.58.0 (license-mit).
 
+== windows-numerics 0.3.1
+Licence: MIT OR Apache-2.0
+Source: https://github.com/microsoft/windows-rs
+Same licence text as windows 0.58.0 (license-apache-2.0).
+Same licence text as windows 0.58.0 (license-mit).
+
 == windows-result 0.2.0
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 Same licence text as windows 0.58.0 (license-apache-2.0).
 Same licence text as windows 0.58.0 (license-mit).
 
+== windows-result 0.4.1
+Licence: MIT OR Apache-2.0
+Source: https://github.com/microsoft/windows-rs
+Same licence text as windows 0.58.0 (license-apache-2.0).
+Same licence text as windows 0.58.0 (license-mit).
+
 == windows-strings 0.1.0
+Licence: MIT OR Apache-2.0
+Source: https://github.com/microsoft/windows-rs
+Same licence text as windows 0.58.0 (license-apache-2.0).
+Same licence text as windows 0.58.0 (license-mit).
+
+== windows-strings 0.5.1
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 Same licence text as windows 0.58.0 (license-apache-2.0).
@@ -14026,6 +14074,12 @@ Same licence text as windows 0.58.0 (license-apache-2.0).
 Same licence text as windows 0.58.0 (license-mit).
 
 == windows-targets 0.53.5
+Licence: MIT OR Apache-2.0
+Source: https://github.com/microsoft/windows-rs
+Same licence text as windows 0.58.0 (license-apache-2.0).
+Same licence text as windows 0.58.0 (license-mit).
+
+== windows-threading 0.2.1
 Licence: MIT OR Apache-2.0
 Source: https://github.com/microsoft/windows-rs
 Same licence text as windows 0.58.0 (license-apache-2.0).

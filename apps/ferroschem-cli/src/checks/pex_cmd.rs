@@ -13,7 +13,7 @@ use crate::assets::{infer_render_format, write_file_with_dirs};
 use crate::flags::Flags;
 use crate::lvs_cmd::open_schematic;
 use crate::verify_cmd::{
-    common, finish, list, new_session, print_json, print_problems, text, write_log,
+    common, failure, finish, list, new_session, print_json, print_problems, text, write_log,
 };
 
 /// Largest SPICE testbench read.
@@ -61,7 +61,7 @@ fn pex(args: &[String]) -> Result<bool, String> {
             let mut session = new_session();
             let report = session
                 .execute("verify.pex.extract", &Value::Object(params))
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| failure(&e))?;
             (session, report)
         }
     };
@@ -140,7 +140,7 @@ fn simulate(
     session.set_sim_backend(Some(Box::new(NativeNgspiceBackend::default())));
     let mut report = session
         .execute("verify.pex.simulate", &Value::Object(params))
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| failure(&e))?;
     let signals: Vec<&str> = flags
         .one("signals")
         .map(|s| s.split(',').map(str::trim).collect())
