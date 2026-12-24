@@ -419,6 +419,8 @@ impl FerroSchemUi {
     pub(crate) fn step_history(&mut self, redo: bool) {
         if self.front_layout().is_some() {
             self.undo_layout(redo);
+        } else if self.front_source().is_some() {
+            self.digital.step = Some(redo);
         } else {
             let _ = if redo { self.redo() } else { self.undo() };
         }
@@ -426,6 +428,10 @@ impl FerroSchemUi {
 
     /// The step [`Self::step_history`] would take, if there is one.
     pub(crate) fn step_label(&self, redo: bool) -> Option<&str> {
+        if self.front_source().is_some() {
+            // The text field keeps the steps, and does nothing when there is none.
+            return Some("typing");
+        }
         if self.front_layout().is_some() {
             let editor = &self.session.loaded_layout()?.editor;
             return if redo {
@@ -695,6 +701,10 @@ impl FerroSchemUi {
         }
         if self.front_layout().is_some() && matches!(id, "edit.undo" | "edit.redo") {
             self.undo_layout(id == "edit.redo");
+            return;
+        }
+        if self.front_source().is_some() && matches!(id, "edit.undo" | "edit.redo") {
+            self.digital.step = Some(id == "edit.redo");
             return;
         }
         // These work from a panel tab. Anything else acts on, or opens over, the

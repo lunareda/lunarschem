@@ -10,7 +10,6 @@ use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
 use crate::app::tabs::PlatformRequest;
-use crate::app::types::AppView;
 use crate::components::panel::PanelId;
 use crate::digital::state::{DigitalRunStatus, ModuleEntry};
 
@@ -78,62 +77,35 @@ impl FerroSchemUi {
             sources: digital.sources.clone(),
             include_dirs: digital.include_dirs.clone(),
         };
+        self.digital.project = self.project_folder();
+        self.digital.project_beside = false;
         self.platform_requests.push(request);
     }
 
-    /// Open the files the host read, show the first, and open the panel.
-    pub fn deliver_hdl_files(&mut self, files: Vec<OpenedHdlFile>) {
-        let mut first = None;
-        let mut problems = Vec::new();
-        for file in files {
-            match self.digital.add_file(&file.path, file.text, file.disk_path) {
-                Ok(index) => {
-                    first.get_or_insert(index);
-                }
-                Err(e) => problems.push(e),
-            }
-        }
-        if let Some(index) = first {
-            self.digital.active = index;
-        }
-        if let Some((path, line)) = self.digital.pending_reveal.take() {
-            self.digital.reveal_line(&path, line);
-        }
-        if !problems.is_empty() {
-            self.report_error(problems.join("; "));
-        }
-        self.view = AppView::Workspace;
-        self.open_panel(PanelId::Digital);
-    }
-
-    /// Save the shown file.
-    pub fn request_save_hdl_file(&mut self) {
-        let Some(file) = self.digital.active_file() else {
+    /// Read the other sources of the project, once, when one of them is opened: a check, a
+    /// definition and a rename need them all.
+    pub(crate) fn load_project_beside(&mut self) {
+        let dir = self.project_folder();
+        let listed = !self.session.project_config().digital.sources.is_empty();
+        // The browser has no project folder to read.
+        if !listed || self.web_sim.is_some() || dir.is_none() || dir == self.digital.project {
             return;
-        };
-        let request = PlatformRequest::SaveHdlFile {
-            path: file.path.clone(),
-            disk_path: file.disk_path.clone(),
-            text: file.text.clone(),
-        };
-        self.platform_requests.push(request);
-    }
-
-    /// The host wrote `text` for `path`, at `disk_path` when it knows where.
-    pub fn mark_hdl_saved(&mut self, path: &str, disk_path: Option<String>, text: &str) {
-        if let Some(file) = self.digital.files.iter_mut().find(|f| f.path == path) {
-            file.saved = text.to_owned();
-            if disk_path.is_some() {
-                file.disk_path = disk_path;
-            }
         }
+        self.request_load_project_hdl();
+        self.digital.project_beside = true;
     }
 
     /// Check the sources (`lint`) or run the testbench with the panel's settings.
     pub fn run_hdl(&mut self, lint: bool) {
-        if self.digital.is_running() {
-            return;
+        if !self.digital.is_running() {
+            self.start_hdl(lint, false);
         }
+    }
+
+    /// See [`Self::run_hdl`]. A `quiet` check was started by typing: it says nothing when it cannot
+    /// run, and gives way to what the user starts.
+    pub(crate) fn start_hdl(&mut self, lint: bool, quiet: bool) {
+        self.stop_hdl();
         if !self.digital.runs_available {
             self.digital.status = DigitalRunStatus::Failed(RUNS_NEED_HOST.to_owned());
             return;
@@ -147,10 +119,13 @@ impl FerroSchemUi {
         let request = match request {
             Ok(request) => request,
             Err(message) => {
-                self.digital.status = DigitalRunStatus::Failed(message);
+                if !quiet {
+                    self.digital.status = DigitalRunStatus::Failed(message);
+                }
                 return;
             }
         };
+        self.digital.quiet_check = quiet;
         self.digital.next_run_id = self.digital.next_run_id.wrapping_add(1);
         let run_id = self.digital.next_run_id;
         let tab_id = self.active_tab_id;
@@ -159,7 +134,9 @@ impl FerroSchemUi {
             tab_id,
             lint,
         };
-        self.digital.diagnostics.clear();
+        if !quiet {
+            self.digital.diagnostics.clear();
+        }
         self.platform_requests.push(PlatformRequest::RunHdl {
             run_id,
             tab_id,
@@ -177,6 +154,9 @@ impl FerroSchemUi {
                 summary: "Stopped".to_owned(),
                 ok: false,
             };
+            if std::mem::take(&mut self.digital.quiet_check) {
+                self.digital.status = DigitalRunStatus::Idle;
+            }
         }
     }
 
@@ -196,6 +176,12 @@ impl FerroSchemUi {
         }
         let output = match outcome {
             Ok(output) => output,
+            Err(message) if self.digital.quiet_check => {
+                self.digital.no_live_check = true;
+                self.digital.editor_note = format!("Checks while typing are off: {message}");
+                self.digital.status = DigitalRunStatus::Idle;
+                return;
+            }
             Err(message) => {
                 self.digital.status = DigitalRunStatus::Failed(message);
                 return;

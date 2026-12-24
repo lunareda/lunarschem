@@ -24,6 +24,11 @@ enum Place {
         width: f32,
         shift: f32,
     },
+    /// Its top left corner at `below`, or its bottom left one at `above` where there is more room.
+    At {
+        below: Pos2,
+        above: Pos2,
+    },
     /// In the bottom right corner, `margin` in from both edges: a notice.
     Corner {
         margin: f32,
@@ -98,6 +103,18 @@ impl Overlay {
         }
     }
 
+    /// A small surface that belongs to `anchor`, such as a list at the text cursor: under it, or
+    /// over it in the lower half of `bounds`.
+    pub fn at(id: Id, bounds: Rect, anchor: Rect) -> Self {
+        Self {
+            place: Place::At {
+                below: anchor.left_bottom(),
+                above: anchor.left_top(),
+            },
+            ..Self::centred(id, bounds)
+        }
+    }
+
     /// Dim everything behind, and give it no pointer input or keyboard focus.
     pub fn backdrop(mut self, backdrop: bool) -> Self {
         self.backdrop = backdrop;
@@ -143,6 +160,15 @@ impl Overlay {
             Place::Right { width, shift } => {
                 let pos = pos2(bounds.right() - width + shift, bounds.top());
                 area.fixed_pos(finite_or(pos, bounds.min))
+            }
+            Place::At { below, above } => {
+                let area = area.constrain_to(bounds);
+                if above.y > bounds.center().y {
+                    area.pivot(egui::Align2::LEFT_BOTTOM)
+                        .fixed_pos(finite_or(above, bounds.min))
+                } else {
+                    area.fixed_pos(finite_or(below, bounds.min))
+                }
             }
             Place::Corner { margin } => {
                 let pos = pos2(bounds.right() - margin, bounds.bottom() - margin);

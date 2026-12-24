@@ -21,9 +21,12 @@ mod cosim;
 mod diag;
 mod expr;
 mod model;
+mod names;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native;
+mod outline;
 mod run;
+mod scan;
 mod symbol;
 mod verilog;
 mod verilog_pre;
@@ -35,12 +38,15 @@ pub use cosim::{
 };
 pub use diag::{Diagnostic, MAX_DIAGNOSTICS, Severity, Simulator, parse_diagnostics};
 pub use model::{BitRange, HdlLanguage, HdlModule, HdlParam, HdlPort, PortDir};
+pub use names::{NamedSource, Place, RenameEdit, definition, rename};
+pub use outline::{Outline, Symbol, SymbolKind, WordSpan, outline, word_at, words};
 pub use run::{
     DEFAULT_MAX_DUMP_BYTES, DEFAULT_TIMEOUT_MS, DUMP_STEM, DumpFormat, HdlBackend, HdlFile,
     HdlOutput, HdlRequest, MAX_DUMP_BYTES, MAX_LOG_BYTES, MAX_RUN_BYTES, MAX_RUN_FILES,
     MAX_TIMEOUT_MS, RUNNER_MODULE, backend_for, check_relative_path, check_untrusted_code,
     glob_match,
 };
+pub use scan::{HdlSyntax, Token, VERILOG_KEYWORDS, VHDL_KEYWORDS, VHDL_TYPES, tokens};
 pub use symbol::{generate_hdl_fsym, hdl_symbol_file_name};
 pub use verilog::{VerilogReadOptions, read_verilog_modules};
 pub use verilog_pre::IncludeResolver;

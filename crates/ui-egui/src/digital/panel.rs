@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Content of the Digital panel: the open Verilog and VHDL files, the run
-//! settings, Check, Run and Stop, and the simulator's messages, each of which
-//! jumps to its line.
-//!
-//! On a phone the source is shown read-only.
+//! Content of the Digital panel: the Verilog and VHDL files a run compiles, the run
+//! settings, Check, Run and Stop, and the simulator's messages. A file and a message
+//! open in the file's own tab ([`crate::digital::editor`]).
 
-use egui::{Id, RichText, TextEdit, Ui};
+use egui::{RichText, TextEdit, Ui};
 use ferroschem_hdl::{DumpFormat, Severity};
 
 use crate::app::FerroSchemUi;
@@ -14,13 +12,13 @@ use crate::components::code_view::CodeView;
 use crate::components::panel::{PanelFrame, PanelView};
 use crate::components::segmented::Segmented;
 use crate::components::select::Select;
-use crate::components::text_access::{AcceptSetValue, select_text};
+use crate::components::text_access::AcceptSetValue;
 use crate::digital::actions::RUNS_NEED_HOST;
-use crate::digital::highlight::{HdlSyntax, highlight_hdl};
+use crate::digital::browser::source_rows;
 use crate::digital::state::{DigitalRunStatus, DigitalSimChoice};
 use crate::shell::phone::is_phone;
 use crate::style::icons::IconId;
-use crate::style::text_roles::{code_font_id, small_mono_font_id};
+use crate::style::text_roles::small_mono_font_id;
 
 pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
     document: |_| String::new(),
@@ -49,24 +47,16 @@ struct Pressed {
     open: bool,
     load_project: bool,
     new_file: bool,
-    save: bool,
-    reload: bool,
-    close: Option<usize>,
+    show: Option<usize>,
     check: bool,
     run: bool,
     stop: bool,
     jump: Option<usize>,
-    find_next: bool,
     make_symbol: Option<String>,
 }
 
 fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     ui_state.refresh_hdl_modules();
-    if ui_state.digital.files.iter().any(|f| f.disk_path.is_some()) {
-        // The desktop looks for changes on disk when a frame is drawn.
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_secs(2));
-    }
     let theme = frame.theme;
     let phone = is_phone(ui.ctx());
     let mut pressed = Pressed::default();
@@ -87,23 +77,18 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
             return;
         }
     } else {
-        file_tabs(ui_state, ui, frame);
+        // The rest of the panel stays in reach below a long list.
+        egui::ScrollArea::vertical()
+            .id_salt("digital_files")
+            .auto_shrink([false, true])
+            .max_height((ui.available_height() * 0.35).max(60.0))
+            .show(ui, |ui| {
+                pressed.show = source_rows(ui_state, ui, theme, frame.layout, "digital.file");
+            });
     }
     setup_rows(ui_state, ui, frame);
     block_row(ui_state, ui, frame, blocks, &mut pressed);
     run_row(ui_state, ui, frame, &mut pressed);
-    find_row(ui_state, ui, frame, &mut pressed);
-
-    let messages = ui_state.digital.diagnostics.len().min(200);
-    let rows = if ui_state.digital.show_log {
-        10.0
-    } else {
-        messages.min(6) as f32
-    };
-    let row_h = ui.text_style_height(&egui::TextStyle::Body) + 4.0;
-    let reserved = (rows * row_h + 2.0 * row_h).max(row_h * 2.0);
-    let editor_h = (ui.available_height() - reserved).max(80.0);
-    editor(ui_state, ui, frame, phone, editor_h);
     message_list(ui_state, ui, frame, &mut pressed);
     apply(ui_state, pressed);
 }
@@ -118,10 +103,6 @@ fn file_toolbar(
     let theme = frame.theme;
     let has_project = ui_state.project_folder().is_some()
         && !ui_state.session.project_config().digital.sources.is_empty();
-    let dirty = ui_state
-        .digital
-        .active_file()
-        .is_some_and(crate::digital::state::DigitalFile::is_dirty);
     ui.horizontal_wrapped(|ui| {
         let open = UiButton::new()
             .icon(IconId::Upload)
@@ -149,65 +130,6 @@ fn file_toolbar(
                 .show(ui, theme);
             pressed.new_file = new.clicked();
             frame.layout.register_rect("digital.new", new.rect);
-        }
-        if ui_state.digital.active_file().is_some() {
-            if !phone {
-                let save = UiButton::new()
-                    .icon(IconId::Save)
-                    .label("Save")
-                    .enabled(dirty)
-                    .show(ui, theme);
-                pressed.save = save.clicked();
-                frame.layout.register_rect("digital.save", save.rect);
-            }
-            if ui_state
-                .digital
-                .active_file()
-                .is_some_and(|f| f.disk_text.is_some())
-            {
-                let reload = UiButton::new()
-                    .icon(IconId::Refresh)
-                    .label("Reload from Disk")
-                    .tooltip("The file changed on disk; this drops your edits")
-                    .show(ui, theme);
-                pressed.reload = reload.clicked();
-                frame.layout.register_rect("digital.reload", reload.rect);
-            }
-            let close = UiButton::new()
-                .icon(IconId::Close)
-                .label("Close File")
-                .show(ui, theme);
-            if close.clicked() {
-                pressed.close = Some(ui_state.digital.active);
-            }
-            frame.layout.register_rect("digital.close_file", close.rect);
-        }
-    });
-}
-
-fn file_tabs(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
-    let labels: Vec<(usize, String)> = ui_state
-        .digital
-        .files
-        .iter()
-        .enumerate()
-        .map(|(i, f)| {
-            let mark = if f.is_dirty() { " *" } else { "" };
-            (i, format!("{}{mark}", f.file_name()))
-        })
-        .collect();
-    ui.horizontal_wrapped(|ui| {
-        let tabs = Segmented::new(Some(ui_state.digital.active))
-            .options(labels)
-            .show(ui, frame.theme);
-        if let Some(&index) = tabs.picked.as_ref() {
-            ui_state.digital.active = index;
-            ui_state.digital.find_at = None;
-        }
-        for (index, response) in &tabs.options {
-            frame
-                .layout
-                .register_rect(format!("digital.file.{index}"), response.rect);
         }
     });
 }
@@ -393,95 +315,6 @@ fn run_row(
     });
 }
 
-fn find_row(
-    ui_state: &mut FerroSchemUi,
-    ui: &mut Ui,
-    frame: &mut PanelFrame<'_>,
-    pressed: &mut Pressed,
-) {
-    let theme = frame.theme;
-    ui.horizontal(|ui| {
-        let field = ui
-            .add(
-                TextEdit::singleline(&mut ui_state.digital.find)
-                    .hint_text("Find in file")
-                    .desired_width(160.0),
-            )
-            .accept_set_value(ui, &mut ui_state.digital.find);
-        frame.layout.register_rect("digital.find", field.rect);
-        if field.changed() {
-            ui_state.digital.find_at = None;
-        }
-        let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        let next = UiButton::new()
-            .icon(IconId::ChevronDown)
-            .label("Next")
-            .enabled(!ui_state.digital.find.is_empty())
-            .show(ui, theme);
-        frame.layout.register_rect("digital.find_next", next.rect);
-        pressed.find_next = next.clicked() || enter;
-    });
-}
-
-fn editor_id(path: &str) -> Id {
-    Id::new(("digital_editor", path))
-}
-
-fn editor(
-    ui_state: &mut FerroSchemUi,
-    ui: &mut Ui,
-    frame: &mut PanelFrame<'_>,
-    phone: bool,
-    height: f32,
-) {
-    let theme = *frame.theme;
-    let font = code_font_id(ui);
-    let digital = &mut ui_state.digital;
-    let select = digital.select.take();
-    let marks = digital.line_marks(digital.active);
-    let Some(file) = digital.files.get_mut(digital.active) else {
-        return;
-    };
-    let syntax = HdlSyntax::for_path(&file.path);
-    let id = editor_id(&file.path);
-    let reveal = select.map(|(start, _)| start);
-    if phone {
-        let job = highlight_hdl(
-            syntax,
-            &file.text,
-            &marks,
-            f32::INFINITY,
-            font.clone(),
-            &theme,
-        );
-        let view = CodeView::new(("digital_source", &file.path), font)
-            .height(height)
-            .reveal(reveal)
-            .show_read_only(ui, &theme, &file.text, Some(job));
-        frame
-            .layout
-            .register_rect("digital.editor", view.visible_rect);
-        return;
-    }
-    if let Some((start, end)) = select {
-        select_text(ui.ctx(), id, start, end);
-    }
-    let mut layouter = |ui: &Ui, text: &str, wrap_width: f32| {
-        let job = highlight_hdl(syntax, text, &marks, wrap_width, font.clone(), &theme);
-        ui.fonts(|f| f.layout_job(job))
-    };
-    let view = CodeView::new(("digital_source", &file.path), code_font_id(ui))
-        .height(height)
-        .reveal(reveal)
-        .show_editable(ui, &theme, &mut file.text, id, Some(&mut layouter));
-    if reveal.is_some() {
-        view.response.request_focus();
-    }
-    frame
-        .layout
-        .register_rect("digital.editor", view.visible_rect);
-}
-
 fn message_list(
     ui_state: &mut FerroSchemUi,
     ui: &mut Ui,
@@ -567,19 +400,11 @@ fn apply(ui_state: &mut FerroSchemUi, pressed: Pressed) {
     if pressed.load_project {
         ui_state.request_load_project_hdl();
     }
-    if pressed.new_file
-        && let Err(e) = ui_state.digital.new_file()
-    {
-        ui_state.report_error(e);
+    if pressed.new_file {
+        ui_state.new_hdl_file();
     }
-    if pressed.save {
-        ui_state.request_save_hdl_file();
-    }
-    if pressed.reload {
-        ui_state.digital.reload_from_disk();
-    }
-    if let Some(index) = pressed.close {
-        ui_state.digital.close_file(index);
+    if let Some(index) = pressed.show {
+        ui_state.open_source(index);
     }
     if pressed.check {
         ui_state.run_hdl(true);
@@ -592,11 +417,9 @@ fn apply(ui_state: &mut FerroSchemUi, pressed: Pressed) {
     }
     if let Some(index) = pressed.jump
         && let Some(diagnostic) = ui_state.digital.diagnostics.get(index).cloned()
+        && ui_state.digital.jump_to(&diagnostic)
     {
-        ui_state.digital.jump_to(&diagnostic);
-    }
-    if pressed.find_next {
-        ui_state.digital.find_next();
+        ui_state.open_source(ui_state.digital.active);
     }
     if let Some(module) = pressed.make_symbol {
         ui_state.make_hdl_symbol(&module);

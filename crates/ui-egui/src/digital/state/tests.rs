@@ -75,7 +75,8 @@ fn files_outside_the_project_are_refused_and_same_paths_replace() {
         Some("testbench_2.v")
     );
     assert!(state.files.get(3).is_some_and(DigitalFile::is_dirty));
-    state.close_file(3);
+    let last = state.files.get(3).map_or(0, |f| f.id);
+    state.remove_file(last);
     assert_eq!(state.active, 2);
 }
 

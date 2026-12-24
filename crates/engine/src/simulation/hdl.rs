@@ -22,7 +22,7 @@ use crate::{EngineError, Session, parse_bool_param};
 /// The latest end time `end_time` takes, in seconds: an hour of simulated time.
 const MAX_END_TIME_S: f64 = 3600.0;
 
-fn invalid(message: impl Into<String>) -> EngineError {
+pub(super) fn invalid(message: impl Into<String>) -> EngineError {
     EngineError::InvalidParams(message.into())
 }
 
@@ -94,6 +94,21 @@ pub(crate) fn catalog() -> Vec<CommandMeta> {
             schema(
                 json!({ "module": { "type": "string", "description": "Module or entity name" } }),
             ),
+        ),
+        meta(
+            "hdl.outline",
+            "List What Sources Declare",
+            schema(json!({})),
+        ),
+        meta(
+            "hdl.definition",
+            "Find Where a Name Is Declared",
+            schema(super::hdl_names::place_properties()),
+        ),
+        meta(
+            "hdl.rename",
+            "Rename a Name in the Sources",
+            schema(super::hdl_names::rename_properties()),
         ),
         meta("hdl.lint", "Check HDL Sources", schema(run_properties())),
         meta(
@@ -199,7 +214,7 @@ fn string_list(params: &Value, key: &str) -> Result<Option<Vec<String>>, EngineE
     }
 }
 
-fn optional_string(params: &Value, key: &str) -> Result<Option<String>, EngineError> {
+pub(super) fn optional_string(params: &Value, key: &str) -> Result<Option<String>, EngineError> {
     match params.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => v
@@ -279,6 +294,9 @@ impl Session {
         match id {
             "hdl.sources.list" => self.cmd_hdl_sources_list(params),
             "hdl.inspect" => self.cmd_hdl_inspect(params),
+            "hdl.outline" => self.cmd_hdl_outline(params),
+            "hdl.definition" => self.cmd_hdl_definition(params),
+            "hdl.rename" => self.cmd_hdl_rename(params),
             "hdl.lint" => self.cmd_hdl_lint(params),
             "hdl.sim.prepare" => self.cmd_hdl_sim_prepare(params),
             "hdl.sim.run" => self.cmd_hdl_sim_run(params),

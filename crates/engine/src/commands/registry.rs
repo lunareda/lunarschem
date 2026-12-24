@@ -2225,6 +2225,9 @@ impl Session {
             // These read the sources they are given, or a project folder.
             "hdl.sources.list"
             | "hdl.inspect"
+            | "hdl.outline"
+            | "hdl.definition"
+            | "hdl.rename"
             | "hdl.sim.prepare"
             | "hdl.sim.status"
             | "hdl.symbol.generate" => true,

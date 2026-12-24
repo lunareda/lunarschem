@@ -126,7 +126,7 @@ fn reopen_saved_files(ui: &mut FerroSchemUi, lib_dirs: &[PathBuf]) {
         if !path.is_file() {
             continue;
         }
-        match super::load_file_into_ui(ui, &path, lib_dirs, true) {
+        match super::open_any_file(ui, &path, lib_dirs) {
             Ok(()) => opened = true,
             Err(err) => ui.report_error(err),
         }

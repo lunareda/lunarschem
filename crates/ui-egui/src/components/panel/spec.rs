@@ -359,7 +359,7 @@ pub const DIGITAL: PanelSpec = PanelSpec {
         height_fraction_percent: 60,
     },
     requires_schematic: false,
-    default_placement: PanelPlacement::FullTab,
+    default_placement: PanelPlacement::DockBottom,
     closable: true,
     side: None,
     allowed: ANY_PLACEMENT,
@@ -537,6 +537,16 @@ pub const WAVEFORM_FILE: PanelSpec = PanelSpec {
     allowed: &[PanelPlacement::FullTab],
     pinnable: false,
     ..WAVEFORMS
+};
+
+/// The tab of a Verilog or VHDL file, which has no other place.
+pub const SOURCE_FILE: PanelSpec = PanelSpec {
+    window_title: "Source",
+    header_title: "Source",
+    short_title: "Source",
+    id_prefix: "source",
+    allowed: &[PanelPlacement::FullTab],
+    ..DIGITAL
 };
 
 /// A read-only view of a `.gds` or `.mag` layout, with the DRC markers on it.

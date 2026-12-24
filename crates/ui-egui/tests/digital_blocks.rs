@@ -65,11 +65,11 @@ fn make_symbol_saves_the_symbol_and_starts_placing_it() -> Result<(), String> {
         .drain_platform_requests()
         .into_iter()
         .find_map(|r| match r {
-            PlatformRequest::SaveHdlFile {
-                path,
+            PlatformRequest::SaveBlockSymbol {
+                name,
                 disk_path,
                 text,
-            } => Some((path, disk_path, text)),
+            } => Some((name, disk_path, text)),
             _ => None,
         })
         .ok_or("the symbol was not handed to the host")?;

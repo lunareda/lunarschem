@@ -269,16 +269,26 @@ pub enum PlatformRequest {
     OpenHdlFilesDialog,
     /// Read the project's sources under `dir` that the `[digital]` patterns pick, with
     /// the headers in `include_dirs`. Desktop only; answered with
-    /// [`FerroSchemUi::deliver_hdl_files`].
+    /// [`FerroSchemUi::deliver_hdl_project`].
     LoadHdlProject {
         dir: String,
         sources: Vec<String>,
         include_dirs: Vec<String>,
     },
-    /// Save a Digital panel source to `disk_path`, or ask where (desktop) or download it
-    /// (web) when it has none. The host answers with [`FerroSchemUi::mark_hdl_saved`].
-    SaveHdlFile {
-        path: String,
+    /// Write a source to `path`, or ask where when it has none. In the browser it is a download.
+    /// The host answers with [`FerroSchemUi::finish_source_save`],
+    /// [`FerroSchemUi::finish_source_download`] or [`FerroSchemUi::abandon_source_save`].
+    SaveSource {
+        save_id: u64,
+        tab_id: u64,
+        path: Option<String>,
+        suggested_name: String,
+        text: String,
+    },
+    /// Write the symbol made for a Verilog or VHDL block to `disk_path`, or ask where (desktop)
+    /// or download it (web) when it has none.
+    SaveBlockSymbol {
+        name: String,
         disk_path: Option<String>,
         text: String,
     },

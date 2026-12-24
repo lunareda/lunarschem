@@ -12,8 +12,8 @@ use ferroschem_assistant::AiSettings;
 use ferroschem_ui_egui::app::startup::StartupLayout;
 use ferroschem_ui_egui::{
     CodeFontFamily, DEFAULT_CODE_FONT_SIZE, DEFAULT_UI_FONT_SIZE, FerroSchemUi, NavigationPreset,
-    RecentDocEntry, SavedLayout, TYPOGRAPHY_VERSION, UiFontFamily, UiThemeId, WaveformView,
-    WebSimBackendMode, migrate_typography,
+    RecentDocEntry, SavedLayout, TYPOGRAPHY_VERSION, UiFontFamily, UiThemeId, UnsavedSource,
+    WaveformView, WebSimBackendMode, migrate_typography,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -364,6 +364,10 @@ pub struct PersistedWorkspace {
     pub recent: Vec<RecentDocEntry>,
     #[serde(default)]
     pub saved_doc_ids: Vec<String>,
+    /// Verilog and VHDL files with edits in no file. Records written before this field existed
+    /// read as having none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<UnsavedSource>,
 }
 
 /// Versioned companion `.sym`/`.fsym` library cache.

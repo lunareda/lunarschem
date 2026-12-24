@@ -12,7 +12,7 @@ use ferroschem_hdl::native::collect_project_files;
 use ferroschem_ui_egui::{FerroSchemUi, OpenedHdlFile};
 
 use super::design_files::read_bounded_bytes;
-use super::{FileDialogProvider, write_output_file};
+use super::{workspace_files, write_output_file};
 
 /// `path` from `root`, with `/`, when it is inside `root`.
 fn relative_to(root: &Path, path: &Path) -> Option<String> {
@@ -31,20 +31,25 @@ pub(crate) fn read_source(path: &Path) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|_| format!("{} is not UTF-8 text", path.display()))
 }
 
+/// `path` as the project names it: from the project folder, or by its file name outside of one.
+fn project_name(ui: &FerroSchemUi, path: &Path) -> Result<String, String> {
+    ui.project_folder()
+        .and_then(|root| relative_to(Path::new(&root), path))
+        .or_else(|| path.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .ok_or_else(|| format!("{} has no file name", path.display()))
+}
+
 /// Open the files the user picked.
 pub(super) fn open_picked(ui: &mut FerroSchemUi, picked: &[PathBuf]) -> Result<(), String> {
     if picked.is_empty() {
         return Ok(());
     }
-    let project = ui.project_folder().map(PathBuf::from);
     let mut files = Vec::new();
     for path in picked {
+        // As the project's own sources are named, so that one file is not listed twice.
+        let path = &ferroschem_files::real_path(path).unwrap_or_else(|_| path.clone());
         let text = read_source(path)?;
-        let name = project
-            .as_deref()
-            .and_then(|root| relative_to(root, path))
-            .or_else(|| path.file_name().map(|n| n.to_string_lossy().into_owned()))
-            .ok_or_else(|| format!("{} has no file name", path.display()))?;
+        let name = project_name(ui, path)?;
         files.push(OpenedHdlFile {
             path: name,
             text,
@@ -62,6 +67,7 @@ pub(super) fn load_project(
     sources: &[String],
     include_dirs: &[String],
 ) -> Result<(), String> {
+    let dir = &ferroschem_files::real_path(dir).unwrap_or_else(|_| dir.to_path_buf());
     let found =
         collect_project_files(dir, sources, include_dirs, &[]).map_err(|e| e.to_string())?;
     if found.sources.is_empty() {
@@ -76,35 +82,22 @@ pub(super) fn load_project(
             text: f.text,
         })
         .collect();
-    ui.deliver_hdl_files(files);
+    ui.deliver_hdl_project(files);
     Ok(())
 }
 
-/// Write a source where it came from, or where the user picks.
-pub(super) fn save(
+/// Write a source to `path`, and name it in the project by where it is now.
+pub(super) fn save_source(
     ui: &mut FerroSchemUi,
-    dialogs: &dyn FileDialogProvider,
-    path: &str,
-    disk_path: Option<String>,
+    tab_id: u64,
+    save_id: u64,
+    path: &Path,
     text: &str,
 ) -> Result<(), String> {
-    let target = match disk_path {
-        Some(p) => PathBuf::from(p),
-        None => {
-            let name = path.rsplit('/').next().unwrap_or(path);
-            // The symbol of a block is saved the same way.
-            let picked = if name.ends_with(".fsym") {
-                dialogs.pick_save_file(name, true)
-            } else {
-                dialogs.pick_save_hdl(name)
-            };
-            match picked {
-                Some(p) => p,
-                None => return Ok(()),
-            }
-        }
-    };
-    write_output_file(&target, text.as_bytes())?;
-    ui.mark_hdl_saved(path, Some(target.to_string_lossy().into_owned()), text);
+    write_output_file(path, text.as_bytes())?;
+    let path = &ferroschem_files::real_path(path).unwrap_or_else(|_| path.to_path_buf());
+    let name = project_name(ui, path)?;
+    ui.finish_source_save(tab_id, save_id, &name, &path.to_string_lossy());
+    workspace_files::refresh_if_inside_workspace(ui, path);
     Ok(())
 }

@@ -28,6 +28,8 @@ pub struct CodeViewResponse {
     pub response: Response,
     /// The part of the text that is on screen.
     pub visible_rect: Rect,
+    /// The selected characters of an editable text, and where the cursor is on the screen.
+    pub cursor: Option<(std::ops::Range<usize>, Rect)>,
 }
 
 /// A framed, scrolling code box.
@@ -39,9 +41,13 @@ pub struct CodeView {
     wrap: bool,
     reveal: Option<usize>,
     hint_text: Option<String>,
+    keep_tab: bool,
 }
 
 impl CodeView {
+    /// What the frame adds to the height of the text: its margins and its lines.
+    pub const FRAME_HEIGHT: f32 = 10.0;
+
     pub fn new(id_salt: impl std::hash::Hash, font: FontId) -> Self {
         Self {
             id: Id::new(id_salt),
@@ -50,7 +56,14 @@ impl CodeView {
             wrap: false,
             reveal: None,
             hint_text: None,
+            keep_tab: false,
         }
+    }
+
+    /// Tab stays in the text instead of going to the next control.
+    pub fn keep_tab(mut self) -> Self {
+        self.keep_tab = true;
+        self
     }
 
     /// Placeholder text shown when an editable buffer is empty.
@@ -135,13 +148,16 @@ impl CodeView {
         let font = self.font.clone();
         let reveal = self.reveal;
         let hint_text = self.hint_text.take();
-        self.framed(ui, theme, |ui, gutter_w| {
+        let keep_tab = self.keep_tab;
+        let mut cursor = None;
+        let mut shown = self.framed(ui, theme, |ui, gutter_w| {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 let (gutter, _) = ui.allocate_exact_size(Vec2::new(gutter_w, 1.0), Sense::hover());
                 let mut edit = TextEdit::multiline(text)
                     .id(edit_id)
                     .frame(false)
+                    .lock_focus(keep_tab)
                     .font(font.clone())
                     .desired_width(f32::INFINITY)
                     .desired_rows(1);
@@ -160,10 +176,18 @@ impl CodeView {
                         .translate(output.galley_pos.to_vec2());
                     ui.scroll_to_rect(at.expand(4.0), Some(egui::Align::Center));
                 }
+                cursor = output.cursor_range.map(|range| {
+                    let [first, last] = range.sorted_cursors();
+                    let at = output.galley.pos_from_cursor(&range.primary);
+                    let at = at.translate(output.galley_pos.to_vec2());
+                    (first.ccursor.index..last.ccursor.index, at)
+                });
                 output.response.accept_set_value(ui, text)
             })
             .inner
-        })
+        });
+        shown.cursor = cursor;
+        shown
     }
 
     fn framed(
@@ -179,6 +203,7 @@ impl CodeView {
             wrap,
             reveal: _,
             hint_text: _,
+            keep_tab: _,
         } = self;
         let mut out = None;
         Frame::new()
@@ -205,6 +230,7 @@ impl CodeView {
                         out = Some(CodeViewResponse {
                             response,
                             visible_rect,
+                            cursor: None,
                         });
                     });
             });
@@ -213,6 +239,7 @@ impl CodeView {
             CodeViewResponse {
                 visible_rect: response.rect,
                 response,
+                cursor: None,
             }
         })
     }

@@ -180,10 +180,7 @@ fn test_command_checks_limits_at_each_corner() -> TestResult {
         ],
     )?;
     let report: serde_json::Value = serde_json::from_slice(&high.stdout)?;
-    assert_eq!(
-        report["measures"][0]["corners"][0]["stats"]["max"], 2.0,
-        "{report}"
-    );
+    assert_eq!(report["measurements"][0]["stats"]["max"], 2.0, "{report}");
     let unknown = cli(&tmp.0, &["sim", "sup.spice", "--op", "--corner", "hgih"])?;
     assert!(!unknown.status.success() && text(&unknown).contains("high"));
     Ok(())

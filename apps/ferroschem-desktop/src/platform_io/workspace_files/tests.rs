@@ -150,8 +150,10 @@ fn a_picked_program_becomes_the_tool_path_from_preferences() -> Result<(), Strin
 fn open_files_are_kept_in_the_local_file_and_reopen_with_the_workspace() -> Result<(), String> {
     let dir = temp_workspace("session")?;
     let root = dir.to_string_lossy().into_owned();
+    fs::write(dir.join("top.v"), "module top;\nendmodule\n").map_err(|e| e.to_string())?;
+    let open = ["designs/amp.sch", "designs/gone.sch", "top.v"];
     let state = SessionState {
-        open: vec!["designs/amp.sch".to_owned(), "designs/gone.sch".to_owned()],
+        open: open.map(ToOwned::to_owned).to_vec(),
         active: Some("designs/amp.sch".to_owned()),
     };
     save_session(&root, &state)?;
@@ -166,7 +168,11 @@ fn open_files_are_kept_in_the_local_file_and_reopen_with_the_workspace() -> Resu
     assert_eq!(ui.source_path.as_deref(), Some(amp.as_str()));
     assert_eq!(ui.view, AppView::Workspace);
     let (_, now) = ui.workspace_open_files().ok_or("a workspace is open")?;
-    assert_eq!(now.open, vec!["designs/amp.sch".to_owned()]);
+    assert_eq!(
+        now.open,
+        ["designs/amp.sch", "top.v"],
+        "a source has a tab too"
+    );
 
     // Nothing open and nothing saved before writes nothing; closing all clears it.
     save_session(&root, &SessionState::default())?;

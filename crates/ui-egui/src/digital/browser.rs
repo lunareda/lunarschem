@@ -7,7 +7,6 @@ use egui::Ui;
 use crate::app::FerroSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::button::UiButton;
-use crate::components::panel::PanelId;
 use crate::components::select_list::{ListRow, list_row};
 use crate::style::icons::IconId;
 use crate::style::theme::UiTheme;
@@ -33,27 +32,10 @@ pub(crate) fn show_browser_section(
         format!("Digital Sources ({})", digital.files.len()),
         theme,
     ));
-    let mut show: Option<usize> = None;
     if digital.files.is_empty() {
         ui.label(muted_caption("No Verilog or VHDL files open", theme));
     }
-    for (index, file) in digital.files.iter().enumerate() {
-        let folder = file.path.rsplit_once('/').map_or("", |(folder, _)| folder);
-        let name = if file.is_dirty() {
-            format!("{} *", file.file_name())
-        } else {
-            file.file_name().to_owned()
-        };
-        let mut row = ListRow::new(&name);
-        if !folder.is_empty() {
-            row = row.trailing(folder);
-        }
-        let response = list_row(ui, &row, index == digital.active, theme);
-        if response.clicked() {
-            show = Some(index);
-        }
-        layout.register_rect(format!("browser.digital.{index}"), response.rect);
-    }
+    let show = source_rows(ui_state, ui, theme, layout, "browser.digital");
     let mut open = false;
     let mut load = false;
     ui.horizontal_wrapped(|ui| {
@@ -75,9 +57,7 @@ pub(crate) fn show_browser_section(
         }
     });
     if let Some(index) = show {
-        ui_state.digital.active = index;
-        ui_state.digital.find_at = None;
-        ui_state.open_panel(PanelId::Digital);
+        ui_state.open_source(index);
     }
     if open {
         ui_state.request_open_hdl_files();
@@ -86,4 +66,31 @@ pub(crate) fn show_browser_section(
         ui_state.request_load_project_hdl();
     }
     true
+}
+
+/// A row for each source, marked while it has unsaved edits. Returns the one clicked.
+pub(crate) fn source_rows(
+    ui_state: &FerroSchemUi,
+    ui: &mut Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    id: &str,
+) -> Option<usize> {
+    let digital = &ui_state.digital;
+    let mut clicked = None;
+    for (index, file) in digital.files.iter().enumerate() {
+        let folder = file.path.rsplit_once('/').map_or("", |(folder, _)| folder);
+        let mark = if file.is_dirty() { "*" } else { "" };
+        let name = format!("{}{mark}", file.file_name());
+        let mut row = ListRow::new(&name);
+        if !folder.is_empty() {
+            row = row.trailing(folder);
+        }
+        let response = list_row(ui, &row, index == digital.active, theme);
+        if response.clicked() {
+            clicked = Some(index);
+        }
+        layout.register_rect(format!("{id}.{index}"), response.rect);
+    }
+    clicked
 }

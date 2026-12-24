@@ -6,6 +6,7 @@ use ferroschem_assistant::AiProviderKind;
 use ferroschem_script::SessionState;
 
 use crate::app::FerroSchemUi;
+use crate::app::file_tabs::FileTab;
 use crate::app::tabs::PlatformRequest;
 
 /// Most search hits kept; the list says when there were more.
@@ -143,18 +144,22 @@ impl FerroSchemUi {
         let root = self.workspace_ui.root.clone()?;
         let prefix = format!("{}/", root.trim_end_matches(['/', '\\']));
         let mut state = SessionState::default();
-        for tab in self.tab_summaries() {
-            let Some(path) = tab.source_path.as_deref() else {
-                continue;
-            };
+        // A file in front of the document is the one shown.
+        let front = self.active_file_tab().map(FileTab::id);
+        let documents = self.tab_summaries().into_iter();
+        let documents = documents.map(|tab| (tab.source_path, tab.active && front.is_none()));
+        let files = self.file_tabs().iter();
+        let files = files.map(|tab| (tab.path.clone(), front == Some(tab.id())));
+        for (path, active) in documents.chain(files) {
             let Some(rel) = path
+                .unwrap_or_default()
                 .replace('\\', "/")
                 .strip_prefix(&prefix)
                 .map(str::to_owned)
             else {
                 continue;
             };
-            if tab.active {
+            if active {
                 state.active = Some(rel.clone());
             }
             if !state.open.contains(&rel) {

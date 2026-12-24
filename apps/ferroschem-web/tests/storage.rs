@@ -5,8 +5,8 @@ use ferroschem_assistant::SecretString;
 use ferroschem_core::Point;
 use ferroschem_render::PalettePreset;
 use ferroschem_ui_egui::{
-    AppView, FerroSchemUi, NavigationPreset, PanelId, PanelPlacement, RecentDocEntry, UiThemeId,
-    WireElbowMode,
+    AppView, FerroSchemUi, NavigationPreset, PanelId, PanelPlacement, PlatformRequest,
+    RecentDocEntry, UiThemeId, WireElbowMode,
 };
 use ferroschem_web::bridge::{WebHosts, handle_web_platform_requests};
 use ferroschem_web::file_io::{WebFileIoHost, WebPickedFile};
@@ -308,6 +308,7 @@ fn corrupt_records_recover_gracefully_without_crashing() {
             ],
             recent: vec![RecentDocEntry::new("good.fsch", "good.fsch")],
             saved_doc_ids: Vec::new(),
+            sources: Vec::new(),
         })
         .unwrap_or_default(),
     );
@@ -401,6 +402,7 @@ fn startup_restore_does_not_clobber_user_edits_made_before_bootstrap_settles() {
             }],
             recent: Vec::new(),
             saved_doc_ids: Vec::new(),
+            sources: Vec::new(),
         })
         .unwrap_or_default(),
     );
@@ -546,6 +548,42 @@ fn edits_in_a_subcircuit_not_saved_yet_survive_a_reload() -> Result<(), String> 
             "the top sheet stays the top: {top_text}"
         );
     }
+    Ok(())
+}
+
+/// A Verilog file with edits in no file comes back as unsaved, and goes once it is saved.
+#[test]
+fn an_unsaved_source_survives_a_reload_until_it_is_saved() -> Result<(), String> {
+    let backend = MemoryStorageBackend::new();
+    let (mut storage, mut ui) = booted_from(&backend);
+    let mut file_host = WebFileIoHost::new();
+    let mut lib_host = WebLibraryHost::new();
+    ui.new_hdl_file();
+    storage.flush_now(&mut ui, &file_host, &lib_host);
+    let _ = storage.pump_events(&mut ui, &mut file_host, &mut lib_host);
+
+    let (mut storage, mut again) = booted_from(&backend);
+    let kept = again.unsaved_sources();
+    let [source] = kept.as_slice() else {
+        return Err(format!("one unsaved source expected, got {kept:?}"));
+    };
+    assert!(source.text.contains("module testbench"), "{}", source.text);
+
+    again.request_save();
+    let (save_id, tab_id) = again
+        .drain_platform_requests()
+        .into_iter()
+        .find_map(|r| match r {
+            PlatformRequest::SaveSource {
+                save_id, tab_id, ..
+            } => Some((save_id, tab_id)),
+            _ => None,
+        })
+        .ok_or("saving asked nothing of the host")?;
+    again.finish_source_download(tab_id, save_id, "testbench.v");
+    storage.flush_now(&mut again, &file_host, &lib_host);
+    let _ = storage.pump_events(&mut again, &mut file_host, &mut lib_host);
+    assert!(booted_from(&backend).1.unsaved_sources().is_empty());
     Ok(())
 }
 

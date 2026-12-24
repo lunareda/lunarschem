@@ -163,10 +163,10 @@ impl FerroSchemUi {
 
     /// Save the active tab to its existing `source_path`, or fall back to [`Self::request_save_as`].
     ///
-    /// A layout tab in front is saved instead ([`crate::layout_checks::editing`]).
+    /// A layout or source tab in front is saved instead ([`Self::save_file_tab`]).
     pub fn request_save(&mut self) {
-        if let Some(id) = self.front_layout() {
-            self.save_layout(id, false, SaveTo::Its);
+        if let Some(id) = self.front_editable_file() {
+            self.save_file_tab(id, false, SaveTo::Its);
             return;
         }
         self.save_tab(self.active_tab_id, false);
@@ -174,8 +174,8 @@ impl FerroSchemUi {
 
     /// Enqueue [`PlatformRequest::SaveFileAsDialog`] for the active tab.
     pub fn request_save_as(&mut self) {
-        if let Some(id) = self.front_layout() {
-            self.save_layout(id, false, SaveTo::Picked);
+        if let Some(id) = self.front_editable_file() {
+            self.save_file_tab(id, false, SaveTo::Picked);
             return;
         }
         self.save_tab_as(self.active_tab_id, false);
@@ -188,7 +188,7 @@ impl FerroSchemUi {
     /// file and each edited subcircuit sheet to its own.
     pub(crate) fn save_tab(&mut self, tab_id: u64, close: bool) {
         if self.file_tab(tab_id).is_some() {
-            self.save_layout(tab_id, close, SaveTo::Its);
+            self.save_file_tab(tab_id, close, SaveTo::Its);
             return;
         }
         self.write_tab(tab_id, close, None, false);
@@ -431,7 +431,7 @@ impl FerroSchemUi {
     pub(crate) fn save_after_question(&mut self, pending: PendingReplace, to: SaveTo) {
         let PendingReplace { tab_id, close, .. } = pending;
         if self.file_tab(tab_id).is_some() {
-            self.save_layout(tab_id, close, to);
+            self.save_file_tab(tab_id, close, to);
         } else if to == SaveTo::Picked {
             self.save_tab_as(tab_id, close);
         } else {

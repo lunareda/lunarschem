@@ -513,7 +513,7 @@ fn show_document_tabs(
     }
 }
 
-/// The tabs of layouts and waveform files, after all documents.
+/// The tabs of layouts, waveform files and sources, after all documents.
 fn show_file_tabs(
     ui_state: &mut FerroSchemUi,
     ui: &mut Ui,
@@ -532,9 +532,14 @@ fn show_file_tabs(
     for (index, tab) in ui_state.file_tabs().iter().enumerate() {
         let selected = front == Some(tab.id()) && !on_home;
         mode.row(ui, 0.0, |ui| {
-            let resp =
-                icon_label_button(ui, tab.icon(), &tab.label(), selected, theme.text_primary)
-                    .on_hover_text(tab.tooltip());
+            let resp = icon_label_button(
+                ui,
+                tab.icon(),
+                &ui_state.file_tab_label(tab),
+                selected,
+                theme.text_primary,
+            )
+            .on_hover_text(tab.tooltip());
             resp.context_menu(|ui| {
                 mark_menu_open(ui.ctx());
                 if ui.button("Close").clicked() {

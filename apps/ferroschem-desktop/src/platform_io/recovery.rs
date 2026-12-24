@@ -18,7 +18,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use ferroschem_engine::FileStamp;
 use ferroschem_files::write_file;
 use ferroschem_ui_egui::{
-    FerroSchemUi, RecoveryAnswer, SheetFile, UnsavedLayout, infer_export_format,
+    FerroSchemUi, RecoveryAnswer, SheetFile, UnsavedLayout, UnsavedSource, infer_export_format,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -49,6 +49,8 @@ struct RecoveryRecord {
     tabs: Vec<RecoveredTab>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     layouts: Vec<RecoveredLayout>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sources: Vec<UnsavedSource>,
 }
 
 /// One layout with unsaved changes.
@@ -96,6 +98,7 @@ pub(crate) struct Orphans {
     files: Vec<(PathBuf, PathBuf, Lock)>,
     tabs: Vec<RecoveredTab>,
     layouts: Vec<RecoveredLayout>,
+    sources: Vec<UnsavedSource>,
 }
 
 /// A lock on a file, let go when dropped. Closing the file is not enough: a tool that starts at that
@@ -122,8 +125,8 @@ pub(crate) struct RecoveryJournal {
     file: PathBuf,
     lock_path: PathBuf,
     lock: Option<Lock>,
-    /// Tab ids, revisions and unsaved state seen last, and since when.
-    last_key: Option<Vec<(u64, u64, bool)>>,
+    /// Tab ids, revisions and unsaved state seen last with the unsaved sources, and since when.
+    last_key: Option<ChangeKey>,
     pending_since: Option<f64>,
     /// The file exists on disk.
     written: bool,
@@ -131,6 +134,9 @@ pub(crate) struct RecoveryJournal {
     layouts: Vec<KeptLayout>,
     orphans: Option<Orphans>,
 }
+
+/// See [`RecoveryJournal::last_key`].
+type ChangeKey = (Vec<(u64, u64, bool)>, Vec<(u64, String)>);
 
 /// A layout as it was last written, or could not be.
 struct KeptLayout {
@@ -170,7 +176,9 @@ impl RecoveryJournal {
             .as_ref()
             .map(|o| {
                 let tabs = o.tabs.iter().map(|t| t.title.clone());
+                let sources = o.sources.iter().map(|s| s.path.clone());
                 tabs.chain(o.layouts.iter().map(|l| l.name.clone()))
+                    .chain(sources)
                     .collect()
             })
             .unwrap_or_default()
@@ -200,16 +208,17 @@ impl RecoveryJournal {
             RecoveryAnswer::Recover => {
                 let (mut errors, unopened) = open_recovered(ui, orphans.tabs, lib_dirs);
                 let (opened, unread) = self.open_layouts(ui, orphans.layouts, &mut errors);
+                let refused = open_sources(ui, orphans.sources, &mut errors);
                 let mut files = orphans.files;
                 self.keep_layouts(ui, None);
                 let kept = self.write(ui).and_then(|()| {
-                    if unopened.is_empty() && unread.is_empty() {
+                    if unopened.is_empty() && unread.is_empty() && refused.is_empty() {
                         return Ok(());
                     }
                     let Some((path, ..)) = files.first() else {
                         return Ok(());
                     };
-                    write_record(path, unopened, unread)?;
+                    write_record(path, unopened, unread, refused)?;
                     files.remove(0);
                     Ok(())
                 });
@@ -235,6 +244,7 @@ impl RecoveryJournal {
             .map(|t| (t.id, t.revision, t.dirty))
             .chain(unsaved.iter().map(|l| (l.tab_id, l.edits, true)))
             .collect();
+        let key = (key, ui.unsaved_sources_key());
         if self.last_key.as_ref() != Some(&key) {
             self.last_key = Some(key);
             self.pending_since = Some(now);
@@ -370,7 +380,8 @@ impl RecoveryJournal {
                 })
             })
             .collect();
-        if tabs.is_empty() && layouts.is_empty() {
+        let sources = ui.unsaved_sources();
+        if tabs.is_empty() && layouts.is_empty() && sources.is_empty() {
             if self.written {
                 fs::remove_file(&self.file)
                     .map_err(|e| format!("failed to remove {}: {e}", self.file.display()))?;
@@ -378,7 +389,7 @@ impl RecoveryJournal {
             }
             return Ok(());
         }
-        write_record(&self.file, tabs, layouts)?;
+        write_record(&self.file, tabs, layouts, sources)?;
         self.written = true;
         Ok(())
     }
@@ -402,11 +413,13 @@ fn write_record(
     path: &Path,
     tabs: Vec<RecoveredTab>,
     layouts: Vec<RecoveredLayout>,
+    sources: Vec<UnsavedSource>,
 ) -> Result<(), String> {
     let record = RecoveryRecord {
         version: RECORD_VERSION,
         tabs,
         layouts,
+        sources,
     };
     let text = serde_json::to_string(&record).map_err(|e| e.to_string())?;
     write_file(path, text.as_bytes())
@@ -486,6 +499,7 @@ fn find_orphans(dir: &Path, own_stem: &str) -> Option<Orphans> {
         files: Vec::new(),
         tabs: Vec::new(),
         layouts: Vec::new(),
+        sources: Vec::new(),
     };
     for path in fs::read_dir(dir).ok()?.flatten().map(|e| e.path()) {
         let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
@@ -510,9 +524,29 @@ fn find_orphans(dir: &Path, own_stem: &str) -> Option<Orphans> {
         };
         found.tabs.extend(record.tabs);
         found.layouts.extend(record.layouts);
+        found.sources.extend(record.sources);
         found.files.push((path, lock_path, lock));
     }
     (!found.files.is_empty()).then_some(found)
+}
+
+/// Open the sources of an app that is gone, as unsaved. Returns those that did not.
+fn open_sources(
+    ui: &mut FerroSchemUi,
+    sources: Vec<UnsavedSource>,
+    errors: &mut Vec<String>,
+) -> Vec<UnsavedSource> {
+    let mut refused = sources;
+    refused.retain(|source| {
+        let on_disk = source.disk_path.as_deref().map(Path::new);
+        let saved = on_disk.and_then(|path| super::hdl_files::read_source(path).ok());
+        let opened = ui.recover_source(source.clone(), saved);
+        if let Err(err) = &opened {
+            errors.push(format!("could not recover {}: {err}", source.path));
+        }
+        opened.is_err()
+    });
+    refused
 }
 
 /// Open the recovered tabs, each through the same path as a file read from

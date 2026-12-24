@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Verilog and VHDL in their tabs: nothing typed is lost when a tab closes, the app quits or stops,
+//! or another program changes the file.
+
+use ferroschem_ui_egui::RecoveryAnswer;
+use ferroschem_ui_egui::app::quitting::QuitReason;
+
+use super::super::recovery::RecoveryJournal;
+use super::layouts::pump_until;
+use super::quitting::frame;
+use super::*;
+
+const COUNTER: &str = "module counter; endmodule\n";
+
+fn app() -> FerroSchemUi {
+    let mut ui = FerroSchemUi::new();
+    ui.set_layout_tool_host(Some(Arc::new(ferroschem_engine::native_tool_host())));
+    ui
+}
+
+fn edit(ui: &mut FerroSchemUi, text: &str) -> Result<(), String> {
+    let file = ui.digital.active_file_mut().ok_or("no source is shown")?;
+    file.text.push_str(text);
+    Ok(())
+}
+
+fn saved(ui: &FerroSchemUi) -> bool {
+    ui.unsaved_sources().is_empty()
+}
+
+fn asks(ui: &FerroSchemUi, control: &str) -> bool {
+    ui.last_layout.registered_controls.contains(control)
+}
+
+fn read(path: &Path) -> Result<String, String> {
+    fs::read_to_string(path).map_err(|e| e.to_string())
+}
+
+#[test]
+fn closing_and_quitting_ask_about_an_unsaved_source() -> Result<(), String> {
+    let dir = scratch_dir("source_close")?;
+    let file = dir.join("counter.v");
+    let mut ui = app();
+    ui.new_hdl_file();
+    assert_eq!(ui.unsaved_sources().len(), 1);
+    // It has no file yet: Save asks for one, and the tab takes its name.
+    ui.request_save();
+    pump_until(&mut ui, Some(file.clone()), saved)?;
+    assert_eq!(ui.active_file_tab().map(|t| t.name()), Some("counter.v"));
+    assert!(read(&file)?.contains("module testbench"));
+
+    edit(&mut ui, "// kept\n")?;
+    ui.request_quit(QuitReason::User);
+    assert_eq!(ui.settle_quit(false), None, "it asks first");
+    frame(&mut ui, None);
+    assert!(asks(&ui, "modal.quit.save"));
+    frame(&mut ui, Some(egui::Key::Escape));
+    assert!(!asks(&ui, "modal.quit.save"));
+
+    // Opened again, as from the file list, it keeps its edits.
+    open_files(&mut ui, std::slice::from_ref(&file), &[]);
+    assert_eq!(ui.file_tabs().len(), 1);
+    assert_eq!(ui.unsaved_sources().len(), 1);
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[test]
+fn unsaved_sources_of_an_app_that_stopped_come_back() -> Result<(), String> {
+    let dir = scratch_dir("source_recover")?;
+    let kept = dir.join("kept");
+    let file = dir.join("counter.v");
+    fs::write(&file, COUNTER).map_err(|e| e.to_string())?;
+    let mut ui = app();
+    open_files(&mut ui, std::slice::from_ref(&file), &[]);
+    edit(&mut ui, "// one\n")?;
+    let mut journal = RecoveryJournal::start(&kept).ok_or("no journal")?;
+    let _ = journal.tick(&mut ui, 0.0);
+    let _ = journal.tick(&mut ui, 5.0);
+    // Typing more is noticed too.
+    edit(&mut ui, "// two\n")?;
+    let _ = journal.tick(&mut ui, 6.0);
+    let _ = journal.tick(&mut ui, 11.0);
+    drop(journal);
+
+    let mut journal = RecoveryJournal::start(&kept).ok_or("no journal")?;
+    assert_eq!(journal.orphan_names(), ["counter.v"]);
+    let mut again = app();
+    let errors = journal.settle_orphans(RecoveryAnswer::Recover, &mut again, &[]);
+    assert_eq!(errors, Vec::<String>::new());
+    let unsaved = again.unsaved_sources();
+    assert_eq!(unsaved.len(), 1, "it is still in no file");
+    assert!(unsaved.iter().all(|s| s.text.ends_with("// one\n// two\n")));
+    assert_eq!(read(&file)?, COUNTER);
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+/// Save used to write over what another program had put into the file.
+#[test]
+fn a_source_that_another_program_changed_is_not_replaced_unasked() -> Result<(), String> {
+    let dir = scratch_dir("source_changed")?;
+    let file = dir.join("counter.v");
+    fs::write(&file, COUNTER).map_err(|e| e.to_string())?;
+    let mut ui = app();
+    open_files(&mut ui, std::slice::from_ref(&file), &[]);
+    edit(&mut ui, "// mine\n")?;
+    let other = "// what the other program wrote\n";
+    fs::write(&file, other).map_err(|e| e.to_string())?;
+    ui.request_save();
+    pump_until(&mut ui, None, |_| true)?;
+    frame(&mut ui, None);
+    assert!(asks(&ui, "modal.replace_file.replace"));
+    assert_eq!(read(&file)?, other);
+    assert_eq!(ui.unsaved_sources().len(), 1);
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+/// A testbench opened alone was checked without the module it tests, which was then unknown.
+#[test]
+fn opening_one_source_reads_the_others_of_its_project() -> Result<(), String> {
+    let dir = scratch_dir("source_project")?;
+    let write = |name: &str, text: &str| fs::write(dir.join(name), text).map_err(|e| e.to_string());
+    write(
+        "ferroschem.toml",
+        "[project]\nname = \"demo\"\n[digital]\nsources = [\"*.v\"]\n",
+    )?;
+    write("counter.v", "module counter;\nendmodule\n")?;
+    write("tb.v", "module tb;\n  counter dut ();\nendmodule\n")?;
+    let mut ui = app();
+    super::super::workspace_files::open_workspace(&mut ui, &dir, &[])?;
+    open_files(&mut ui, &[dir.join("tb.v")], &[]);
+    pump_until(&mut ui, None, |ui| ui.digital.files.len() > 1)?;
+    let names: Vec<&str> = ui.digital.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(names, ["tb.v", "counter.v"], "each is listed once");
+    assert_eq!(ui.file_tabs().len(), 1, "only the one opened has a tab");
+    assert_eq!(ui.active_file_tab().map(|t| t.name()), Some("tb.v"));
+    assert_eq!(
+        ui.digital.active_file().map(|f| f.path.as_str()),
+        Some("tb.v")
+    );
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}

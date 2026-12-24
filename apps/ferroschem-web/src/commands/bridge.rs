@@ -662,14 +662,26 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
                     "Project sources are read by the desktop app; open the files instead",
                 );
             }
-            PlatformRequest::SaveHdlFile { path, text, .. } => {
-                let name = path.rsplit('/').next().unwrap_or(&path).to_owned();
+            PlatformRequest::SaveSource {
+                save_id,
+                tab_id,
+                suggested_name,
+                text,
+                ..
+            } => {
+                hosts.file.dispatch_download_bytes(
+                    suggested_name.clone(),
+                    "text/plain".to_owned(),
+                    text.into_bytes(),
+                );
+                ui.finish_source_download(tab_id, save_id, &suggested_name);
+            }
+            PlatformRequest::SaveBlockSymbol { name, text, .. } => {
                 hosts.file.dispatch_download_bytes(
                     name,
                     "text/plain".to_owned(),
-                    text.clone().into_bytes(),
+                    text.into_bytes(),
                 );
-                ui.mark_hdl_saved(&path, None, &text);
             }
             PlatformRequest::TestSimBridge { url } => {
                 let token = ui

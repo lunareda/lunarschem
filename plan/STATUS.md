@@ -12,6 +12,15 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Verilog and VHDL in tabs, with a full editor (2026-12-24, [ADR 0042](./adr/0042-digital-design-in-ferroschem.md),
+  branch `feat/digital-first-class`):** targets 1 to 3 of [`digital-plan.md`](./digital-plan.md). A source opens in a tab
+  of its own; unsaved ones are asked about on close and quit, recovered after a stop, and never saved over another
+  program's changes unasked. Source, layout and waveform tabs reopen with the workspace. The editor completes names, puts
+  in instances with their ports, goes to definitions, renames through all sources and checks when typing pauses. New
+  commands: `hdl.outline`, `hdl.definition`, `hdl.rename`.
+  - *Still open in these targets:* two tabs side by side, formatting, find across files.
+  - *Checked* on screen in the macOS app (complete, go to definition, rename, save, close) and in the web app (complete,
+    reload with an unsaved source, phone width). *Not checked on:* Linux and Windows.
 - **Make Subcircuit and Dissolve Subcircuit (2026-12-23, [ADR 0041](./adr/0041-subcircuit-from-a-selection.md)):** the
   selected parts go into a new sheet with a symbol, and back. In the Schematic menu, the canvas menu and the command
   search, and for scripts and the assistant (`sch.subcircuit.make`, `sch.subcircuit.dissolve`).
@@ -33,8 +42,7 @@
   - *Fixed with it:* sheets of a tab in the background were saved where the tab in front had loaded
     sheets of that name from.
   - *Known limits:* a file that was deleted meanwhile is written again without a question. Two tabs of
-    the app that change the same sheet still overwrite each other's saves unasked. Verilog and VHDL
-    files of the Digital panel are marked as changed, but Save writes over them unasked.
+    the app that change the same sheet still overwrite each other's saves unasked.
 - **More for drawing layouts, by hand, script or assistant (2026-12-23, ADR 0039):** pinned to FerroLayout
   `v0.4.1`. What is new in the editor itself is in FerroLayout's `plan/STATUS.md`.
   - *Beside the schematic:* missing devices also come from the PDK's libraries, lines show what is still to be
@@ -279,6 +287,7 @@
   in a stand-in app.
 
 ## Immediate Next Slices
+0d. **Digital design:** targets 4 to 11 of [`digital-plan.md`](./digital-plan.md), next 7 (LibreLane from the app) and 4.
 0u. **Updater follow-ups:** look at the update notice and Preferences > Updates on desktop and a
    phone width; add `FERROSCHEM_UPDATE_KEY` to the public repository before the first tag. The
    release now builds `windows-arm64` (portable zip only: WiX 3 cannot build an ARM64 `.msi`) and

@@ -341,10 +341,10 @@ impl FerroSchemUi {
         self.panels.active_tab(self.has_schematic())
     }
 
-    /// The Digital sources are the tab in front, so Run in the top bar runs the testbench.
+    /// A source or the Digital panel is the tab in front, so Run in the top bar runs the testbench.
     #[must_use]
     pub fn digital_tab_active(&self) -> bool {
-        self.active_panel_tab() == Some(PanelId::Digital)
+        self.active_panel_tab() == Some(PanelId::Digital) || self.front_source().is_some()
     }
 
     /// How the Waveform Viewer is shown right now, for the active document.

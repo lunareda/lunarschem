@@ -46,7 +46,7 @@ pub(crate) fn show_page_tabs(
     let files: Vec<(u64, IconId, String)> = ui_state
         .file_tabs()
         .iter()
-        .map(|tab| (tab.id(), tab.icon(), tab.name().to_owned()))
+        .map(|tab| (tab.id(), tab.icon(), ui_state.file_tab_label(tab)))
         .collect();
     let strip = egui::TopBottomPanel::top("phone_page_tabs")
         // Held sideways, the strip is as short as the top bar.

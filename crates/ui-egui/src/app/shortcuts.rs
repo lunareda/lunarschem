@@ -107,6 +107,33 @@ fn consume_undo_redo(ctx: &Context, keys: &Presses) -> Option<bool> {
 }
 
 impl FerroSchemUi {
+    /// Keys of the source in front, which work while its text is being typed. Returns whether one
+    /// was pressed.
+    fn source_keys(&mut self, ctx: &Context, keys: &Presses) -> bool {
+        let Some(id) = self.front_source() else {
+            return false;
+        };
+        if let Some(shift) = keys.command(Key::S) {
+            self.save_source(id, false, if shift { SaveTo::Picked } else { SaveTo::Its });
+        } else if keys.command(Key::W).is_some() {
+            self.close_active_tab();
+        } else if keys.command(Key::F) == Some(false) {
+            if !self.digital.find_open {
+                self.toggle_source_find();
+            }
+            self.digital.find_focus = true;
+        } else if keys.plain(Key::F5) {
+            self.trigger_run_sim_interactive();
+        } else if !ctx.wants_keyboard_input()
+            && let Some(redo) = consume_undo_redo(ctx, keys)
+        {
+            self.digital.step = Some(redo);
+        } else {
+            return false;
+        }
+        true
+    }
+
     /// Keys of a panel's own OS window: those of the document and the window,
     /// never those of the canvas tools. Returns whether the window is to close.
     pub(crate) fn handle_window_keys(&mut self, ctx: &Context, window: FloatingId) -> bool {
@@ -283,6 +310,9 @@ impl FerroSchemUi {
         }
         let keys = Presses::of(ctx);
         if keys.any(Key::Escape) {
+            if !self.question_open() && self.escape_source() {
+                return;
+            }
             self.press_escape(ctx);
             return;
         }
@@ -299,6 +329,9 @@ impl FerroSchemUi {
         }
         if keys.command(Key::K).is_some() {
             self.toggle_command_palette();
+            return;
+        }
+        if self.view == AppView::Workspace && self.source_keys(ctx, &keys) {
             return;
         }
         if ctx.wants_keyboard_input() {

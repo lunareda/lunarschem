@@ -34,6 +34,7 @@ use crate::storage_schema::{MAX_LIBRARIES_RECORD_BYTES, decode_record, decode_re
 struct WorkspaceChangeKey {
     prefs: PersistedPreferences,
     tabs: Vec<(u64, u64, String, Option<String>, bool)>,
+    sources: Vec<(u64, String)>,
     active_tab: usize,
     recent: Vec<RecentDocEntry>,
     symbol_cache_version: u64,
@@ -54,6 +55,7 @@ impl WorkspaceChangeKey {
         Self {
             prefs: PersistedPreferences::from_ui(ui),
             tabs,
+            sources: ui.unsaved_sources_key(),
             active_tab: ui.active_tab_index(),
             recent: ui.recent_docs.clone(),
             symbol_cache_version: file_host.symbol_cache_version(),
@@ -425,6 +427,7 @@ impl WebStorageHost {
 
         let workspace_changed = prev.as_ref().is_none_or(|p| {
             p.tabs != current.tabs
+                || p.sources != current.sources
                 || p.active_tab != current.active_tab
                 || p.recent != current.recent
         });
@@ -561,6 +564,15 @@ impl WebStorageHost {
         let open: Vec<u64> = ui.tab_summaries().iter().map(|t| t.id).collect();
         self.history_cache.retain(|id, _| open.contains(id));
 
+        let mut sources = ui.unsaved_sources();
+        sources.retain(|source| {
+            let after = stored_bytes.saturating_add(source.text.len());
+            let fits = after <= MAX_SHEET_TEXT_BYTES;
+            if fits {
+                stored_bytes = after;
+            }
+            fits
+        });
         let workspace = PersistedWorkspace {
             schema_version: STORAGE_SCHEMA_VERSION,
             active_tab: ui
@@ -569,6 +581,7 @@ impl WebStorageHost {
             tabs: persisted_tabs,
             recent: ui.recent_docs.clone(),
             saved_doc_ids: self.saved_doc_ids.clone(),
+            sources,
         };
         if let Ok(json) = serde_json::to_string(&workspace) {
             self.backend
@@ -690,6 +703,11 @@ impl WebStorageHost {
                                 if ui.tab_count() > 1 || !ui.is_active_blank() {
                                     ui.view = AppView::Workspace;
                                 }
+                            }
+                        }
+                        for source in ws.sources {
+                            if let Err(err) = ui.recover_source(source, None) {
+                                ui.report_error(err);
                             }
                         }
                         if !ws.recent.is_empty() {

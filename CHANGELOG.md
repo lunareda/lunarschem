@@ -16,6 +16,7 @@ First public release of FerroSchem across Desktop (`macOS`, `Windows`, `Linux`),
 - **Netlisting, Simulation & Verification:**
   - Flat & hierarchical SPICE, Verilog-1995/2001, and VHDL netlisting plus Electrical Rule Check (`erc.run`) and explicit compatibility warnings for non-default `bus_replacement_char` and `@lab` generator scripts.
   - Integrated `ngspice 47` (`BSD-3-Clause`) with bundled Desktop fallback (`Source::Bundled`), WebAssembly browser simulation (`ngspice-wasm` with XSPICE digital co-simulation), external model importer & quarantined HTTPS model fetcher, PVT corner sweeps, `.op` canvas node badges, and interactive **FerroWave** plots.
+  - A Verilog and VHDL editor in tabs beside the schematics: name completion, instances with their ports, Go to Definition, Rename through all sources, find and replace, and checks while typing. Unsaved sources are asked about on close and recovered after a stop.
   - Verilog/VHDL testbench simulation and layout verification panels (`Magic` DRC, `KLayout` DRC, `Netgen` LVS, parasitic extraction, GDS/MAG layout preview).
 - **Modern Cross-Platform UI & Automation:**
   - Dockable & floating workspace panels, Mobile PWA `Sheet` navigation, Command Palette (`Ctrl/Cmd+K`), Script Console (Lua/Tcl snippets), Timeline **History** scrubber & diff drawer (`Ctrl/Cmd+Shift+H`), BYOA AI Assistant with review-before-apply diff cards, and headless `ferroschem-cli` / `ferroschem-mcp`.

@@ -73,6 +73,7 @@ pub use components::panel::{
 };
 pub use components::toast::{MAX_TOASTS, Severity, ToastStack};
 pub use digital::actions::OpenedHdlFile;
+pub use digital::sources::UnsavedSource;
 pub use digital::state::{DigitalFile, DigitalRunStatus, DigitalSimChoice, DigitalUiState};
 pub use ferrolayout_egui::CellAnswer;
 #[cfg(not(target_arch = "wasm32"))]

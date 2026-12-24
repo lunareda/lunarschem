@@ -52,7 +52,7 @@ impl HdlFileWatch {
             match seen.times.insert(path.clone(), modified) {
                 Some(before) if before != modified => {
                     if let Ok(text) = read_source(Path::new(&path))
-                        && ui.digital.changed_on_disk(&path, text)
+                        && ui.source_changed_on_disk(&path, text)
                     {
                         reloaded = reloaded.saturating_add(1);
                     }

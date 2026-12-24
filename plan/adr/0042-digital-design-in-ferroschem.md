@@ -1,0 +1,39 @@
+# ADR 0042: Digital design in FerroSchem, from Verilog to layout
+
+Status: Accepted (owner, 2026-12-24). Builds on [ADR 0024](./0024-digital-and-mixed-signal-simulation.md),
+[ADR 0038](./0038-file-tabs.md) and [ADR 0039](./0039-layout-editor.md). It replaces point 4 of ADR 0024 (a plain
+source tab without language help).
+
+## Context
+Verilog and VHDL files shared one side panel. They had no tabs, their unsaved edits were lost without a question when a
+file was closed or the app quit, and nothing led from a source to a layout. A separate app for digital design was
+considered: it would repeat the workspaces, tabs, waveforms, layouts, PDKs, command line and assistant, and part designs
+that mix analog and digital.
+
+## Decision
+1. **One app.** Digital design is part of FerroSchem, and a workspace can be purely digital.
+2. **A source opens in a tab of its own,** as layouts and waveform files do. The Digital panel lists the sources and holds
+   the run settings and messages. A tab shows one file of that list, so checks and runs read what is on screen.
+3. **Unsaved sources are treated as unsaved layouts are:** asked about on close and quit, recovered after a stop on the
+   desktop and in the browser, and not written over another program's changes without a question. Only a file in a tab can
+   be edited, so whatever is unsaved has a tab.
+4. **The editor is meant to be enough on its own:** completion, a module's instance with its ports, Go to Definition,
+   Rename, find and replace, commenting and indenting, and a check when typing pauses. What it knows comes from one
+   scanner and one outline in `crates/hdl`, which read text that does not compile yet and build for the browser. No
+   language server is needed. `hdl.outline`, `hdl.definition` and `hdl.rename` are commands, so agents have them too.
+5. **Synthesis and place and route are not written here.** LibreLane runs Yosys, OpenROAD, Magic, KLayout and Netgen as
+   outside programs, found through `crates/toolpaths`, natively or in its container.
+
+## Tried before deciding (2026-12-24, macOS on Apple silicon, LibreLane 3.1.0 in its container)
+- An 8-bit counter on sky130A went from Verilog to GDSII in 56 seconds: 0 errors in Magic and KLayout DRC and in LVS, no
+  antenna violations, setup slack 5.86 ns and hold slack 0.11 ns at a 10 ns clock.
+- It works with the PDK the user already has (`--manual-pdk`). A PDK whose timing files are gzipped fails in the IR drop
+  step; unpacked copies in the folder of the run, named by `CELL_LIBS`, solve that. The PDK itself is not changed.
+
+## Consequences
+- A tab that closes takes a file that was only opened out of the sources; a file of the project's `[digital]` patterns
+  stays listed.
+- A rename opens every file it changes in a tab, unsaved.
+- The text field lays the whole text out again at each key: about 12 ms at 2,000 lines, 52 ms at 10,000 and 210 ms at
+  40,000. Text above 512 KiB is not coloured.
+- On a phone sources are read-only, as before.

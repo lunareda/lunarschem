@@ -1010,11 +1010,33 @@ pub(crate) fn process_platform_requests_with_env(
                 sources,
                 include_dirs,
             } => hdl_files::load_project(ui, Path::new(&dir), &sources, &include_dirs),
-            PlatformRequest::SaveHdlFile {
+            PlatformRequest::SaveSource {
+                save_id,
+                tab_id,
                 path,
+                suggested_name,
+                text,
+            } => {
+                let path = path
+                    .map(PathBuf::from)
+                    .or_else(|| dialogs.pick_save_hdl(&suggested_name));
+                let written =
+                    path.map(|path| hdl_files::save_source(ui, tab_id, save_id, &path, &text));
+                if !matches!(written, Some(Ok(()))) && !dialogs.is_waiting() {
+                    ui.abandon_source_save(tab_id, save_id);
+                }
+                written.unwrap_or(Ok(()))
+            }
+            PlatformRequest::SaveBlockSymbol {
+                name,
                 disk_path,
                 text,
-            } => hdl_files::save(ui, dialogs, &path, disk_path, &text),
+            } => {
+                let path = disk_path
+                    .map(PathBuf::from)
+                    .or_else(|| dialogs.pick_save_file(&name, true));
+                path.map_or(Ok(()), |path| write_output_file(&path, text.as_bytes()))
+            }
             PlatformRequest::TestSimBridge { .. } => Ok(()),
             PlatformRequest::ImportRawFile { tab_id, append } => match dialogs.pick_open_raw() {
                 Some(path) => load_wave_file(ui, tab_id, &path, append),

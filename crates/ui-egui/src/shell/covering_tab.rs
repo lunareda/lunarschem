@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The tab shown instead of the document: a layout or waveform file, or a panel's full tab.
+//! The tab shown instead of the document: a layout, a waveform file or a source, or a panel's full tab.
 
 use egui::Rect;
 
 use crate::app::FerroSchemUi;
 use crate::app::file_tabs::FileTab;
 use crate::app::types::ShellLayoutSnapshot;
-use crate::components::panel::spec::WAVEFORM_FILE;
+use crate::components::panel::spec::{SOURCE_FILE, WAVEFORM_FILE};
 use crate::components::panel::{
     DockTab, PanelEvent, PanelId, PanelPlacement, show_full_panel, show_page_panel, spec,
 };
+use crate::digital::editor;
 use crate::shell::panels_ui::{panel_content, record_rect, view};
 use crate::style::theme::UiTheme;
 
@@ -41,7 +42,7 @@ fn keep_clear_of_keyboard(ui_state: &FerroSchemUi, ctx: &egui::Context) {
     }
 }
 
-/// Draw layout or waveform file `id` with the panel that shows its kind.
+/// Draw file `id` with the panel that shows its kind.
 fn show_file_tab(
     ui_state: &mut FerroSchemUi,
     ctx: &egui::Context,
@@ -53,14 +54,20 @@ fn show_file_tab(
         return;
     };
     let panel = tab.panel();
-    let title = tab.title();
-    let tab = DockTab {
-        spec: if panel == PanelId::Waveforms {
-            &WAVEFORM_FILE
-        } else {
-            spec(panel)
+    let title = ui_state.file_tab_title(tab);
+    let tab = match panel {
+        PanelId::Digital => DockTab {
+            spec: &SOURCE_FILE,
+            view: &editor::VIEW,
         },
-        view: view(panel),
+        PanelId::Waveforms => DockTab {
+            spec: &WAVEFORM_FILE,
+            view: view(panel),
+        },
+        _ => DockTab {
+            spec: spec(panel),
+            view: view(panel),
+        },
     };
     let phone = ui_state.panels.phone();
     if phone {
@@ -83,7 +90,12 @@ fn show_file_tab(
     } else {
         draw(ui_state)
     };
-    record_rect(layout, panel, Some(rect));
+    // The Digital panel can be beside a source, in a place of its own.
+    if panel == PanelId::Digital {
+        layout.panel_rects.insert(SOURCE_FILE.id_prefix, rect);
+    } else {
+        record_rect(layout, panel, Some(rect));
+    }
     match event.map(|(_, event)| event) {
         Some(PanelEvent::Close) => ui_state.request_close_file_tab(id),
         Some(PanelEvent::Place(place)) if place != PanelPlacement::FullTab => {

@@ -12,6 +12,7 @@ use ferroschem_core::Document;
 use ferroschem_engine::app_update::InstallEnd;
 
 use crate::app::FerroSchemUi;
+use crate::app::tabs::file_name_from_path;
 
 /// Why the app is to quit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,7 +59,7 @@ pub(crate) struct UnsavedDocument {
 }
 
 impl FerroSchemUi {
-    /// Every schematic, symbol and layout with unsaved changes, in tab order.
+    /// Every schematic, symbol, layout and source with unsaved changes, in tab order.
     pub(crate) fn unsaved_documents(&self) -> Vec<UnsavedDocument> {
         let tabs = self.tab_summaries().into_iter().filter(|tab| tab.dirty);
         let documents = tabs.map(|tab| {
@@ -71,11 +72,17 @@ impl FerroSchemUi {
             }
         });
         let layouts = self.unsaved_layouts().into_iter();
+        let sources = self.unsaved_sources().into_iter();
         documents
             .chain(layouts.map(|layout| UnsavedDocument {
                 id: layout.tab_id,
                 name: layout.name,
                 kind: "layout",
+            }))
+            .chain(sources.map(|source| UnsavedDocument {
+                id: source.tab_id,
+                name: file_name_from_path(&source.path).to_owned(),
+                kind: "source",
             }))
             .collect()
     }
@@ -210,11 +217,15 @@ impl FerroSchemUi {
     /// Whether the host still has to answer a save.
     #[must_use]
     pub fn is_saving_any(&self) -> bool {
-        !self.pending_saves.is_empty() || !self.open_layouts.saves.is_empty()
+        !self.pending_saves.is_empty()
+            || !self.open_layouts.saves.is_empty()
+            || !self.digital.saves.is_empty()
     }
 
     /// Whether the host still has to answer a save of tab `id`.
     fn is_saving(&self, id: u64) -> bool {
-        self.pending_saves.contains_key(&id) || self.open_layouts.saves.contains_key(&id)
+        self.pending_saves.contains_key(&id)
+            || self.open_layouts.saves.contains_key(&id)
+            || self.digital.saves.contains_key(&id)
     }
 }

@@ -93,11 +93,12 @@ impl FerroSchemUi {
             self.project_folder()
                 .map(|dir| format!("{dir}/{file_name}"))
         };
-        self.platform_requests.push(PlatformRequest::SaveHdlFile {
-            path: file_name.clone(),
-            disk_path,
-            text,
-        });
+        self.platform_requests
+            .push(PlatformRequest::SaveBlockSymbol {
+                name: file_name.clone(),
+                disk_path,
+                text,
+            });
         let placing = self.session.document.as_schematic().is_some();
         let summary = if placing {
             format!("Made {file_name}; click on the schematic to place it")
@@ -112,7 +113,7 @@ impl FerroSchemUi {
     }
 
     /// When `instance` is a block made from a Verilog or VHDL module, show its source
-    /// in the Digital tab and return `true`; the host reads the file when it is not
+    /// in its tab and return `true`; the host reads the file when it is not
     /// open yet.
     pub fn open_hdl_block_source(&mut self, instance: &str) -> bool {
         let Some(block) = self
@@ -122,18 +123,19 @@ impl FerroSchemUi {
         else {
             return false;
         };
-        self.open_panel(PanelId::Digital);
         let line = block.line.unwrap_or(1);
         let Some(source) = block.sources.first().cloned() else {
+            self.open_panel(PanelId::Digital);
             self.digital.status = DigitalRunStatus::Failed(format!(
                 "The symbol of {instance} names no source file for {}",
                 block.module
             ));
             return true;
         };
-        if self.digital.reveal_line(&source, line) {
+        if self.show_source_line(&source, line) {
             return true;
         }
+        self.open_panel(PanelId::Digital);
         match self.project_folder() {
             Some(dir) if self.web_sim.is_none() => {
                 self.digital.pending_reveal = Some((source, line));

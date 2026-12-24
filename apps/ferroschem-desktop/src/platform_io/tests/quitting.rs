@@ -7,7 +7,7 @@ use super::super::recovery::RecoveryJournal;
 use super::layouts::{draw, pump_until};
 use super::*;
 
-fn frame(ui: &mut FerroSchemUi, key: Option<egui::Key>) {
+pub(super) fn frame(ui: &mut FerroSchemUi, key: Option<egui::Key>) {
     let events = key.map(|key| egui::Event::Key {
         key,
         physical_key: None,

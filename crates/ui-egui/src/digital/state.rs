@@ -1,12 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! What the Digital panel holds: the open Verilog and VHDL files, the run
+//! What the Digital panel holds: the Verilog and VHDL files a run compiles, the run
 //! settings, and what the last check or run reported.
 //!
 //! The sources are the project's, not one schematic's, so they live beside the
-//! tabs and stay open when the document changes.
+//! tabs and stay when the document changes. A source is edited in a file tab, which
+//! shows one entry of [`DigitalUiState::files`] ([`crate::digital::sources`]).
 
+use std::collections::BTreeMap;
+use std::ops::Range;
+
+use ferroschem_engine::FileStamp;
 use ferroschem_hdl::{Diagnostic, DumpFormat, MAX_RUN_FILES, MAX_SOURCE_BYTES, Severity};
+use ferroschem_hdl::{HdlSyntax, Outline, outline};
 use serde_json::{Map, Value, json};
+
+use crate::digital::assist::{Completion, RenameDraft};
 
 /// Which simulator a run asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -47,6 +55,8 @@ impl DigitalSimChoice {
 /// One open source file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DigitalFile {
+    /// Stays the same when the file is saved under another name.
+    pub(crate) id: u64,
     /// Project-relative path, as the simulator and its messages name it.
     pub path: String,
     pub text: String,
@@ -54,8 +64,25 @@ pub struct DigitalFile {
     pub saved: String,
     /// Where the file is on disk, when the host read it from there.
     pub disk_path: Option<String>,
+    /// The file at `disk_path` as this text knows it.
+    pub(crate) on_disk: Option<FileStamp>,
     /// Newer text found on disk while this file had unsaved edits.
     pub disk_text: Option<String>,
+    /// One of the project's `[digital]` sources, which stays when its tab closes.
+    pub(crate) in_project: bool,
+    /// What the text declares, and the text it was read from.
+    pub(crate) outline: Outline,
+    outline_key: Option<u64>,
+}
+
+/// The newest save of one source still waiting for the host's answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PendingSourceSave {
+    pub(crate) save_id: u64,
+    /// Close the tab once this save is written.
+    pub(crate) close: bool,
+    /// What was handed to the host to write.
+    pub(crate) text: String,
 }
 
 impl DigitalFile {
@@ -67,6 +94,17 @@ impl DigitalFile {
     #[must_use]
     pub fn file_name(&self) -> &str {
         self.path.rsplit('/').next().unwrap_or(&self.path)
+    }
+
+    /// `text` is what the file holds now. Unsaved edits stay, and the new text is held for Reload.
+    pub(crate) fn take_disk_text(&mut self, text: String) {
+        if text != self.text && self.is_dirty() {
+            self.disk_text = (text != self.saved).then_some(text);
+            return;
+        }
+        self.text.clone_from(&text);
+        self.saved = text;
+        self.disk_text = None;
     }
 }
 
@@ -98,7 +136,11 @@ pub struct ModuleEntry {
 #[derive(Debug, Clone, Default)]
 pub struct DigitalUiState {
     pub files: Vec<DigitalFile>,
+    /// The file last shown, which commands without a file of their own act on.
     pub active: usize,
+    pub(crate) next_file_id: u64,
+    /// Saves under way, by the tab of the file.
+    pub(crate) saves: BTreeMap<u64, PendingSourceSave>,
     pub simulator: DigitalSimChoice,
     /// `None` runs the one testbench the sources hold.
     pub top: Option<String>,
@@ -125,6 +167,31 @@ pub struct DigitalUiState {
     pub find: String,
     /// The last find match, as a char index in the shown file.
     pub(crate) find_at: Option<usize>,
+    /// What Replace puts in the place of a match.
+    pub(crate) replace: String,
+    /// Find and replace are shown in the source tab.
+    pub(crate) find_open: bool,
+    /// Put the cursor into the find box on the next frame.
+    pub(crate) find_focus: bool,
+    /// What the last replace did.
+    pub(crate) find_note: String,
+    /// The names offered at the cursor.
+    pub(crate) completion: Option<Completion>,
+    pub(crate) rename: Option<RenameDraft>,
+    /// What the last rename or jump did, shown under the text.
+    pub(crate) editor_note: String,
+    /// Give the text the keys again on the next frame.
+    pub(crate) refocus: bool,
+    /// The selected characters of the text in front.
+    pub(crate) selected: Range<usize>,
+    /// Do not check the sources while they are typed.
+    pub no_live_check: bool,
+    /// When the text last changed, on the clock of the UI, until it was checked.
+    pub(crate) typed_at: Option<f64>,
+    /// An undo (`false`) or redo asked for outside the text field, which keeps the steps.
+    pub(crate) step: Option<bool>,
+    /// The check under way was started by typing, not by the user.
+    pub(crate) quiet_check: bool,
     pub show_log: bool,
     /// The module "Make Symbol" uses; `None` takes the first that is not a testbench.
     pub symbol_module: Option<String>,
@@ -132,6 +199,10 @@ pub struct DigitalUiState {
     pub include_schematic: Option<bool>,
     /// A file and line (from 1) to show once the host has read the file.
     pub pending_reveal: Option<(String, u32)>,
+    /// The project folder whose sources were asked for.
+    pub(crate) project: Option<String>,
+    /// They were asked for because one of them was opened, so they are only listed.
+    pub(crate) project_beside: bool,
 }
 
 impl DigitalUiState {
@@ -144,43 +215,74 @@ impl DigitalUiState {
         self.files.get_mut(self.active)
     }
 
+    /// Whether a check or run that the user started is under way.
     #[must_use]
     pub const fn is_running(&self) -> bool {
-        matches!(self.status, DigitalRunStatus::Running { .. })
+        matches!(self.status, DigitalRunStatus::Running { .. }) && !self.quiet_check
     }
 
-    /// Open `text` as `path`, replacing a file already open at that path, and show it.
+    pub(crate) fn file_by_id(&self, id: u64) -> Option<&DigitalFile> {
+        self.files.iter().find(|f| f.id == id)
+    }
+
+    pub(crate) fn file_by_id_mut(&mut self, id: u64) -> Option<&mut DigitalFile> {
+        self.files.iter_mut().find(|f| f.id == id)
+    }
+
+    /// Add `text` as `path` and make it the active file. A file that is there already takes the
+    /// text like a change on disk: its unsaved edits stay.
     pub fn add_file(
         &mut self,
         path: &str,
         text: String,
         disk_path: Option<String>,
     ) -> Result<usize, String> {
-        let path = clean_path(path)?;
+        let mut path = clean_path(path)?;
         if text.len() > MAX_SOURCE_BYTES {
             return Err(format!("{path} is larger than 16 MiB"));
         }
-        let file = DigitalFile {
-            path: path.clone(),
+        let same = |f: &DigitalFile| match (&f.disk_path, &disk_path) {
+            (Some(open), Some(new)) => open == new,
+            _ => f.path == path,
+        };
+        if let Some(index) = self.files.iter().position(same) {
+            if let Some(file) = self.files.get_mut(index) {
+                file.take_disk_text(text);
+                if disk_path.is_some() {
+                    file.disk_path = disk_path;
+                }
+            }
+            self.active = index;
+            return Ok(index);
+        }
+        if self.files.len() >= MAX_RUN_FILES {
+            return Err(format!("at most {MAX_RUN_FILES} files can be open"));
+        }
+        // Another file of the same name, from another folder, is named with its folder.
+        let folders = disk_path.as_deref().unwrap_or_default().replace('\\', "/");
+        let mut folders = folders.rsplit('/').skip(1);
+        while self.files.iter().any(|f| f.path == path) {
+            match folders.next().filter(|folder| !folder.is_empty()) {
+                Some(folder) => path = format!("{folder}/{path}"),
+                None => return Err(format!("another file called {path} is open")),
+            }
+        }
+        let id = self.next_file_id;
+        self.next_file_id = self.next_file_id.saturating_add(1);
+        self.files.push(DigitalFile {
+            id,
+            path,
             saved: text.clone(),
             text,
             disk_path,
+            on_disk: None,
             disk_text: None,
-        };
-        let index = if let Some(i) = self.files.iter().position(|f| f.path == path) {
-            if let Some(slot) = self.files.get_mut(i) {
-                *slot = file;
-            }
-            i
-        } else {
-            if self.files.len() >= MAX_RUN_FILES {
-                return Err(format!("at most {MAX_RUN_FILES} files can be open"));
-            }
-            self.files.push(file);
-            self.files.len().saturating_sub(1)
-        };
-        self.active = index;
-        Ok(index)
+            in_project: false,
+            outline: Outline::default(),
+            outline_key: None,
+        });
+        self.active = self.files.len().saturating_sub(1);
+        Ok(self.active)
     }
 
     /// Start a new Verilog file with an empty testbench.
@@ -208,9 +310,9 @@ impl DigitalUiState {
         Ok(index)
     }
 
-    /// Close the file at `index`; the one before it is shown.
-    pub fn close_file(&mut self, index: usize) {
-        if index < self.files.len() {
+    /// Take the file `id` out of the sources.
+    pub(crate) fn remove_file(&mut self, id: u64) {
+        if let Some(index) = self.files.iter().position(|f| f.id == id) {
             self.files.remove(index);
             if self.active >= index && self.active > 0 {
                 self.active -= 1;
@@ -257,6 +359,20 @@ impl DigitalUiState {
             file.text.hash(&mut hasher);
         }
         hasher.finish()
+    }
+
+    /// Read again what each source declares, when its text changed.
+    pub(crate) fn refresh_outlines(&mut self) {
+        use std::hash::{Hash, Hasher};
+        for file in &mut self.files {
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            (&file.path, &file.text).hash(&mut hasher);
+            let key = Some(hasher.finish());
+            if file.outline_key != key {
+                file.outline = outline(HdlSyntax::for_path(&file.path), &file.text);
+                file.outline_key = key;
+            }
+        }
     }
 
     /// The file and line a message points at, matching its path to an open file.
@@ -357,6 +473,64 @@ impl DigitalUiState {
         }
     }
 
+    /// Replace the match found last in the shown file, and find the next one.
+    pub(crate) fn replace_match(&mut self) {
+        self.find_note.clear();
+        let length = self.find.chars().count();
+        if let Some(at) = self.find_at
+            && let Some(file) = self.files.get_mut(self.active)
+        {
+            let byte = |index: usize| {
+                let mut chars = file.text.char_indices().map(|(byte, _)| byte);
+                chars.nth(index).unwrap_or(file.text.len())
+            };
+            let range = byte(at)..byte(at.saturating_add(length));
+            let same = file.text.get(range.clone()).map(str::to_lowercase);
+            if same == Some(self.find.to_lowercase()) {
+                file.text.replace_range(range, &self.replace);
+                // Go on after what was just put in, which may hold the text looked for.
+                let last = at.saturating_add(self.replace.chars().count());
+                self.find_at = last.checked_sub(1);
+            }
+        }
+        self.find_next();
+    }
+
+    /// Replace every match in the shown file. Returns how many there were.
+    pub(crate) fn replace_all(&mut self) -> usize {
+        self.find_at = None;
+        let needle = self.find.to_lowercase();
+        let Some(file) = self
+            .files
+            .get_mut(self.active)
+            .filter(|_| !needle.is_empty())
+        else {
+            return 0;
+        };
+        let lower = file.text.to_lowercase();
+        if lower.len() != file.text.len() {
+            // A letter whose lower case is longer would shift the places.
+            let count = file.text.matches(&self.find).count();
+            file.text = file.text.replace(&self.find, &self.replace);
+            return count;
+        }
+        let mut out = String::with_capacity(file.text.len());
+        let mut done = 0usize;
+        let mut count = 0usize;
+        for (at, _) in lower.match_indices(&needle) {
+            let Some(before) = file.text.get(done..at) else {
+                continue;
+            };
+            out.push_str(before);
+            out.push_str(&self.replace);
+            done = at.saturating_add(needle.len());
+            count = count.saturating_add(1);
+        }
+        out.push_str(file.text.get(done..).unwrap_or_default());
+        file.text = out;
+        count
+    }
+
     /// The lines (from 1) of open file `index` that the last messages point at.
     #[must_use]
     pub fn line_marks(&self, index: usize) -> Vec<(u32, Severity)> {
@@ -380,16 +554,7 @@ impl DigitalUiState {
         else {
             return false;
         };
-        if text == file.text {
-            file.saved = text;
-            file.disk_text = None;
-        } else if file.is_dirty() {
-            file.disk_text = Some(text);
-        } else {
-            file.text.clone_from(&text);
-            file.saved = text;
-            file.disk_text = None;
-        }
+        file.take_disk_text(text);
         true
     }
 

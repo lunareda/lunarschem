@@ -376,7 +376,7 @@ impl FerroSchemUi {
             .iter()
             .find(|tab| tab.layout().is_some() && tab.path.as_deref() == Some(path));
         if let Some((id, name)) = open
-            .filter(|tab| tab.is_modified())
+            .filter(|tab| self.file_tab_modified(tab))
             .map(|tab| (tab.id, tab.name.clone()))
         {
             self.show_file_tab(id);

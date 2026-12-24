@@ -42,6 +42,33 @@ fn scopes(summary: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Following and changing a name through the files, as an editor or an agent does.
+#[test]
+fn a_name_is_found_and_renamed_across_files() -> TestResult {
+    let mut s = Session::new();
+    let mut params = json!({ "files": verilog_files(), "path": "tb/tb_counter.v" });
+    let instance = TB_V
+        .lines()
+        .position(|l| l.trim_start().starts_with("counter"));
+    params["line"] = json!(instance.map_or(0, |l| l + 1));
+    params["column"] = json!(
+        instance
+            .and_then(|l| TB_V.lines().nth(l)?.find("counter"))
+            .map_or(0, |c| c + 1)
+    );
+    let found = s.execute("hdl.definition", &params)?;
+    assert_eq!(found["path"], "rtl/counter.v", "{found}");
+    params["name"] = json!("count8");
+    let renamed = s.execute("hdl.rename", &params)?;
+    let files = renamed["files"].as_array().ok_or("no files")?;
+    assert_eq!(files.len(), 2);
+    let text = files[1]["text"].as_str().unwrap_or_default();
+    assert!(text.contains("count8 ") && text.contains("module tb_counter"));
+    params["name"] = json!("endmodule");
+    assert!(s.execute("hdl.rename", &params).is_err());
+    Ok(())
+}
+
 #[test]
 fn sources_are_listed_and_the_run_is_prepared_from_them() -> TestResult {
     let mut s = Session::new();

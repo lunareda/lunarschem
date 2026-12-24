@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tabs of files that are not schematics: layouts and waveform files (ADR 0038).
+//! Tabs of files that are not schematics: layouts, waveform files, and Verilog and VHDL sources
+//! (ADR 0038 and 0042).
 //!
 //! They stand after the document tabs. No document hides behind one, so what works on the active
 //! schematic (saving, agents, recovery) never meets a file tab. A layout tab holds the loaded
 //! layout, and [`crate::layout_checks::open_layouts`] decides which schematic works on it. A
-//! waveform tab holds a session of its own for its results, lent to the viewer while it is drawn.
+//! waveform tab holds a session of its own for its results, lent to the viewer while it is drawn. A
+//! source tab shows a file of the Digital panel ([`crate::digital::sources`]).
 
 use std::mem;
 
@@ -15,6 +17,7 @@ use crate::app::tabs::{PlatformRequest, file_name_from_path};
 use crate::app::types::WaveformViewMode;
 use crate::app::{AppView, FerroSchemUi};
 use crate::components::panel::{InstanceTitle, PanelId, PanelLayout};
+use crate::digital::state::DigitalFile;
 use crate::layout_checks::open_layouts::LayoutOwner;
 use crate::sim::panel::SimUiState;
 use crate::style::icons::IconId;
@@ -23,7 +26,7 @@ use crate::waveform::state::WaveformUiState;
 /// Most file tabs the user can open at once.
 pub const MAX_FILE_TABS: usize = 32;
 
-/// A layout or a waveform file open in a tab of its own.
+/// A layout, a waveform file or a source open in a tab of its own.
 pub struct FileTab {
     pub(crate) id: u64,
     pub(crate) name: String,
@@ -40,6 +43,8 @@ pub(crate) enum FileTabKind {
         partner: Option<u64>,
     },
     Waveforms(Box<WaveFile>),
+    /// The Verilog or VHDL file of this id in [`crate::digital::state::DigitalUiState::files`].
+    Source(u64),
 }
 
 /// What the viewer of a waveform file works on.
@@ -68,6 +73,7 @@ impl FileTab {
         match self.kind {
             FileTabKind::Layout { .. } => PanelId::Layout,
             FileTabKind::Waveforms(_) => PanelId::Waveforms,
+            FileTabKind::Source(_) => PanelId::Digital,
         }
     }
 
@@ -75,6 +81,7 @@ impl FileTab {
         match self.kind {
             FileTabKind::Layout { .. } => IconId::FerroLayout,
             FileTabKind::Waveforms(_) => IconId::Waveform,
+            FileTabKind::Source(_) => IconId::FileText,
         }
     }
 
@@ -82,43 +89,35 @@ impl FileTab {
         self.path.clone().unwrap_or_else(|| self.name.clone())
     }
 
-    pub(crate) fn title(&self) -> InstanceTitle {
-        InstanceTitle {
-            text: self.label(),
-            tooltip: self.tooltip(),
-            copy: false,
-        }
-    }
-
     pub(crate) fn layout(&self) -> Option<&LoadedLayout> {
         match &self.kind {
             FileTabKind::Layout { layout, .. } => Some(layout),
-            FileTabKind::Waveforms(_) => None,
+            FileTabKind::Waveforms(_) | FileTabKind::Source(_) => None,
         }
     }
 
-    /// Whether it is a layout with changes that are in no file.
-    #[must_use]
-    pub fn is_modified(&self) -> bool {
-        self.layout().is_some_and(LoadedLayout::is_modified)
+    /// The file of the Digital panel it shows.
+    pub(crate) const fn source(&self) -> Option<u64> {
+        match self.kind {
+            FileTabKind::Source(file) => Some(file),
+            FileTabKind::Layout { .. } | FileTabKind::Waveforms(_) => None,
+        }
     }
 
-    /// The name as the tab shows it, marked while there are unsaved changes.
-    pub(crate) fn label(&self) -> String {
-        let mark = if self.is_modified() { "*" } else { "" };
-        format!("{}{mark}", self.name)
+    const fn is_waveforms(&self) -> bool {
+        matches!(self.kind, FileTabKind::Waveforms(_))
     }
 
     pub(crate) fn wave_mut(&mut self) -> Option<&mut WaveFile> {
         match &mut self.kind {
             FileTabKind::Waveforms(wave) => Some(wave),
-            FileTabKind::Layout { .. } => None,
+            FileTabKind::Layout { .. } | FileTabKind::Source(_) => None,
         }
     }
 }
 
 impl FerroSchemUi {
-    /// The open layouts and waveform files, in tab order.
+    /// The open layouts, waveform files and sources, in tab order.
     #[must_use]
     pub fn file_tabs(&self) -> &[FileTab] {
         &self.file_tabs
@@ -128,6 +127,32 @@ impl FerroSchemUi {
     #[must_use]
     pub fn active_file_tab(&self) -> Option<&FileTab> {
         self.file_tab(self.panels.front_file()?)
+    }
+
+    /// Whether `tab` has changes that are in no file.
+    #[must_use]
+    pub fn file_tab_modified(&self, tab: &FileTab) -> bool {
+        match tab.source() {
+            Some(file) => self
+                .digital
+                .file_by_id(file)
+                .is_some_and(DigitalFile::is_dirty),
+            None => tab.layout().is_some_and(LoadedLayout::is_modified),
+        }
+    }
+
+    /// The name of `tab` as it is shown, marked while there are unsaved changes.
+    pub(crate) fn file_tab_label(&self, tab: &FileTab) -> String {
+        let mark = if self.file_tab_modified(tab) { "*" } else { "" };
+        format!("{}{mark}", tab.name)
+    }
+
+    pub(crate) fn file_tab_title(&self, tab: &FileTab) -> InstanceTitle {
+        InstanceTitle {
+            text: self.file_tab_label(tab),
+            tooltip: tab.tooltip(),
+            copy: false,
+        }
     }
 
     /// The canvas is hidden behind a panel's or a file's tab.
@@ -154,7 +179,7 @@ impl FerroSchemUi {
         let room = self.file_tabs.len() < MAX_FILE_TABS;
         if !room {
             self.report_error(format!(
-                "{MAX_FILE_TABS} layout and waveform tabs are open. Close one to open another"
+                "{MAX_FILE_TABS} file tabs are open. Close one to open another"
             ));
         }
         room
@@ -190,6 +215,11 @@ impl FerroSchemUi {
         {
             let _ = self.switch_tab(index);
         }
+        if let Some(file) = self.file_tab(id).and_then(FileTab::source)
+            && let Some(index) = self.digital.files.iter().position(|f| f.id == file)
+        {
+            self.digital.active = index;
+        }
         self.view = AppView::Workspace;
         self.change_panels(|panels| panels.select_file(id));
         self.settle_layouts();
@@ -206,6 +236,9 @@ impl FerroSchemUi {
         let tab = self.file_tabs.remove(index);
         if tab.layout().is_some() {
             self.forget_layout(id);
+        }
+        if let Some(file) = tab.source() {
+            self.source_tab_closed(id, file);
         }
         self.toasts.clear_scope(id);
     }
@@ -238,7 +271,7 @@ impl FerroSchemUi {
         let open = self
             .file_tabs
             .iter()
-            .find(|tab| tab.layout().is_none() && tab.path.as_deref() == path && tab.name == name);
+            .find(|tab| tab.is_waveforms() && tab.path.as_deref() == path && tab.name == name);
         let open = open.map(FileTab::id);
         let is_new = open.is_none();
         let id = match open {

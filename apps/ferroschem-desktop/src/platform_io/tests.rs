@@ -10,6 +10,7 @@ use super::*;
 mod changed_files;
 mod layouts;
 mod quitting;
+mod sources;
 
 struct MockDialogs {
     open: Option<PathBuf>,
@@ -45,6 +46,10 @@ impl FileDialogProvider for MockDialogs {
     }
 
     fn pick_save_layout_in(&self, _name: &str, _dir: Option<&Path>) -> Option<PathBuf> {
+        self.save_as.clone()
+    }
+
+    fn pick_save_hdl(&self, _suggested_name: &str) -> Option<PathBuf> {
         self.save_as.clone()
     }
 
@@ -796,7 +801,7 @@ fn files_opened_together_each_get_their_tab() -> Result<(), String> {
     let mut ui = FerroSchemUi::new();
     open_files(&mut ui, &paths, &[]);
     let names: Vec<&str> = ui.file_tabs().iter().map(|tab| tab.name()).collect();
-    assert_eq!(names, ["a.vcd", "b.vcd"]);
+    assert_eq!(names, ["a.vcd", "b.vcd", "counter.v"]);
     assert_eq!(ui.session.document_name.as_deref(), Some("inv.fsch"));
     assert_eq!(ui.digital.files.len(), 1, "Verilog is not a schematic");
     assert!(ui.last_error().is_some(), "the broken file is reported");

@@ -4,6 +4,7 @@
 mod dock_support;
 
 use dock_support::{Harness, placements};
+use egui::{Event, Key, Modifiers};
 use ferroschem_hdl::{Diagnostic, DumpFormat, HdlOutput, Severity};
 use ferroschem_ui_egui::digital::actions::RUNS_NEED_HOST;
 use ferroschem_ui_egui::{
@@ -52,7 +53,7 @@ fn an_empty_panel_starts_a_testbench_and_shows_the_setup() -> Result<(), String>
         "digital.end_time",
         "digital.trusted",
         "digital.run",
-        "digital.editor",
+        "source.text",
     ] {
         assert!(h.has(id), "missing {id}");
     }
@@ -75,7 +76,7 @@ fn the_panel_goes_to_every_place() {
     let mut h = with_sources(false);
     for (placement, name) in placements(PanelId::Digital) {
         h.open(PanelId::Digital, placement);
-        assert!(h.has("digital.editor"), "no editor when {name}");
+        assert!(h.has("digital.file.1"), "no sources when {name}");
         assert!(h.rect(PanelId::Digital).is_some(), "no panel when {name}");
     }
 }
@@ -229,12 +230,99 @@ fn top_bar_run_runs_the_testbench_when_the_digital_tab_is_in_front() -> Result<(
 fn the_browser_lists_sources_and_opens_one() -> Result<(), String> {
     let mut h = with_sources(false);
     h.app.close_panel(PanelId::Digital);
-    h.idle(3);
+    // The library browser goes with the schematic, not with a source in front of it.
+    h.click("top.tab.0")?;
     assert!(h.has("browser.digital.open"));
     assert!(h.has("browser.digital.1"));
     h.click("browser.digital.0")?;
     h.idle(3);
     assert_eq!(h.app.digital.active, 0);
-    assert!(h.rect(PanelId::Digital).is_some());
+    assert!(h.has("source.text"));
+    Ok(())
+}
+
+/// The keys that act on the document act on the source while it is being typed in.
+#[test]
+fn a_source_tab_edits_saves_and_replaces() -> Result<(), String> {
+    let mut h = with_sources(true);
+    h.app.close_panel(PanelId::Digital);
+    h.app.open_source(0);
+    h.idle(3);
+    h.click("source.text")?;
+    h.frame(vec![Event::Text("// note ".to_owned())]);
+    h.idle(2);
+    assert_eq!(h.app.unsaved_sources().len(), 1);
+
+    h.key(Key::Z, Modifiers::COMMAND);
+    h.idle(2);
+    assert!(h.app.unsaved_sources().is_empty(), "undo takes it back");
+
+    h.key(Key::F, Modifiers::COMMAND);
+    h.idle(2);
+    h.frame(vec![Event::Text("CLK".to_owned())]);
+    h.click("source.replace")?;
+    h.frame(vec![Event::Text("clock".to_owned())]);
+    h.idle(2);
+    h.click("source.replace_all")?;
+    h.idle(2);
+    let changed = h.app.unsaved_sources();
+    let text = changed.first().map(|s| s.text.as_str()).unwrap_or_default();
+    assert_eq!(text, COUNTER.replace("clk", "clock"));
+
+    h.key(Key::S, Modifiers::COMMAND);
+    h.idle(2);
+    let asked = h.app.drain_platform_requests();
+    assert!(asked.iter().any(
+        |r| matches!(r, PlatformRequest::SaveSource { path: None, suggested_name, .. } if suggested_name == "counter.v")
+    ));
+    Ok(())
+}
+
+/// Names are offered while typing, a rename goes through every source, and the sources are checked
+/// once typing pauses.
+#[test]
+fn a_source_tab_completes_renames_and_checks_while_typing() -> Result<(), String> {
+    let mut h = with_sources(true);
+    h.app.close_panel(PanelId::Digital);
+    h.app.show_source_line("tb.v", 5);
+    h.idle(3);
+    // The cursor is at the start of `  counter dut(`.
+    h.frame(vec![Event::Text("coun".to_owned())]);
+    h.idle(2);
+    assert!(h.has("source.offers"));
+    h.key(Key::Tab, Modifiers::NONE);
+    let text = |h: &Harness, path: &str| {
+        let files = &h.app.digital.files;
+        let file = files.iter().find(|f| f.path == path);
+        file.map(|f| f.text.clone()).unwrap_or_default()
+    };
+    assert!(text(&h, "tb.v").contains("\ncounter"), "the offer is taken");
+
+    h.app.show_source_line("rtl/counter.v", 1);
+    h.idle(3);
+    for _ in 0..8 {
+        h.key(Key::ArrowRight, Modifiers::NONE);
+    }
+    h.key(Key::F2, Modifiers::NONE);
+    h.idle(2);
+    h.key(Key::A, Modifiers::COMMAND);
+    h.frame(vec![Event::Text("count4".to_owned())]);
+    h.key(Key::Enter, Modifiers::NONE);
+    h.idle(2);
+    assert!(text(&h, "rtl/counter.v").starts_with("module count4("));
+    assert!(text(&h, "tb.v").contains("  count4 dut("));
+    assert_eq!(h.app.unsaved_sources().len(), 2, "both wait to be saved");
+
+    let _ = h.app.drain_platform_requests();
+    for _ in 0..90 {
+        h.idle(1);
+    }
+    let asked = h.app.drain_platform_requests();
+    assert!(
+        asked
+            .iter()
+            .any(|r| matches!(r, PlatformRequest::RunHdl { lint: true, .. }))
+    );
+    assert!(!h.app.digital.is_running(), "Run is free for the user");
     Ok(())
 }

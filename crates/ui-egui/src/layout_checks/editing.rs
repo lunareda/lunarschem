@@ -171,7 +171,7 @@ impl FerroSchemUi {
         let Some(tab) = self.file_tab(id) else {
             return;
         };
-        if !tab.is_modified() {
+        if !self.file_tab_modified(tab) {
             self.close_file_tab(id);
             return;
         }
