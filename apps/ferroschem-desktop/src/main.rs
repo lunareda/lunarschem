@@ -594,6 +594,8 @@ fn main() -> ExitCode {
         .or_else(|| Some(default_session_file()));
     let mut app = DesktopApp::from_cli_with_prefs(&parsed, default_prefs_path());
     let mut viewport = egui::ViewportBuilder::default()
+        // The name of the installed menu entry: Wayland desktops find the window's icon by it.
+        .with_app_id("ferroschem-desktop")
         .with_inner_size([1280.0, 800.0])
         .with_min_inner_size([640.0, 480.0]);
     if let Some(icon) = window_icon() {

@@ -2,6 +2,8 @@
 //! Verilog and VHDL blocks in a `sim` run: build the blocks `sim.prepare` lists with the
 //! installed digital simulators and put them into the deck.
 
+use std::sync::atomic::AtomicBool;
+
 use ferroschem_engine::build_cosim_deck;
 use ferroschem_hdl::CosimJob;
 use ferroschem_hdl::native::native_backends;
@@ -20,8 +22,14 @@ pub(crate) fn finish_blocks(prepared: &Value, deck: &str) -> Result<(String, Cos
     if jobs.is_empty() {
         return Ok((deck.to_owned(), CosimRun::default()));
     }
-    let (finished, run, libraries) =
-        build_cosim_deck(&native_backends(), deck, &jobs, &nodes).map_err(|e| e.to_string())?;
+    let (finished, run, libraries) = build_cosim_deck(
+        &native_backends(),
+        deck,
+        &jobs,
+        &nodes,
+        &AtomicBool::new(false),
+    )
+    .map_err(|e| e.to_string())?;
     for lib in &libraries {
         eprintln!(
             "digital block {} built with {}{}",

@@ -119,7 +119,8 @@ pub fn finish_cosim_deck(
 }
 
 /// Build each job with the first of `backends` that can, put the libraries into `deck`,
-/// and return the finished deck, what the run may load and record, and the builds.
+/// and return the finished deck, what the run may load and record, and the builds. Setting `stop`
+/// ends the build under way.
 ///
 /// # Errors
 /// No backend can build a block, a build failed, or the deck names a block with no job.
@@ -128,16 +129,16 @@ pub fn build_cosim_deck(
     deck: &str,
     jobs: &[CosimJob],
     digital_nodes: &[String],
+    stop: &std::sync::atomic::AtomicBool,
 ) -> Result<(String, CosimRun, Vec<CosimLibrary>), EngineError> {
     if backends.is_empty() {
         return Err(invalid(
             "this run has Verilog or VHDL blocks, and no digital simulator is set up here",
         ));
     }
-    let cancel = std::sync::atomic::AtomicBool::new(false);
     let mut libraries = Vec::with_capacity(jobs.len());
     for job in jobs {
-        let lib = ferroschem_hdl::build_cosim(backends, job, &cancel).map_err(|e| {
+        let lib = ferroschem_hdl::build_cosim(backends, job, stop).map_err(|e| {
             invalid(format!(
                 "digital block `{}` could not be built: {e}. Without co-simulation you can \
                  still run one-way: run the block's testbench, then turn on the one-way \
@@ -338,7 +339,13 @@ impl Session {
         deck: &str,
         jobs: &[CosimJob],
     ) -> Result<(String, CosimRun, Vec<CosimLibrary>), EngineError> {
-        build_cosim_deck(&self.hdl_backends, deck, jobs, &self.digital_node_names())
+        build_cosim_deck(
+            &self.hdl_backends,
+            deck,
+            jobs,
+            &self.digital_node_names(),
+            &std::sync::atomic::AtomicBool::new(false),
+        )
     }
 
     #[cfg(target_arch = "wasm32")]

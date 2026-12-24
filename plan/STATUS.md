@@ -12,6 +12,15 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **First full check on Linux (2026-12-24, Ubuntu 26.04):** all tests, the examples on the command line, the desktop app on X11 and
+  Wayland, the web app with the Local Bridge, the `.deb` and the AppImage.
+  - *Fixed with it:* Verilog blocks failed or gave 0 V with an Icarus Verilog that has no `libvvp`, as Ubuntu's: Icarus runs a small
+    check block first, and Verilator takes over when that fails. OpenVAF is found under the name of its releases, `openvaf-r`. Stop, and
+    closing the app, left ngspice running: `SimBackend::run_until` ends it. The window has the id of the menu entry, which Wayland
+    needs for its icon, and the `.deb` names a maintainer.
+  - *Open, in FerroLayout:* Netgen 1.5.133, Ubuntu's own, reports a match in words that are not understood; the question "which PDK?"
+    names a command option, also in the Layout Checks panel.
+  - *Not checked:* installing and removing the `.deb`, LibreLane, Yosys and Verible (not installed), mouse input on Wayland, ngspice inside the browser, arm64.
 - **Unsaved layouts are kept safely (2026-12-24, from the review of FerroLayout `v0.4.2`):** the last good copy of an
   unsaved layout stays until a newer one is written and recorded. If no copy can be kept, the app says so once and tries again.
   Save As offers `chip.gds` for `chip.GDS`, no longer `chip.GDS.gds`.

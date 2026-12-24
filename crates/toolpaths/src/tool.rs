@@ -140,7 +140,6 @@ impl Tool {
         if cfg!(windows) {
             match self {
                 Self::Ngspice => return &["ngspice_con", "ngspice"],
-                Self::Openvaf => return &["openvaf", "openvaf-r"],
                 Self::Cc => return &["cc", "gcc", "clang"],
                 // `verilator` is a Perl script there, which Windows cannot start.
                 Self::Verilator => return &["verilator_bin"],
@@ -151,7 +150,8 @@ impl Tool {
         }
         match self {
             Self::Ngspice => &["ngspice"],
-            Self::Openvaf => &["openvaf"],
+            // The maintained releases (OpenVAF-Reloaded) call their program `openvaf-r`.
+            Self::Openvaf => &["openvaf", "openvaf-r"],
             Self::Cc => &["cc"],
             Self::Iverilog => &["iverilog"],
             Self::Vvp => &["vvp"],

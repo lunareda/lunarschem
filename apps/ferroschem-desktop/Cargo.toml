@@ -55,6 +55,8 @@ identifier = "org.ferroeda.ferroschem"
 description = "Schematic capture and netlisting, compatible with xschem"
 homepage = "https://ferroeda.org"
 publisher = "FerroEDA"
+# The Maintainer of the .deb.
+authors = ["FerroEDA"]
 category = "DeveloperTool"
 icons = [
   "../../target/icons/icon.icns",

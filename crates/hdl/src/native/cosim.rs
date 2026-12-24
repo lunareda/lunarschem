@@ -11,8 +11,9 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+use std::time::{Duration, Instant};
 
-use super::{Job, probe_version, program, stage};
+use super::{Job, Limits, RunDir, probe_version, program, run_step, stage};
 use crate::{CosimLibrary, CosimPort, CosimPorts, HdlError, HdlRequest};
 
 /// Environment for `ngspice -b <script> ...` steps.
@@ -179,8 +180,8 @@ pub(crate) fn model_path(path: &Path) -> Result<String, HdlError> {
     Ok(text)
 }
 
-/// The end of a build log, for an error message.
-fn log_tail(log: &str) -> String {
+/// The end of a log, for an error message.
+pub(crate) fn log_tail(log: &str) -> String {
     let lines: Vec<&str> = log.lines().collect();
     let start = lines.len().saturating_sub(20);
     lines.get(start..).unwrap_or(&[]).join("\n")
@@ -267,6 +268,42 @@ fn write_alias(dir: &Path, alias: ToolAlias<'_>) -> Result<(), HdlError> {
     std::fs::copy(alias.program, &link)
         .map(|_| ())
         .map_err(|e| HdlError::Run(format!("cannot copy {}: {e}", alias.program.display())))
+}
+
+/// Run a small check circuit in ngspice and give back its log in lower case.
+pub(crate) fn run_check(deck: &str) -> Result<String, HdlError> {
+    const FILE: &str = "ferro_check.cir";
+    let dir = RunDir::create()?;
+    std::fs::write(dir.path().join(FILE), deck)
+        .map_err(|e| HdlError::Run(format!("cannot write a check circuit: {e}")))?;
+    let cancel = AtomicBool::new(false);
+    let limits = Limits {
+        deadline: Instant::now() + Duration::from_secs(60),
+        timeout_ms: 60_000,
+        cancel: &cancel,
+        dump_cap: None,
+        env: Vec::new(),
+    };
+    let mut log = String::new();
+    run_step(
+        "ngspice",
+        &ngspice(),
+        &["-b".into(), FILE.into()],
+        dir.path(),
+        &limits,
+        &mut log,
+        64 * 1024,
+    )?;
+    Ok(log.to_ascii_lowercase())
+}
+
+/// A measured value from ngspice's log, such as `ferro_out_lsb = 1.000000e+00`.
+pub(crate) fn measured(log: &str, name: &str) -> Option<f64> {
+    log.lines().find_map(|line| {
+        let rest = line.trim().strip_prefix(name)?;
+        let value = rest.trim_start().strip_prefix('=')?;
+        value.split_whitespace().next()?.parse().ok()
+    })
 }
 
 /// How one ngspice script builds a block.

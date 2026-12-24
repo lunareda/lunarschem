@@ -319,15 +319,6 @@ struct BitOrders {
     outputs: BitOrder,
 }
 
-/// A measured value from ngspice's log, such as `ferro_out_lsb = 1.000000e+00`.
-fn measured(log: &str, name: &str) -> Option<f64> {
-    log.lines().find_map(|line| {
-        let rest = line.trim().strip_prefix(name)?;
-        let value = rest.trim_start().strip_prefix('=')?;
-        value.split_whitespace().next()?.parse().ok()
-    })
-}
-
 fn order_of(msb: bool, lsb: bool) -> BitOrder {
     match (msb, lsb) {
         (false, true) => BitOrder::Written,
@@ -339,7 +330,7 @@ fn order_of(msb: bool, lsb: bool) -> BitOrder {
 
 /// Reads the check run's log; `None` when ngspice printed no measurement.
 fn bit_orders(log: &str) -> Option<BitOrders> {
-    let high = |name: &str| measured(log, name).map(|v| v > 0.5);
+    let high = |name: &str| cosim::measured(log, name).map(|v| v > 0.5);
     Some(BitOrders {
         inputs: order_of(high("ferro_in_msb")?, high("ferro_in_lsb")?),
         outputs: order_of(high("ferro_out_msb")?, high("ferro_out_lsb")?),
@@ -433,35 +424,11 @@ fn run_bit_probe(
             port_headers: false,
         },
     )?;
-    let dir = RunDir::create()?;
-    std::fs::write(
-        dir.path().join("ferro_bits.cir"),
-        bit_probe_deck(&library.model_params),
-    )
-    .map_err(|e| HdlError::Run(format!("cannot write the GHDL bit check: {e}")))?;
-    let limits = Limits {
-        deadline: Instant::now() + Duration::from_secs(60),
-        timeout_ms: 60_000,
-        cancel: &cancel,
-        dump_cap: None,
-        env: Vec::new(),
-    };
-    let mut log = String::new();
-    run_step(
-        "ngspice",
-        &cosim::ngspice(),
-        &["-b".into(), "ferro_bits.cir".into()],
-        dir.path(),
-        &limits,
-        &mut log,
-        64 * 1024,
-    )?;
-    bit_orders(&log.to_ascii_lowercase()).ok_or_else(|| {
-        let lines: Vec<&str> = log.lines().collect();
-        let tail = lines.get(lines.len().saturating_sub(20)..).unwrap_or(&[]);
+    let log = cosim::run_check(&bit_probe_deck(&library.model_params))?;
+    bit_orders(&log).ok_or_else(|| {
         HdlError::Run(format!(
             "the GHDL bit check block ran but ngspice printed no result:\n{}",
-            tail.join("\n")
+            cosim::log_tail(&log)
         ))
     })
 }

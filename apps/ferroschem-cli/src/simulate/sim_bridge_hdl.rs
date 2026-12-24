@@ -165,15 +165,20 @@ impl HdlBridge {
             job.request.top = Some(job.module.clone());
             self.admit(&mut job.request).map_err(|e| error_reply(&e))?;
         }
-        let (deck, run, libraries) =
-            ferroschem_engine::build_cosim_deck(&self.backends, &req.deck, &jobs, &digital_nodes)
-                .map_err(|e| {
-                (
-                    422,
-                    "Unprocessable Entity",
-                    json!({ "error": e.to_string() }),
-                )
-            })?;
+        let (deck, run, libraries) = ferroschem_engine::build_cosim_deck(
+            &self.backends,
+            &req.deck,
+            &jobs,
+            &digital_nodes,
+            &AtomicBool::new(false),
+        )
+        .map_err(|e| {
+            (
+                422,
+                "Unprocessable Entity",
+                json!({ "error": e.to_string() }),
+            )
+        })?;
         req.deck = deck;
         req.cosim = run;
         Ok(libraries

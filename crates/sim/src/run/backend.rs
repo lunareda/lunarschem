@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Platform-agnostic [`SimBackend`] trait and bounded request/output types.
 
+use std::sync::atomic::AtomicBool;
+
 use serde::{Deserialize, Serialize};
 
 use crate::SimError;
@@ -95,4 +97,14 @@ pub trait SimBackend: Send + Sync + std::fmt::Debug {
 
     /// Execute `request` and return `.raw` bytes plus simulator output logs.
     fn run(&self, request: &SimRequest) -> Result<SimOutput, SimError>;
+
+    /// As [`SimBackend::run`], and end the simulator with [`SimError::Stopped`] once `stop` is set.
+    /// A backend that cannot be stopped runs to its end.
+    ///
+    /// # Errors
+    /// As [`SimBackend::run`], or the run was stopped.
+    fn run_until(&self, request: &SimRequest, stop: &AtomicBool) -> Result<SimOutput, SimError> {
+        let _ = stop;
+        self.run(request)
+    }
 }

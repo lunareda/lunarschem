@@ -97,6 +97,8 @@ pub enum SimError {
     ExecutionFailed(String),
     #[error("simulation stopped at its time limit of {} s; a higher limit lets it finish", *timeout_ms as f64 / 1000.0)]
     Timeout { timeout_ms: u64 },
+    #[error("simulation stopped")]
+    Stopped,
     #[error("waveform error: {0}")]
     Waveform(#[from] ferrowave::WaveformError),
 }

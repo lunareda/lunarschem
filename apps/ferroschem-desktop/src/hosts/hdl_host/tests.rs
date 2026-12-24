@@ -4,6 +4,7 @@
 use super::*;
 use ferroschem_hdl::{Diagnostic, DumpFormat, HdlError, Severity, Simulator};
 use ferroschem_ui_egui::{DigitalRunStatus, PlatformRequest};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const TESTBENCH: &str = "module tb;\n  reg clk = 0;\n  initial #10 $finish;\nendmodule\n";
@@ -140,11 +141,11 @@ fn stop_ends_the_simulator_and_drops_its_answer() {
     ui.stop_hdl();
     dispatch(&mut ui, &host);
     let deadline = Instant::now() + Duration::from_secs(5);
-    while host.stops.lock().is_ok_and(|s| !s.is_empty()) && Instant::now() < deadline {
+    while !host.stops.is_empty() && Instant::now() < deadline {
         host.pump(&mut ui);
         thread::sleep(Duration::from_millis(5));
     }
-    assert!(host.stops.lock().is_ok_and(|s| s.is_empty()));
+    assert!(host.stops.is_empty());
     assert_eq!(
         ui.digital.status,
         DigitalRunStatus::Finished {

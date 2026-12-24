@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Icarus Verilog: `iverilog` compiles to a `.vvp` file, `vvp` runs it.
 
+use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+use std::sync::{Mutex, OnceLock};
 
 use super::{Job, cocotb, cosim, define_args, probe_version, program, runner_module, stage};
 use crate::{
@@ -161,20 +163,96 @@ impl HdlBackend for IcarusBackend {
                 "Icarus blocks need ngspice 43 or later; this is ngspice {major}"
             )));
         }
+        self.check_blocks_run(&lib)?;
         Ok(format!(
             "Icarus Verilog {version} with {}",
             lib.to_string_lossy()
         ))
     }
 
-    /// Compile the module to a `.vvp` file that `ivlng` loads.
     fn build_cosim(
         &self,
         request: &HdlRequest,
         cancel: &AtomicBool,
     ) -> Result<CosimLibrary, HdlError> {
-        let module = cosim::module_of(request)?;
         self.cosim_support()?;
+        self.compile_block(request, cancel)
+    }
+}
+
+/// Block of the check: its output is high as long as it runs, since its input is held low.
+const CHECK_V: &str = "module ferro_check(input i, output o);\n  assign o = ~i;\nendmodule\n";
+
+fn check_deck(model_params: &str) -> String {
+    format!(
+        "* FerroSchem check that Icarus blocks run in ngspice\n\
+vin in 0 0\n\
+aadc [in] [i] ferro_adc\n\
+.model ferro_adc adc_bridge(in_low=0.4 in_high=0.6)\n\
+ablock [i] [o] ferro_block\n\
+.model ferro_block d_cosim {model_params}\n\
+adac [o] [out] ferro_dac\n\
+.model ferro_dac dac_bridge(out_low=0 out_high=1 t_rise=0.1n t_fall=0.1n)\n\
+.tran 0.1n 20n\n\
+.meas tran ferro_check_out find v(out) at=18n\n\
+.end\n"
+    )
+}
+
+/// Reads the check run's log. A package can hold an `ivlng` built without its code: the run then
+/// ends well and the block's output stays at 0. Others lack Icarus's `libvvp`, which stops the run.
+fn check_answer(log: &str) -> Result<(), String> {
+    let why = match cosim::measured(log, "ferro_check_out") {
+        Some(v) if v > 0.5 => return Ok(()),
+        _ if log.contains("libvvp") => {
+            "ngspice cannot load Icarus's `libvvp` library, which this Icarus Verilog may have been built without"
+        }
+        _ => "a small check block gave no output, so ngspice's `ivlng` library does not work here",
+    };
+    Err(format!(
+        "Verilog blocks inside an analog run cannot use Icarus here: {why}. Verilog testbench runs still work with it"
+    ))
+}
+
+/// Each `iverilog` and `ivlng` library checked so far.
+type Checked = BTreeMap<(PathBuf, PathBuf), Result<(), String>>;
+
+impl IcarusBackend {
+    /// Whether a block really runs: builds a small one and runs it in ngspice, once per program and
+    /// library.
+    fn check_blocks_run(&self, lib: &Path) -> Result<(), HdlError> {
+        static SEEN: OnceLock<Mutex<Checked>> = OnceLock::new();
+        let seen = SEEN.get_or_init(|| Mutex::new(BTreeMap::new()));
+        let key = (self.iverilog.clone(), lib.to_path_buf());
+        let known = seen.lock().ok().and_then(|m| m.get(&key).cloned());
+        let answer = match known {
+            Some(answer) => answer,
+            None => {
+                let mut request = HdlRequest::new(Simulator::Icarus);
+                request.files = vec![crate::HdlFile {
+                    path: "ferro_check.v".into(),
+                    text: CHECK_V.into(),
+                }];
+                request.sources = vec!["ferro_check.v".into()];
+                request.top = Some("ferro_check".into());
+                let block = self.compile_block(&request, &AtomicBool::new(false))?;
+                let answer = check_answer(&cosim::run_check(&check_deck(&block.model_params))?);
+                if let Ok(mut m) = seen.lock() {
+                    m.insert(key, answer.clone());
+                }
+                answer
+            }
+        };
+        answer.map_err(HdlError::NotSupported)
+    }
+
+    /// Compile the module to a `.vvp` file that `ivlng` loads.
+    fn compile_block(
+        &self,
+        request: &HdlRequest,
+        cancel: &AtomicBool,
+    ) -> Result<CosimLibrary, HdlError> {
+        let module = cosim::module_of(request)?;
         let lib = cosim::find_library("ivlng").ok_or_else(|| {
             HdlError::NotSupported("ngspice's ivlng library was not found".into())
         })?;
@@ -226,5 +304,23 @@ impl HdlBackend for IcarusBackend {
             ports: None,
             reversed_bits: [false; 3],
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Ubuntu 26.04's packages: ngspice's `ivlng` was empty, so a block's output stayed at 0 without
+    /// a word, and Icarus came without `libvvp`. Both were taken for working, instead of Verilator.
+    #[test]
+    fn icarus_is_refused_when_its_check_block_does_not_run() {
+        assert_eq!(
+            check_answer("ferro_check_out     =  1.000000e+00\n"),
+            Ok(())
+        );
+        assert!(check_answer("ferro_check_out     =  0.000000e+00\n").is_err());
+        let missing = check_answer("cannot open shared library libvvp: no such file\n");
+        assert!(missing.is_err_and(|e| e.contains("libvvp")));
     }
 }

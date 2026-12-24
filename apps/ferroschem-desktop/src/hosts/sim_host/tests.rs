@@ -175,7 +175,33 @@ fn a_block_left_out_of_the_plan_stops_the_run_with_its_name() {
         jobs: Vec::new(),
         digital_nodes: vec!["b".to_owned()],
     };
-    let err = build_blocks(&mut req, &plan).err().unwrap_or_default();
+    let err = build_blocks(&mut req, &plan, &AtomicBool::new(false))
+        .err()
+        .unwrap_or_default();
     assert!(err.contains("`counter` was not built"), "{err}");
     assert!(req.cosim.libraries.is_empty());
+}
+
+/// Stop only hid the answer: ngspice went on, up to an hour, also after the app was closed.
+#[test]
+fn stop_and_closing_the_app_end_ngspice() {
+    let ngspice = NativeNgspiceBackend::default();
+    if ngspice.probe_version().is_err() {
+        eprintln!("skipped: ngspice is not installed");
+        return;
+    }
+    let long = "* long\nV1 in 0 SIN(0 1 1Meg)\nR1 in out 1k\nC1 out 0 1n\n.tran 1n 10 0 1n\n.save v(out)\n.end\n";
+    let host = DesktopSimHost::with_backend(Arc::new(ngspice), || {});
+    host.dispatch_run(1, 1, SimRequest::new(long));
+    host.dispatch_run(2, 1, SimRequest::new(long));
+    thread::sleep(Duration::from_millis(300));
+    host.cancel(1);
+    let ended = host.rx.recv_timeout(Duration::from_secs(10));
+    assert!(
+        ended.is_ok_and(|event| event.run_id == 1 && event.outcome.is_err()),
+        "Stop ends the first run and leaves the second"
+    );
+    let second = host.stops.start(2);
+    drop(host);
+    assert_eq!(Arc::strong_count(&second), 1, "closing ends the second run");
 }

@@ -7,7 +7,7 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -121,6 +121,10 @@ impl SimBackend for NativeNgspiceBackend {
     }
 
     fn run(&self, request: &SimRequest) -> Result<SimOutput, SimError> {
+        self.run_until(request, &AtomicBool::new(false))
+    }
+
+    fn run_until(&self, request: &SimRequest, stop: &AtomicBool) -> Result<SimOutput, SimError> {
         validate_deck_safety(&request.deck)?;
         validate_cosim_models(&request.deck, &request.cosim.libraries)?;
         let timeout_ms = if request.timeout_ms == 0 {
@@ -281,12 +285,17 @@ impl SimBackend for NativeNgspiceBackend {
             match child.try_wait() {
                 Ok(Some(status)) => break status,
                 Ok(None) => {
-                    if started.elapsed() >= deadline {
+                    let stopped = stop.load(Ordering::SeqCst);
+                    if stopped || started.elapsed() >= deadline {
                         let _ = child.kill();
                         let _ = child.wait();
                         join_log_thread(stdout_handle);
                         join_log_thread(stderr_handle);
-                        return Err(SimError::Timeout { timeout_ms });
+                        return Err(if stopped {
+                            SimError::Stopped
+                        } else {
+                            SimError::Timeout { timeout_ms }
+                        });
                     }
                     thread::sleep(Duration::from_millis(10));
                 }

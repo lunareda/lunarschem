@@ -71,7 +71,8 @@ fn send_http_request(
     body: Option<&[u8]>,
 ) -> Result<(u16, String, Vec<u8>), Box<dyn std::error::Error>> {
     let mut stream = TcpStream::connect(addr)?;
-    stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+    // Verilator compiles C++ for a Verilog block before the answer comes.
+    stream.set_read_timeout(Some(Duration::from_secs(300)))?;
     stream.set_write_timeout(Some(Duration::from_secs(10)))?;
 
     let mut req = format!("{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n");

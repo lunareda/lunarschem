@@ -2,10 +2,10 @@
 //! Non-blocking background simulation worker host for `apps/ferroschem-desktop`.
 //!
 //! Spawns `SimBackend::run` on a dedicated OS thread, wakes `egui::Context` on
-//! completion, and drops cancelled or stale runs cleanly before delivering
+//! completion, ends the simulator of a stopped run and drops its answer before delivering
 //! results to [`FerroSchemUi::deliver_sim_result`].
 
-use std::collections::BTreeSet;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
@@ -18,6 +18,7 @@ use super::layout_flow_host::LayoutFlowHost;
 use super::layout_host::DesktopLayoutHost;
 use super::model_fetch_host::DesktopModelFetchHost;
 use super::pdk_pack_host::DesktopPdkPackHost;
+use super::stops::Stops;
 
 struct SimWorkerEvent {
     run_id: u64,
@@ -30,7 +31,7 @@ pub(crate) struct DesktopSimHost {
     backend: Arc<dyn SimBackend + Send + Sync>,
     tx: mpsc::Sender<SimWorkerEvent>,
     rx: mpsc::Receiver<SimWorkerEvent>,
-    cancelled_runs: Arc<Mutex<BTreeSet<u64>>>,
+    stops: Stops,
     wake: Arc<Mutex<Box<dyn Fn() + Send + Sync>>>,
     /// The Digital panel's checks and runs, woken the same way.
     pub(crate) hdl: DesktopHdlHost,
@@ -62,7 +63,7 @@ impl DesktopSimHost {
             backend,
             tx,
             rx,
-            cancelled_runs: Arc::new(Mutex::new(BTreeSet::new())),
+            stops: Stops::default(),
             hdl: DesktopHdlHost::new(Arc::clone(&wake)),
             layout_flow: LayoutFlowHost::new(Arc::clone(&wake)),
             layout: DesktopLayoutHost::new(Arc::clone(&wake)),
@@ -96,14 +97,15 @@ impl DesktopSimHost {
         let backend = Arc::clone(&self.backend);
         let tx = self.tx.clone();
         let wake = Arc::clone(&self.wake);
+        let stop = self.stops.start(run_id);
         thread::spawn(move || {
             let built = match plan {
-                Some(plan) => build_blocks(&mut req, &plan),
+                Some(plan) => build_blocks(&mut req, &plan, &stop),
                 None => Ok(String::new()),
             };
             let outcome = built.and_then(|build_log| {
                 backend
-                    .run(&req)
+                    .run_until(&req, &stop)
                     .map(|out| SimDelivery {
                         raw_bytes: out.raw_bytes,
                         log: if build_log.is_empty() {
@@ -128,22 +130,16 @@ impl DesktopSimHost {
         });
     }
 
-    /// Mark `run_id` cancelled so any late worker output is discarded on arrival.
+    /// Stop `run_id`: its simulator is killed and its answer dropped.
     pub(crate) fn cancel(&self, run_id: u64) {
-        if let Ok(mut guard) = self.cancelled_runs.lock() {
-            guard.insert(run_id);
-        }
+        self.stops.stop(run_id);
     }
 
     /// Deliver all completed worker events into `ui`, returning how many were applied.
     pub(crate) fn pump(&mut self, ui: &mut FerroSchemUi) -> usize {
         let mut count = 0usize;
         while let Ok(ev) = self.rx.try_recv() {
-            let is_cancelled = self
-                .cancelled_runs
-                .lock()
-                .is_ok_and(|mut g| g.remove(&ev.run_id));
-            if is_cancelled {
+            if self.stops.finish(ev.run_id) {
                 continue;
             }
             ui.deliver_sim_result(ev.run_id, ev.tab_id, ev.outcome);
@@ -159,12 +155,17 @@ impl DesktopSimHost {
 
 /// Build each block of `plan` with the installed digital simulators, put the libraries
 /// into `req`'s deck and allow only those. Returns a line per block for the run log.
-fn build_blocks(req: &mut SimRequest, plan: &CosimPlan) -> Result<String, String> {
+fn build_blocks(
+    req: &mut SimRequest,
+    plan: &CosimPlan,
+    stop: &AtomicBool,
+) -> Result<String, String> {
     let (deck, run, libraries) = build_cosim_deck(
         &native_backends(),
         &req.deck,
         &plan.jobs,
         &plan.digital_nodes,
+        stop,
     )
     .map_err(|e| e.to_string())?;
     req.deck = deck;
