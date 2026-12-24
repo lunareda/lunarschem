@@ -12,6 +12,17 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Verilog to layout, and digital workspaces (2026-12-24, [ADR 0042](./adr/0042-digital-design-in-ferroschem.md), branch
+  `feat/digital-first-class`):** targets 4 and 7 of [`digital-plan.md`](./digital-plan.md). The Layout part of the Digital
+  panel (and `hdl.layout.run`, `ferroschem-cli hdl layout`) runs LibreLane: it picks the top, its clock and the sources it
+  needs, sizes the die from the synthesized cells, tells the step it is at, can be stopped, and shows timing, area, power,
+  DRC, LVS and antennas. The files go to `layout/<top>`, and the layout opens in its tab. New Workspace and
+  `ferroschem-cli new --kind` make analog, digital or mixed workspaces from one starter (`crates/script`,
+  `config/starter.rs`). The Browser shows which module uses which.
+  - *Tried:* counters on sky130A, gf180mcuD and ihp-sg13g2 (clean, about 45 s); an adder without a clock; a multiplier of
+    8,938 cells (7 minutes, reported as too slow for the 3 ns asked for); a source with mistakes. On screen in the macOS app.
+  - *Not tried:* LibreLane installed without its container, Linux and Windows. *Not supported yet:* VHDL to layout, and
+    folders with a space in their name.
 - **Verilog and VHDL in tabs, with a full editor (2026-12-24, [ADR 0042](./adr/0042-digital-design-in-ferroschem.md),
   branch `feat/digital-first-class`):** targets 1 to 3 of [`digital-plan.md`](./digital-plan.md). A source opens in a tab
   of its own; unsaved ones are asked about on close and quit, recovered after a stop, and never saved over another

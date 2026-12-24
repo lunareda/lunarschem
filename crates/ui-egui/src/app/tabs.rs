@@ -30,7 +30,7 @@ use crate::waveform::state::WaveformUiState;
 
 /// Platform-agnostic file I/O intent emitted by [`FerroSchemUi`] and drained by the host runner
 /// (`apps/ferroschem-desktop` via `rfd` + `std::fs`, or `apps/ferroschem-web` via browser APIs).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum PlatformRequest {
     /// Prompt the user to pick a `.sch`, `.sym`, `.fsch`, or `.fsym` file to open in a tab.
     OpenFileDialog,
@@ -212,6 +212,15 @@ pub enum PlatformRequest {
     },
     /// Stop a check or run started with [`Self::RunHdl`].
     CancelHdl { run_id: u64 },
+    /// Make a layout from Verilog on a thread of its own. The host answers with
+    /// [`FerroSchemUi::deliver_layout_flow`], and tells how far it is with
+    /// [`FerroSchemUi::deliver_layout_flow_step`]. Desktop only.
+    RunLayoutFlow {
+        run_id: u64,
+        request: Box<ferroschem_hdl::LayoutRequest>,
+    },
+    /// Stop a run started with [`Self::RunLayoutFlow`].
+    CancelLayoutFlow { run_id: u64 },
     /// Download a model file the user allowed on its card into the app's
     /// quarantine folder. The app checks every redirect against
     /// `job.sources` and answers with [`FerroSchemUi::deliver_model_download`].
@@ -298,14 +307,12 @@ pub enum PlatformRequest {
     OpenWorkspaceInNewWindow { root: Option<String> },
     /// Pick a parent folder for the New Workspace dialog.
     PickNewWorkspaceParentDir,
-    /// Create a new workspace folder (`ferroschem.toml`/`.yaml`, optional `designs/`, `.gitignore`)
+    /// Create a new workspace folder with its settings and first files
     /// and open it.
     CreateNewWorkspace {
         parent_dir: Option<String>,
-        name: String,
-        yaml: bool,
-        pdk: Option<String>,
-        use_designs_dir: bool,
+        /// Without a name, `parent_dir` itself becomes the workspace.
+        starter: ferroschem_script::starter::Starter,
         init_git: bool,
     },
     /// Initialize an open plain folder as a workspace (`ferroschem.toml` / `.yaml`), converting

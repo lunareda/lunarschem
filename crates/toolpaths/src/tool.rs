@@ -27,6 +27,9 @@ pub enum Tool {
     Magic,
     Netgen,
     Klayout,
+    Librelane,
+    Openroad,
+    Docker,
     Python,
     Tclsh,
     PdkRoot,
@@ -34,7 +37,7 @@ pub enum Tool {
 
 impl Tool {
     /// Every tool, in the order shown on the Tools page and by `doctor`.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 18] = [
         Self::Ngspice,
         Self::NgspiceScripts,
         Self::NgspiceLibs,
@@ -47,6 +50,9 @@ impl Tool {
         Self::Magic,
         Self::Netgen,
         Self::Klayout,
+        Self::Librelane,
+        Self::Openroad,
+        Self::Docker,
         Self::Python,
         Self::Tclsh,
         Self::PdkRoot,
@@ -68,6 +74,9 @@ impl Tool {
             Self::Magic => "magic",
             Self::Netgen => "netgen",
             Self::Klayout => "klayout",
+            Self::Librelane => "librelane",
+            Self::Openroad => "openroad",
+            Self::Docker => "docker",
             Self::Python => "python",
             Self::Tclsh => "tclsh",
             Self::PdkRoot => "pdk_root",
@@ -97,6 +106,9 @@ impl Tool {
             Self::Magic => "MAGIC_BIN",
             Self::Netgen => "NETGEN_BIN",
             Self::Klayout => "KLAYOUT_BIN",
+            Self::Librelane => "LIBRELANE_BIN",
+            Self::Openroad => "OPENROAD_BIN",
+            Self::Docker => "DOCKER_BIN",
             Self::Python => "FERROSCHEM_PYTHON_BIN",
             Self::Tclsh => "TCLSH_BIN",
             Self::PdkRoot => "PDK_ROOT",
@@ -138,6 +150,9 @@ impl Tool {
             Self::Magic => &["magic"],
             Self::Netgen => &["netgen"],
             Self::Klayout => &["klayout"],
+            Self::Librelane => &["librelane"],
+            Self::Openroad => &["openroad"],
+            Self::Docker => &["docker", "podman"],
             Self::Python => &["python3"],
             Self::Tclsh => &["tclsh"],
             Self::NgspiceScripts | Self::NgspiceLibs | Self::PdkRoot => &[],
@@ -168,6 +183,9 @@ impl Tool {
             Self::Magic => "Magic",
             Self::Netgen => "Netgen",
             Self::Klayout => "KLayout",
+            Self::Librelane => "LibreLane (Verilog to layout)",
+            Self::Openroad => "OpenROAD",
+            Self::Docker => "Docker or Podman (LibreLane without its tools installed)",
             Self::Python => "Python",
             Self::Tclsh => "Tcl shell",
             Self::PdkRoot => "PDK root folder",
@@ -181,6 +199,7 @@ impl Tool {
             Self::Ngspice => Some(&["-v"]),
             Self::Iverilog => Some(&["-V"]),
             Self::Vvp => Some(&["-V"]),
+            Self::Openroad => Some(&["-version"]),
             Self::Magic => Some(&["-dnull", "-noconsole", "--version"]),
             Self::Netgen => None,
             Self::Tclsh => None,
@@ -189,6 +208,8 @@ impl Tool {
             | Self::Verilator
             | Self::Ghdl
             | Self::Klayout
+            | Self::Librelane
+            | Self::Docker
             | Self::Python => Some(&["--version"]),
             Self::NgspiceScripts | Self::NgspiceLibs | Self::PdkRoot => None,
         }

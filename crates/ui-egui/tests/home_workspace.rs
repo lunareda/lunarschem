@@ -394,10 +394,10 @@ fn top_switcher_and_workspace_dialogs_emit_requests_and_close_on_esc() -> Result
         app.drain_platform_requests(),
         vec![PlatformRequest::CreateNewWorkspace {
             parent_dir: Some("/proj/empty".to_owned()),
-            name: String::new(),
-            yaml: false,
-            pdk: None,
-            use_designs_dir: true,
+            starter: ferroschem_script::starter::Starter {
+                designs_dir: true,
+                ..Default::default()
+            },
             init_git: true,
         }]
     );

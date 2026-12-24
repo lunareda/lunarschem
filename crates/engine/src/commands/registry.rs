@@ -2228,6 +2228,9 @@ impl Session {
             | "hdl.outline"
             | "hdl.definition"
             | "hdl.rename"
+            | "hdl.layout.run"
+            | "hdl.layout.status"
+            | "hdl.layout.report"
             | "hdl.sim.prepare"
             | "hdl.sim.status"
             | "hdl.symbol.generate" => true,

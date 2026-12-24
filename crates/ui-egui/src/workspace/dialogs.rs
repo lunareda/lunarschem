@@ -3,6 +3,9 @@
 
 use egui::{Context, Id, RichText};
 
+use ferroschem_script::WorkspaceFormat;
+use ferroschem_script::starter::{Starter, WorkspaceKind};
+
 use crate::app::FerroSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::app::types::ShellLayoutSnapshot;
@@ -42,6 +45,7 @@ pub(crate) fn show_workspace_dialog(
         WorkspaceDialogState::NewWorkspace {
             parent_dir,
             name,
+            kind,
             format_yaml,
             pdk,
             use_designs_dir,
@@ -96,6 +100,22 @@ pub(crate) fn show_workspace_dialog(
                         *error = None;
                     }
                     rects.push(("modal.workspace_dialog.name", name_resp.rect));
+                    form.row("For", |ui| {
+                        let resp = Segmented::new(Some(*kind))
+                            .options(WorkspaceKind::ALL.map(|kind| (kind, kind.label())))
+                            .show(ui, theme);
+                        for (kind, option) in &resp.options {
+                            let id = match kind {
+                                WorkspaceKind::Analog => "modal.workspace_dialog.analog",
+                                WorkspaceKind::Digital => "modal.workspace_dialog.digital",
+                                WorkspaceKind::Mixed => "modal.workspace_dialog.mixed",
+                            };
+                            rects.push((id, option.rect));
+                        }
+                        if let Some(picked) = resp.picked {
+                            *kind = picked;
+                        }
+                    });
                     form.row("Config format", |ui| {
                         let resp = Segmented::new(Some(usize::from(*format_yaml)))
                             .option(0, "ferroschem.toml")
@@ -108,15 +128,17 @@ pub(crate) fn show_workspace_dialog(
                     form.row("PDK", |ui| {
                         Select::new("workspace_new_pdk", pdk)
                             .option(String::new(), "None")
-                            .option("sky130".to_owned(), "Sky130")
-                            .option("gf180mcu".to_owned(), "GF180MCU")
+                            .option("sky130A".to_owned(), "SKY130 (sky130A)")
+                            .option("gf180mcuD".to_owned(), "GF180MCU (gf180mcuD)")
                             .option("ihp-sg13g2".to_owned(), "IHP SG13G2")
                             .width(160.0)
                             .show(ui);
                     });
                     form.row("Options", |ui| {
                         ui.vertical(|ui| {
-                            ui.checkbox(use_designs_dir, "Create designs/ subfolder");
+                            if *kind == WorkspaceKind::Analog {
+                                ui.checkbox(use_designs_dir, "Create designs/ subfolder");
+                            }
                             ui.checkbox(init_git, "Initialize Git repository");
                         });
                     });
@@ -129,6 +151,12 @@ pub(crate) fn show_workspace_dialog(
                     } else {
                         format!("{location}/{clean_name}")
                     };
+                    if kind.has_digital() {
+                        ui.label(muted_caption(
+                            "Starts with a small counter in rtl, its testbench in tb, and a folder for layouts.",
+                            theme,
+                        ));
+                    }
                     ui.label(muted_caption(
                         format!("Workspace folder: {target} (must be empty or new)"),
                         theme,
@@ -145,10 +173,17 @@ pub(crate) fn show_workspace_dialog(
                     let clean = validation.unwrap_or_default();
                     let request = PlatformRequest::CreateNewWorkspace {
                         parent_dir: Some(location),
-                        name: clean,
-                        yaml: *format_yaml,
-                        pdk: (!pdk.trim().is_empty()).then(|| pdk.trim().to_owned()),
-                        use_designs_dir: *use_designs_dir,
+                        starter: Starter {
+                            name: clean,
+                            pdk: (!pdk.trim().is_empty()).then(|| pdk.trim().to_owned()),
+                            kind: *kind,
+                            format: if *format_yaml {
+                                WorkspaceFormat::Yaml
+                            } else {
+                                WorkspaceFormat::Toml
+                            },
+                            designs_dir: *use_designs_dir || *kind == WorkspaceKind::Mixed,
+                        },
                         init_git: *init_git,
                     };
                     // Stays open until the host answers (see `finish_new_workspace`).

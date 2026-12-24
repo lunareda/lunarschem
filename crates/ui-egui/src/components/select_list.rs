@@ -26,6 +26,8 @@ pub struct ListRow<'a> {
     pub enabled: bool,
     /// Leave room for an icon before the label, and draw this one if set.
     pub icon_slot: bool,
+    /// How deep the row is in a tree.
+    pub depth: usize,
     pub icon: Option<IconId>,
     /// A muted group label drawn above the first row of each group.
     pub section: Option<&'a str>,
@@ -40,6 +42,7 @@ impl<'a> ListRow<'a> {
             trailing: None,
             enabled: true,
             icon_slot: false,
+            depth: 0,
             icon: None,
             section: None,
             draggable: false,
@@ -51,6 +54,13 @@ impl<'a> ListRow<'a> {
     pub fn icon(mut self, icon: Option<IconId>) -> Self {
         self.icon_slot = true;
         self.icon = icon;
+        self
+    }
+
+    /// Indent the row as one `depth` levels down in a tree.
+    #[must_use]
+    pub fn depth(mut self, depth: usize) -> Self {
+        self.depth = depth;
         self
     }
 
@@ -260,12 +270,13 @@ fn paint_row(ui: &mut Ui, row: &ListRow<'_>, selected: bool, theme: &UiTheme) ->
         };
         let font = TextStyle::Button.resolve(ui.style());
         let painter = ui.painter_at(rect);
-        let mut label_x = 6.0;
+        let indent = 14.0 * row.depth.min(12) as f32;
+        let mut label_x = 6.0 + indent;
         if row.icon_slot {
             let side = (height - 6.0).max(8.0);
             if let Some(icon) = row.icon {
                 let icon_rect = egui::Rect::from_center_size(
-                    rect.left_center() + Vec2::new(6.0 + side / 2.0, 0.0),
+                    rect.left_center() + Vec2::new(6.0 + indent + side / 2.0, 0.0),
                     Vec2::splat(side),
                 );
                 paint_icon(&painter, icon_rect, icon, text_color);

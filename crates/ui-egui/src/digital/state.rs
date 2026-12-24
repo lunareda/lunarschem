@@ -15,6 +15,7 @@ use ferroschem_hdl::{HdlSyntax, Outline, outline};
 use serde_json::{Map, Value, json};
 
 use crate::digital::assist::{Completion, RenameDraft};
+use crate::digital::layout_flow::LayoutFlowState;
 
 /// Which simulator a run asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -130,6 +131,10 @@ pub enum DigitalRunStatus {
 pub struct ModuleEntry {
     pub name: String,
     pub testbench: bool,
+    /// The file it is in, as the listing names it.
+    pub path: String,
+    /// The modules it has instances of.
+    pub uses: Vec<String>,
 }
 
 /// State of the Digital panel.
@@ -197,6 +202,8 @@ pub struct DigitalUiState {
     pub symbol_module: Option<String>,
     /// Compile the open schematic with the sources; `None` does when it has blocks.
     pub include_schematic: Option<bool>,
+    /// Making a layout from the sources.
+    pub layout: LayoutFlowState,
     /// A file and line (from 1) to show once the host has read the file.
     pub pending_reveal: Option<(String, u32)>,
     /// The project folder whose sources were asked for.

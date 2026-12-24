@@ -1371,6 +1371,7 @@ dependencies = [
  "ferroschem-core",
  "ferroschem-files",
  "ferroschem-toolpaths",
+ "flate2",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

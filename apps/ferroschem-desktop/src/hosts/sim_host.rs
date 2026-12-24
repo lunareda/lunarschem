@@ -14,6 +14,7 @@ use ferroschem_sim::{NativeNgspiceBackend, SimBackend, SimRequest};
 use ferroschem_ui_egui::{CosimPlan, FerroSchemUi, SimDelivery, build_cosim_deck};
 
 use super::hdl_host::DesktopHdlHost;
+use super::layout_flow_host::LayoutFlowHost;
 use super::layout_host::DesktopLayoutHost;
 use super::model_fetch_host::DesktopModelFetchHost;
 use super::pdk_pack_host::DesktopPdkPackHost;
@@ -33,6 +34,7 @@ pub(crate) struct DesktopSimHost {
     wake: Arc<Mutex<Box<dyn Fn() + Send + Sync>>>,
     /// The Digital panel's checks and runs, woken the same way.
     pub(crate) hdl: DesktopHdlHost,
+    pub(crate) layout_flow: LayoutFlowHost,
     /// The Layout Checks panel's DRC, LVS and extraction runs.
     pub(crate) layout: DesktopLayoutHost,
     /// Model downloads the user allowed on their cards.
@@ -62,6 +64,7 @@ impl DesktopSimHost {
             rx,
             cancelled_runs: Arc::new(Mutex::new(BTreeSet::new())),
             hdl: DesktopHdlHost::new(Arc::clone(&wake)),
+            layout_flow: LayoutFlowHost::new(Arc::clone(&wake)),
             layout: DesktopLayoutHost::new(Arc::clone(&wake)),
             models: DesktopModelFetchHost::new(Arc::clone(&wake)),
             pdk_packs: DesktopPdkPackHost::new(Arc::clone(&wake)),
@@ -148,6 +151,7 @@ impl DesktopSimHost {
         }
         count
             .saturating_add(self.hdl.pump(ui))
+            .saturating_add(self.layout_flow.pump(ui))
             .saturating_add(self.layout.pump(ui))
             .saturating_add(self.models.pump(ui))
     }

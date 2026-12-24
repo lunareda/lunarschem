@@ -123,10 +123,11 @@ pub(crate) fn print_usage() {
          ferroschem-cli pex <file.gds|file.mag> [--cell <name>] [--resistance] [-o <out.spice>] [--testbench <tb.sch|tb.spice> [--tran <step,stop>] [--signals <a,b,...>] [--plot <out.png|out.svg>] [--port <layout=schematic>]... [--lib <dir>]... [--rcfile <file>]] [--pdk <name>] [--pdk-root <dir>] [--timeout <secs>] [--log <file>] [--json]\n  \
          ferroschem-cli hdl sources [<pattern>]... [--project <dir>] [--source <pattern>]... [--include <dir>]... [--define <name=value>]... [--json]\n  \
          ferroschem-cli hdl lint|sim [<pattern>]... [--project <dir>] [--source <pattern>]... [--include <dir>]... [--data <pattern>]... [--define <name=value>]... [--simulator icarus|verilator|ghdl] [--top <name>] [--standard 2001|2005|2012] [--vhdl-standard 93|02|08] [--dump fst|vcd] [--end <secs>] [--timeout <secs>] [--max-dump-bytes <N>] [--schematic <file.sch>] [--trusted] [--log <file>] [--json]\n  \
+         ferroschem-cli hdl layout [<pattern>]... [--project <dir>] [--source <pattern>]... [--top <name>] [--clock-port <name>] [--clock-period <ns>] [--utilization <percent>] [--pdk <name>] [--pdk-root <dir>] [--cell-library <name>] [--out <dir>] [--timeout <secs>] [--container|--no-container] [--trusted] [--json]\n  \
          ferroschem-cli hdl symbol --module <name> [<pattern>]... [--project <dir>] [--source <pattern>]... [--include <dir>]... [--out <file.fsym>] [--force] [--json]\n  \
          ferroschem-cli lib <list|search <query>|inspect <id>> [--lib <dir>]... [--library <name>] [--category <cat>] [--kind <project|pdk|user|builtin>] [--limit <N>] [--png <out.png>] [--palette <preset>] [--json]\n\n\
          workspace:\n  \
-         ferroschem-cli new <dir> [--name <name>] [--pdk <name>] [--yaml] [--no-ci] [--no-hooks] [--no-git]\n  \
+         ferroschem-cli new <dir> [--name <name>] [--pdk <name>] [--kind analog|digital|mixed] [--yaml] [--no-ci] [--no-hooks] [--no-git]\n  \
          ferroschem-cli init [<dir>] [--name <name>] [--yaml] [--force]\n  \
          ferroschem-cli check [--json]\n  \
          ferroschem-cli doctor [--json] [--fix [--yes]]\n  \

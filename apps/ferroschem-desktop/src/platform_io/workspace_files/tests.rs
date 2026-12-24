@@ -4,6 +4,7 @@
 use std::env;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use ferroschem_script::starter::{Starter, WorkspaceKind};
 use ferroschem_ui_egui::{AppView, HomeSection, PanelId};
 
 use super::*;
@@ -208,10 +209,13 @@ fn desktop_workspace_crud_clean_lock_and_traversal_safety() -> Result<(), String
     ops::create_new_workspace(
         &mut ui,
         &parent,
-        "my_chip",
-        false,
-        Some("sky130"),
-        true,
+        Starter {
+            name: "my_chip".to_owned(),
+            pdk: Some("sky130A".to_owned()),
+            kind: WorkspaceKind::Mixed,
+            designs_dir: true,
+            ..Starter::default()
+        },
         false,
         &[],
     )?;
@@ -220,15 +224,16 @@ fn desktop_workspace_crud_clean_lock_and_traversal_safety() -> Result<(), String
     assert_eq!(ui.workspace_ui.root.as_deref(), Some(root.as_str()));
     assert!(ws_dir.join("ferroschem.toml").is_file());
     assert!(ws_dir.join("designs").is_dir());
+    assert!(ws_dir.join("rtl/counter.v").is_file() && ws_dir.join("layout").is_dir());
     assert!(ui.workspace_ui.dirs.contains(&"designs".to_owned()));
 
     // Issue #11: no name makes the chosen folder itself the workspace, but only when empty.
     let here = parent.join("here");
     fs::create_dir_all(&here).map_err(|e| e.to_string())?;
     let mut ui_here = FerroSchemUi::new();
-    ops::create_new_workspace(&mut ui_here, &here, "", false, None, false, false, &[])?;
+    ops::create_new_workspace(&mut ui_here, &here, Starter::default(), false, &[])?;
     assert!(here.join("ferroschem.toml").is_file());
-    let again = ops::create_new_workspace(&mut ui_here, &here, "", false, None, false, false, &[]);
+    let again = ops::create_new_workspace(&mut ui_here, &here, Starter::default(), false, &[]);
     assert!(again.is_err_and(|e| e.contains("not empty")));
 
     // Path traversal outside workspace is rejected.

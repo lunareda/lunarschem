@@ -21,6 +21,7 @@ use crate::{
 mod cosim;
 mod ghdl;
 mod icarus;
+mod layout_flow;
 mod process;
 mod project;
 mod stage;
@@ -28,6 +29,9 @@ mod verilator;
 
 pub use ghdl::GhdlBackend;
 pub use icarus::IcarusBackend;
+pub use layout_flow::{
+    LayoutTools, find_layout_tools, layout_progress, read_layout_report, run_layout,
+};
 pub use project::{MAX_WALK_ENTRIES, ProjectFiles, collect_project_files};
 pub use stage::default_cache_dir;
 pub use verilator::VerilatorBackend;

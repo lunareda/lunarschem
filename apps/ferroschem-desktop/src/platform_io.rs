@@ -930,6 +930,14 @@ pub(crate) fn process_platform_requests_with_env(
                 sim_host.models.dispatch(*job);
                 Ok(())
             }
+            PlatformRequest::RunLayoutFlow { run_id, request } => {
+                sim_host.layout_flow.dispatch(run_id, *request);
+                Ok(())
+            }
+            PlatformRequest::CancelLayoutFlow { run_id } => {
+                sim_host.layout_flow.cancel(run_id);
+                Ok(())
+            }
             PlatformRequest::CancelHdl { run_id } => {
                 sim_host.hdl.cancel(run_id);
                 Ok(())
@@ -1158,10 +1166,7 @@ pub(crate) fn process_platform_requests_with_env(
             }
             PlatformRequest::CreateNewWorkspace {
                 parent_dir,
-                name,
-                yaml,
-                pdk,
-                use_designs_dir,
+                starter,
                 init_git,
             } => {
                 let parent = match parent_dir.filter(|s| !s.trim().is_empty()) {
@@ -1171,14 +1176,7 @@ pub(crate) fn process_platform_requests_with_env(
                 match parent {
                     Some(dir) => {
                         let created = workspace_files::ops::create_new_workspace(
-                            ui,
-                            &dir,
-                            &name,
-                            yaml,
-                            pdk.as_deref(),
-                            use_designs_dir,
-                            init_git,
-                            lib_dirs,
+                            ui, &dir, starter, init_git, lib_dirs,
                         );
                         ui.finish_new_workspace(created)
                     }

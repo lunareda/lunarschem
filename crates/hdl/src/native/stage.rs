@@ -21,8 +21,11 @@ use crate::{DumpFormat, HdlError, HdlRequest};
 
 static RUN_SEQ: AtomicU64 = AtomicU64::new(1);
 
-/// A temporary run folder, removed on drop.
-pub(crate) struct RunDir(PathBuf);
+/// A run folder, removed on drop unless it is to be kept.
+pub(crate) struct RunDir {
+    path: PathBuf,
+    keep: bool,
+}
 
 impl RunDir {
     pub(crate) fn create() -> Result<Self, HdlError> {
@@ -36,11 +39,19 @@ impl RunDir {
         ));
         fs::create_dir_all(&dir)
             .map_err(|e| HdlError::Run(format!("cannot make a run folder: {e}")))?;
-        Ok(Self(dir))
+        Ok(Self {
+            path: dir,
+            keep: false,
+        })
+    }
+
+    /// The folder `path`, which stays.
+    pub(crate) const fn keep(path: PathBuf) -> Self {
+        Self { path, keep: true }
     }
 
     pub(crate) fn path(&self) -> &Path {
-        &self.0
+        &self.path
     }
 
     /// Write every file of `request` at its project-relative path.
@@ -54,7 +65,7 @@ impl RunDir {
     /// Write `bytes` at `rel`, a path already checked by [`HdlRequest::validate`] or chosen
     /// by the runner.
     pub(crate) fn write(&self, rel: &str, bytes: &[u8]) -> Result<(), HdlError> {
-        let path = self.0.join(rel);
+        let path = self.path.join(rel);
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)
                 .map_err(|e| HdlError::Run(format!("cannot make a folder for {rel}: {e}")))?;
@@ -65,7 +76,9 @@ impl RunDir {
 
 impl Drop for RunDir {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        if !self.keep {
+            let _ = fs::remove_dir_all(&self.path);
+        }
     }
 }
 

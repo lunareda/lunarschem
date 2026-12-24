@@ -80,6 +80,7 @@ pub enum WorkspaceDialogState {
         parent_dir: String,
         /// A new subfolder of `parent_dir` to create; empty uses `parent_dir` itself.
         name: String,
+        kind: ferroschem_script::starter::WorkspaceKind,
         format_yaml: bool,
         pdk: String,
         use_designs_dir: bool,
@@ -405,6 +406,7 @@ impl FerroSchemUi {
         self.workspace_ui.dialog = Some(WorkspaceDialogState::NewWorkspace {
             parent_dir,
             name: String::new(),
+            kind: Default::default(),
             format_yaml: false,
             pdk: String::new(),
             use_designs_dir: true,

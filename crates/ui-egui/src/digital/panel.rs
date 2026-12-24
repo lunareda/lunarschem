@@ -15,6 +15,7 @@ use crate::components::select::Select;
 use crate::components::text_access::AcceptSetValue;
 use crate::digital::actions::RUNS_NEED_HOST;
 use crate::digital::browser::source_rows;
+use crate::digital::layout_section;
 use crate::digital::state::{DigitalRunStatus, DigitalSimChoice};
 use crate::shell::phone::is_phone;
 use crate::style::icons::IconId;
@@ -89,6 +90,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     setup_rows(ui_state, ui, frame);
     block_row(ui_state, ui, frame, blocks, &mut pressed);
     run_row(ui_state, ui, frame, &mut pressed);
+    layout_section::show(ui_state, ui, frame);
     message_list(ui_state, ui, frame, &mut pressed);
     apply(ui_state, pressed);
 }

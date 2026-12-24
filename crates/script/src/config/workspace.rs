@@ -38,8 +38,9 @@ pub const LOCAL_FILE_NAMES: [&str; 3] = [
 pub const LOCK_FILE_NAME: &str = "ferroschem.lock";
 
 /// The two formats a workspace file can be written in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum WorkspaceFormat {
+    #[default]
     Toml,
     Yaml,
 }

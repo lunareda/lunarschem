@@ -20,6 +20,7 @@ use thiserror::Error;
 mod cosim;
 mod diag;
 mod expr;
+mod layout_flow;
 mod model;
 mod names;
 #[cfg(not(target_arch = "wasm32"))]
@@ -37,6 +38,10 @@ pub use cosim::{
     build_cosim, cosim_candidates,
 };
 pub use diag::{Diagnostic, MAX_DIAGNOSTICS, Severity, Simulator, parse_diagnostics};
+pub use layout_flow::{
+    Clock, DEFAULT_LAYOUT_TIMEOUT_MS, LayoutCheck, LayoutReport, LayoutRequest, LayoutStep,
+    MAX_LAYOUT_TIMEOUT_MS,
+};
 pub use model::{BitRange, HdlLanguage, HdlModule, HdlParam, HdlPort, PortDir};
 pub use names::{NamedSource, Place, RenameEdit, definition, rename};
 pub use outline::{Outline, Symbol, SymbolKind, WordSpan, outline, word_at, words};

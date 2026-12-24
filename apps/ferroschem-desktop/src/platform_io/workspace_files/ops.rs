@@ -7,6 +7,9 @@ use std::process::Command;
 
 use ferroschem_engine::{Session, tools_status};
 use ferroschem_files::write_file;
+use ferroschem_script::starter::{
+    STARTER_SOURCE, Starter, WorkspaceKind, toml_quote, with_ignore_lines,
+};
 use ferroschem_script::workspace::LOCK_FILE_NAME;
 use ferroschem_script::{ProjectConfig, WorkspaceFormat, to_text};
 use ferroschem_ui_egui::{AppView, FerroSchemUi, HomeSection, ScriptLang, Severity};
@@ -14,14 +17,6 @@ use serde_json::json;
 
 use super::{open_workspace, refresh_workspace_files, save_setting};
 use crate::platform_io::{design_files, load_file_into_ui, open_any_file};
-
-const IGNORE_LINES: &[&str] = &[
-    "ferroschem.local.toml",
-    "ferroschem.local.yaml",
-    "ferroschem.local.yml",
-    "/simulation/",
-    "/netlist/",
-];
 
 /// Resolve `rel` safely inside `root`, rejecting empty names, absolute paths, `..`,
 /// and any symlink ancestor that points outside `root`.
@@ -65,19 +60,17 @@ pub(crate) fn resolve_inside_root(root: &Path, rel: &str) -> Result<PathBuf, Str
     Ok(target)
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Make the workspace `starter` in a new folder of `parent_dir`, or in `parent_dir` itself when it
+/// has no name, and open it.
 pub(crate) fn create_new_workspace(
     ui: &mut FerroSchemUi,
     parent_dir: &Path,
-    name: &str,
-    yaml: bool,
-    pdk: Option<&str>,
-    use_designs_dir: bool,
+    mut starter: Starter,
     init_git: bool,
     lib_dirs: &[PathBuf],
 ) -> Result<(), String> {
     // An empty name makes `parent_dir` itself the workspace (issue #11).
-    let (dir, clean_name) = if name.trim().is_empty() {
+    let (dir, clean_name) = if starter.name.trim().is_empty() {
         let folder = parent_dir
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -85,8 +78,8 @@ pub(crate) fn create_new_workspace(
             .unwrap_or_else(|| "workspace".to_owned());
         (parent_dir.to_path_buf(), folder)
     } else {
-        let clean =
-            ferroschem_ui_egui::workspace::validate_entry_name(name).map_err(str::to_owned)?;
+        let clean = ferroschem_ui_egui::workspace::validate_entry_name(&starter.name)
+            .map_err(str::to_owned)?;
         (parent_dir.join(&clean), clean)
     };
     if dir.exists()
@@ -101,22 +94,14 @@ pub(crate) fn create_new_workspace(
         ));
     }
     fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    if use_designs_dir {
-        let designs = dir.join("designs");
-        fs::create_dir_all(&designs).map_err(|e| format!("{}: {e}", designs.display()))?;
-        let keep = designs.join(".gitkeep");
-        if !keep.exists() {
-            write_file(&keep, b"").map_err(|e| format!("{}: {e}", keep.display()))?;
+    starter.name.clone_from(&clean_name);
+    for (path, text) in starter.files()? {
+        let path = dir.join(path);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
         }
+        write_file(&path, text.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))?;
     }
-    let format = if yaml {
-        WorkspaceFormat::Yaml
-    } else {
-        WorkspaceFormat::Toml
-    };
-    let text = starter_config_text(&clean_name, pdk, use_designs_dir, format)?;
-    let cfg_path = dir.join(format!("ferroschem.{}", format.extension()));
-    write_file(&cfg_path, text.as_bytes()).map_err(|e| format!("{}: {e}", cfg_path.display()))?;
     ensure_gitignore(&dir)?;
     if init_git {
         let _ = ferroschem_toolpaths::launch::without_window(&mut Command::new("git"))
@@ -125,6 +110,9 @@ pub(crate) fn create_new_workspace(
             .status();
     }
     open_workspace(ui, &dir, lib_dirs)?;
+    if starter.kind == WorkspaceKind::Digital {
+        open_any_file(ui, &dir.join(STARTER_SOURCE), lib_dirs)?;
+    }
     ui.toasts.push(
         Severity::Success,
         format!("Created workspace `{clean_name}`"),
@@ -168,7 +156,13 @@ pub(crate) fn init_workspace(ui: &mut FerroSchemUi, root: &str, yaml: bool) -> R
         }
         to_text(&config, format)?
     } else {
-        starter_config_text(name, None, dir.join("designs").is_dir(), format)?
+        Starter {
+            name: name.to_owned(),
+            format,
+            designs_dir: dir.join("designs").is_dir(),
+            ..Starter::default()
+        }
+        .settings()?
     };
     let target = dir.join(format!("ferroschem.{}", format.extension()));
     write_file(&target, text.as_bytes()).map_err(|e| format!("{}: {e}", target.display()))?;
@@ -571,81 +565,13 @@ pub(crate) fn browse_workspace_folder_setting(
     }
 }
 
-fn starter_config_text(
-    name: &str,
-    pdk: Option<&str>,
-    use_designs_dir: bool,
-    format: WorkspaceFormat,
-) -> Result<String, String> {
-    let name_q = toml_quote(name);
-    let pdk_line = pdk.map_or_else(
-        || "# name = \"sky130\"".to_owned(),
-        |p| format!("name = {}", toml_quote(p)),
-    );
-    let search_paths = if use_designs_dir {
-        "search_paths = [\"designs\"]"
-    } else {
-        "search_paths = [\".\"]"
-    };
-    let toml_text = format!(
-        "# FerroSchem workspace settings. Commit this file with the design.\n\
-         # Paths for this machine only go in ferroschem.local.toml, which is not committed.\n\
-         \n\
-         [workspace]\n\
-         schema = 1\n\
-         \n\
-         [project]\n\
-         name = {name_q}\n\
-         \n\
-         [pdk]\n\
-         {pdk_line}\n\
-         # corner = \"tt\"\n\
-         \n\
-         [libraries]\n\
-         {search_paths}\n"
-    );
-    match format {
-        WorkspaceFormat::Toml => Ok(toml_text),
-        WorkspaceFormat::Yaml => {
-            let config = ProjectConfig::from_toml(&toml_text).map_err(|e| e.to_string())?;
-            to_text(&config, WorkspaceFormat::Yaml)
-        }
-    }
-}
-
-fn toml_quote(text: &str) -> String {
-    let escaped: String = text
-        .chars()
-        .flat_map(|c| match c {
-            '"' => vec!['\\', '"'],
-            '\\' => vec!['\\', '\\'],
-            c if c.is_control() => vec![],
-            c => vec![c],
-        })
-        .collect();
-    format!("\"{escaped}\"")
-}
-
 fn ensure_gitignore(dir: &Path) -> Result<(), String> {
     let path = dir.join(".gitignore");
-    let mut text = fs::read_to_string(&path).unwrap_or_default();
-    let missing: Vec<&str> = IGNORE_LINES
-        .iter()
-        .copied()
-        .filter(|l| !text.lines().any(|have| have.trim() == *l))
-        .collect();
-    if missing.is_empty() {
-        return Ok(());
+    let have = fs::read_to_string(&path).unwrap_or_default();
+    match with_ignore_lines(&have) {
+        Some(text) => {
+            write_file(&path, text.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))
+        }
+        None => Ok(()),
     }
-    if !text.is_empty() && !text.ends_with('\n') {
-        text.push('\n');
-    }
-    if text.is_empty() {
-        text.push_str("# FerroSchem: this machine's settings and generated files\n");
-    }
-    for line in missing {
-        text.push_str(line);
-        text.push('\n');
-    }
-    write_file(&path, text.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))
 }

@@ -42,6 +42,42 @@ fn scopes(summary: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The top, its clock and the sources it needs are worked out, and a testbench is left out.
+#[test]
+fn a_layout_run_is_prepared_from_the_sources() -> TestResult {
+    let pdks = std::env::temp_dir().join(format!("ferroschem_layout_pdks_{}", std::process::id()));
+    std::fs::create_dir_all(pdks.join("sky130A/libs.tech/magic"))?;
+    let mut s = Session::new();
+    s.set_tool_host(Some(std::sync::Arc::new(
+        ferroschem_engine::native_tool_host(),
+    )));
+    let chip = "module chip(input sys_clk, output [7:0] q);\n  counter u (.clk(sys_clk), .q(q));\nendmodule\n";
+    let files = json!([
+        { "path": "rtl/counter.v", "text": COUNTER_V },
+        { "path": "rtl/chip.v", "text": chip },
+        { "path": "rtl/unused.v", "text": "module unused(input a); endmodule" },
+        { "path": "tb/tb_counter.v", "text": TB_V }
+    ]);
+    let mut params = json!({ "files": files, "pdk": "sky130A", "pdk_root": pdks, "out_dir": "/o" });
+    let error = s.hdl_layout_prepare(&params).err().map(|e| e.to_string());
+    assert!(
+        error.is_some_and(|e| e.contains("chip, unused")),
+        "it asks which"
+    );
+    params["top"] = json!("chip");
+    s.execute(
+        "project.config.load_toml",
+        &json!({ "text": "[digital.layout]\nclock_period_ns = 8.5\n", "source": "/p/ferroschem.toml" }),
+    )?;
+    let request = s.hdl_layout_prepare(&params)?;
+    assert_eq!(request.design.sources, ["rtl/counter.v", "rtl/chip.v"]);
+    assert_eq!(request.design.files.len(), 2);
+    assert_eq!(request.clock.port.as_deref(), Some("sys_clk"));
+    assert_eq!(request.clock.period_ns.to_string(), "8.5");
+    let _ = std::fs::remove_dir_all(&pdks);
+    Ok(())
+}
+
 /// Following and changing a name through the files, as an editor or an agent does.
 #[test]
 fn a_name_is_found_and_renamed_across_files() -> TestResult {

@@ -326,3 +326,45 @@ fn a_source_tab_completes_renames_and_checks_while_typing() -> Result<(), String
     assert!(!h.app.digital.is_running(), "Run is free for the user");
     Ok(())
 }
+
+/// The answer of a layout run shows its verdict, and mistakes in the sources can be gone to.
+#[test]
+fn a_layout_run_shows_its_steps_and_what_came_of_it() -> Result<(), String> {
+    use ferroschem_hdl::{LayoutReport, LayoutStep};
+    use ferroschem_ui_egui::digital::layout_flow::LayoutFlowStatus;
+
+    let mut h = with_sources(true);
+    h.idle(2);
+    let running = |run_id| LayoutFlowStatus::Running { run_id, step: None };
+    h.app.digital.layout.open = true;
+    h.app.digital.layout.status = running(2);
+    let step = LayoutStep::from_folder("28-openroad-globalplacement").ok_or("a step")?;
+    h.app.deliver_layout_flow_step(2, step.clone());
+    let now = &h.app.digital.layout.status;
+    assert!(matches!(now, LayoutFlowStatus::Running { step: Some(s), .. } if *s == step));
+    h.app.deliver_layout_flow(1, Err("an older run".to_owned()));
+    assert!(h.app.digital.layout.is_running(), "that one was replaced");
+
+    let mistake = Diagnostic {
+        file: Some("rtl/counter.v".to_owned()),
+        line: Some(2),
+        column: None,
+        code: None,
+        severity: Severity::Error,
+        message: "no such signal".to_owned(),
+    };
+    let report = LayoutReport {
+        top: "counter".to_owned(),
+        diagnostics: vec![mistake],
+        ..LayoutReport::default()
+    };
+    h.app.deliver_layout_flow(2, Ok(report));
+    h.idle(2);
+    assert_eq!(h.app.digital.layout.status, LayoutFlowStatus::Done);
+    assert!(h.has("digital.layout.verdict") && !h.has("digital.layout.open"));
+    let _ = h.click("digital.diag.0");
+    h.idle(2);
+    let shown = h.app.digital.last_jump.clone();
+    assert_eq!(shown, Some(("rtl/counter.v".to_owned(), 2)));
+    Ok(())
+}

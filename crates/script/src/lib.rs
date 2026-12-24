@@ -27,7 +27,7 @@ pub mod lua;
 #[cfg(feature = "compat-xschem")]
 pub mod tcl;
 
-pub use config::{digital, discover, edit, project, sections, validate, workspace};
+pub use config::{digital, discover, edit, project, sections, starter, validate, workspace};
 pub use digital::{ConnectRuleConfig, DigitalConfig, LogicFamilyConfig};
 pub use discover::{
     DEFAULT_DISCOVERY_MAX_DEPTH, DiscoveredProjectFiles, discover_project_files, normalize_dir,

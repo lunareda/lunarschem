@@ -264,6 +264,13 @@ impl FerroSchemUi {
                             self.digital.modules.push(ModuleEntry {
                                 name: name.to_owned(),
                                 testbench: module["testbench"].as_bool().unwrap_or(false),
+                                path: source["path"].as_str().unwrap_or_default().to_owned(),
+                                uses: module["uses"]
+                                    .as_array()
+                                    .into_iter()
+                                    .flatten()
+                                    .filter_map(|name| name.as_str().map(str::to_owned))
+                                    .collect(),
                             });
                         }
                     }

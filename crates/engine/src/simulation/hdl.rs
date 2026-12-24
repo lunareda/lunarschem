@@ -7,12 +7,12 @@
 //! The simulators are separate programs the host attaches with
 //! [`Session::set_hdl_backends`]; FerroSchem never fetches or bundles them (ADR 0024).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use ferroschem_hdl::{
-    DumpFormat, HdlError, HdlFile, HdlLanguage, HdlModule, HdlRequest, MAX_RUN_BYTES,
-    MAX_RUN_FILES, MAX_TIMEOUT_MS, Simulator, VerilogReadOptions, check_relative_path, glob_match,
-    read_hdl_modules,
+    DumpFormat, HdlError, HdlFile, HdlLanguage, HdlModule, HdlRequest, HdlSyntax, MAX_RUN_BYTES,
+    MAX_RUN_FILES, MAX_TIMEOUT_MS, Simulator, SymbolKind, VerilogReadOptions, check_relative_path,
+    glob_match, outline, read_hdl_modules,
 };
 use serde_json::{Value, json};
 
@@ -110,6 +110,25 @@ pub(crate) fn catalog() -> Vec<CommandMeta> {
             "Rename a Name in the Sources",
             schema(super::hdl_names::rename_properties()),
         ),
+        meta(
+            "hdl.layout.run",
+            "Make a Layout from Verilog",
+            schema(super::hdl_layout::run_properties()),
+        ),
+        meta(
+            "hdl.layout.status",
+            "Show How Layouts Can Be Made Here",
+            json!({ "type": "object", "properties": { "pdk_root": { "type": "string" } } }),
+        ),
+        meta(
+            "hdl.layout.report",
+            "Show the Results of the Last Layout Run",
+            json!({
+                "type": "object",
+                "properties": { "out_dir": { "type": "string", "description": "The folder with the layout and its layout.json" } },
+                "required": ["out_dir"]
+            }),
+        ),
         meta("hdl.lint", "Check HDL Sources", schema(run_properties())),
         meta(
             "hdl.sim.prepare",
@@ -150,6 +169,20 @@ impl Sources {
             .iter()
             .find(|f| f.path == path)
             .map(|f| f.text.as_str())
+    }
+
+    /// The modules that each module makes instances of, by name.
+    pub(crate) fn uses(&self) -> BTreeMap<String, BTreeSet<String>> {
+        let mut uses: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for path in &self.sources {
+            let text = self.text(path).unwrap_or_default();
+            for symbol in outline(HdlSyntax::for_path(path), text).symbols {
+                if let (SymbolKind::Instance, Some(of)) = (symbol.kind, symbol.of) {
+                    uses.entry(symbol.scope).or_default().insert(of);
+                }
+            }
+        }
+        uses
     }
 
     /// Every module in the sources, with the file it is in; a file the reader cannot follow
@@ -297,6 +330,9 @@ impl Session {
             "hdl.outline" => self.cmd_hdl_outline(params),
             "hdl.definition" => self.cmd_hdl_definition(params),
             "hdl.rename" => self.cmd_hdl_rename(params),
+            "hdl.layout.run" => self.cmd_hdl_layout_run(params),
+            "hdl.layout.status" => Ok(self.cmd_hdl_layout_status(params)),
+            "hdl.layout.report" => super::hdl_layout::report(params),
             "hdl.lint" => self.cmd_hdl_lint(params),
             "hdl.sim.prepare" => self.cmd_hdl_sim_prepare(params),
             "hdl.sim.run" => self.cmd_hdl_sim_run(params),
@@ -369,7 +405,10 @@ impl Session {
     }
 
     /// `[digital]` defines with the `defines` parameter on top.
-    fn hdl_defines(&self, params: &Value) -> Result<BTreeMap<String, String>, EngineError> {
+    pub(super) fn hdl_defines(
+        &self,
+        params: &Value,
+    ) -> Result<BTreeMap<String, String>, EngineError> {
         let mut defines = self.project_config().digital.defines.clone();
         match params.get("defines") {
             None | Some(Value::Null) => {}
@@ -392,6 +431,7 @@ impl Session {
     fn cmd_hdl_sources_list(&self, params: &Value) -> Result<Value, EngineError> {
         let sources = self.hdl_sources(params)?;
         let defines = self.hdl_defines(params)?;
+        let uses = sources.uses();
         let mut testbenches = Vec::new();
         let listed: Vec<Value> = sources
             .modules(&defines)
@@ -415,6 +455,7 @@ impl Session {
                                     "testbench": m.is_testbench_like,
                                     "ports": m.ports.len(),
                                     "params": m.params.len(),
+                                    "uses": uses.get(&m.name),
                                 })
                             })
                             .collect();

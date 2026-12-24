@@ -8,6 +8,7 @@ pub(crate) mod chat_host;
 pub(crate) mod env_probe;
 pub(crate) mod hdl_host;
 pub(crate) mod hdl_watch;
+pub(crate) mod layout_flow_host;
 pub(crate) mod layout_host;
 pub(crate) mod local_tools_host;
 pub(crate) mod model_fetch_host;

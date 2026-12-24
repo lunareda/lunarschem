@@ -595,6 +595,11 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
                     .sim
                     .dispatch_hdl(ui, RunIds { run_id, tab_id }, lint, &request);
             }
+            PlatformRequest::RunLayoutFlow { run_id, .. } => {
+                let answer = "Layouts are made by the desktop app".to_owned();
+                ui.deliver_layout_flow(run_id, Err(answer));
+            }
+            PlatformRequest::CancelLayoutFlow { .. } => {}
             PlatformRequest::CancelHdl { run_id } => {
                 hosts.sim.dispatch_cancel(run_id);
             }

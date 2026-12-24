@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use ferroschem_hdl::{
-    HdlSyntax, SymbolKind, VERILOG_KEYWORDS, VHDL_KEYWORDS, VHDL_TYPES, WordSpan, word_at, words,
+    HdlSyntax, SymbolKind, VERILOG_KEYWORDS, VHDL_KEYWORDS, VHDL_TYPES, WordSpan, outline, word_at,
+    words,
 };
 use serde_json::{Value, json};
 
@@ -292,6 +293,25 @@ impl FerroSchemUi {
         };
         let line = u32::try_from(line).unwrap_or(u32::MAX);
         self.show_source_line(path, line);
+    }
+
+    /// Open the file that `module` is in, at its line.
+    pub fn show_module(&mut self, module: &str) {
+        let modules = &self.digital.modules;
+        let Some(path) = modules
+            .iter()
+            .find(|m| m.name == module)
+            .map(|m| m.path.clone())
+        else {
+            return;
+        };
+        let file = self.digital.files.iter().find(|file| file.path == path);
+        let line = file.and_then(|file| {
+            let named = outline(HdlSyntax::for_path(&path), &file.text).symbols;
+            let mut named = named.into_iter();
+            named.find(|s| s.kind == SymbolKind::Module && s.name == module)
+        });
+        self.show_source_line(&path, line.map_or(1, |symbol| symbol.line));
     }
 
     /// Ask for the new name of the word at the character `index`.

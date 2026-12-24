@@ -44,9 +44,10 @@ pub(crate) fn run_hdl(args: &[String]) -> ExitCode {
         Some("sources") => finish(sources(args.get(1..).unwrap_or(&[])).map(|()| true)),
         Some("lint") => finish(lint_or_sim(args.get(1..).unwrap_or(&[]), false)),
         Some("sim") => finish(lint_or_sim(args.get(1..).unwrap_or(&[]), true)),
+        Some("layout") => finish(layout(args.get(1..).unwrap_or(&[]))),
         Some("symbol") => finish(symbol(args.get(1..).unwrap_or(&[])).map(|()| true)),
         _ => finish(Err(
-            "use `hdl sources`, `hdl lint`, `hdl sim` or `hdl symbol`; see `ferroschem-cli help`"
+            "use `hdl sources`, `hdl lint`, `hdl sim`, `hdl layout` or `hdl symbol`; see `ferroschem-cli help`"
                 .to_owned(),
         )),
     }
@@ -131,6 +132,85 @@ fn sources(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// Make a layout with LibreLane. `Ok(true)` when it is clean and meets its clock.
+fn layout(args: &[String]) -> Result<bool, String> {
+    const TEXT: [&str; 5] = ["top", "pdk", "pdk-root", "cell-library", "clock-port"];
+    const NUMBERS: [(&str, &str); 3] = [
+        ("clock-period", "clock_period_ns"),
+        ("utilization", "utilization"),
+        ("timeout", "timeout_s"),
+    ];
+    let numbers = NUMBERS.map(|(flag, _)| flag);
+    let with_value: Vec<&str> = SOURCE_FLAGS
+        .iter()
+        .chain(&TEXT)
+        .chain(&numbers)
+        .chain(&["out"])
+        .copied()
+        .collect();
+    let flags = Flags::parse(
+        args,
+        &with_value,
+        &["trusted", "container", "no-container", "json"],
+    )?;
+    let (mut session, mut params) = open_project(&flags)?;
+    session.set_tool_host(Some(std::sync::Arc::new(
+        ferroschem_engine::native_tool_host(),
+    )));
+    params.remove("schematic");
+    flags.copy_text(&TEXT, &mut params);
+    for (flag, param) in NUMBERS {
+        if let Some(value) = flags.number(flag)? {
+            params.insert(param.to_owned(), Value::from(value));
+        }
+    }
+    if let Some(out) = flags.one("out") {
+        params.insert("out_dir".to_owned(), Value::from(out));
+    }
+    if flags.has("trusted") {
+        params.insert("trusted".to_owned(), Value::Bool(true));
+    }
+    if flags.has("container") || flags.has("no-container") {
+        params.insert("container".to_owned(), Value::Bool(flags.has("container")));
+    }
+    let report = session
+        .execute("hdl.layout.run", &Value::Object(params))
+        .map_err(|e| e.to_string())?;
+    let ok = report["ok"] == true;
+    if flags.has("json") {
+        print_json(&report)?;
+        return Ok(ok);
+    }
+    print_diagnostics(&report);
+    for problem in list(&report, "problems") {
+        eprintln!("{}", problem.as_str().unwrap_or_default());
+    }
+    for check in list(&report, "checks") {
+        let count = check["count"].as_u64();
+        let count = count.map_or_else(|| "not run".to_owned(), |n| n.to_string());
+        println!("{}: {count}", text(check, "name"));
+    }
+    for (what, key, unit) in [
+        ("cells", "cells", ""),
+        ("cell area", "cell_area_um2", " um2"),
+        ("setup slack", "setup_slack_ns", " ns"),
+        ("hold slack", "hold_slack_ns", " ns"),
+        ("fastest clock", "max_clock_mhz", " MHz"),
+    ] {
+        if let Some(value) = report[key].as_f64() {
+            let digits = if key == "cells" { 0 } else { 3 };
+            println!("{what}: {value:.digits$}{unit}");
+        }
+    }
+    let gds = text(&report["files"], "gds");
+    if gds.is_empty() {
+        println!("no layout was made");
+    } else {
+        println!("wrote {}/{gds}", text(&report, "out_dir"));
+    }
+    Ok(ok)
+}
+
 /// Write a symbol made from a module's ports, beside the sources unless `--out` says
 /// where. An existing file is kept unless `--force` is given.
 fn symbol(args: &[String]) -> Result<(), String> {
@@ -178,6 +258,17 @@ fn symbol(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+fn print_diagnostics(result: &Value) {
+    for d in list(result, "diagnostics") {
+        let place = match (d["file"].as_str(), d["line"].as_u64()) {
+            (Some(file), Some(line)) => format!("{file}:{line}: "),
+            (Some(file), None) => format!("{file}: "),
+            _ => String::new(),
+        };
+        eprintln!("{place}{}: {}", text(d, "severity"), text(d, "message"));
+    }
+}
+
 /// `Ok(true)` when the run or check finished with no errors.
 fn lint_or_sim(args: &[String], run: bool) -> Result<bool, String> {
     let with_value: Vec<&str> = SOURCE_FLAGS.iter().chain(RUN_FLAGS).copied().collect();
@@ -214,14 +305,7 @@ fn lint_or_sim(args: &[String], run: bool) -> Result<bool, String> {
         print_json(&result)?;
         return Ok(ok);
     }
-    for d in list(&result, "diagnostics") {
-        let place = match (d["file"].as_str(), d["line"].as_u64()) {
-            (Some(file), Some(line)) => format!("{file}:{line}: "),
-            (Some(file), None) => format!("{file}: "),
-            _ => String::new(),
-        };
-        eprintln!("{place}{}: {}", text(d, "severity"), text(d, "message"));
-    }
+    print_diagnostics(&result);
     if let Some(stop) = result["stop"].as_str() {
         eprintln!("stopped: {stop}");
     }

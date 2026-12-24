@@ -22,7 +22,11 @@ that mix analog and digital.
    scanner and one outline in `crates/hdl`, which read text that does not compile yet and build for the browser. No
    language server is needed. `hdl.outline`, `hdl.definition` and `hdl.rename` are commands, so agents have them too.
 5. **Synthesis and place and route are not written here.** LibreLane runs Yosys, OpenROAD, Magic, KLayout and Netgen as
-   outside programs, found through `crates/toolpaths`, natively or in its container.
+   outside programs, found through `crates/toolpaths`. Tools that are installed are used first. The container (Docker or
+   Podman) is used only without them, since most users have neither, and the app says what to install when both are missing.
+6. **A layout is made in two parts.** The first ends with synthesis; the die is then sized from the area of the cells, so
+   a small block gets a small die and a large one fits. The work is done in the user's cache folder, and only the results
+   go to `layout/<top>` in the project. A layout that was edited since is kept beside the new one.
 
 ## Tried before deciding (2026-12-24, macOS on Apple silicon, LibreLane 3.1.0 in its container)
 - An 8-bit counter on sky130A went from Verilog to GDSII in 56 seconds: 0 errors in Magic and KLayout DRC and in LVS, no
