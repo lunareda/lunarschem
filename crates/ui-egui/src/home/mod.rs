@@ -539,7 +539,7 @@ fn show_home_start_content(
         (
             IconId::FerroLayout,
             "FerroLayout",
-            "Open .gds or Magic .mag chip layouts",
+            "Open .gds, .def, .lef or Magic .mag chip layouts",
             "home.open_layout",
             4,
         ),

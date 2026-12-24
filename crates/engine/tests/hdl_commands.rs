@@ -259,3 +259,54 @@ fn a_project_folder_is_read_through_its_digital_settings() -> TestResult {
     assert!(!scopes(&run).is_empty(), "{run}");
     Ok(())
 }
+
+/// A signal is found in the layout made from it, by the names in the DEF file beside the layout, and a
+/// place of the layout leads back to the source.
+#[test]
+fn a_signal_is_found_in_its_layout_and_back() -> TestResult {
+    let dir = std::env::temp_dir().join(format!("ferroschem_links_{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let def = "VERSION 5.8 ;\nDESIGN top ;\nUNITS DISTANCE MICRONS 1000 ;\n\
+        SPECIALNETS 1 ;\n - a.state\\[1\\] + ROUTED met1 200 ( 0 0 ) ( 5000 * ) ;\nEND SPECIALNETS\nEND DESIGN\n";
+    std::fs::write(dir.join("top.def"), def)?;
+    let layout = dir.join("top.gds");
+    let mut session = Session::new();
+    let host = ferrolayout_verify::NativeToolHost::default();
+    session.set_tool_host(Some(std::sync::Arc::new(host)));
+
+    let files = json!([
+        { "path": "top.v", "text": "module top(input clk);\n  sub a(.clk(clk));\nendmodule\n" },
+        { "path": "sub.v", "text": "module sub(input clk);\n  reg [1:0] state;\nendmodule\n" },
+    ]);
+    // The one that the other is in is what the layout is of.
+    let listed = session.execute("hdl.sources.list", &json!({ "files": files }))?;
+    assert_eq!(listed["top"], "top");
+    let place = json!({ "files": files, "path": "sub.v", "line": 2, "column": 14 });
+    let paths = session.execute("hdl.path.list", &place)?;
+    assert_eq!(paths["names"], json!(["a.state"]));
+    let find = json!({ "layout": layout, "names": paths["names"] });
+    let found = session.execute("hdl.layout.find", &find)?;
+    let outline = &found["outlines_um"][0];
+    assert!(
+        outline
+            .as_array()
+            .is_some_and(|o| o.contains(&json!([5.0, 0.1]))),
+        "{found}"
+    );
+
+    let at = session.execute(
+        "hdl.layout.at",
+        &json!({ "layout": layout, "at": [2.0, 0.0] }),
+    )?;
+    assert_eq!(at["net"], "a.state[1]");
+    let back = json!({ "files": files, "path": at["net"], "top": at["top"] });
+    let source = session.execute("hdl.path.find", &back)?;
+    assert_eq!(
+        (&source["path"], &source["line"]),
+        (&json!("sub.v"), &json!(2))
+    );
+    std::fs::remove_dir_all(&dir)?;
+    let gone = session.execute("hdl.layout.find", &find);
+    assert!(gone.is_err_and(|e| e.to_string().contains(".def")));
+    Ok(())
+}

@@ -12,7 +12,7 @@ pub const MAX_RECENT: usize = 12;
 pub enum RecentKind {
     Schematic,
     Symbol,
-    /// A chip layout: GDSII (also gzipped) or a Magic `.mag` file.
+    /// A chip layout: GDSII (also gzipped), a Magic `.mag` file, or DEF and LEF.
     Layout,
     /// Simulation results: a SPICE `.raw`, VCD or FST file.
     Waveform,
@@ -26,7 +26,7 @@ impl RecentKind {
         let ext = lower.rsplit_once('.').map_or("", |(_, e)| e);
         match ext {
             "fsym" | "sym" => Self::Symbol,
-            "gds" | "gds2" | "gdsii" | "mag" => Self::Layout,
+            "gds" | "gds2" | "gdsii" | "mag" | "def" | "lef" | "tlef" => Self::Layout,
             "raw" | "vcd" | "fst" => Self::Waveform,
             _ => Self::Schematic,
         }

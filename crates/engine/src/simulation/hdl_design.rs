@@ -16,6 +16,28 @@ pub(super) struct Design {
     plain: BTreeSet<String>,
 }
 
+/// The only one of the modules `real`, which are not testbenches, that no other of them uses.
+pub(super) fn only_top<'a>(
+    real: &[&'a str],
+    uses: &BTreeMap<String, BTreeSet<String>>,
+) -> Result<&'a str, EngineError> {
+    let used: BTreeSet<&String> = real
+        .iter()
+        .filter_map(|name| uses.get(*name))
+        .flatten()
+        .collect();
+    let is_top = |name: &&&str| !used.iter().any(|used| used == *name);
+    let tops: Vec<&str> = real.iter().filter(is_top).copied().collect();
+    match tops.as_slice() {
+        [top] => Ok(top),
+        [] => Err(invalid("no module with ports to make a layout from")),
+        tops => Err(invalid(format!(
+            "which module becomes the layout? Give `top`: {}",
+            tops.join(", ")
+        ))),
+    }
+}
+
 impl Design {
     pub(super) fn read(sources: &Sources, defines: &BTreeMap<String, String>) -> Self {
         let mut design = Self {
@@ -42,26 +64,10 @@ impl Design {
 
     /// The only module with ports that no other such module uses.
     pub(super) fn top(&self) -> Result<String, EngineError> {
-        let real = || {
-            let modules = self.modules.iter().map(|(_, module)| module);
-            modules.filter(|module| !module.is_testbench_like)
-        };
-        let used: BTreeSet<&String> = real()
-            .filter_map(|module| self.uses.get(&module.name))
-            .flatten()
-            .collect();
-        let tops: Vec<&str> = real()
-            .map(|module| module.name.as_str())
-            .filter(|name| !used.iter().any(|used| used == name))
-            .collect();
-        match tops.as_slice() {
-            [top] => Ok((*top).to_owned()),
-            [] => Err(invalid("no module with ports to make a layout from")),
-            tops => Err(invalid(format!(
-                "which module becomes the layout? Give `top`: {}",
-                tops.join(", ")
-            ))),
-        }
+        let modules = self.modules.iter().map(|(_, module)| module);
+        let real = modules.filter(|module| !module.is_testbench_like);
+        let real: Vec<&str> = real.map(|module| module.name.as_str()).collect();
+        only_top(&real, &self.uses).map(str::to_owned)
     }
 
     /// The sources that `top` needs: a testbench, or a module it does not use, is left out.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Content of the Digital panel: the Verilog and VHDL files a run compiles, the run
-//! settings, Check, Run and Stop, and the simulator's messages. A file and a message
-//! open in the file's own tab ([`crate::digital::editor`]).
+//! Content of the Digital panel: how the last run went, the testbenches, the layout, the run settings,
+//! and the simulator's messages. The files are in the Browser, and each opens in a tab of its own
+//! ([`crate::digital::editor`]).
 
 use egui::{RichText, TextEdit, Ui};
 use ferroschem_hdl::{DumpFormat, Severity};
@@ -10,11 +10,11 @@ use crate::app::FerroSchemUi;
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::code_view::CodeView;
 use crate::components::panel::{PanelFrame, PanelView};
+use crate::components::section::Section;
 use crate::components::segmented::Segmented;
 use crate::components::select::Select;
 use crate::components::text_access::AcceptSetValue;
 use crate::digital::actions::RUNS_NEED_HOST;
-use crate::digital::browser::source_rows;
 use crate::digital::state::{DigitalRunStatus, DigitalSimChoice};
 use crate::digital::{layout_section, tests};
 use crate::shell::phone::is_phone;
@@ -48,8 +48,6 @@ struct Pressed {
     open: bool,
     load_project: bool,
     new_file: bool,
-    show: Option<usize>,
-    check: bool,
     run: bool,
     stop: bool,
     jump: Option<usize>,
@@ -62,9 +60,9 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let phone = is_phone(ui.ctx());
     let mut pressed = Pressed::default();
 
-    file_toolbar(ui_state, ui, frame, phone, &mut pressed);
     let blocks = !ui_state.hdl_blocks().is_empty();
     if ui_state.digital.files.is_empty() {
+        file_toolbar(ui_state, ui, frame, phone, &mut pressed);
         ui.add_space(8.0);
         let text = if blocks {
             "The schematic's blocks can run as they are. Open a testbench, or a module to make a symbol from."
@@ -77,21 +75,21 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
             apply(ui_state, pressed);
             return;
         }
-    } else {
-        // The rest of the panel stays in reach below a long list.
-        egui::ScrollArea::vertical()
-            .id_salt("digital_files")
-            .auto_shrink([false, true])
-            .max_height((ui.available_height() * 0.35).max(60.0))
-            .show(ui, |ui| {
-                pressed.show = source_rows(ui_state, ui, theme, frame.layout, "digital.file");
-            });
     }
-    setup_rows(ui_state, ui, frame);
-    block_row(ui_state, ui, frame, blocks, &mut pressed);
     run_row(ui_state, ui, frame, &mut pressed);
+    block_row(ui_state, ui, frame, blocks, &mut pressed);
     tests::show(ui_state, ui, frame);
     layout_section::show(ui_state, ui, frame);
+    let mut open = ui_state.digital.settings_open;
+    let shown = Section::new("Run Settings", &mut open).show(
+        ui,
+        theme,
+        |_| {},
+        |ui| setup_rows(ui_state, ui, frame),
+    );
+    let header = shown.header.rect;
+    frame.layout.register_rect("digital.settings", header);
+    ui_state.digital.settings_open = open;
     message_list(ui_state, ui, frame, &mut pressed);
     apply(ui_state, pressed);
 }
@@ -284,14 +282,6 @@ fn run_row(
             pressed.stop = stop.clicked();
             frame.layout.register_rect("digital.stop", stop.rect);
         } else {
-            let check = UiButton::new()
-                .icon(IconId::Search)
-                .label("Check")
-                .tooltip("Compile the sources and list the problems")
-                .enabled(available)
-                .show(ui, theme);
-            pressed.check = check.clicked();
-            frame.layout.register_rect("digital.check", check.rect);
             let run = UiButton::new()
                 .icon(IconId::Play)
                 .label("Run")
@@ -409,12 +399,6 @@ fn apply(ui_state: &mut FerroSchemUi, pressed: Pressed) {
     }
     if pressed.new_file {
         ui_state.new_hdl_file();
-    }
-    if let Some(index) = pressed.show {
-        ui_state.open_source(index);
-    }
-    if pressed.check {
-        ui_state.run_hdl(true);
     }
     if pressed.run {
         ui_state.run_hdl(false);

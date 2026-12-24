@@ -206,12 +206,17 @@ impl FerroSchemUi {
         self.toasts.push(severity, message);
     }
 
+    /// The module of the last run and the path of its layout.
+    pub(crate) fn made_layout(&self) -> Option<(String, String)> {
+        let flow = &self.digital.layout;
+        let report = flow.report.as_ref()?;
+        let file = report.files.get("gds")?;
+        Some((report.top.clone(), format!("{}/{file}", flow.out_dir)))
+    }
+
     /// Show the layout of the last run in its tab.
     pub fn open_made_layout(&mut self) {
-        let flow = &self.digital.layout;
-        let file = flow.report.as_ref().and_then(|r| r.files.get("gds"));
-        if let Some(file) = file {
-            let path = format!("{}/{file}", flow.out_dir);
+        if let Some((_, path)) = self.made_layout() {
             self.open_layout_path(&path);
         }
     }
@@ -241,13 +246,9 @@ impl FerroSchemUi {
     /// Show the results that are in the project already, for the module chosen or the only one there
     /// can be, with the settings they were made with.
     pub(crate) fn recall_layout_report(&mut self) {
-        let modules = self.digital.modules.iter();
-        let mut designs = modules.filter(|m| !m.testbench).map(|m| &m.name);
-        let only = match (designs.next(), designs.next()) {
-            (Some(only), None) => Some(only),
-            _ => None,
-        };
-        let Some(top) = self.digital.layout.top.as_ref().or(only).cloned() else {
+        let digital = &self.digital;
+        let top = digital.layout.top.as_ref().or(digital.design_top.as_ref());
+        let Some(top) = top.cloned() else {
             return;
         };
         let Some(out_dir) = self.layouts_folder().map(|dir| format!("{dir}/{top}")) else {

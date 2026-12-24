@@ -30,6 +30,8 @@ pub struct CodeViewResponse {
     pub visible_rect: Rect,
     /// The selected characters of an editable text, and where the cursor is on the screen.
     pub cursor: Option<(std::ops::Range<usize>, Rect)>,
+    /// The character of an editable text that was right-clicked.
+    pub right_clicked: Option<usize>,
 }
 
 /// A framed, scrolling code box.
@@ -150,6 +152,7 @@ impl CodeView {
         let hint_text = self.hint_text.take();
         let keep_tab = self.keep_tab;
         let mut cursor = None;
+        let mut right_clicked = None;
         let mut shown = self.framed(ui, theme, |ui, gutter_w| {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
@@ -182,11 +185,17 @@ impl CodeView {
                     let at = at.translate(output.galley_pos.to_vec2());
                     (first.ccursor.index..last.ccursor.index, at)
                 });
+                let pointer = output.response.interact_pointer_pos();
+                right_clicked = pointer
+                    .filter(|_| output.response.secondary_clicked())
+                    .map(|at| output.galley.cursor_from_pos(at - output.galley_pos))
+                    .map(|cursor| cursor.ccursor.index);
                 output.response.accept_set_value(ui, text)
             })
             .inner
         });
         shown.cursor = cursor;
+        shown.right_clicked = right_clicked;
         shown
     }
 
@@ -231,6 +240,7 @@ impl CodeView {
                             response,
                             visible_rect,
                             cursor: None,
+                            right_clicked: None,
                         });
                     });
             });
@@ -240,6 +250,7 @@ impl CodeView {
                 visible_rect: response.rect,
                 response,
                 cursor: None,
+                right_clicked: None,
             }
         })
     }

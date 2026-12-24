@@ -12,9 +12,9 @@ use crate::style::icons::IconId;
 
 /// File name endings **Open...** offers: every kind of file that has a way to open.
 pub const OPEN_EXTENSIONS: &[&str] = &[
-    "fsch", "fsym", "sch", "sym", "gds", "gds2", "gdsii", "gz", "mag", "raw", "vcd", "fst", "v",
-    "sv", "vh", "svh", "vhd", "vhdl", "lib", "mod", "model", "sub", "cir", "sp", "spi", "spice",
-    "ckt", "inc", "lua", "tcl", "py",
+    "fsch", "fsym", "sch", "sym", "gds", "gds2", "gdsii", "gz", "mag", "def", "lef", "raw", "vcd",
+    "fst", "v", "sv", "vh", "svh", "vhd", "vhdl", "lib", "mod", "model", "sub", "cir", "sp", "spi",
+    "spice", "ckt", "inc", "lua", "tcl", "py",
 ];
 
 /// Broad file category for icons and opening dispatch inside a workspace.
@@ -57,7 +57,7 @@ impl WorkspaceFileKind {
             "fsch" | "sch" => Self::Schematic,
             "fsym" | "sym" => Self::Symbol,
             "v" | "sv" | "vh" | "svh" | "vhd" | "vhdl" | "py" => Self::Hdl,
-            "gds" | "gds2" | "gdsii" | "mag" => Self::Layout,
+            "gds" | "gds2" | "gdsii" | "mag" | "def" | "lef" | "tlef" => Self::Layout,
             "raw" | "vcd" | "fst" => Self::Waveform,
             "lua" | "tcl" => Self::Script,
             "cir" | "sp" | "spi" | "spice" | "ckt" | "sub" | "inc" | "lib" | "mod" | "model"

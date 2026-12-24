@@ -131,7 +131,7 @@ fn parse_cli_args(args: &[String]) -> Result<DesktopCliArgs, String> {
 
 fn print_usage() {
     println!(
-        "usage:\n  ferroschem-desktop [<file.sch|.sym|.fsch|.fsym|.gds|.mag|.raw|.vcd|.fst> | <folder>] [--workspace <dir>] [--lib <dir>]... [--home] [--no-control] [--control-session <path>]"
+        "usage:\n  ferroschem-desktop [<file.sch|.sym|.fsch|.fsym|.gds|.mag|.def|.lef|.raw|.vcd|.fst> | <folder>] [--workspace <dir>] [--lib <dir>]... [--home] [--no-control] [--control-session <path>]"
     );
 }
 

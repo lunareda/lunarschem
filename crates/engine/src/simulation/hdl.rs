@@ -16,6 +16,7 @@ use ferroschem_hdl::{
 };
 use serde_json::{Value, json};
 
+use super::hdl_design::only_top;
 use crate::registry::CommandMeta;
 use crate::{EngineError, Session, parse_bool_param};
 
@@ -49,7 +50,7 @@ fn source_properties() -> serde_json::Map<String, Value> {
     map
 }
 
-fn schema(extra: Value) -> Value {
+pub(super) fn schema(extra: Value) -> Value {
     let mut properties = source_properties();
     if let Value::Object(extra) = extra {
         properties.extend(extra);
@@ -94,7 +95,7 @@ pub(crate) fn catalog() -> Vec<CommandMeta> {
         mutates_document: false,
         params_schema,
     };
-    vec![
+    let mut list = vec![
         meta(
             "hdl.sources.list",
             "List Verilog and VHDL Sources",
@@ -182,7 +183,9 @@ pub(crate) fn catalog() -> Vec<CommandMeta> {
             "Show Digital Simulators",
             json!({ "type": "object", "properties": {} }),
         ),
-    ]
+    ];
+    list.extend(super::hdl_links::metas(meta));
+    list
 }
 
 /// The files of a project and which of them are compiled, in order.
@@ -372,6 +375,10 @@ impl Session {
             "hdl.layout.run" => self.cmd_hdl_layout_run(params),
             "hdl.layout.status" => Ok(self.cmd_hdl_layout_status(params)),
             "hdl.layout.report" => super::hdl_layout::report(params),
+            "hdl.path.find" => self.cmd_hdl_path_find(params),
+            "hdl.path.list" => self.cmd_hdl_path_list(params),
+            "hdl.layout.find" => self.cmd_hdl_layout_find(params),
+            "hdl.layout.at" => self.cmd_hdl_layout_at(params),
             "hdl.lint" => self.cmd_hdl_lint(params),
             "hdl.sim.prepare" => self.cmd_hdl_sim_prepare(params),
             "hdl.sim.run" => self.cmd_hdl_sim_run(params),
@@ -473,6 +480,7 @@ impl Session {
         let defines = self.hdl_defines(params)?;
         let uses = sources.uses();
         let mut testbenches = Vec::new();
+        let mut real = Vec::new();
         let listed: Vec<Value> = sources
             .modules(&defines)
             .into_iter()
@@ -489,6 +497,8 @@ impl Session {
                             .map(|m| {
                                 if m.is_testbench_like {
                                     testbenches.push(m.name.clone());
+                                } else {
+                                    real.push(m.name.clone());
                                 }
                                 json!({
                                     "name": m.name,
@@ -505,11 +515,13 @@ impl Session {
                 }
             })
             .collect();
+        let real: Vec<&str> = real.iter().map(String::as_str).collect();
         Ok(json!({
             "sources": listed,
             "files": sources.files.len(),
             "include_dirs": sources.include_dirs,
             "testbenches": testbenches,
+            "top": only_top(&real, &uses).ok(),
             "python_tests": python_tests(&sources),
         }))
     }

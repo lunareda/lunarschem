@@ -439,8 +439,8 @@ impl FerroSchemUi {
         let lower = lower.strip_suffix(".gz").unwrap_or(&lower);
         if !(lower.ends_with(".gds") || lower.ends_with(".gds2") || lower.ends_with(".gdsii")) {
             self.report_error(
-                "In the browser only GDSII (.gds) layouts open: a .mag file needs the PDK's \
-                 files. Write a .gds from Magic with `gds write`, or use the desktop app",
+                "In the browser only GDSII (.gds) layouts open: a .mag, .def or .lef file needs \
+                 the PDK's files. Write a .gds from the tool that made it, or use the desktop app",
             );
             return None;
         }

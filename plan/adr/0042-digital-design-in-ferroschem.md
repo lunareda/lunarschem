@@ -33,6 +33,11 @@ that mix analog and digital.
 8. **Formatting is Verible's.** Its result is taken only when it differs from the text in white space alone.
 9. **Two tabs side by side, not a general split.** A source or waveform tab can stand on the right of whatever is in front.
    One of the two is in use, the one clicked last, and shortcuts, Run and the panels follow it. Not on a phone.
+10. **Links go by name.** A signal in a waveform, a net in a DEF file and a place in the source share one path,
+   `dut.fast.ticks[2]`, which `crates/hdl` follows through the instances. Nothing is written beside a layout for it: the
+   DEF that the tools make has the names. A wire that synthesis put into other logic has none, and the app says so.
+11. **The Digital panel shows results.** The files are in the Browser and in their tabs. The panel has Run, the tests, the
+   layout, the run settings (folded) and the messages.
 
 ## Tried before deciding (2026-12-24, macOS on Apple silicon, LibreLane 3.1.0 in its container)
 - An 8-bit counter on sky130A went from Verilog to GDSII in 56 seconds: 0 errors in Magic and KLayout DRC and in LVS, no

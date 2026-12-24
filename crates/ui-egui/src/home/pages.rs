@@ -377,7 +377,7 @@ pub(crate) fn file_ext_badge(name: &str) -> &'static str {
         ".sch"
     } else if lower.ends_with(".gds.gz") {
         ".gds.gz"
-    } else if let Some(ext) = [".gds", ".mag", ".raw", ".vcd", ".fst"]
+    } else if let Some(ext) = [".gds", ".mag", ".def", ".lef", ".raw", ".vcd", ".fst"]
         .into_iter()
         .find(|e| lower.ends_with(e))
     {

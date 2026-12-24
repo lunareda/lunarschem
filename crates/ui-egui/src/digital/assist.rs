@@ -277,7 +277,7 @@ impl FerroSchemUi {
         Some(typing::insert(&mut file.text, &completion.range, new))
     }
 
-    fn name_params(&self, tab: u64, place: (usize, usize)) -> Option<Value> {
+    pub(crate) fn name_params(&self, tab: u64, place: (usize, usize)) -> Option<Value> {
         let file = self.source_file(tab)?;
         Some(json!({
             "files": self.digital.files_param(),

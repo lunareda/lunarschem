@@ -91,7 +91,7 @@ pub(crate) fn catalog() -> Vec<CommandMeta> {
             json!({
                 "type": "object",
                 "properties": {
-                    "path": { "type": "string", "description": "A .gds or .mag file" },
+                    "path": { "type": "string", "description": "A .gds, .mag, .def or .lef file" },
                     "data_base64": { "type": "string", "description": "GDSII contents instead of a path" },
                     "name": { "type": "string", "description": "Name shown for data_base64" },
                     "cell": cell,

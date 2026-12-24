@@ -51,11 +51,16 @@ pub(crate) enum SaveTo {
     Picked,
 }
 
-/// A name for Save As: `inv.gds` for `inv.mag` and for a new layout `inv`.
+/// Whether a layout can be saved to the file `name`: GDSII, also gzipped.
+fn is_gds(name: &str) -> bool {
+    let ending = name.rsplit_once('.').map_or("", |(_, ending)| ending);
+    ["gds", "gds2", "gdsii", "gz"].contains(&ending.to_ascii_lowercase().as_str())
+}
+
+/// A name for Save As: `inv.gds` for `inv.mag` or `inv.def`, and for a new layout `inv`.
 fn gds_name(name: &str) -> String {
-    let stem = name
-        .strip_suffix(".mag")
-        .or_else(|| name.strip_suffix(".gds"));
+    let mut stems = [".mag", ".gds", ".def", ".lef", ".tlef"].into_iter();
+    let stem = stems.find_map(|ending| name.strip_suffix(ending));
     format!("{}.gds", stem.unwrap_or(name))
 }
 
@@ -194,9 +199,8 @@ impl FerroSchemUi {
         let Some(tab) = self.file_tab(id).filter(|tab| tab.layout().is_some()) else {
             return;
         };
-        let is_mag = |path: &String| path.to_ascii_lowercase().ends_with(".mag");
         let pick = to == SaveTo::Picked;
-        let path = tab.path.clone().filter(|path| !pick && !is_mag(path));
+        let path = tab.path.clone().filter(|path| !pick && is_gds(path));
         let changed = self
             .layout_tool_host
             .0
@@ -245,8 +249,7 @@ impl FerroSchemUi {
         file: &str,
     ) -> Result<Vec<u8>, String> {
         self.settle_layouts();
-        let ending = file.rsplit_once('.').map_or("", |(_, ending)| ending);
-        if !["gds", "gds2", "gdsii", "gz"].contains(&ending.to_ascii_lowercase().as_str()) {
+        if !is_gds(file) {
             return Err("Layouts are saved as .gds or .gds.gz".to_owned());
         }
         let layout = self

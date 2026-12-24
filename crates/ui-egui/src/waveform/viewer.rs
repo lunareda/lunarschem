@@ -61,6 +61,12 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut egui::Ui, frame: &mut PanelFrame<'
     if !slots_fit_header(ui, frame.width, SLOT_ROOM) {
         ui.horizontal_wrapped(|ui| show_stale_and_plot_select(ui_state, ui, frame));
     }
+    // In a tab of its own, as a run of a testbench leaves it.
+    if ui_state.active_file_tab().is_some()
+        && let Some(rect) = ui_state.wave_sources(ui)
+    {
+        frame.layout.register_rect("waveform.sources", rect);
+    }
     show_waveform_contents(ui_state, ui, frame.theme, frame.layout);
 }
 

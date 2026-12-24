@@ -12,6 +12,17 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Links between source, waveform and layout; DEF and LEF (2026-12-24, [ADR 0042](./adr/0042-digital-design-in-ferroschem.md),
+  branch `feat/digital-first-class`):** targets 6 and 8 of [`digital-plan.md`](./digital-plan.md). The menu of a name in the
+  editor has Show in Waveforms and Show in Layout; a click in a finished layout names the net and the cell, and leads to
+  the source; so does a list above the waveforms. New commands: `hdl.path.find`, `hdl.path.list`, `hdl.layout.find`,
+  `hdl.layout.at`. `.def` and `.lef` files open as layouts and are saved as GDSII. The Digital panel is smaller: the files are in
+  the Browser only, and the run settings are folded.
+  - **Needs FerroLayout after `v0.4.1`** (branch `feat/lef-def` there). Until that is tagged and `Cargo.toml` names it, build
+    with a `[patch]` for its crates that points to the checkout beside this one; the patch is not committed.
+  - *Checked* on screen in the macOS app: source to layout and back, source to waveform and back, the smaller Digital panel.
+  - *Known limits:* names come from the `.def` beside the layout, so a layout of another tool needs one. Wires that synthesis
+    merged into other logic cannot be shown.
 - **Tests, side by side and formatting for digital design (2026-12-24, [ADR 0042](./adr/0042-digital-design-in-ferroschem.md),
   branch `feat/digital-first-class`):** targets 2, 3 and 5 of [`digital-plan.md`](./digital-plan.md) are complete. The Digital
   panel lists the testbenches and runs one or all (`hdl.test.run`, `ferroschem-cli hdl test`), also Python tests through

@@ -86,7 +86,7 @@ fn scope_name(scope: &Symbol) -> &str {
     scope.of.as_deref().unwrap_or(&scope.name)
 }
 
-fn same(syntax: HdlSyntax, a: &str, b: &str) -> bool {
+pub(crate) fn same(syntax: HdlSyntax, a: &str, b: &str) -> bool {
     match syntax {
         HdlSyntax::Verilog | HdlSyntax::Python => a == b,
         HdlSyntax::Vhdl => a.eq_ignore_ascii_case(b),
@@ -157,6 +157,17 @@ pub fn definition(sources: &[NamedSource<'_>], path: &str, at: usize) -> Option<
         start: symbol.start,
         kind: symbol.kind,
     })
+}
+
+/// The module that the name at the byte `at` of the source `path` belongs to, and the name.
+#[must_use]
+pub fn name_at(sources: &[NamedSource<'_>], path: &str, at: usize) -> Option<(String, String)> {
+    let all = read(sources);
+    let here = all.iter().find(|r| r.source.path == path)?;
+    let word = word_at(here.source.text, at)?;
+    let (_, symbol) = declaration(&all, here, word.text, word.start)?;
+    let scope = Some(&symbol.scope).filter(|s| !s.is_empty())?;
+    Some((scope.clone(), symbol.name.clone()))
 }
 
 /// Everywhere the name at the byte `at` of the source `path` has to become `new`.

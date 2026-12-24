@@ -275,6 +275,7 @@ impl FerroSchemUi {
         }
         self.digital.modules_key = Some(key);
         self.digital.modules.clear();
+        self.digital.design_top = None;
         self.digital.modules_error = None;
         self.digital.tests.python.clear();
         if self.digital.files.is_empty() {
@@ -307,6 +308,7 @@ impl FerroSchemUi {
                         }
                     }
                 }
+                self.digital.design_top = listed["top"].as_str().map(str::to_owned);
                 let python = listed["python_tests"].as_array().into_iter().flatten();
                 let python = python.filter_map(|path| path.as_str().map(str::to_owned));
                 self.digital.tests.python = python.collect();

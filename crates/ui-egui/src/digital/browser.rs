@@ -9,6 +9,7 @@ use crate::app::types::ShellLayoutSnapshot;
 use crate::components::button::UiButton;
 use crate::components::select_list::{ListRow, list_row};
 use crate::digital::state::ModuleEntry;
+use crate::shell::phone::is_phone;
 use crate::style::icons::IconId;
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, section_heading};
@@ -41,6 +42,7 @@ pub(crate) fn show_browser_section(
     let module = module_tree(ui_state, ui, theme, layout);
     let mut open = false;
     let mut load = false;
+    let mut new = false;
     ui.horizontal_wrapped(|ui| {
         let button = UiButton::new()
             .icon(IconId::Upload)
@@ -49,6 +51,15 @@ pub(crate) fn show_browser_section(
             .show(ui, theme);
         open = button.clicked();
         layout.register_rect("browser.digital.open", button.rect);
+        if !is_phone(ui.ctx()) {
+            let button = UiButton::new()
+                .icon(IconId::Plus)
+                .label("New")
+                .tooltip("Start a new Verilog testbench")
+                .show(ui, theme);
+            new = button.clicked();
+            layout.register_rect("browser.digital.new", button.rect);
+        }
         if has_project {
             let button = UiButton::new()
                 .icon(IconId::FileText)
@@ -67,6 +78,9 @@ pub(crate) fn show_browser_section(
     }
     if open {
         ui_state.request_open_hdl_files();
+    }
+    if new {
+        ui_state.new_hdl_file();
     }
     if load {
         ui_state.request_load_project_hdl();

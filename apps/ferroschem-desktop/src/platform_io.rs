@@ -376,7 +376,10 @@ impl FileDialogProvider for NativeFileDialogs {
         with_dir(
             rfd::AsyncFileDialog::new()
                 .set_title("Open Layouts")
-                .add_filter("Layouts", &["gds", "gds2", "gdsii", "gz", "mag"]),
+                .add_filter(
+                    "Layouts",
+                    &["gds", "gds2", "gdsii", "gz", "mag", "def", "lef", "tlef"],
+                ),
             default_dir,
         )
         .wait_for_files()

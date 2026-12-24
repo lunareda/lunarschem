@@ -186,10 +186,18 @@ pub struct DigitalUiState {
     pub(crate) rename: Option<RenameDraft>,
     /// What the last rename or jump did, shown under the text.
     pub(crate) editor_note: String,
+    /// The module that all the others are in, which a layout is made of.
+    pub design_top: Option<String>,
+    /// The run settings are unfolded in the panel.
+    pub settings_open: bool,
+    /// The character that the menu of the text is about.
+    pub(crate) menu_at: usize,
     /// Give the text the keys again on the next frame.
     pub(crate) refocus: bool,
     /// The selected characters of the text in front.
     pub(crate) selected: Range<usize>,
+    /// What the last click in a finished layout was on.
+    pub(crate) in_layout: super::links::NamedInLayout,
     /// Do not check the sources while they are typed.
     pub no_live_check: bool,
     /// When the text last changed, on the clock of the UI, until it was checked.

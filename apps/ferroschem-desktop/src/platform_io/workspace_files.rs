@@ -16,7 +16,8 @@ pub(crate) mod ops;
 /// Files the workspace explorer lists (designs, HDL, layouts, results, scripts, and SPICE/models).
 const WORKSPACE_EXTENSIONS: &[&str] = &[
     "sch", "sym", "fsch", "fsym", "v", "sv", "vh", "svh", "vhd", "vhdl", "gds", "gds2", "gdsii",
-    "mag", "raw", "vcd", "fst", "lua", "tcl", "py", "cir", "sp", "spice", "lib", "va",
+    "mag", "def", "lef", "tlef", "raw", "vcd", "fst", "lua", "tcl", "py", "cir", "sp", "spice",
+    "lib", "va",
 ];
 /// Folders never listed: build output, caches and version control.
 const SKIPPED_DIRS: &[&str] = &[

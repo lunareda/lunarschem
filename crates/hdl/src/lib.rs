@@ -26,6 +26,7 @@ mod names;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native;
 mod outline;
+mod paths;
 mod run;
 mod scan;
 mod symbol;
@@ -43,8 +44,9 @@ pub use layout_flow::{
     MAX_LAYOUT_TIMEOUT_MS,
 };
 pub use model::{BitRange, HdlLanguage, HdlModule, HdlParam, HdlPort, PortDir};
-pub use names::{NamedSource, Place, RenameEdit, definition, rename};
+pub use names::{NamedSource, Place, RenameEdit, definition, name_at, rename};
 pub use outline::{Outline, Symbol, SymbolKind, WordSpan, outline, word_at, words};
+pub use paths::Paths;
 pub use run::{
     DEFAULT_MAX_DUMP_BYTES, DEFAULT_TIMEOUT_MS, DUMP_STEM, DumpFormat, HdlBackend, HdlFile,
     HdlOutput, HdlRequest, MAX_DUMP_BYTES, MAX_LOG_BYTES, MAX_RUN_BYTES, MAX_RUN_FILES,

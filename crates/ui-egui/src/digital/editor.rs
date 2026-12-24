@@ -9,6 +9,7 @@ use ferroschem_hdl::SymbolKind;
 use crate::app::FerroSchemUi;
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::code_view::CodeView;
+use crate::components::menu::mark_menu_open;
 use crate::components::overlay::Overlay;
 use crate::components::panel::{PanelFrame, PanelId, PanelView};
 use crate::components::select::Select;
@@ -29,6 +30,9 @@ pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
     header_actions: |_, _, _| {},
     body,
 };
+
+/// Something to do with the name at a character of a source.
+type AtName = fn(&mut FerroSchemUi, u64, usize);
 
 /// The text field of source file `file`.
 fn field_id(file: u64) -> Id {
@@ -418,6 +422,32 @@ fn text(
         }
         if shown.response.clicked() && ui.input(|i| i.modifiers.command) {
             ui_state.go_to_definition(tab, range.start);
+        }
+    }
+    if let Some(index) = shown.right_clicked {
+        ui_state.digital.menu_at = index;
+    }
+    let mut chosen: Option<AtName> = None;
+    shown.response.context_menu(|ui| {
+        mark_menu_open(ui.ctx());
+        let items: [(&str, AtName); 4] = [
+            ("Go to Definition [F12]", FerroSchemUi::go_to_definition),
+            ("Rename... [F2]", FerroSchemUi::begin_rename),
+            ("Show in Waveforms", FerroSchemUi::show_name_in_waveforms),
+            ("Show in Layout", FerroSchemUi::show_name_in_layout),
+        ];
+        for (label, act) in items {
+            if ui.button(label).clicked() {
+                chosen = Some(act);
+                ui.close_menu();
+            }
+        }
+    });
+    if let Some(act) = chosen {
+        ui_state.digital.editor_note.clear();
+        act(ui_state, tab, ui_state.digital.menu_at);
+        if ui_state.front_source() != Some(tab) {
+            return;
         }
     }
     if typed || edited {

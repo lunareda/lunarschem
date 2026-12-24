@@ -44,8 +44,9 @@ fn an_empty_panel_starts_a_testbench_and_shows_the_setup() -> Result<(), String>
     h.click("digital.new")?;
     h.idle(3);
     assert_eq!(h.app.digital.files.len(), 1);
+    h.click("digital.settings")?;
+    h.idle(1);
     for id in [
-        "digital.file.0",
         "digital.simulator",
         "digital.top",
         "digital.dump.fst",
@@ -76,7 +77,7 @@ fn the_panel_goes_to_every_place() {
     let mut h = with_sources(false);
     for (placement, name) in placements(PanelId::Digital) {
         h.open(PanelId::Digital, placement);
-        assert!(h.has("digital.file.1"), "no sources when {name}");
+        assert!(h.has("digital.run"), "nothing in it when {name}");
         assert!(h.rect(PanelId::Digital).is_some(), "no panel when {name}");
     }
 }
@@ -158,9 +159,8 @@ fn a_run_asks_the_host_and_its_waveform_opens() -> Result<(), String> {
 #[test]
 fn a_message_click_shows_its_line() -> Result<(), String> {
     let mut h = with_sources(true);
-    h.click("digital.file.1")?;
-    assert_eq!(h.app.digital.active, 1);
-    h.click("digital.check")?;
+    h.app.open_source(1);
+    h.app.run_hdl(true);
     let (run_id, tab_id) = h
         .app
         .drain_platform_requests()

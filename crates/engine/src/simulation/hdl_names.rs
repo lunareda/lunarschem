@@ -5,7 +5,9 @@
 
 use std::collections::BTreeMap;
 
-use ferroschem_hdl::{HdlSyntax, NamedSource, definition, is_python, outline, rename, word_at};
+use ferroschem_hdl::{
+    HdlSyntax, NamedSource, Place, definition, is_python, outline, rename, word_at,
+};
 use serde_json::{Value, json};
 
 use super::hdl::{Sources, invalid, optional_string};
@@ -38,7 +40,7 @@ fn byte_at(text: &str, line: u64, column: u64) -> Option<usize> {
 }
 
 /// The files with Verilog and VHDL names: a Python test has names of its own.
-fn named(sources: &Sources) -> Vec<NamedSource<'_>> {
+pub(super) fn named(sources: &Sources) -> Vec<NamedSource<'_>> {
     let files = sources.files.iter().filter(|file| !is_python(&file.path));
     files
         .map(|file| NamedSource {
@@ -49,7 +51,7 @@ fn named(sources: &Sources) -> Vec<NamedSource<'_>> {
 }
 
 /// The source and the byte in it that the parameters point at.
-fn place(sources: &Sources, params: &Value) -> Result<(String, usize), EngineError> {
+pub(super) fn place(sources: &Sources, params: &Value) -> Result<(String, usize), EngineError> {
     let path = optional_string(params, "path")?
         .ok_or_else(|| invalid("missing string parameter `path`"))?;
     let text = sources
@@ -61,6 +63,13 @@ fn place(sources: &Sources, params: &Value) -> Result<(String, usize), EngineErr
         .and_then(|(line, column)| byte_at(text, line, column))
         .ok_or_else(|| invalid("`line` and `column` must be a place in the source"))?;
     Ok((path, at))
+}
+
+/// The character of its line, from 1, where `place` is.
+pub(super) fn column_of(sources: &Sources, place: &Place) -> Option<usize> {
+    let before = sources.text(&place.path)?.get(..place.start)?;
+    let line = before.rsplit('\n').next()?;
+    Some(line.chars().count().saturating_add(1))
 }
 
 /// The text laid out by Verible. Nothing is written.
@@ -100,11 +109,7 @@ impl Session {
         let sources = self.hdl_sources(params)?;
         let (path, at) = place(&sources, params)?;
         let found = definition(&named(&sources), &path, at);
-        let column = found.as_ref().and_then(|found| {
-            let before = sources.text(&found.path)?.get(..found.start)?;
-            let line = before.rsplit('\n').next()?;
-            Some(line.chars().count().saturating_add(1))
-        });
+        let column = found.as_ref().and_then(|found| column_of(&sources, found));
         Ok(match found {
             Some(found) => json!({
                 "found": true,

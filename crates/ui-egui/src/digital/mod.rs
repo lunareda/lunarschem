@@ -10,6 +10,7 @@ pub(crate) mod editor;
 pub mod highlight;
 pub mod layout_flow;
 mod layout_section;
+pub(crate) mod links;
 pub mod panel;
 pub mod sources;
 pub mod state;

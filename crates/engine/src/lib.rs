@@ -225,6 +225,8 @@ pub struct Session {
     /// The waveform of the last testbench run, which a one-way analog run replays.
     hdl_last_wave: Option<WaveformDataset>,
     hdl_last_log: Option<String>,
+    /// The block of the last `hdl.layout.find` or `hdl.layout.at`.
+    hdl_block: Option<simulation::hdl_links::NamedBlock>,
     /// Third-party models imported with `model.import`, by symbol id.
     imported_models: BTreeMap<String, simulation::ext_models::ImportRecord>,
 }
@@ -304,6 +306,7 @@ impl Default for Session {
             hdl_last_run: None,
             hdl_last_wave: None,
             hdl_last_log: None,
+            hdl_block: None,
             imported_models: BTreeMap::new(),
         }
     }

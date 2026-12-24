@@ -68,7 +68,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         let hint = ui.add(
             egui::Label::new(
                 RichText::new(
-                    "Open a .gds or .mag layout, or run a check, to see the layout here. Or draw a new one.",
+                    "Open a .gds, .mag, .def or .lef layout, or run a check, to see the layout here. Or draw a new one.",
                 )
                 .color(theme.text_muted),
             )
@@ -366,7 +366,14 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     if let Some((_, marker)) = focus {
         state.view.active_marker = marker;
     }
+    let file = loaded.path.clone();
+    let mut asked = None;
+    let mut to_source = None;
     if let Some(view) = shown {
+        // The names are those of the top cell.
+        if view.response.clicked() && cell == top {
+            asked = view.hover_um;
+        }
         commands = view.commands;
         asks = view.asks;
         click = view.click;
@@ -407,9 +414,27 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
                     .register_rect("layout.show_in_schematic", b.rect);
                 show_picked = b.clicked();
             }
+            if let Some(named) = ui_state.named_in_layout(file.as_deref()) {
+                if let Some(source) = &named.source {
+                    let b = ui
+                        .small_button("Show in Source")
+                        .on_hover_text("Go to the declaration of this net");
+                    frame.layout.register_rect("layout.show_in_source", b.rect);
+                    to_source = b.clicked().then(|| source.clone());
+                }
+                parts.insert(0, named.text.clone());
+            }
             let text = RichText::new(parts.join("   ")).small();
             ui.add(egui::Label::new(text.color(theme.text_muted)).truncate());
         });
+    }
+    let layer = ui_state.layout_checks.view.selected.as_ref();
+    let layer = layer.and_then(|shape| shape.gds);
+    if let (Some(at), Some(file)) = (asked, &file) {
+        ui_state.name_in_layout(file, at, layer);
+    }
+    if let Some((path, line)) = to_source {
+        ui_state.show_source_line(&path, line);
     }
     if let Some(name) = picked_cell.filter(|name| *name != cell) {
         commands.push(LayoutCommand {
