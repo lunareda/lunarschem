@@ -66,3 +66,6 @@ that is not the FerroSchem mark the FerroEDA site uses, and the desktop windows 
 - A changed brand mark means copying the SVG into `apps/ferroschem-web/icons/icon.svg` and
   running `cargo xtask icons`.
 - Still open: signing, a universal macOS build, ARM Linux and Windows builds, and update checks.
+- **2026-12-25 (owner):** 0.1.0 is released for macOS on Apple silicon, Windows x64 and Linux x64 only. Intel Macs, Windows on ARM and
+  arm64 Linux could not be tested in time. Their builds stay in the workflow, marked `opt_in`: a run by hand can still make one, a
+  release does not. The updater keeps their names. Taking the mark away brings one back, with its files on the docs' install pages.

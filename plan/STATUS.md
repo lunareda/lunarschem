@@ -12,6 +12,9 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Three systems for 0.1.0 (2026-12-25):** releases are for macOS on Apple silicon, Windows x64 and Linux x64. The other three builds are marked
+  `opt_in` in `release.yml` until they are tested (ADR 0032). The docs have one page for them, with building from source at the
+  reader's own risk; the README and the website's download page say the same.
 - **Bugs found while writing the step-by-step tutorials (2026-12-25):** four tutorials in the docs (inverter, analog, digital, mixed) were
   worked through in the macOS app from an empty folder.
   - A block placed in an open testbench had no circuit until the file was opened again, so the first run failed

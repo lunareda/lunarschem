@@ -8,7 +8,7 @@ Part of the [**FerroMicro**](https://ferromicro.org) open-source hardware design
 
 ## Highlights (`v0.1.0`)
 
-- **Cross-Platform Shell:** Native desktop (`macOS` Apple Silicon & Intel, `Windows`, `Linux`), WebAssembly app, and installable offline Progressive Web App (including narrow Phone portrait/landscape layouts and touch ergonomics).
+- **Cross-Platform Shell:** Native desktop (`macOS` on Apple Silicon, `Windows` x64, `Linux` x64), WebAssembly app, and installable offline Progressive Web App (including narrow Phone portrait/landscape layouts and touch ergonomics).
 - **Format Compatibility & Native Codec:** Full round-trip `xschem` `.sch` / `.sym` read/write support alongside FerroSchem's self-describing S-expression `.fsch` / `.fsym` format and multi-sheet hierarchical designs.
 - **Ready Out of the Box:**
   - **55 fundamental symbols:** passives, potentiometers, transformers, transmission lines, switches, MOSFETs, JFETs, BJTs, diodes/Zeners/Schottky/LEDs, dependent & behavioral sources, probes, and XSPICE digital logic + A/D/D/A bridges.
@@ -31,9 +31,12 @@ Prebuilt packages attach to each [GitHub Release](https://github.com/ferromicro/
 | Platform | Formats | Notes |
 |---|---|---|
 | **Web / PWA** | Hosted static site / `FerroSchem_web.tar.gz` | Runs locally in-browser with WebAssembly `ngspice 47` |
-| **macOS** (`arm64`, `x64`) | `.dmg`, `.tar.gz` | Apple Silicon & Intel (`macOS 11+`); includes CLI & bundled `ngspice` fallback |
+| **macOS** (`arm64`) | `.dmg`, `.tar.gz` | Apple Silicon (`macOS 11+`); includes CLI & bundled `ngspice` fallback |
 | **Windows** (`x64`) | `.msi`, `.zip` | Windows installer & portable archive |
 | **Linux** (`x64`) | `.deb`, `.AppImage`, `.tar.gz` | Ubuntu 22.04+ / compatible glibc distributions |
+
+Intel Macs, Windows on Arm and arm64 Linux (Raspberry Pi) are still being tested and have no official release yet. Use the web app there, or
+build from source at your own risk: [Systems we have not tested yet](https://docs.ferromicro.org/install/untested/).
 
 ### Opening Unsigned `0.1.0` Installers
 

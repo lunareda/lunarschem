@@ -110,7 +110,7 @@ On the owner's word that the product is ready, not before:
   `ferromicro.org` (apex A/AAAA records to GitHub Pages). Verify the domain for the organisation
   in its settings first, so no one else can claim it. The two site repositories deploy on every
   push to `main`; the web app deploys with each release.
-- Run CI `check`, `pdk-smoke`, and draft `release` rehearsal across `macos-arm64`, `macos-x64`, `windows-x64`, `linux-x64` (plus optional `linux-arm64` / `windows-arm64` bonus targets).
+- Run CI `check`, `pdk-smoke`, and draft `release` rehearsal across `macos-arm64`, `windows-x64` and `linux-x64`. The other builds are marked `opt_in` until they are tested.
 - Add the `FERROSCHEM_UPDATE_KEY` secret (the update signing key, ADR 0036) to the public
   repository before the first tag; the release job stops without it.
 - Tag `v0.1.0` from the owner's machine; the release workflow builds everything and makes a draft

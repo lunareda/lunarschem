@@ -1,13 +1,13 @@
 # Release builds (ADR 0032): installers for the desktop app and CLI on macOS, Windows and Linux,
 # and the web app.
 #
-# - Run by hand (Actions > release > Run workflow): choose which platforms to build (all,
-#   one desktop platform, or the web app) and keep them as the run's artifacts, to try the
-#   installers before a release. Branch pushes do not start it: while the repository is
+# - Run by hand (Actions > release > Run workflow): choose which platforms to build (all that
+#   are released, one desktop platform, or the web app) and keep them as the run's artifacts,
+#   to try the installers before a release. Branch pushes do not start it: while the repository is
 #   private, Actions minutes are limited, and a fix to one platform should not rebuild the
 #   others.
-# - A pushed tag `v<version>` (the workspace version in Cargo.toml): every build, then a
-#   draft GitHub release with every file and SHA256SUMS, and the web app on GitHub Pages.
+# - A pushed tag `v<version>` (the workspace version in Cargo.toml): every released build, then
+#   a draft GitHub release with every file and SHA256SUMS, and the web app on GitHub Pages.
 #   The draft is published by hand after a look.
 #
 # Installers are not signed yet (owner's decision, 2026-12-15); signing is added with its
@@ -53,6 +53,9 @@ jobs:
       - id: pick
         env:
           CHOICE: ${{ inputs.platforms || 'all' }}
+        # `opt_in` builds are not part of `all` or of a release: Intel Macs, Windows on ARM and
+        # arm64 Linux are not tested yet. Choose one by its name to build it; take the mark away
+        # to release it.
         # Build machines are pinned (macos-latest moves on its own). Apple silicon uses macOS 15
         # because macOS 26 arm64 runners were too scarce to pick up the job. The macOS versions
         # users can run the app on are set by the minimum system version in the installer
@@ -63,11 +66,11 @@ jobs:
         run: |
           all='[
             {"name":"macos-arm64","os":"macos-15","target":"aarch64-apple-darwin","formats":"app,dmg"},
-            {"name":"macos-x64","os":"macos-26-intel","target":"x86_64-apple-darwin","formats":"app,dmg"},
+            {"name":"macos-x64","os":"macos-26-intel","target":"x86_64-apple-darwin","formats":"app,dmg","opt_in":true},
             {"name":"windows-x64","os":"windows-2025","target":"x86_64-pc-windows-msvc","formats":"wix"},
-            {"name":"windows-arm64","os":"windows-11-arm","target":"aarch64-pc-windows-msvc","formats":""},
+            {"name":"windows-arm64","os":"windows-11-arm","target":"aarch64-pc-windows-msvc","formats":"","opt_in":true},
             {"name":"linux-x64","os":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu","formats":"deb,appimage"},
-            {"name":"linux-arm64","os":"ubuntu-22.04-arm","target":"aarch64-unknown-linux-gnu","formats":"deb,appimage"}
+            {"name":"linux-arm64","os":"ubuntu-22.04-arm","target":"aarch64-unknown-linux-gnu","formats":"deb,appimage","opt_in":true}
           ]'
           desktop=$(jq -c --arg c "$CHOICE" 'map(select(($c == "all" and (.opt_in // false | not)) or .name == $c))' <<<"$all")
           echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
