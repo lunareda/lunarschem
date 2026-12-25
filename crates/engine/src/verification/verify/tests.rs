@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::*;
 use crate::remote::tests::gds_with_layers;
@@ -16,6 +17,9 @@ pub(crate) struct FakeTools {
     pub two_pdks: bool,
     /// The layout as it was last handed over in a file of the run's folder.
     pub handed: Mutex<Option<Vec<u8>>>,
+    /// Programs started, and how often the layout file was changed by another program.
+    pub runs: AtomicU64,
+    pub changes: AtomicU64,
 }
 
 impl ToolHost for FakeTools {
@@ -24,7 +28,7 @@ impl ToolHost for FakeTools {
             "/d/top.mag" => {
                 Ok(b"magic\ntech sky130A\n<< metal1 >>\nrect 0 0 100 200\n<< end >>\n".to_vec())
             }
-            "/d/layout.gds" => Ok(self.layout.clone()),
+            "/d/layout.gds" | "/d/layout/top.gds" => Ok(self.layout.clone()),
             "/d/schematic.spice" => Ok(self.netlist.clone()),
             p if p.ends_with("sky130A_setup.tcl") => Ok(b"lappend devices rpoly".to_vec()),
             _ => Err(VerifyError::File {
@@ -32,6 +36,13 @@ impl ToolHost for FakeTools {
                 reason: "no such file".to_owned(),
             }),
         }
+    }
+    fn stamp(&self, path: &str) -> Option<ferrolayout_verify::FileStamp> {
+        path.ends_with(".gds")
+            .then(|| ferrolayout_verify::FileStamp {
+                modified: std::time::UNIX_EPOCH,
+                bytes: self.changes.load(Ordering::Relaxed),
+            })
     }
     fn resolve(&self, path: &str) -> Option<String> {
         (path.starts_with("/d/")
@@ -44,7 +55,9 @@ impl ToolHost for FakeTools {
         .then(|| path.to_owned())
     }
     fn list_dir(&self, path: &str) -> Vec<String> {
-        if path == "/pdk" && self.two_pdks {
+        if path == "/d/layout" {
+            vec!["other.gds".to_owned(), "top.gds".to_owned()]
+        } else if path == "/pdk" && self.two_pdks {
             vec!["gf180mcuD".to_owned(), "sky130A".to_owned()]
         } else if path == "/pdk" {
             vec!["sky130A".to_owned()]
@@ -60,6 +73,7 @@ impl ToolHost for FakeTools {
         }
     }
     fn run(&self, request: &ToolRequest) -> Result<ToolOutput, VerifyError> {
+        self.runs.fetch_add(1, Ordering::Relaxed);
         if let Ok(mut handed) = self.handed.lock() {
             let gds = request.files.iter().find(|(name, _)| name == "design.gds");
             *handed = gds.map(|(_, bytes)| bytes.clone());
@@ -209,6 +223,63 @@ fn extraction_runs_the_testbench_with_and_without_the_wires() -> Result<(), Engi
         "{after}"
     );
     assert!(s.execute("verify.pex.decks", &other).is_err());
+    Ok(())
+}
+
+/// FerroSchem issue 25: Run with the layouts of the testbench's cells.
+#[test]
+fn a_run_takes_cells_from_their_layouts_and_extracts_again_only_after_a_change()
+-> Result<(), EngineError> {
+    let tools = Arc::new(FakeTools {
+        layout: gds_with_layers(&[(68, 20)]),
+        ..FakeTools::default()
+    });
+    let mut s = Session::new();
+    s.set_tool_host(Some(Arc::clone(&tools) as Arc<dyn ToolHost>));
+    s.set_sim_backend(Some(Box::new(MockSimBackend {
+        raw: sample_ascii_multiplot().into_bytes(),
+    })));
+    // The digital block goes with the schematic of the cell, so nothing has to build it.
+    let deck = "* tb\n.subckt top b a\nX1 a b inner\n.ends\n\
+                .subckt inner b a\nA1 [a] [b] null m\n\
+                .model m d_cosim simulation=\"ferro-cosim:gone\"\n.ends\n\
+                X1 0 in top\nV1 in 0 1\n.op\n.end\n";
+    let mut params = json!({ "deck": deck, "working_dir": "/d", "pdk": "sky130A" });
+    let listed = s.execute("sim.layouts.list", &params)?;
+    assert_eq!(
+        listed["cells"].as_array().map(Vec::len),
+        Some(1),
+        "{listed}"
+    );
+    assert_eq!(listed["cells"][0]["layout"], "/d/layout/top.gds");
+
+    params["circuit"] = json!("layout");
+    let report = s.execute("sim.run", &params)?;
+    assert_eq!(report["layouts"][0]["cell"], "top", "{report}");
+    let ran = s.sim_last_deck.clone().unwrap_or_default();
+    assert!(
+        ran.contains("rpoly") && !ran.contains("ferro-cosim"),
+        "{ran}"
+    );
+    let extracted = || tools.runs.load(Ordering::Relaxed);
+    assert_eq!(extracted(), 1);
+    s.execute("sim.run", &params)?;
+    assert_eq!(extracted(), 1, "the same layout");
+    assert!(s.layouts_changed_since_run().is_empty());
+
+    tools.changes.fetch_add(1, Ordering::Relaxed);
+    assert_eq!(s.layouts_changed_since_run(), ["top"]);
+    s.execute("sim.run", &params)?;
+    assert_eq!(extracted(), 2, "the layout changed");
+
+    // The block is not to be had, which the run of the schematic needs.
+    params["circuit"] = json!("both");
+    assert!(s.execute("sim.run", &params).is_err());
+    params["cells"] = json!(["inner"]);
+    assert!(s.execute("sim.run", &params).is_err(), "it has no layout");
+    // Agents name no files.
+    let given = json!({ "layouts": { "top": "/etc/top.gds" } });
+    assert!(crate::assistant_param_refusal("sim.run", &given).is_some());
     Ok(())
 }
 

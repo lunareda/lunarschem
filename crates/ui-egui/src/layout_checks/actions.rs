@@ -261,6 +261,10 @@ impl FerroSchemUi {
     /// in the session of the tab that started it and with the layout it ran on, whatever is on
     /// screen by now. A run that was stopped or replaced is ignored.
     pub fn deliver_layout_check(&mut self, run_id: u64, tab_id: u64, done: VerifyDone) {
+        let Err(done) = self.deliver_extraction(run_id, tab_id, Box::new(done)) else {
+            return;
+        };
+        let done = *done;
         let CheckStatus::Running {
             run_id: running,
             page,
@@ -280,6 +284,7 @@ impl FerroSchemUi {
         let sheet = std::mem::take(&mut self.layout_checks.lvs_sheet);
         let owner = self.checked_layout();
         let checked = self.layout_tab(owner).and_then(|tab| tab.layout().cloned());
+        let checked_state = checked.as_ref().map(|l| (l.editor.id(), l.editor.step()));
         let Some(session) = self.tab_session_mut(tab_id) else {
             self.with_layout_checks_of(owner, |state| {
                 state.status = CheckStatus::Failed {
@@ -322,6 +327,7 @@ impl FerroSchemUi {
                 CheckPage::Lvs => {
                     let mut result = read_lvs(&value, tab_id);
                     result.sheet = sheet;
+                    result.checked = checked_state;
                     let places = result.differences.iter().map(|d| d.place.clone());
                     state.view.differences.set(places.collect());
                     state.lvs = Some(result);

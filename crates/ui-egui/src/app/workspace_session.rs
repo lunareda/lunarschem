@@ -3,6 +3,7 @@
 //! the files that were open, and searching inside its files.
 
 use ferroschem_assistant::AiProviderKind;
+use ferroschem_engine::Circuit;
 use ferroschem_script::SessionState;
 
 use crate::app::FerroSchemUi;
@@ -180,6 +181,11 @@ impl FerroSchemUi {
                 state.open.push(rel);
             }
         }
+        let runs = self.run_choices_in(&prefix).into_iter();
+        state.runs = runs.collect();
+        state.runs.retain(|_, choice| {
+            !choice.circuit.is_empty() && choice.circuit != Circuit::Schematic.name()
+        });
         Some((root, state))
     }
 

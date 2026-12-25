@@ -285,13 +285,18 @@ pub(crate) fn save_session(root: &str, state: &SessionState) -> Result<(), Strin
     if ws.local.session == *state {
         return Ok(());
     }
-    if state.open.is_empty() {
+    if state.is_empty() {
         if ws.local.session != SessionState::default() {
             write_setting(root, "session", None, true)?;
         }
         return Ok(());
     }
-    let value = serde_json::json!({ "open": state.open, "active": state.active });
+    let mut value = serde_json::json!({ "open": state.open, "active": state.active });
+    if !state.runs.is_empty()
+        && let Some(obj) = value.as_object_mut()
+    {
+        obj.insert("runs".to_owned(), serde_json::json!(state.runs));
+    }
     write_setting(root, "session", Some(&value), true).map(|_| ())
 }
 

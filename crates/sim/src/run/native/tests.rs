@@ -73,6 +73,36 @@ C1 out 0 1n
     Ok(())
 }
 
+/// The currents of single devices in a layout made results that the Local Bridge could not send.
+#[test]
+fn currents_inside_a_layout_are_left_out_and_the_others_stay()
+-> Result<(), Box<dyn std::error::Error>> {
+    if !ngspice_available() {
+        return Ok(());
+    }
+    let deck = "* t\nV1 in 0 DC 1 AC 1\nR1 in out 1k\nX1 out cell\n.subckt cell a\n\
+                NAME a inner\n.ends\n.subckt inner a\nR2 a n 1k\nR3 n 0 2k\n.ends\n\
+                .option savecurrents\n.op\n.ac dec 5 1 1k\n.end\n";
+    let run = |name: &str| -> Result<_, Box<dyn std::error::Error>> {
+        let request = SimRequest::new(deck.replace("NAME", name));
+        let out = NativeNgspiceBackend::default().run(&request)?;
+        Ok(parse_raw_bytes(&out.raw_bytes)?)
+    };
+    let (all, layout) = (run("Xother")?, run("Xlayout")?);
+    assert_eq!((all.plots.len(), layout.plots.len()), (2, 2));
+    for (a, b) in all.plots.iter().zip(&layout.plots) {
+        assert!(a.signals.iter().any(|s| s.name.contains("r2[i]")));
+        assert!(!b.signals.iter().any(|s| s.name.contains("r2[i]")));
+        for name in ["v(out)", "i(@r1[i])", "i(v1)"] {
+            let (_, before) = a.signal_by_name(name).ok_or("missing before")?;
+            let (_, after) = b.signal_by_name(name).ok_or("missing after")?;
+            assert_eq!(before.data, after.data, "{name}");
+        }
+        assert!(b.signal_by_name("v(x1.xlayout.n)").is_some());
+    }
+    Ok(())
+}
+
 #[test]
 fn native_backend_rejects_shell_escape_and_outside_sandbox_includes()
 -> Result<(), Box<dyn std::error::Error>> {

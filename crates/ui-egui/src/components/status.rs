@@ -37,6 +37,7 @@ pub fn badge(ui: &mut Ui, text: &str, tone: Tone, theme: &UiTheme) -> Response {
     let galley = ui.painter().layout_no_wrap(text.to_owned(), font, color);
     let size = galley.size() + Vec2::new(10.0, 4.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, text));
     if ui.is_rect_visible(rect) {
         let fill = color.gamma_multiply(0.16);
         ui.painter()

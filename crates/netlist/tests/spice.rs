@@ -579,6 +579,9 @@ fn emits_extra_ports_filters_m_evaluates_expr_lvs_modes_and_sym_def() -> Result<
         sim_net.text
     );
     assert!(sim_net.text.contains("Rdum") && sim_net.text.contains("Rest"));
+    // A part the layout leaves out is named; a shorted one is a wire there.
+    let left_out: Vec<_> = sim_net.off_chip.into_iter().collect();
+    assert_eq!(left_out, [("not".to_owned(), vec!["Rest".to_owned()])]);
     // `ext` call site pins reordered to match `spice_sym_def`'s `OUT IN` header!
     assert!(
         sim_net.text.contains("x2 Y A ext"),
@@ -601,6 +604,7 @@ fn emits_extra_ports_filters_m_evaluates_expr_lvs_modes_and_sym_def() -> Result<
             ..SpiceOptions::default()
         },
     )?;
+    assert!(lvs_net.off_chip.is_empty());
     assert!(lvs_net.text.contains(".subckt top\n"));
     assert!(!lvs_net.text.contains("Rdum") && !lvs_net.text.contains("Rest"));
     assert!(!lvs_net.text.contains("ad="));

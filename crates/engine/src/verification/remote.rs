@@ -20,10 +20,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::check_run::{Checked, Outcome, VerifyDone};
-use crate::layout::optional_str;
+use crate::layout::{LoadedLayout, optional_str};
 use crate::lvs::{SchematicSide, wants_lvs_form};
+use crate::simulation::with_layouts::ExtractionKey;
 use crate::verify::invalid;
-use crate::{EngineError, STEPPED_CHECKS, Session, base64};
+use crate::{EngineError, STEPPED_CHECKS, Session, base64, parse_bool_param};
 
 /// Largest layout sent to another computer.
 pub const MAX_REMOTE_LAYOUT_BYTES: usize = 64 * 1024 * 1024;
@@ -250,6 +251,83 @@ fn part<T: serde::de::DeserializeOwned>(reply: &mut Value, key: &str) -> Result<
     serde_json::from_value(value).map_err(|e| unreadable(&e))
 }
 
+/// What is sent with the layout.
+struct RemoteWork {
+    command: &'static str,
+    waiting: Waiting,
+    schematic: Option<SentSchematic>,
+    extraction: Option<ExtractionKey>,
+}
+
+/// The extraction of `cell` for a run, by the programs of another computer.
+pub(crate) fn remote_extraction(
+    params: &Value,
+    loaded: &LoadedLayout,
+    cell: String,
+    key: ExtractionKey,
+) -> Result<RemoteRun, EngineError> {
+    let work = RemoteWork {
+        command: "verify.pex.extract",
+        waiting: Waiting::Pex,
+        schematic: None,
+        extraction: Some(key),
+    };
+    send(params, loaded, cell, work)
+}
+
+fn send(
+    params: &Value,
+    loaded: &LoadedLayout,
+    cell: String,
+    work: RemoteWork,
+) -> Result<RemoteRun, EngineError> {
+    // As it is on screen, which is the file itself until something is changed.
+    let written;
+    let bytes = match &loaded.data {
+        Some(data) if !loaded.is_modified() => data.bytes(),
+        _ => {
+            written = loaded.to_gds("", None)?.bytes;
+            &written
+        }
+    };
+    if bytes.starts_with(&[0x1f, 0x8b]) {
+        return Err(invalid(
+            "not supported yet: checks on a gzip-compressed layout; unpack it to .gds first",
+        ));
+    }
+    if bytes.len() > MAX_REMOTE_LAYOUT_BYTES {
+        return Err(EngineError::from(VerifyError::LimitExceeded(format!(
+            "the layout is larger than the {} MB that can be sent; use the desktop app",
+            MAX_REMOTE_LAYOUT_BYTES / 1024 / 1024
+        ))));
+    }
+    let mut sent: Map<String, Value> = PASSED_ON
+        .iter()
+        .filter_map(|k| Some(((*k).to_owned(), params.get(*k)?.clone())))
+        .collect();
+    sent.insert("cell".to_owned(), json!(cell));
+    let checked = Checked {
+        pdk: String::new(),
+        layout: loaded.layout().name.clone(),
+        open: Some(loaded.editor.id()),
+        extraction: work.extraction,
+    };
+    let request = serde_json::to_string(&Request {
+        command: work.command.to_owned(),
+        params: sent,
+        layout_base64: base64::encode(bytes),
+        schematic: work.schematic,
+    })
+    .map_err(|e| invalid(e.to_string()))?;
+    Ok(RemoteRun {
+        command: work.command,
+        cell,
+        checked,
+        waiting: work.waiting,
+        request,
+    })
+}
+
 impl Session {
     /// Step 1 for tools on another computer: one of [`STEPPED_CHECKS`] on the loaded layout.
     ///
@@ -279,26 +357,6 @@ impl Session {
         let loaded = self
             .loaded_layout()
             .ok_or_else(|| invalid("no layout: open one first"))?;
-        // As it is on screen, which is the file itself until something is changed.
-        let written;
-        let bytes = match &loaded.data {
-            Some(data) if !loaded.is_modified() => data.bytes(),
-            _ => {
-                written = loaded.to_gds("", None)?.bytes;
-                &written
-            }
-        };
-        if bytes.starts_with(&[0x1f, 0x8b]) {
-            return Err(invalid(
-                "not supported yet: checks on a gzip-compressed layout; unpack it to .gds first",
-            ));
-        }
-        if bytes.len() > MAX_REMOTE_LAYOUT_BYTES {
-            return Err(EngineError::from(VerifyError::LimitExceeded(format!(
-                "the layout is larger than the {} MB that can be sent; use the desktop app",
-                MAX_REMOTE_LAYOUT_BYTES / 1024 / 1024
-            ))));
-        }
         let cell = match optional_str(params, "cell")? {
             Some(cell) => cell.to_owned(),
             // For LVS the cell named like the schematic comes before the top cell.
@@ -310,30 +368,20 @@ impl Session {
                 })
                 .map_or_else(|| loaded.top.clone(), |c| c.name.clone()),
         };
-        let mut sent: Map<String, Value> = PASSED_ON
-            .iter()
-            .filter_map(|k| Some(((*k).to_owned(), params.get(*k)?.clone())))
-            .collect();
-        sent.insert("cell".to_owned(), json!(cell));
-        let checked = Checked {
-            pdk: String::new(),
-            layout: loaded.layout().name.clone(),
-            open: Some(loaded.editor.id()),
+        let extraction = match command {
+            "verify.pex.extract" => {
+                let resistance = parse_bool_param(params, "resistance", false)?;
+                self.extraction_key(params, &cell, resistance)?
+            }
+            _ => None,
         };
-        let request = serde_json::to_string(&Request {
-            command: command.to_owned(),
-            params: sent,
-            layout_base64: base64::encode(bytes),
-            schematic,
-        })
-        .map_err(|e| invalid(e.to_string()))?;
-        Ok(RemoteRun {
+        let work = RemoteWork {
             command,
-            cell,
-            checked,
             waiting,
-            request,
-        })
+            schematic,
+            extraction,
+        };
+        send(params, loaded, cell, work)
     }
 
     fn sent_schematic(&mut self) -> Result<(SchematicSide, SentSchematic), EngineError> {

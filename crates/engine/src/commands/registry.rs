@@ -3,6 +3,7 @@
 
 use crate::layout::edit::edits_layout;
 use crate::simulation::hdl_sources::edits_sources;
+use crate::simulation::with_layouts::with_parameters;
 use serde_json::{Value, json};
 
 use crate::Session;
@@ -37,6 +38,7 @@ pub fn needs_sheets_below(id: &str) -> bool {
             | "net.highlight.boundary"
             | "doc.export_xschem"
             | "sim.prepare"
+            | "sim.layouts.list"
             | "sim.run"
             | "sim.corners.prepare"
             | "sim.corners.run"
@@ -53,6 +55,7 @@ pub fn command_catalog() -> Vec<CommandMeta> {
     let mut all = schematic_catalog();
     all.extend(crate::layout::catalog());
     all.extend(crate::verify::catalog());
+    all.push(crate::simulation::with_layouts::catalog());
     all.extend(crate::simulation::hdl::catalog());
     all.extend(crate::library::fetch::catalog());
     all.extend(crate::workspace::catalog());
@@ -1216,7 +1219,7 @@ fn schematic_catalog() -> Vec<CommandMeta> {
             label: "Run SPICE Simulation",
             category: "sim",
             mutates_document: false,
-            params_schema: json!({
+            params_schema: with_parameters(json!({
                 "type": "object",
                 "properties": {
                     "deck": { "type": "string" },
@@ -1225,7 +1228,7 @@ fn schematic_catalog() -> Vec<CommandMeta> {
                     "project_dir": { "type": "string", "description": "Project folder; includes outside it get a warning" },
                     "config": { "type": "object" }
                 }
-            }),
+            })),
         },
         CommandMeta {
             id: "sim.load_raw",
@@ -1239,6 +1242,7 @@ fn schematic_catalog() -> Vec<CommandMeta> {
                     "raw_ascii": { "type": "string" },
                     "log": { "type": "string" },
                     "append": { "type": "boolean" },
+                    "prepared": { "type": "boolean", "description": "Results of the last verify.pex.decks: keep which circuit they are of" },
                     "corner": { "type": "string" },
                     "max_points": { "type": "integer", "minimum": 2 },
                     "signals": { "type": "array", "items": { "type": "string" } }
@@ -1310,7 +1314,7 @@ fn schematic_catalog() -> Vec<CommandMeta> {
             label: "Run Multi-Corner Simulation",
             category: "sim",
             mutates_document: false,
-            params_schema: json!({
+            params_schema: with_parameters(json!({
                 "type": "object",
                 "properties": {
                     "deck": { "type": "string" },
@@ -1319,7 +1323,7 @@ fn schematic_catalog() -> Vec<CommandMeta> {
                     "working_dir": { "type": "string" },
                     "project_dir": { "type": "string", "description": "Project folder; includes outside it get a warning" }
                 }
-            }),
+            })),
         },
         CommandMeta {
             id: "sim.signals",
@@ -2177,6 +2181,7 @@ impl Session {
             | "erc.run"
             | "hier.navigate"
             | "sim.prepare"
+            | "sim.layouts.list"
             | "sim.run"
             | "sim.corners.prepare"
             | "sim.corners.run"
@@ -2223,7 +2228,7 @@ impl Session {
             | "verify.lvs.run"
             | "verify.pex.extract"
             | "verify.pex.simulate" => true,
-            "verify.pex.decks" => self.last_pex.is_some(),
+            "verify.pex.decks" => self.last_pex.is_some() || is_schematic,
             // These read the sources they are given, or a project folder.
             "hdl.sources.list"
             | "hdl.inspect"

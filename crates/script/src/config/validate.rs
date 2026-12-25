@@ -172,6 +172,16 @@ pub fn validate(config: &ProjectConfig, text: &str, file: &str) -> Vec<Issue> {
                 Some("set `file` to the testbench schematic or netlist".to_owned()),
             );
         }
+        if let Some(circuit) = &tb.circuit
+            && !["schematic", "layout", "both"].contains(&circuit.as_str())
+        {
+            push(
+                Severity::Error,
+                circuit,
+                format!("testbench `{name}` has the unknown `circuit` `{circuit}`"),
+                Some("use `schematic`, `layout` or `both`".to_owned()),
+            );
+        }
         for (measure, limit) in &tb.limits {
             if limit.min.is_none() && limit.max.is_none() {
                 push(

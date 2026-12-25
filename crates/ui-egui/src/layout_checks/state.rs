@@ -288,6 +288,8 @@ pub struct LvsResult {
     pub sheet: String,
     /// The difference last shown on the schematic.
     pub shown: Option<usize>,
+    /// The open layout and the step of its history that was compared.
+    pub checked: Option<(u64, u64)>,
 }
 
 /// What the last extraction found.
@@ -659,6 +661,7 @@ pub fn read_lvs(v: &Value, tab_id: u64) -> LvsResult {
         tab_id,
         sheet: String::new(),
         shown: None,
+        checked: None,
     }
 }
 

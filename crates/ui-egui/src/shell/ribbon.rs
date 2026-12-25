@@ -6,7 +6,7 @@
 use egui::{Align2, Area, Context, Id, Key, Margin, Modifiers, Order, Pos2, Rect, RichText, Ui};
 
 use crate::app::FerroSchemUi;
-use crate::app::types::{ShellLayoutSnapshot, SimRunStatus, ToolMenu};
+use crate::app::types::{ShellLayoutSnapshot, ToolMenu};
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::menu::{DROPDOWN_WIDTH, dropdown, dropdown_max_height};
 use crate::shell::ribbon_context::{has_context, show_context};
@@ -454,8 +454,7 @@ fn quick_button(
     let Some(mut icon) = t.icon else {
         return;
     };
-    let running = matches!(ui_state.sim_ui.status, SimRunStatus::Running { .. });
-    let stop = t.id == "sim.run" && running;
+    let stop = t.id == "sim.run" && ui_state.run_target_running();
     let mut name = t.tooltip(t.label);
     if stop {
         icon = IconId::Stop;

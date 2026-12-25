@@ -157,6 +157,16 @@ fn open_files_are_kept_in_the_local_file_and_reopen_with_the_workspace() -> Resu
     let state = SessionState {
         open: open.map(ToOwned::to_owned).to_vec(),
         active: Some("designs/amp.sch".to_owned()),
+        // What Run simulates stays with the user, not in the shared file.
+        runs: std::iter::once((
+            "designs/amp.sch".to_owned(),
+            ferroschem_script::RunChoice {
+                circuit: "both".to_owned(),
+                without: vec!["bias".to_owned()],
+                ..Default::default()
+            },
+        ))
+        .collect(),
     };
     save_session(&root, &state)?;
     let local = fs::read_to_string(dir.join("ferroschem.local.toml")).map_err(|e| e.to_string())?;
@@ -175,6 +185,8 @@ fn open_files_are_kept_in_the_local_file_and_reopen_with_the_workspace() -> Resu
         ["designs/amp.sch", "top.v"],
         "a source has a tab too"
     );
+    assert_eq!(ui.run_choice(), state.runs["designs/amp.sch"]);
+    assert_eq!(now.runs, state.runs);
 
     // Nothing open and nothing saved before writes nothing; closing all clears it.
     save_session(&root, &SessionState::default())?;

@@ -23,3 +23,4 @@ pub(crate) mod sim_live;
 pub(crate) mod sim_query;
 pub(crate) mod sim_run;
 pub(crate) mod wave_load;
+pub(crate) mod with_layouts;

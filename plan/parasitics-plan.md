@@ -1,9 +1,9 @@
 # Simulate with the layout's wires from the Run button
 
-Plan for issue 25, written 2026-12-25. **Status: a proposal. Nothing of it is built, and the owner decides the points under
-[Decisions](#decisions) first.** Estimates are in agent hours.
+Plan for issue 25, written 2026-12-25. **Status: accepted by the owner on 2026-12-25, and built.** What was decided is in
+[ADR 0044](./adr/0044-simulating-with-the-wires-of-the-layout.md). Estimates are in agent hours.
 
-## What is wrong today
+## What was wrong
 Seen in the code and tried on `ferroschem-examples`:
 
 1. **Hard to find.** Only **Simulate Before and After** in Layout Checks > Extraction uses the wires, after an extraction, with the right
@@ -26,28 +26,27 @@ What it costs to extract, on this Mac (wire capacitance only):
 
 The load step of `ldo` then takes 22 s with the wires and 9 s without. Extracting is the small part.
 
-## How it will look
-- A small choice beside **Run**: **Schematic** (as today), **With parasitics**, **Both**. It is there only when a cell of the testbench has a
-  layout, so nothing changes for anyone else. On a phone it is in the menu of the Run button.
-- Its menu names the layout, as `ldo - layout/ldo.gds`, and lists the others that fit.
+## How it looks
+- A small choice beside **Run**: **Schematic** (as before), **With parasitics**, **Both**. It is there only when a cell of the testbench has
+  a layout, so nothing changes for anyone else. On a phone an arrow at Run opens it as a sheet.
+- Its menu lists the cells with a layout, each with a tick, its file and how LVS stands. All are ticked at first.
 - **Run** extracts when it has to ("Extracting ldo"), then simulates. **Stop** ends either.
 - The result says what it is: `ldo: layout, 5.7 pF, LVS not run`. The traces carry the labels `schematic` and `layout`.
 - **Simulate Before and After** stays, and does the same as **Both** with the layout of the panel.
+- Run follows what is in front, which the owner asked for while this was built: a schematic, a Verilog or VHDL source, or a layout.
 
 ## Decisions
-Each has a proposal. The first three change what is built.
-
-| # | Question | Proposal | Why |
+| # | Question | Decided | Why |
 |---|---|---|---|
-| 1 | Which layout, when several cells have one? | The outermost cell, as it holds the others. The menu offers the others. One layout at a time | `opamp_buffer` holds `opamp`, which holds `ota5t` and `bias`: the outermost has all their wires |
+| 1 | Which layout, when several cells have one? | All of them, in one run, each with a tick. A cell inside a ticked one is already in its layout | The testbenches of `two-stage-opamp` use `opamp_buffer` and `bias` side by side, those of `ldo-regulator` only `ldo`, which holds `ldo_ea` |
 | 2 | Extract again by itself when the layout changed? | Yes, with its progress shown and Stop | It takes seconds, and an old result would be wrong without a word |
 | 3 | LVS was not run, or does not match? | Simulate, and say it beside the result. Do not stop | Looking at an unfinished layout is a normal use. Pins that do not fit already stop with a message |
 | 4 | Where is the choice kept? | For each testbench, in the workspace's local file (`[session]`), not in the schematic. For `ferroschem-cli test`, `circuit = "layout"` in `[testbenches.<name>]` | One person's choice must not change the runs of others. A test must say it in the shared file |
-| 5 | Two files with the same name? | An open layout first, with its unsaved changes; then `layout/` of the workspace the cell is in; then the folder of the cell. Still two: ask | The same order as finished digital layouts |
+| 5 | Two files with the same name? | An open layout first, with its unsaved changes; then `layout/` of the workspace the cell is in; then the folder of the cell. Others are offered in the menu | The same order as finished digital layouts |
 | 6 | Wire resistance? | A tick in the menu, off, shared with the Layout Checks panel | It is slow and seldom needed |
 | 7 | Corner runs? | **Schematic** and **With parasitics**, with one extraction for all corners. **Both** later | The decks of the corners take the same cell |
 
-**Later:** several layouts at once, **Both** with corners, resistance chosen for each net.
+**Later:** **Both** with corners, resistance chosen for each net.
 
 ## How it is built
 ### 1. The two bugs (about 1 hour)
@@ -62,9 +61,9 @@ Each has a proposal. The first three change what is built.
 - *Done when:* `ldo` keeps `COUT` and settles as the schematic does, and `pwm-led-driver` runs both ways.
 
 ### 2. Finding and extracting, as commands (about 1 hour)
-- `sim.layouts.list`: the cells of the open testbench that have a layout, the outermost first, with the file.
-- `verify.pex.extract` keeps its result with a mark of what it was made from: the layout's bytes, cell, PDK, resistance. The same again
-  gives the kept result. A `.mag` file refers to other files, so it is always extracted again.
+- `sim.layouts.list`: the cells of the open testbench that have a layout, those that hold others first, with the file.
+- An extraction is kept with a mark of what it was made from: the time and size of the file (or the step of an open layout), cell, PDK,
+  resistance. The next run uses it again. A `.mag` file refers to other files, so it is always extracted again.
 - `verify.pex.decks` takes `circuit`: `layout` or `both`, and works for corners. The commands are used by the app, the assistant, MCP and the
   command line alike.
 - `ferroschem-cli sim <testbench> --circuit layout|both [--layout <file>]`, and `circuit` for `test`. `pex --testbench` stays.
@@ -91,5 +90,3 @@ Each has a proposal. The first three change what is built.
 - **Probes inside the cell.** A net inside the replaced cell has no name in the layout's run. Click on it: the trace of the schematic only, and
   a word why. A source of the testbench that reads such a net already stops with a message.
 - **Slow runs.** Thousands of wire capacitors make a run slower (about 2.4 times for `ldo`). The time limit then says how to raise it.
-- **The release on 29 December.** Part 1 fixes wrong results and is small. Parts 2 to 4 change the Run button, which everybody uses.
-  Proposal: part 1 before the release, the rest after it.

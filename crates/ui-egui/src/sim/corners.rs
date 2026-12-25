@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use std::path::Path;
 
 use egui::RichText;
+use ferroschem_engine::Circuit;
 use ferroschem_sim::{CornerSpec, MAX_CORNERS, PrepareDiagnostic, default_pvt_corners};
 use serde_json::{Value, json};
 
@@ -24,6 +25,19 @@ pub(crate) struct PendingCornerRun {
     pub(crate) spiceinit: Option<String>,
     pub(crate) spiceinit_wasm: Option<String>,
     pub(crate) cosim: Option<Box<CosimPlan>>,
+    pub(crate) kind: RunKind,
+    /// A deck of `verify.pex.decks`, whose results say which layouts they were made with.
+    pub(crate) with_layouts: bool,
+}
+
+/// What a queued run is one of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum RunKind {
+    Corner,
+    /// The schematic, or the layout.
+    Circuit,
+    /// The only one, with the layouts. Its traces carry no label.
+    Single,
 }
 
 /// Active corner run metadata paired with `SimUiState::active_run_id`.
@@ -33,6 +47,8 @@ pub(crate) struct ActiveCornerRun {
     pub(crate) append: bool,
     pub(crate) index_1based: usize,
     pub(crate) total: usize,
+    pub(crate) kind: RunKind,
+    pub(crate) with_layouts: bool,
 }
 
 impl FerroSchemUi {
@@ -64,6 +80,10 @@ impl FerroSchemUi {
             return;
         }
 
+        if self.run_circuit() != Circuit::Schematic {
+            self.run_with_layouts(true);
+            return;
+        }
         let prepared = match self.session.execute("sim.corners.prepare", &Value::Null) {
             Ok(v) => v,
             Err(err) => {
@@ -127,6 +147,8 @@ impl FerroSchemUi {
                     spiceinit,
                     spiceinit_wasm,
                     cosim: cosim.clone(),
+                    kind: RunKind::Corner,
+                    with_layouts: false,
                 });
             }
         }

@@ -1,14 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `verify.pex.extract` and `verify.pex.simulate`: the wires of the layout, and what they change.
 
-use std::collections::BTreeMap;
-use std::sync::atomic::AtomicBool;
-
-use ferrolayout_verify::{
-    PexOptions, PexReport, has_subckt, lvs::subckt_names, run_pex, splice_extracted,
-};
-use ferroschem_sim::{RawLoadOptions, SimBackend, SimRequest, parse_raw_bytes_with_options};
-use ferrowave::WaveformDataset;
+use ferrolayout_verify::{PexOptions, PexReport, has_subckt, lvs::subckt_names, run_pex};
+use ferroschem_sim::{CornerSpec, corner_decks};
 use serde_json::{Value, json};
 
 use crate::check_run::{CheckKind, Checked, VerifyRun};
@@ -16,13 +10,13 @@ use crate::layout::optional_str;
 use crate::long_run::LongRun;
 use crate::registry::CommandMeta;
 use crate::sim::summarize_dataset;
-use crate::simulation::sim_run::{Simulated, SimulatedAt};
+use crate::simulation::sim_run::{NO_BOTH_CORNERS, overlaid};
+use crate::simulation::with_layouts::{
+    AFTER, BEFORE, Circuit, Extractor, SimulatedCircuit, UsedLayout, names_param, no_testbench,
+    splice, with_parameters,
+};
 use crate::verify::{Job, invalid, schema, tail};
 use crate::{EngineError, Session, parse_bool_param};
-
-/// Labels of the two runs in an overlay.
-const BEFORE: &str = "schematic";
-const AFTER: &str = "layout";
 
 pub(crate) fn catalog() -> Vec<CommandMeta> {
     let resistance =
@@ -53,58 +47,21 @@ pub(crate) fn catalog() -> Vec<CommandMeta> {
             label: "Testbench With and Without the Extracted Wires",
             category: "verify",
             mutates_document: false,
-            params_schema: schema(json!({
-                "port_map": { "type": "object", "description": "Schematic pin for layout pins with another name" },
+            params_schema: with_parameters(schema(json!({
+                "corners": { "type": "boolean", "description": "A deck for each corner of sim.corners.set" },
+                "working_dir": { "type": "string" },
                 "deck": { "type": "string", "description": "A SPICE testbench instead of the open schematic" },
                 "config": { "type": "object", "description": "Analyses, as in sim.run" }
-            })),
+            }))),
         },
     ]
-}
-
-/// Simulate `decks` one after the other, and overlay their results.
-fn both_runs(
-    backend: &dyn SimBackend,
-    request: &SimRequest,
-    decks: [(&str, String); 2],
-    at: SimulatedAt,
-    stop: &AtomicBool,
-) -> Result<(Simulated, Vec<Value>), EngineError> {
-    let mut dataset = WaveformDataset::new();
-    let mut log = String::new();
-    let mut runs = Vec::new();
-    let mut last = String::new();
-    for (label, deck) in decks {
-        last.clone_from(&deck);
-        let request = SimRequest {
-            deck,
-            ..request.clone()
-        };
-        let run = backend.run_until(&request, stop)?;
-        let options = RawLoadOptions {
-            corner_label: Some(label.to_owned()),
-            ..RawLoadOptions::in_memory()
-        };
-        for plot in parse_raw_bytes_with_options(&run.raw_bytes, &options)?.plots {
-            dataset.push_plot(plot)?;
-        }
-        log.push_str(&format!("=== {label} ===\n{}\n", run.log));
-        runs.push(json!({ "run": label, "duration_ms": run.duration_ms }));
-    }
-    let done = Simulated {
-        at,
-        dataset,
-        deck: last,
-        log: Some(log),
-        raw: None,
-    };
-    Ok((done, runs))
 }
 
 impl Session {
     pub(crate) fn prepare_pex(&mut self, params: &Value) -> Result<VerifyRun, EngineError> {
         let resistance = parse_bool_param(params, "resistance", false)?;
-        let job = self.verify_job(params)?;
+        let mut job = self.verify_job(params)?;
+        job.extraction = self.extraction_key(params, &job.cell, resistance)?;
         Ok(VerifyRun {
             command: "verify.pex.extract",
             job,
@@ -120,6 +77,7 @@ impl Session {
         self.verify_log = Some(report.log.clone());
         self.layout_netlist = Some(report.netlist.clone());
         self.last_pex = Some(report.clone());
+        self.keep_report(checked.extraction.clone(), report);
         let mut out = self.pex_result(report, checked)?;
         if let Some(obj) = out.as_object_mut() {
             obj.insert("netlist".to_owned(), json!(report.netlist));
@@ -144,16 +102,18 @@ impl Session {
     /// Run the testbench twice, with the schematic's subcircuit and with the layout's, and keep both
     /// results as one overlay.
     pub(crate) fn prepare_pex_simulate(&mut self, params: &Value) -> Result<LongRun, EngineError> {
-        let backend = self.attached_simulator("verify.pex.decks")?;
         let resistance = parse_bool_param(params, "resistance", false)?;
-        let port_map = port_map(params)?;
-        let working_dir = optional_str(params, "working_dir")?.map(str::to_owned);
-        let (prepared, cfg, spiceinit) = self.prepare_sim_deck(params)?;
-        let used = subckt_names(&prepared.deck);
+        let port_map = names_param(params, "port_map")?;
+        let mut sim_params = params.clone();
+        if let Some(obj) = sim_params.as_object_mut() {
+            obj.remove("circuit");
+        }
+        let (ready, _) = self.sim_ready(&sim_params, "verify.pex.decks")?;
+        let deck = ready.prepared.deck.clone();
+        let off_chip = self.sim_off_chip.clone();
+        let used = subckt_names(&deck);
         let job = self.verify_job(params)?;
-        let job = if optional_str(params, "cell")?.is_none()
-            && !has_subckt(&prepared.deck, &job.cell)
-        {
+        let job = if optional_str(params, "cell")?.is_none() && !has_subckt(&deck, &job.cell) {
             // The top of the layout is not in the testbench; take a cell that is.
             let layout = &self
                 .loaded_layout()
@@ -170,19 +130,11 @@ impl Session {
         } else {
             job
         };
-        if !has_subckt(&prepared.deck, &job.cell) {
+        if !has_subckt(&deck, &job.cell) {
             return Err(invalid(no_testbench(&job.cell)));
         }
-        let at = self.simulated_now();
-        let request = SimRequest {
-            deck: String::new(),
-            timeout_ms: cfg.effective_timeout_ms(),
-            working_dir,
-            extra_files: Vec::new(),
-            cosim: Default::default(),
-            spiceinit: spiceinit.map(|s| s.text).filter(|s| !s.trim().is_empty()),
-        };
-        let diagnostics = json!(prepared.diagnostics);
+        let key = self.extraction_key(params, &job.cell, resistance)?;
+        let diagnostics = json!(ready.prepared.diagnostics);
         Ok(LongRun::new(
             move |stop| {
                 let options = PexOptions {
@@ -192,9 +144,18 @@ impl Session {
                 let host = job.host.as_ref();
                 let pex = run_pex(host, &job.source, &job.pdk, &job.cell, options)?;
                 let runs = if pex.complete {
-                    let after = splice_extracted(&prepared.deck, &pex, &port_map)?;
-                    let decks = [(BEFORE, prepared.deck), (AFTER, after)];
-                    Some(both_runs(backend.as_ref(), &request, decks, at, stop)?)
+                    let after = splice(&deck, &pex, &port_map, &off_chip)?;
+                    let decks = vec![(BEFORE, deck), (AFTER, after.deck)];
+                    let circuit = SimulatedCircuit {
+                        circuit: Circuit::Both,
+                        layouts: vec![UsedLayout::of(
+                            &pex,
+                            &job.source.path,
+                            key.as_ref(),
+                            after.lost,
+                        )],
+                    };
+                    Some(overlaid(ready, decks, circuit, stop)?)
                 } else {
                     None
                 };
@@ -231,73 +192,82 @@ impl Session {
         self.last_pex = Some(report);
     }
 
-    /// The open testbench twice, as it is and with the last extraction in place of its cell, for an
-    /// app that runs the two simulations itself and overlays them as the runs `schematic` and
-    /// `layout`.
+    /// The decks of a run, for an app that runs the simulator itself. `circuit` says which, as in
+    /// `sim.run`; the extractions have to be made before ([`Self::prepare_extractions`]). Without it, the
+    /// testbench twice: as it is, and with the last extraction in place of its cell.
     pub(crate) fn cmd_verify_pex_decks(&mut self, params: &Value) -> Result<Value, EngineError> {
-        let pex = self
-            .last_pex
-            .clone()
-            .ok_or_else(|| invalid("extract the layout's wires first (verify.pex.extract)"))?;
-        if !pex.complete {
-            return Err(invalid(format!(
-                "the last extraction of `{}` did not finish: {}",
-                pex.cell,
-                pex.problems.join("; ")
-            )));
-        }
-        let port_map = port_map(params)?;
         let (prepared, cfg, spiceinit) = self.prepare_sim_deck(params)?;
-        if !has_subckt(&prepared.deck, &pex.cell) {
-            return Err(invalid(no_testbench(&pex.cell)));
+        let schematic = &prepared.deck;
+        let (decks, circuit, cell) = if optional_str(params, "circuit")?.is_some() {
+            let layouts = self.choose_layouts(params, schematic, Extractor::Done)?;
+            let circuit = layouts.circuit;
+            let with = layouts.into_deck(schematic)?;
+            let decks = with.decks(circuit, schematic);
+            let layouts = with.used;
+            (decks, SimulatedCircuit { circuit, layouts }, Value::Null)
+        } else {
+            let pex = self
+                .last_pex
+                .clone()
+                .ok_or_else(|| invalid("extract the layout's wires first (verify.pex.extract)"))?;
+            if !has_subckt(schematic, &pex.cell) {
+                return Err(invalid(no_testbench(&pex.cell)));
+            }
+            let port_map = names_param(params, "port_map")?;
+            let after = splice(schematic, &pex, &port_map, &self.sim_off_chip)?;
+            let circuit = SimulatedCircuit {
+                circuit: Circuit::Both,
+                layouts: vec![UsedLayout::of(&pex, &pex.cell, None, after.lost)],
+            };
+            let decks = vec![(Some(BEFORE), schematic.clone()), (Some(AFTER), after.deck)];
+            (decks, circuit, json!(pex.cell))
+        };
+        let corners: Vec<CornerSpec> = if parse_bool_param(params, "corners", false)? {
+            let enabled = self.sim_corners.iter().filter(|c| c.enabled);
+            enabled.cloned().collect()
+        } else {
+            Vec::new()
+        };
+        if !corners.is_empty() && decks.len() > 1 {
+            return Err(invalid(NO_BOTH_CORNERS));
         }
-        let after = splice_extracted(&prepared.deck, &pex, &port_map)?;
         let text = |wasm: bool| {
             spiceinit
                 .as_ref()
-                .map(|s| {
-                    if wasm {
-                        s.wasm_text.clone()
-                    } else {
-                        s.text.clone()
-                    }
-                })
+                .map(|s| if wasm { &s.wasm_text } else { &s.text })
                 .filter(|s| !s.trim().is_empty())
         };
-        let runs = [(BEFORE, prepared.deck.clone()), (AFTER, after)].map(|(run, deck)| {
-            json!({
-                "run": run,
-                "deck": deck,
-                "timeout_ms": cfg.effective_timeout_ms(),
-                "spiceinit": text(false),
-                "spiceinit_wasm": text(true),
-            })
-        });
+        let mut runs = Vec::new();
+        for (label, deck) in decks {
+            // Each deck has its own digital blocks: one inside a cell can be in one of them only.
+            let cosim = self.cosim_prepare_json(params, &deck)?;
+            let labelled: Vec<(Option<&str>, String)> = if corners.is_empty() {
+                vec![(label, deck)]
+            } else {
+                let names = corners.iter().map(|c| Some(c.name.as_str()));
+                names.zip(corner_decks(&deck, &corners)?).collect()
+            };
+            for (run, deck) in labelled {
+                runs.push(json!({
+                    "run": run,
+                    "deck": deck,
+                    "timeout_ms": cfg.effective_timeout_ms(),
+                    "spiceinit": text(false),
+                    "spiceinit_wasm": text(true),
+                    "cosim": cosim,
+                }));
+            }
+        }
+        let layouts = json!(circuit.layouts);
+        let name = circuit.circuit.name();
+        self.prepared_circuit = circuit;
         Ok(json!({
-            "cell": pex.cell,
+            "cell": cell,
+            "circuit": name,
+            "layouts": layouts,
             "runs": runs,
+            "analysis_summary": prepared.analysis_summary,
             "diagnostics": prepared.diagnostics,
         }))
     }
-}
-
-fn port_map(params: &Value) -> Result<BTreeMap<String, String>, EngineError> {
-    let Some(raw) = params.get("port_map").filter(|v| !v.is_null()) else {
-        return Ok(BTreeMap::new());
-    };
-    raw.as_object()
-        .and_then(|m| {
-            m.iter()
-                .map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
-                .collect()
-        })
-        .ok_or_else(|| invalid("`port_map` must be an object of names"))
-}
-
-/// Why the sheet shown cannot compare a cell before and after its layout.
-fn no_testbench(cell: &str) -> String {
-    format!(
-        "this sheet does not use `{cell}` as a block; open a test sheet that holds the symbol of \
-         `{cell}` with its supplies and signals"
-    )
 }

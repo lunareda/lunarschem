@@ -78,6 +78,8 @@ pub struct TestbenchConfig {
     pub limits: BTreeMap<String, LimitConfig>,
     /// Signals to keep in the result.
     pub signals: Vec<String>,
+    /// `schematic`, `layout` for the cells with a layout as extracted from it, or `both`.
+    pub circuit: Option<String>,
     #[serde(deserialize_with = "text_or_number")]
     pub timeout: Option<String>,
 }
@@ -109,11 +111,27 @@ pub struct SessionState {
     pub open: Vec<String>,
     /// The file shown last.
     pub active: Option<String>,
+    /// What Run simulates, by schematic; those that run as drawn are left out.
+    pub runs: BTreeMap<String, RunChoice>,
+}
+
+/// Which circuit Run simulates for one testbench.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RunChoice {
+    /// `layout` or `both`.
+    pub circuit: String,
+    /// Cells that stay as their schematic, though they have a layout.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub without: Vec<String>,
+    /// The layout file of a cell, where another one than the first found is meant.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub layouts: BTreeMap<String, String>,
 }
 
 impl SessionState {
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.open.is_empty() && self.active.is_none()
+        self.open.is_empty() && self.active.is_none() && self.runs.is_empty()
     }
 }

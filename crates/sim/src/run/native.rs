@@ -22,6 +22,7 @@ use crate::cosim::{
 use crate::measure::with_measure_capture;
 use crate::raw::MAX_RAW_BYTES;
 use crate::run::launch::retry_busy;
+use crate::run::raw_columns;
 use crate::safety::{validate_project_file, validate_run_deck, validate_run_file};
 use crate::spiceinit::sanitize_spiceinit;
 
@@ -325,7 +326,16 @@ impl SimBackend for NativeNgspiceBackend {
         let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let exit_code = status.code().unwrap_or(-1);
 
-        let raw_bytes = match read_bounded_file(&raw_path, self.max_raw_bytes) {
+        let without_inner = if raw_columns::has_layout(deck_text) {
+            raw_columns::read_without_inner_currents(&raw_path, self.max_raw_bytes)
+        } else {
+            None
+        };
+        let raw = match without_inner {
+            Some(bytes) => Ok(bytes),
+            None => read_bounded_file(&raw_path, self.max_raw_bytes),
+        };
+        let raw_bytes = match raw {
             Ok(bytes) if !bytes.is_empty() => bytes,
             Ok(_) => {
                 let excerpt = format_ngspice_failure_log(&stdout_text, &stderr_text, 30);

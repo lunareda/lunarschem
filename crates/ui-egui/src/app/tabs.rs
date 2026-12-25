@@ -1049,11 +1049,8 @@ impl FerroSchemUi {
             });
             let _ = self.switch_tab(neighbor);
         }
-        if let TabSlot::Inactive(tab) = self.tabs.remove(index)
-            && let Some(run_id) = tab.sim_ui.active_run_id
-        {
-            self.platform_requests
-                .push(PlatformRequest::CancelSimulation { run_id });
+        if let TabSlot::Inactive(mut tab) = self.tabs.remove(index) {
+            self.platform_requests.extend(tab.sim_ui.take_running());
         }
         if index < self.active_tab {
             self.active_tab = self.active_tab.saturating_sub(1);

@@ -44,8 +44,8 @@ pub use project::{
 };
 pub use runtime::{RuntimeEvaluator, ScriptRuntime};
 pub use sections::{
-    AiChoice, CornerConfig, LimitConfig, SessionState, TestbenchConfig, WORKSPACE_SCHEMA,
-    WorkspaceMeta,
+    AiChoice, CornerConfig, LimitConfig, RunChoice, SessionState, TestbenchConfig,
+    WORKSPACE_SCHEMA, WorkspaceMeta,
 };
 pub use validate::{Issue, Severity};
 pub use workspace::{

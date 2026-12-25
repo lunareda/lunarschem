@@ -7,3 +7,5 @@ pub mod install_guide;
 pub(crate) mod launch;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native;
+#[cfg(not(target_arch = "wasm32"))]
+mod raw_columns;

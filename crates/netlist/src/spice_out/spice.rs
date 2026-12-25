@@ -92,6 +92,10 @@ pub struct SpiceNetlist {
     /// The blocks written as cells: their subcircuits have pins only.
     #[serde(default)]
     pub hdl_cells: Vec<String>,
+    /// For each subcircuit, the parts in it that the layout leaves out (`lvs_ignore`), such as a
+    /// capacitor on the board. Empty for a netlist that leaves them out itself.
+    #[serde(default)]
+    pub off_chip: BTreeMap<String, Vec<String>>,
 }
 
 /// Generate a flat or hierarchical SPICE netlist from `schematic` using `resolver`.
@@ -132,6 +136,7 @@ pub fn generate_spice_with_evaluator<'e>(
         parent_stack: Vec::new(),
         diagnostics: Vec::new(),
         cosim: CosimReport::default(),
+        off_chip: BTreeMap::new(),
         hdl_cells: (options.hdl_cells || effective_lvs_netlist).then(HdlCells::default),
     };
 
@@ -335,6 +340,7 @@ pub fn generate_spice_with_evaluator<'e>(
             diagnostics: state.diagnostics,
             cosim: state.cosim,
             hdl_cells,
+            off_chip: BTreeMap::new(),
         });
     }
 
@@ -345,6 +351,7 @@ pub fn generate_spice_with_evaluator<'e>(
         diagnostics: state.diagnostics,
         cosim: state.cosim,
         hdl_cells,
+        off_chip: state.off_chip,
     })
 }
 
@@ -442,6 +449,7 @@ struct EmitState<'r, 'e> {
     diagnostics: Vec<ConnectivityDiagnostic>,
     cosim: CosimReport,
     hdl_cells: Option<HdlCells>,
+    off_chip: BTreeMap<String, Vec<String>>,
 }
 
 impl EmitState<'_, '_> {
@@ -548,31 +556,53 @@ fn classify_sheet_instances(
             mode = parse_ignore_mode(&eval);
         }
 
-        if mode == InstanceIgnoreMode::Emit
-            && state.effective_lvs_ignore
-            && let Some(raw_lvs) = inst
-                .props
-                .get("lvs_ignore")
-                .or_else(|| template_props.get("lvs_ignore"))
-                .or_else(|| sym.props.get("lvs_ignore"))
-        {
-            let eval = eval_inline_if_needed(
-                raw_lvs,
-                state.evaluator.as_deref_mut(),
+        if mode == InstanceIgnoreMode::Emit && state.effective_lvs_ignore {
+            mode = lvs_ignore_mode(
                 idx,
-                Some(inst),
-                Some(sym),
+                inst,
+                sym,
+                &template_props,
                 schematic_name,
                 &hier_path,
-                state.options.strict_scripts,
-                &mut state.diagnostics,
+                state,
             )?;
-            mode = parse_ignore_mode(&eval);
         }
 
         modes.push(mode);
     }
     Ok(modes)
+}
+
+/// What LVS does with a part, by its `lvs_ignore`.
+fn lvs_ignore_mode(
+    idx: usize,
+    inst: &Instance,
+    sym: &Symbol,
+    template_props: &Properties,
+    schematic_name: &str,
+    hier_path: &str,
+    state: &mut EmitState<'_, '_>,
+) -> Result<InstanceIgnoreMode, NetlistError> {
+    let Some(raw) = inst
+        .props
+        .get("lvs_ignore")
+        .or_else(|| template_props.get("lvs_ignore"))
+        .or_else(|| sym.props.get("lvs_ignore"))
+    else {
+        return Ok(InstanceIgnoreMode::Emit);
+    };
+    let eval = eval_inline_if_needed(
+        raw,
+        state.evaluator.as_deref_mut(),
+        idx,
+        Some(inst),
+        Some(sym),
+        schematic_name,
+        hier_path,
+        state.options.strict_scripts,
+        &mut state.diagnostics,
+    )?;
+    Ok(parse_ignore_mode(&eval))
 }
 
 fn is_truthy(raw: &str) -> bool {
@@ -847,6 +877,30 @@ fn emit_sheet_instances(
             strict_scripts,
             &mut state.diagnostics,
         )?;
+        if !effective_lvs_ignore && let Some(cell) = state.active_stack.last().cloned() {
+            let template_props = sym
+                .props
+                .get("template")
+                .map(parse_template_props)
+                .unwrap_or_default();
+            let mode = lvs_ignore_mode(
+                idx,
+                inst,
+                sym,
+                &template_props,
+                schematic_name,
+                &hier_path,
+                state,
+            )?;
+            if mode == InstanceIgnoreMode::Skip {
+                let cards = lines.iter().flat_map(|text| text.lines());
+                let names = cards
+                    .filter_map(|card| card.split_whitespace().next())
+                    .filter(|name| name.starts_with(|c: char| c.is_ascii_alphabetic()))
+                    .map(str::to_owned);
+                state.off_chip.entry(cell).or_default().extend(names);
+            }
+        }
         for line in lines {
             let _ = writeln!(out, "{line}");
         }

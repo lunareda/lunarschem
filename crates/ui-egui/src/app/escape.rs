@@ -31,6 +31,7 @@ enum EscapeAction {
     CloseCanvasMenu,
     CloseAxisDialog,
     ClosePicker,
+    CloseRunChoice,
     CloseQuickOpen,
     CloseShortcutsOverlay,
     ClosePalette,
@@ -63,6 +64,7 @@ struct EscapeContext {
     axis_dialog: bool,
     popup: bool,
     picker: bool,
+    run_choice: bool,
     quick_open: bool,
     shortcuts_overlay: bool,
     palette: bool,
@@ -96,6 +98,7 @@ fn escape_action(cx: &EscapeContext) -> Option<EscapeAction> {
         cx.popup.then_some(A::LeaveToEgui),
         cx.axis_dialog.then_some(A::CloseAxisDialog),
         cx.picker.then_some(A::ClosePicker),
+        cx.run_choice.then_some(A::CloseRunChoice),
         cx.quick_open.then_some(A::CloseQuickOpen),
         cx.shortcuts_overlay.then_some(A::CloseShortcutsOverlay),
         cx.palette.then_some(A::ClosePalette),
@@ -144,6 +147,7 @@ impl FerroSchemUi {
             axis_dialog: workspace && self.front_axis_dialog().is_some(),
             popup,
             picker: canvas && self.component_picker.open,
+            run_choice: workspace && self.run_sheet_open,
             quick_open: self.workspace_ui.quick_open.open,
             shortcuts_overlay: workspace && self.shortcuts_overlay_open,
             palette: self.command_palette_open,
@@ -222,6 +226,7 @@ impl FerroSchemUi {
             EscapeAction::CloseCanvasMenu => self.canvas_menu = None,
             EscapeAction::CloseAxisDialog => self.close_front_axis_dialog(),
             EscapeAction::ClosePicker => self.close_component_picker(),
+            EscapeAction::CloseRunChoice => self.run_sheet_open = false,
             EscapeAction::CloseQuickOpen => {
                 self.workspace_ui.quick_open.open = false;
                 self.workspace_ui.quick_open.query.clear();

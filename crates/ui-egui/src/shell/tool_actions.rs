@@ -8,7 +8,7 @@ use std::borrow::Cow;
 use egui::Context;
 
 use crate::app::FerroSchemUi;
-use crate::app::types::{ActiveTool, NetlistExportFormat, SimRunStatus};
+use crate::app::types::{ActiveTool, NetlistExportFormat};
 use crate::canvas::probe::is_hierarchical_block;
 use crate::components::panel::PanelId;
 use crate::shell::tools::Tool;
@@ -80,10 +80,7 @@ fn selected_block(ui: &FerroSchemUi) -> Option<String> {
 }
 
 fn is_running(ui: &FerroSchemUi) -> bool {
-    if ui.digital_tab_active() {
-        return ui.digital.is_running();
-    }
-    matches!(ui.sim_ui.status, SimRunStatus::Running { .. })
+    ui.run_target_running()
 }
 
 /// The label to show now: some tools name their state.
@@ -153,14 +150,7 @@ pub fn enabled(ui: &FerroSchemUi, tool: &Tool) -> Result<(), &'static str> {
         "doc.make_subcircuit" => ok(ui.session.selected_parts() > 0, "Select parts first"),
         "doc.dissolve_subcircuit" => ok(selected_block(ui).is_some(), "Select a subcircuit first"),
         "doc.ascend" => ok(!ui.session.hier_path().is_empty(), "Already at the top"),
-        "sim.run" if ui.digital_tab_active() => ok(
-            ui.digital.runs_available && (ui.digital.has_sources() || ui.hdl_includes_schematic()),
-            if ui.digital.runs_available {
-                "Open a testbench first"
-            } else {
-                crate::digital::actions::RUNS_NEED_HOST
-            },
-        ),
+        "sim.run" => ui.run_target_ready(),
         _ => Ok(()),
     }
 }
@@ -313,20 +303,7 @@ pub fn run(ui: &mut FerroSchemUi, ctx: &Context, tool: &Tool) {
         "inspect.clear_highlight" => ui.clear_highlighted_nets(),
         "inspect.find" => ui.open_find_replace(false),
         "inspect.erc" => ui.run_erc(),
-        "sim.run" if ui.digital_tab_active() => {
-            if ui.digital.is_running() {
-                ui.stop_hdl();
-            } else {
-                ui.run_hdl(false);
-            }
-        }
-        "sim.run" => {
-            if is_running(ui) {
-                ui.cancel_running_sim();
-            } else {
-                ui.trigger_run_sim_interactive();
-            }
-        }
+        "sim.run" => ui.run_or_stop(),
         "sim.directive" => ui.open_directive_dialog(None),
         "sim.op_badges" => ui.sim_ui.show_op_badges = !ui.sim_ui.show_op_badges,
         "sim.open_waves" => ui.request_open_waveforms(),

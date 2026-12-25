@@ -75,6 +75,7 @@ const OTHERS: &[&str] = &[
     "sim.corners.prepare",
     "sim.corners.run",
     "sim.corners.set",
+    "sim.layouts.list",
     "sim.load_raw",
     "sim.measure",
     "sim.op.summary",
@@ -108,7 +109,7 @@ const EDITS_FOR_THE_USER: &[&str] = &[
 ];
 
 /// Parameters that name files or folders of this computer.
-const FILE_PARAMS: [&str; 10] = [
+const FILE_PARAMS: [&str; 11] = [
     "path",
     "archive_path",
     "allow_paths",
@@ -117,6 +118,7 @@ const FILE_PARAMS: [&str; 10] = [
     "base_dir",
     "working_dir",
     "project_dir",
+    "layouts",
     "cache_dir",
     "osdi_path",
 ];

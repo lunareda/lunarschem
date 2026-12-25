@@ -3,6 +3,7 @@
 //! drawer, DC `.op` table, theme/export menus, and `.raw` / SVG / PNG export.
 
 use egui::{Align, Layout, RichText, Vec2};
+use ferroschem_engine::Circuit;
 use ferrowave::{WaveformDataset, render_multi_plot_png, render_multi_plot_svg};
 
 use crate::app::FerroSchemUi;
@@ -11,6 +12,7 @@ use crate::app::types::{NetlistExportFormat, ShellLayoutSnapshot, SimRunStatus};
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::overlay::Overlay;
 use crate::components::panel::{PanelFrame, PanelView, SlotRoom, slots_fit_header};
+use crate::components::status::{Tone, badge};
 use crate::style::icons::{IconId, icon_label_button};
 use crate::style::theme::UiTheme;
 use crate::waveform::dialog::show_axis_edit_dialog;
@@ -169,6 +171,7 @@ fn show_waveform_contents(
             .active_plot_idx
             .min(plot_count.saturating_sub(1));
         if let Some(plot) = dataset.plots.get(idx) {
+            show_circuit(ui_state, ui, theme, layout);
             show_corner_overlay_strip(ui_state, ui, theme, layout, &dataset, idx, plot);
             if plot.point_count() <= 1 && !ui_state.waveform_ui.op_show_as_plot {
                 show_op_table_view(ui_state, ui, theme, layout, plot);
@@ -256,6 +259,46 @@ fn show_waveform_contents(
     }
 }
 
+/// The layouts that the results were made with, and whether one changed since.
+fn show_circuit(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    let used = ui_state.simulated_layouts();
+    if used.is_empty() {
+        return;
+    }
+    let changed = ui_state.sim_ui.found_layouts.changed.join(", ");
+    let simulated = ui_state.session.simulated_circuit().layouts.iter();
+    let lost: Vec<String> = simulated.flat_map(|l| l.lost_nets.clone()).collect();
+    let shown = ui.horizontal_wrapped(|ui| {
+        for text in used {
+            badge(ui, &text, Tone::Info, theme);
+        }
+        if !lost.is_empty() {
+            let nets = lost.join(", ");
+            let note = format!("Left out: .nodeset, .ic or .meas of {nets}");
+            ui.label(RichText::new(note).small().color(theme.warning))
+                .on_hover_text(
+                    "The layout has no net of this name. Without its starting value, the circuit can \
+                     settle in another state than the schematic.",
+                );
+        }
+        if !changed.is_empty() {
+            let note = format!("The layout of {changed} changed since this run");
+            ui.label(RichText::new(note).small().color(theme.warning));
+            let again = ui.small_button("Run again");
+            if again.clicked() {
+                ui_state.trigger_run_sim();
+            }
+            layout.register_rect("waveform.circuit.again", again.rect);
+        }
+    });
+    layout.register_rect("waveform.circuit", shown.response.rect);
+}
+
 fn show_corner_overlay_strip(
     ui_state: &mut FerroSchemUi,
     ui: &mut egui::Ui,
@@ -272,7 +315,9 @@ fn show_corner_overlay_strip(
 
     ui.horizontal_wrapped(|ui| {
         if compatible.len() > 1 {
-            ui.label(RichText::new("Corners:").color(theme.text_muted));
+            let both = ui_state.session.simulated_circuit().circuit == Circuit::Both;
+            let title = if both { "Circuits:" } else { "Corners:" };
+            ui.label(RichText::new(title).color(theme.text_muted));
             let active_overlays = ui_state.waveform_ui.effective_overlay_plots(dataset);
             for &p_idx in &compatible {
                 let Some(src_plot) = dataset.plots.get(p_idx) else {

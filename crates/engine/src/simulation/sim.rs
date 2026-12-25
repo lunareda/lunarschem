@@ -6,6 +6,7 @@
 //! `History`. Instead, they update transient simulation state and track
 //! `sim_document_revision` so `stale` flips to `true` as soon as the schematic changes.
 
+use std::collections::BTreeMap;
 use std::io::BufRead;
 
 use ferroschem_netlist::{ConnectivityDiagnostic, SpiceOptions, generate_spice_with_evaluator};
@@ -23,6 +24,7 @@ use serde_json::{Value, json};
 
 use crate::library::{SessionResolver, builtin_fundamentals};
 use crate::project::SessionScriptHost;
+use crate::simulation::with_layouts::SimulatedCircuit;
 use crate::{EngineError, Session, base64, parse_bool_param};
 
 impl Session {
@@ -176,6 +178,9 @@ impl Session {
             if !append { Some(bytes) } else { None },
             log,
         )?;
+        if !append && parse_bool_param(params, "prepared", false)? {
+            self.sim_circuit = self.prepared_circuit.clone();
+        }
         if let Some(vcd) = vcd
             && self.merge_digital_into_results(&vcd)? > 0
         {
@@ -220,6 +225,7 @@ impl Session {
             self.sim_last_raw_bytes = None;
         } else {
             self.sim_dataset = Some(dataset);
+            self.sim_circuit = SimulatedCircuit::default();
             self.sim_live = false;
             self.sim_last_raw_bytes = raw_bytes;
         }
@@ -303,6 +309,7 @@ impl Session {
         self.sim_last_raw_bytes = None;
         self.sim_document_revision = None;
         self.sim_mark = None;
+        self.sim_circuit = SimulatedCircuit::default();
     }
 
     pub(crate) fn cmd_sim_clear(&mut self) -> Value {
@@ -447,7 +454,7 @@ impl Session {
         let hier_path = self.hier_path();
         let families = self.logic_families();
         let connect_rules = self.connect_rules();
-        let (raw_deck, netlist_diags, cosim) = match params.get("deck") {
+        let (raw_deck, netlist_diags, cosim, off_chip) = match params.get("deck") {
             None | Some(Value::Null) => {
                 let top_name = match params.get("top_name") {
                     None | Some(Value::Null) => {
@@ -495,7 +502,12 @@ impl Session {
                     },
                     Some(&mut evaluator),
                 )?;
-                (netlist.text, netlist.diagnostics, netlist.cosim)
+                (
+                    netlist.text,
+                    netlist.diagnostics,
+                    netlist.cosim,
+                    netlist.off_chip,
+                )
             }
             Some(v) => (
                 v.as_str()
@@ -503,6 +515,7 @@ impl Session {
                     .to_owned(),
                 Vec::new(),
                 ferroschem_netlist::CosimReport::default(),
+                BTreeMap::new(),
             ),
         };
         let mut cosim_warnings = cosim.warnings.clone();
@@ -529,6 +542,7 @@ impl Session {
             }
         };
         self.sim_cosim = cosim;
+        self.sim_off_chip = off_chip;
         let mut pdk_vars = self.pdk_environment().vars;
         for (k, v) in &self.script_runtime.config.pdk.vars {
             pdk_vars.insert(k.clone(), v.clone());

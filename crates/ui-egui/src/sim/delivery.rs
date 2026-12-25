@@ -19,7 +19,7 @@ use crate::app::types::{ActiveTool, SimDelivery, SimRunStatus};
 use crate::app::{AppView, FerroSchemUi};
 use crate::canvas::probe::ProbeRequest;
 use crate::components::toast::{Severity, ToastStack};
-use crate::sim::corners::{ActiveCornerRun, PendingCornerRun, corner_stem_from_filename};
+use crate::sim::corners::{ActiveCornerRun, PendingCornerRun, RunKind, corner_stem_from_filename};
 use crate::sim::panel::{SimUiState, format_dataset_status};
 use crate::waveform::state::WaveformUiState;
 
@@ -28,13 +28,13 @@ use crate::waveform::state::WaveformUiState;
 /// A struct of `&mut` borrows: it points either at the live fields of
 /// [`FerroSchemUi`] or at a parked tab, and the methods cannot tell which.
 pub(crate) struct SimTab<'a> {
-    id: u64,
-    session: &'a mut Session,
+    pub(super) id: u64,
+    pub(super) session: &'a mut Session,
     pub(crate) sim_ui: &'a mut SimUiState,
     pub(crate) waveform_ui: &'a mut WaveformUiState,
     selected_net: &'a mut Option<String>,
-    next_run_id: &'a mut u64,
-    requests: &'a mut Vec<PlatformRequest>,
+    pub(super) next_run_id: &'a mut u64,
+    pub(super) requests: &'a mut Vec<PlatformRequest>,
     toasts: &'a mut ToastStack,
 }
 
@@ -365,10 +365,7 @@ impl SimTab<'_> {
         if self.sim_ui.document_generation == generation {
             return;
         }
-        if let Some(run_id) = self.sim_ui.active_run_id {
-            self.requests
-                .push(PlatformRequest::CancelSimulation { run_id });
-        }
+        self.requests.extend(self.sim_ui.take_running());
         *self.sim_ui = SimUiState {
             document_generation: generation,
             synced_config_rev: Some(self.session.revision()),
@@ -412,13 +409,21 @@ impl SimTab<'_> {
         self.sim_ui.last_prepared_deck = Some(pending.deck.clone());
         self.sim_ui.status = SimRunStatus::Running {
             run_id,
-            summary: format!("Corner {index_1based}/{total} ({})", pending.corner),
+            summary: match &pending.kind {
+                RunKind::Corner => {
+                    format!("Corner {index_1based}/{total} ({})", pending.corner)
+                }
+                RunKind::Circuit => format!("{index_1based}/{total} ({})", pending.corner),
+                RunKind::Single => "with parasitics".to_owned(),
+            },
         };
         self.sim_ui.active_corner = Some(ActiveCornerRun {
             corner: pending.corner,
             append,
             index_1based,
             total,
+            kind: pending.kind,
+            with_layouts: pending.with_layouts,
         });
         self.requests.push(PlatformRequest::RunSimulation {
             run_id,
@@ -452,8 +457,13 @@ impl SimTab<'_> {
                 let summary = super::failure::failure_summary(&msg);
                 self.session.record_failed_run_log(msg);
                 return self.fail(match corner {
-                    Some(c) => format!("Corner `{}` failed: {summary}", c.corner),
-                    None => summary,
+                    Some(c) if c.kind == RunKind::Corner => {
+                        format!("Corner `{}` failed: {summary}", c.corner)
+                    }
+                    Some(c) if c.kind == RunKind::Circuit => {
+                        format!("The run of the {} failed: {summary}", c.corner)
+                    }
+                    _ => summary,
                 });
             }
         };
@@ -470,7 +480,10 @@ impl SimTab<'_> {
             && let Some(obj) = params.as_object_mut()
         {
             obj.insert("append".to_owned(), json!(c.append));
-            obj.insert("corner".to_owned(), json!(c.corner));
+            obj.insert("prepared".to_owned(), json!(c.with_layouts));
+            if !c.corner.is_empty() {
+                obj.insert("corner".to_owned(), json!(c.corner));
+            }
         }
         let prev_x_bounds = self.session.sim_dataset().and_then(|ds| {
             let plot = ds
@@ -514,8 +527,8 @@ impl SimTab<'_> {
             return RunStep::NextCorner;
         }
         let summary = match corner {
-            Some(c) => format!("Completed {} corners", c.total),
-            None => self
+            Some(c) if c.kind == RunKind::Corner => format!("Completed {} corners", c.total),
+            _ => self
                 .session
                 .sim_dataset()
                 .map_or_else(|| "completed".to_owned(), format_dataset_status),
@@ -527,7 +540,7 @@ impl SimTab<'_> {
         RunStep::Finished
     }
 
-    fn fail(&mut self, message: String) -> RunStep {
+    pub(super) fn fail(&mut self, message: String) -> RunStep {
         self.sim_ui.corner_queue.clear();
         self.sim_ui.status = SimRunStatus::Failed {
             message: message.clone(),
@@ -540,7 +553,7 @@ impl SimTab<'_> {
     }
 
     /// Leave a notice and the queued traces for when the user gets to the tab.
-    fn finish_in_background(&mut self, step: &RunStep) {
+    pub(super) fn finish_in_background(&mut self, step: &RunStep) {
         match step {
             RunStep::Stale | RunStep::NextCorner => {}
             RunStep::Failed(message) => {

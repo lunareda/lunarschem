@@ -7,7 +7,7 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
-use ferroschem_engine::{NativeLibraryProvider, Session, base64};
+use ferroschem_engine::{Circuit, NativeLibraryProvider, Session, base64};
 use ferroschem_sim::measure::parse_meas_results;
 use ferroschem_sim::{
     AcConfig, AcSweepKind, AnalysisConfig, AnalysisMode, CornerSpec, DcConfig, MAX_DECK_BYTES,
@@ -22,6 +22,7 @@ use crate::assets::{
 };
 use crate::print_usage;
 use crate::workspace::testbench::project_corner;
+use layouts::CircuitArgs;
 
 pub(crate) struct SimCliArgs {
     pub(crate) input: Option<PathBuf>,
@@ -48,6 +49,7 @@ pub(crate) struct SimCliArgs {
     pub(crate) max_points: Option<usize>,
     pub(crate) signals_filter: Vec<String>,
     pub(crate) corners: Vec<CornerSpec>,
+    pub(crate) circuit: CircuitArgs,
 }
 
 fn next_val(args: &[String], idx: &mut usize, flag: &str) -> Result<String, String> {
@@ -82,12 +84,17 @@ pub(crate) fn parse_sim_args(args: &[String]) -> Result<SimCliArgs, String> {
     let mut max_points: Option<usize> = None;
     let mut signals_filter = Vec::new();
     let mut corners = Vec::new();
+    let mut circuit = CircuitArgs::default();
 
     let mut i = 0;
     while i < args.len() {
         let Some(arg) = args.get(i) else {
             break;
         };
+        if circuit.take(args, &mut i)? {
+            i += 1;
+            continue;
+        }
         match arg.as_str() {
             "--raw" => {
                 raw_input = Some(PathBuf::from(next_val(args, &mut i, "--raw")?));
@@ -274,7 +281,9 @@ pub(crate) fn parse_sim_args(args: &[String]) -> Result<SimCliArgs, String> {
     }
     config.validate().map_err(|e| e.to_string())?;
 
+    circuit.check()?;
     Ok(SimCliArgs {
+        circuit,
         input,
         raw_input,
         lib_dirs,
@@ -476,7 +485,7 @@ pub(crate) fn run_and_measure(
             prep_map.insert("project_dir".to_owned(), Value::String(dir));
         }
 
-        if !parsed.corners.is_empty() {
+        if !parsed.corners.is_empty() || parsed.circuit.circuit == Some(Circuit::Both) {
             run_meta = Some(run_corners_and_write_outputs(
                 &mut session,
                 &backend,
@@ -485,14 +494,14 @@ pub(crate) fn run_and_measure(
                 working_dir,
             )?);
         } else {
-            let prep_params = if prep_map.is_empty() {
-                Value::Null
+            let prepared = if parsed.circuit.uses_layouts() {
+                let dir = working_dir.as_deref();
+                layouts::prepare(&mut session, &parsed.circuit, &prep_map, dir, false)?
             } else {
-                Value::Object(prep_map)
+                session
+                    .execute("sim.prepare", &Value::Object(prep_map))
+                    .map_err(|e| e.to_string())?
             };
-            let prepared = session
-                .execute("sim.prepare", &prep_params)
-                .map_err(|e| e.to_string())?;
             print_outside_includes(&prepared);
             let deck_text = prepared
                 .get("deck")
@@ -531,6 +540,7 @@ pub(crate) fn run_and_measure(
                     &json!({
                         "raw_base64": raw_b64,
                         "log": sim_out.log,
+                        "prepared": parsed.circuit.uses_layouts(),
                         "vcd_base64": sim_out.digital_vcd.as_deref().map(base64::encode),
                     }),
                 )
@@ -554,6 +564,8 @@ pub(crate) fn run_and_measure(
                 "analysis_summary": prepared.get("analysis_summary"),
                 "diagnostics": prepared.get("diagnostics"),
                 "plots": loaded.get("plots"),
+                "circuit": prepared.get("circuit"),
+                "layouts": prepared.get("layouts"),
             }));
         }
     }
@@ -904,14 +916,14 @@ fn run_corners_and_write_outputs(
     session
         .execute("sim.corners.set", &json!({ "corners": corners }))
         .map_err(|e| e.to_string())?;
-    let corner_params = if prep_map.is_empty() {
-        Value::Null
+    let prepared = if parsed.circuit.uses_layouts() {
+        let (dir, at_corners) = (working_dir.as_deref(), !corners.is_empty());
+        layouts::prepare(session, &parsed.circuit, prep_map, dir, at_corners)?
     } else {
-        Value::Object(prep_map.clone())
+        session
+            .execute("sim.corners.prepare", &Value::Object(prep_map.clone()))
+            .map_err(|e| e.to_string())?
     };
-    let prepared = session
-        .execute("sim.corners.prepare", &corner_params)
-        .map_err(|e| e.to_string())?;
     let corners = prepared
         .get("corners")
         .and_then(Value::as_array)
@@ -926,6 +938,7 @@ fn run_corners_and_write_outputs(
     for (idx, item) in corners.iter().enumerate() {
         let corner_name = item
             .get("corner")
+            .or_else(|| item.get("run"))
             .and_then(Value::as_str)
             .ok_or_else(|| "missing `corner` name in sim.corners.prepare item".to_owned())?;
         let deck_text = item
@@ -949,7 +962,14 @@ fn run_corners_and_write_outputs(
             None
         };
 
-        let (deck_text, cosim) = blocks::finish_blocks(&prepared, deck_text)?;
+        let (deck_text, cosim) = blocks::finish_blocks(
+            if item.get("cosim").is_some() {
+                item
+            } else {
+                &prepared
+            },
+            deck_text,
+        )?;
         let req = SimRequest {
             deck: deck_text,
             timeout_ms,
@@ -981,6 +1001,8 @@ fn run_corners_and_write_outputs(
             Value::String(base64::encode(&sim_out.raw_bytes)),
         );
         load_map.insert("append".to_owned(), Value::Bool(idx > 0));
+        let with_layouts = parsed.circuit.uses_layouts();
+        load_map.insert("prepared".to_owned(), Value::Bool(with_layouts));
         load_map.insert("corner".to_owned(), Value::String(corner_name.to_owned()));
         if let Some(vcd) = &sim_out.digital_vcd {
             load_map.insert("vcd_base64".to_owned(), Value::String(base64::encode(vcd)));
@@ -1043,9 +1065,12 @@ fn run_corners_and_write_outputs(
         "corners": corner_reports,
         "stale": false,
         "plots": last_plots,
+        "circuit": prepared.get("circuit"),
+        "layouts": prepared.get("layouts"),
     }))
 }
 
 mod blocks;
+pub(crate) mod layouts;
 #[cfg(test)]
 mod tests;

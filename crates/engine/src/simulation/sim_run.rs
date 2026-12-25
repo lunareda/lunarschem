@@ -13,7 +13,12 @@ use ferroschem_sim::{
 use ferrowave::WaveformDataset;
 use serde_json::{Value, json};
 
+use ferroschem_netlist::cosim_placeholder_modules;
+
 use super::cosim::merge_digital_waveform;
+use super::with_layouts::{
+    AFTER, BEFORE, Circuit, Extractor, Layouts, SimulatedCircuit, WithLayouts,
+};
 use crate::long_run::LongRun;
 use crate::sheet::SimMark;
 use crate::sim::summarize_dataset;
@@ -27,6 +32,7 @@ pub(crate) struct Simulated {
     pub deck: String,
     pub log: Option<String>,
     pub raw: Option<Vec<u8>>,
+    pub circuit: SimulatedCircuit,
 }
 
 pub(crate) struct SimulatedAt {
@@ -35,9 +41,9 @@ pub(crate) struct SimulatedAt {
 }
 
 /// Everything a run needs of the session.
-struct Ready {
+pub(crate) struct Ready {
     at: SimulatedAt,
-    prepared: PreparedDeck,
+    pub prepared: PreparedDeck,
     request: SimRequest,
     backend: Arc<dyn SimBackend>,
     hdl_backends: Vec<Arc<dyn HdlBackend>>,
@@ -47,22 +53,28 @@ struct Ready {
 }
 
 impl Ready {
-    /// Build the digital blocks, and put them into the deck.
-    fn build_blocks(&mut self, stop: &AtomicBool) -> Result<Vec<CosimLibrary>, EngineError> {
-        if self.jobs.is_empty() {
-            return Ok(Vec::new());
-        }
-        let deck = &self.prepared.deck;
-        let (deck, cosim, libraries) = super::cosim::build_blocks(
-            &self.hdl_backends,
+    /// The request for `deck`, with the digital blocks in it built.
+    fn request_for(
+        &self,
+        deck: &str,
+        stop: &AtomicBool,
+    ) -> Result<(SimRequest, Vec<CosimLibrary>), EngineError> {
+        // A block inside a cell that is taken from its layout is not in every deck.
+        let modules = cosim_placeholder_modules(deck);
+        let jobs = self.jobs.iter().filter(|job| modules.contains(&job.module));
+        let jobs: Vec<CosimJob> = jobs.cloned().collect();
+        let (deck, cosim, libraries) = if jobs.is_empty() {
+            (deck.to_owned(), CosimRun::default(), Vec::new())
+        } else {
+            let (backends, nodes) = (&self.hdl_backends, &self.digital_nodes);
+            super::cosim::build_blocks(backends, deck, &jobs, nodes, stop)?
+        };
+        let request = SimRequest {
             deck,
-            &self.jobs,
-            &self.digital_nodes,
-            stop,
-        )?;
-        self.request.deck = deck;
-        self.request.cosim = cosim;
-        Ok(libraries)
+            cosim,
+            ..self.request.clone()
+        };
+        Ok((request, libraries))
     }
 }
 
@@ -98,6 +110,7 @@ impl Session {
         self.sim_last_raw_bytes = done.raw;
         self.sim_document_revision = Some(done.at.revision);
         self.sim_mark = Some(done.at.mark);
+        self.sim_circuit = done.circuit;
         self.bump_revision();
     }
 
@@ -114,7 +127,11 @@ impl Session {
         })
     }
 
-    fn sim_ready(&mut self, params: &Value, instead: &str) -> Result<Ready, EngineError> {
+    pub(crate) fn sim_ready(
+        &mut self,
+        params: &Value,
+        instead: &str,
+    ) -> Result<(Ready, Layouts), EngineError> {
         let (prepared, cfg, spiceinit) = self.prepare_sim_deck(params)?;
         let working_dir = match params.get("working_dir") {
             None | Some(Value::Null) => None,
@@ -126,11 +143,13 @@ impl Session {
                     .to_owned(),
             ),
         };
-        let jobs = self.cosim_jobs(params, &prepared.deck)?;
-        Ok(Ready {
+        let backend = self.attached_simulator(instead)?;
+        let layouts = self.choose_layouts(params, &prepared.deck, Extractor::Here)?;
+        let jobs = self.cosim_jobs(params, &layouts.schematics_of(&prepared.deck))?;
+        let ready = Ready {
             at: self.simulated_now(),
             request: SimRequest {
-                deck: prepared.deck.clone(),
+                deck: String::new(),
                 timeout_ms: cfg.effective_timeout_ms(),
                 working_dir,
                 extra_files: Vec::new(),
@@ -138,22 +157,20 @@ impl Session {
                 spiceinit: spiceinit.map(|s| s.text).filter(|s| !s.trim().is_empty()),
             },
             prepared,
-            backend: self.attached_simulator(instead)?,
+            backend,
             hdl_backends: self.hdl_backends.clone(),
             jobs,
             digital_nodes: self.digital_node_names(),
             node_nets: self.digital_node_nets(),
-        })
+        };
+        Ok((ready, layouts))
     }
 
     pub(crate) fn prepare_sim_run(&mut self, params: &Value) -> Result<LongRun, EngineError> {
-        let ready = self.sim_ready(params, "sim.prepare")?;
+        let (ready, layouts) = self.sim_ready(params, "sim.prepare")?;
         Ok(LongRun::new(
-            move |stop| sim_run(ready, stop),
-            |session, (done, answer)| {
-                session.keep_simulated(done);
-                Ok(answer)
-            },
+            move |stop| sim_run(ready, layouts, stop),
+            keep,
         ))
     }
 
@@ -172,21 +189,126 @@ impl Session {
                 "no enabled corners configured (call `sim.corners.set` first)".into(),
             ));
         }
-        let ready = self.sim_ready(params, "sim.corners.prepare")?;
+        let (ready, layouts) = self.sim_ready(params, "sim.corners.prepare")?;
+        if layouts.circuit == Circuit::Both {
+            return Err(EngineError::InvalidParams(NO_BOTH_CORNERS.into()));
+        }
         Ok(LongRun::new(
-            move |stop| corners_run(ready, &enabled, stop),
-            |session, (done, answer)| {
-                session.keep_simulated(done);
-                Ok(answer)
-            },
+            move |stop| corners_run(ready, layouts, &enabled, stop),
+            keep,
         ))
     }
 }
 
-fn sim_run(mut ready: Ready, stop: &AtomicBool) -> Result<(Simulated, Value), EngineError> {
-    let libraries = ready.build_blocks(stop)?;
+pub(crate) const NO_BOTH_CORNERS: &str = "not supported yet: both circuits in one corner run; run the corners with `schematic` or `layout`";
+
+fn keep(
+    session: &mut Session,
+    (done, mut with, mut answer): (Simulated, WithLayouts, Value),
+) -> Result<Value, EngineError> {
+    session.keep_extractions(&mut with);
+    if done.circuit.circuit != Circuit::Schematic
+        && let Some(obj) = answer.as_object_mut()
+    {
+        obj.insert("circuit".to_owned(), json!(done.circuit.circuit.name()));
+        obj.insert("layouts".to_owned(), json!(done.circuit.layouts));
+    }
+    session.keep_simulated(done);
+    Ok(answer)
+}
+
+fn stopped(stop: &AtomicBool) -> Result<(), EngineError> {
+    if stop.load(std::sync::atomic::Ordering::Relaxed) {
+        return Err(SimError::Stopped.into());
+    }
+    Ok(())
+}
+
+/// Simulate `decks` one after the other, and overlay their results.
+pub(crate) fn overlaid(
+    ready: Ready,
+    decks: Vec<(&'static str, String)>,
+    circuit: SimulatedCircuit,
+    stop: &AtomicBool,
+) -> Result<(Simulated, Vec<Value>), EngineError> {
+    let mut merged = WaveformDataset::new();
+    let mut log = String::new();
+    let mut runs = Vec::new();
+    let mut last = String::new();
+    for (label, deck) in decks {
+        let (request, _) = ready.request_for(&deck, stop)?;
+        let options = RawLoadOptions {
+            corner_label: Some(label.to_owned()),
+            ..RawLoadOptions::in_memory()
+        };
+        let (dataset, digital, output) = simulate(&ready, &request, &options, stop)?;
+        for plot in dataset.plots {
+            merged.push_plot(plot)?;
+        }
+        log.push_str(&format!("=== {label} ===\n{}\n", output.log));
+        runs.push(json!({
+            "run": label,
+            "duration_ms": output.duration_ms,
+            "digital_traces": digital,
+        }));
+        last = deck;
+    }
+    let done = Simulated {
+        at: ready.at,
+        dataset: merged,
+        deck: last,
+        log: Some(log),
+        raw: None,
+        circuit,
+    };
+    Ok((done, runs))
+}
+
+fn sim_run(
+    ready: Ready,
+    layouts: Layouts,
+    stop: &AtomicBool,
+) -> Result<(Simulated, WithLayouts, Value), EngineError> {
+    let chosen = layouts.circuit;
+    let with = layouts.into_deck(&ready.prepared.deck)?;
+    if !with.used.is_empty() {
+        // The layout programs do not look at the flag.
+        stopped(stop)?;
+    }
+    let circuit = SimulatedCircuit {
+        circuit: chosen,
+        layouts: with.used.clone(),
+    };
+    if chosen == Circuit::Both {
+        let answer = json!({
+            "backend": ready.backend.name(),
+            "analysis_summary": ready.prepared.analysis_summary,
+            "diagnostics": ready.prepared.diagnostics,
+            "stale": false,
+        });
+        let decks = vec![
+            (BEFORE, ready.prepared.deck.clone()),
+            (AFTER, with.deck.clone()),
+        ];
+        let (done, runs) = overlaid(ready, decks, circuit, stop)?;
+        let mut answer = answer;
+        if let Some(obj) = answer.as_object_mut() {
+            let time = |run: &Value| run["duration_ms"].as_u64().unwrap_or(0);
+            obj.insert(
+                "duration_ms".to_owned(),
+                json!(runs.iter().map(time).sum::<u64>()),
+            );
+            obj.insert("log".to_owned(), json!(done.log));
+            obj.insert("runs".to_owned(), json!(runs));
+            let mut summary = summarize_dataset(&done.dataset, false);
+            obj.insert("plots".to_owned(), summary["plots"].take());
+        }
+        return Ok((done, with, answer));
+    }
+    let deck = &with.deck;
+    let (request, libraries) = ready.request_for(deck, stop)?;
     let options = RawLoadOptions::default();
-    let (dataset, digital_traces, output) = simulate(&ready, &ready.request, &options, stop)?;
+    let (dataset, digital_traces, output) = simulate(&ready, &request, &options, stop)?;
     let blocks: Vec<Value> = libraries
         .iter()
         .map(|l| {
@@ -213,28 +335,35 @@ fn sim_run(mut ready: Ready, stop: &AtomicBool) -> Result<(Simulated, Value), En
     let done = Simulated {
         at: ready.at,
         dataset,
-        deck: ready.prepared.deck,
+        deck: with.deck.clone(),
         log: Some(output.log),
         raw: Some(output.raw_bytes),
+        circuit,
     };
-    Ok((done, answer))
+    Ok((done, with, answer))
 }
 
 fn corners_run(
-    mut ready: Ready,
+    ready: Ready,
+    layouts: Layouts,
     corners: &[CornerSpec],
     stop: &AtomicBool,
-) -> Result<(Simulated, Value), EngineError> {
-    ready.build_blocks(stop)?;
+) -> Result<(Simulated, WithLayouts, Value), EngineError> {
+    let chosen = layouts.circuit;
+    let with = layouts.into_deck(&ready.prepared.deck)?;
+    if !with.used.is_empty() {
+        stopped(stop)?;
+    }
+    let (all, _) = ready.request_for(&with.deck, stop)?;
     let mut merged = WaveformDataset::new();
     let mut reports = Vec::with_capacity(corners.len());
     let mut log = String::new();
     let mut raw = None;
-    let decks = corner_decks(&ready.request.deck, corners)?;
+    let decks = corner_decks(&all.deck, corners)?;
     for (corner, deck) in corners.iter().zip(decks) {
         let request = SimRequest {
             deck,
-            ..ready.request.clone()
+            ..all.clone()
         };
         let options = RawLoadOptions {
             corner_label: Some(corner.name.clone()),
@@ -272,9 +401,13 @@ fn corners_run(
     let done = Simulated {
         at: ready.at,
         dataset: merged,
-        deck: ready.prepared.deck,
+        deck: with.deck.clone(),
         log: (!log.is_empty()).then_some(log),
         raw,
+        circuit: SimulatedCircuit {
+            circuit: chosen,
+            layouts: with.used.clone(),
+        },
     };
-    Ok((done, answer))
+    Ok((done, with, answer))
 }

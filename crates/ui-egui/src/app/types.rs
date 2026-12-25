@@ -206,7 +206,7 @@ impl CosimPlan {
 }
 
 /// Raw simulation output delivered back to [`crate::app::FerroSchemUi`] by a host backend.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SimDelivery {
     pub raw_bytes: Vec<u8>,
     pub log: String,

@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use crate::check_run::{CheckKind, Checked, VerifyRun};
 use crate::layout::{edit::ToCheck, optional_str};
 use crate::registry::CommandMeta;
+use crate::simulation::with_layouts::ExtractionKey;
 use crate::{EngineError, Session, parse_f64_param, parse_u32_param};
 
 /// Violations listed in a result unless `max_markers` says otherwise. Counts are always complete.
@@ -93,6 +94,21 @@ pub(crate) struct Job {
     /// Which open layout it is ([`ferrolayout_engine::Editor::id`]): another one may be open by the
     /// time a check ends.
     pub open: Option<u64>,
+    /// What an extraction of it is kept under.
+    pub extraction: Option<ExtractionKey>,
+}
+
+/// `timeout_s` of a check.
+pub(crate) fn timeout_ms(params: &Value) -> Result<u64, EngineError> {
+    let seconds = parse_f64_param(params, "timeout_s", ms_to_s(DEFAULT_TIMEOUT_MS))?;
+    if !(1.0..=ms_to_s(MAX_TIMEOUT_MS)).contains(&seconds) {
+        return Err(invalid(format!(
+            "`timeout_s` must be between 1 and {}",
+            MAX_TIMEOUT_MS / 1000
+        )));
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // checked above
+    Ok((seconds * 1000.0) as u64)
 }
 
 impl Session {
@@ -155,13 +171,7 @@ impl Session {
             layout,
             pdk,
         } = to_check.opened;
-        let seconds = parse_f64_param(params, "timeout_s", ms_to_s(DEFAULT_TIMEOUT_MS))?;
-        if !(1.0..=ms_to_s(MAX_TIMEOUT_MS)).contains(&seconds) {
-            return Err(invalid(format!(
-                "`timeout_s` must be between 1 and {}",
-                MAX_TIMEOUT_MS / 1000
-            )));
-        }
+        let timeout_ms = timeout_ms(params)?;
         let cell = optional_str(params, "cell")?;
         let kept = cell
             .map(str::to_owned)
@@ -210,8 +220,6 @@ impl Session {
                 open.map(|l| l.top.clone()).unwrap_or_default()
             }
         };
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // checked above
-        let timeout_ms = (seconds * 1000.0) as u64;
         let open = self.require_layout()?;
         Ok(Job {
             host,
@@ -221,6 +229,7 @@ impl Session {
             cell,
             timeout_ms,
             open: Some(open.editor.id()),
+            extraction: None,
         })
     }
 

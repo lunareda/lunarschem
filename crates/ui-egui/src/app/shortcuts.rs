@@ -124,7 +124,7 @@ impl FerroSchemUi {
             }
             self.digital.find_focus = true;
         } else if keys.plain(Key::F5) {
-            self.trigger_run_sim_interactive();
+            self.press_run_key();
         } else if !ctx.wants_keyboard_input()
             && let Some(redo) = consume_undo_redo(ctx, keys)
         {
@@ -486,8 +486,8 @@ impl FerroSchemUi {
                     viewer.undo();
                 }
             }
-            if keys.plain(Key::F5) && panel_tab.is_some() {
-                self.trigger_run_sim_interactive();
+            if keys.plain(Key::F5) {
+                self.press_run_key();
             }
             return;
         }
@@ -704,7 +704,7 @@ impl FerroSchemUi {
             self.set_tool(ActiveTool::DrawText);
         }
         if run_sim {
-            self.trigger_run_sim_interactive();
+            self.press_run_key();
         }
         if space {
             if self.active_tool == ActiveTool::Wire {

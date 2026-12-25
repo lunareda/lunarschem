@@ -102,6 +102,7 @@ pub use simulation::one_way::{
     MAX_ONE_WAY_POINTS, MAX_ONE_WAY_SOURCES, OneWayReport, one_way_deck,
 };
 pub use simulation::wave_load::{MAX_WAVE_FILE_BYTES, WaveFormat};
+pub use simulation::with_layouts::{Circuit, LayoutCell, SimulatedCircuit, UsedLayout};
 pub use verification::cells::{
     answer_remote_cells, remote_cells_request, take_remote_cell, take_remote_libraries,
 };
@@ -191,6 +192,14 @@ pub struct Session {
     sim_last_deck: Option<String>,
     /// What the SPICE netlister did for the HDL blocks of the last prepared deck.
     sim_cosim: ferroschem_netlist::CosimReport,
+    /// The parts of the last prepared deck that are not on the chip, by cell.
+    sim_off_chip: BTreeMap<String, Vec<String>>,
+    /// The circuit of the loaded results, and of the decks an app was last given to run.
+    sim_circuit: SimulatedCircuit,
+    prepared_circuit: SimulatedCircuit,
+    /// Layouts that the app has open, and what was extracted (`simulation/with_layouts.rs`).
+    lent_layouts: Vec<LoadedLayout>,
+    extractions: Vec<simulation::with_layouts::Extraction>,
     sim_last_log: Option<String>,
     sim_last_raw_bytes: Option<Vec<u8>>,
     sim_document_revision: Option<u64>,
@@ -284,6 +293,11 @@ impl Default for Session {
             sim_dataset: None,
             sim_last_deck: None,
             sim_cosim: ferroschem_netlist::CosimReport::default(),
+            sim_off_chip: BTreeMap::new(),
+            sim_circuit: SimulatedCircuit::default(),
+            prepared_circuit: SimulatedCircuit::default(),
+            lent_layouts: Vec::new(),
+            extractions: Vec::new(),
             sim_last_log: None,
             sim_last_raw_bytes: None,
             sim_document_revision: None,
@@ -936,6 +950,7 @@ impl Session {
             "sim.load_raw" => self.cmd_sim_load_raw(params),
             "wave.load" => self.cmd_wave_load(params),
             "sim.clear" => Ok(self.cmd_sim_clear()),
+            "sim.layouts.list" => self.cmd_sim_layouts_list(params),
             "sim.corners.list" => self.cmd_sim_corners_list(),
             "sim.corners.set" => self.cmd_sim_corners_set(params),
             "sim.corners.prepare" => self.cmd_sim_corners_prepare(params),

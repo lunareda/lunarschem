@@ -114,7 +114,7 @@ pub(crate) fn print_usage() {
          ferroschem-cli mcp [--open <file>] [--lib <dir>]... [--descend <inst>]... | [--connect | --connect-session <file> | --addr <host:port> --token <tok>] [--assistant]\n  \
          ferroschem-cli rpc [--open <file> | --new] [--name <doc>] [--lib <dir>]... [--descend <inst>]... [--rcfile <path>] [--project <path>] [--no-rcfile]\n  \
          ferroschem-cli connect [--session <file> | --addr <host:port> --token <tok>] [--ping | <cmd-id> [<json>]]\n  \
-         ferroschem-cli sim [<input> | --raw <file>] [--overlay-raw <file>]... [--max-points <N>] [--signals <csv>] [--corner <name[:temp[:lib_sec]]>]... [--lib <dir>]... [--descend <inst>]... [--rcfile <path>] [--project <path>] [--no-rcfile] [--spiceinit <path>] [--op | --tran <step> <stop> [start] | --ac <dec|oct|lin> <pts> <f0> <f1> | --dc <src> <start> <stop> <step>] [--timeout <secs>] [--no-currents] [--deck-out <file>] [--raw-out <file>] [--plot <file.svg|png>] [--signal <name>]... [--measure <name>]... [--op-summary] [--json]\n  \
+         ferroschem-cli sim [<input> | --raw <file>] [--overlay-raw <file>]... [--max-points <N>] [--signals <csv>] [--corner <name[:temp[:lib_sec]]>]... [--lib <dir>]... [--descend <inst>]... [--rcfile <path>] [--project <path>] [--no-rcfile] [--spiceinit <path>] [--op | --tran <step> <stop> [start] | --ac <dec|oct|lin> <pts> <f0> <f1> | --dc <src> <start> <stop> <step>] [--timeout <secs>] [--no-currents] [--circuit schematic|layout|both [--layout <[cell=]file>]... [--cells <csv>] [--pdk <name>] [--resistance] [--port <layout=schematic>]...] [--deck-out <file>] [--raw-out <file>] [--plot <file.svg|png>] [--signal <name>]... [--measure <name>]... [--op-summary] [--json]\n  \
          ferroschem-cli sim-bridge [--port <N>] [--token <tok>] [--allow-origin <origin>]... [--sandbox-includes <dir>]... [--timeout <secs>] [--ngspice <bin>] [--openvaf <bin>] [--osdi-cache <dir>] [--trust-hdl] [--json]\n  \
          ferroschem-cli layout inspect <file.gds|.mag|.def|.lef> [--cell <name>] [--pdk <name>] [--pdk-root <dir>] [--layer-properties <file.lyp>] [--cells] [--json]\n  \
          ferroschem-cli layout render <file.gds|.mag|.def|.lef> -o <out.png|out.svg> [--cell <name>] [--pdk <name>] [--view <x0,y0,x1,y1>] [--layer <name>]... [--width N] [--height N]\n  \
@@ -139,7 +139,7 @@ pub(crate) fn print_usage() {
          ferroschem-cli pdk use <name> [--corner <corner>] [--root <dir>] [--local]\n  \
          ferroschem-cli lib add <dir> [--local]\n  \
          ferroschem-cli list [--json]\n  \
-         ferroschem-cli test [<testbench>]... [--corner <name>] [--timeout <secs>] [--json]\n  \
+         ferroschem-cli test [<testbench>]... [--corner <name>] [--circuit schematic|layout|both] [--timeout <secs>] [--json]\n  \
          ferroschem-cli clean [--dry-run] [--hdl-cache]\n  \
          ferroschem-cli lock [--check]\n  \
          ferroschem-cli watch [check|test] [--interval <secs>]\n  \

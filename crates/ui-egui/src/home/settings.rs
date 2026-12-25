@@ -103,7 +103,7 @@ pub(crate) fn shortcut_categories() -> Vec<(&'static str, Vec<(String, &'static 
                     "S / .".to_owned(),
                     "Add / Edit SPICE Directive or Simulation Command",
                 ),
-                ("F5".to_owned(), "Run simulation"),
+                ("F5".to_owned(), "Run what is in front"),
                 (
                     format!("{mod_key}K / {shift_mod}P"),
                     "Open Search commands palette",

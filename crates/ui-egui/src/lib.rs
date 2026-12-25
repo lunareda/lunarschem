@@ -100,6 +100,7 @@ pub use script::console::{
     ScriptConsoleUiState, ScriptLang, ScriptLogEntry, ScriptSnippet, starter_snippets,
 };
 pub use shell::native_menu::{NativeCommand, NativeItem, NativeMenu};
+pub use shell::run_target::RunTarget;
 pub use sim::panel::{SimUiState, analysis_mode_label};
 pub use style::icons::IconId;
 pub use style::layout::{InputMode, SizeClass};

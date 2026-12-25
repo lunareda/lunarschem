@@ -12,6 +12,21 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Run with the wires of the layout, and Run follows what is in front (2026-12-25), issue 25:**
+  [ADR 0044](./adr/0044-simulating-with-the-wires-of-the-layout.md), [`parasitics-plan.md`](./parasitics-plan.md).
+  - Beside Run: Schematic, With parasitics or Both, with a tick for each cell that has a layout (`shell/top_circuit.rs`, `sim/circuit.rs`,
+    engine `simulation/with_layouts.rs`). For a layout in front: DRC, LVS or Extraction. With nothing to run, Run is grey.
+  - Command line: `sim` and `test` take `--circuit`. Workspace file: `circuit` in a testbench.
+  - *Fixed with it:* parts with `lvs_ignore` and Verilog blocks were lost when a layout was simulated.
+  - FerroLayout is pinned to the commit `1c587d9`, not to a tag. Push FerroLayout before FerroSchem.
+  - *Found while trying it:* starting values (`.nodeset`) of nets inside a cell were lost, and the regulator settled at 3.3 V. They go to the
+    net's name in the layout now, and those without one are listed with the results. The currents of each device inside a layout made
+    74 MB, too much for the Local Bridge; they are left out (`crates/sim/src/run/raw_columns.rs`).
+  - *Checked:* all tests; schematic against layout in `ldo-regulator`, `two-stage-opamp` and `pwm-led-driver`. On screen in the macOS app
+    and in the web app with the Local Bridge, also at phone width.
+  - *Not checked:* Linux and Windows.
+  - *Seen once, not explained:* the test `stop_and_closing_the_app_end_ngspice` ran into its limit of 10 s while two builds ran beside it. It
+    passed 44 times after that.
 - **Five reported bugs (2026-12-25), issues 23, 24, 29, 30 and 31:**
   - *24:* a simulation started over the control channel shows as running in its document, and Stop ends it
     (`FerroSchemUi::begin_outside_run`). The freeze itself was fixed before.
@@ -20,7 +35,7 @@
   - *30:* when more than one PDK suits a layout, the Layout Checks panel offers them as buttons and runs again with the one clicked, also over
     the Local Bridge. The command line names `--pdk`.
   - *29:* in FerroLayout: a report of Netgen before 1.5.230 is understood. It is a match only when the pins of the top cells are the same.
-  - *FerroLayout is pinned to a commit for now*, `e96e92c`, not to a tag: the owner tags `v0.4.4` later. Then put the tag in the four lines of
+  - *FerroLayout is pinned to a commit for now*, not to a tag: the owner tags `v0.4.4` later. Then put the tag in the four lines of
     `Cargo.toml` and run `cargo xtask third-party`.
   - *23:* file dialogs open on the main thread on macOS (done earlier, in `platform_io.rs`).
   - *Checked:* all tests; on screen in the macOS app (a run from outside with Stop, the PDK buttons) and in the web app with the Local Bridge.
@@ -385,8 +400,7 @@
   in a stand-in app.
 
 ## Immediate Next Slices
-0p. **Simulating with the layout's wires from Run** (issue 25): [`parasitics-plan.md`](./parasitics-plan.md) is a proposal that waits for the
-   owner's decisions. Its part 1 fixes two bugs: off-chip parts and digital blocks are lost when a layout is simulated.
+0p. **Simulating with the layout's wires** (issue 25): built. Left for later: both circuits at corners.
 0d. **Digital design:** all targets of [`digital-plan.md`](./digital-plan.md) are built. Left: check it on Linux and
    Windows.
 0u. **Updater follow-ups:** look at the update notice and Preferences > Updates on desktop and a

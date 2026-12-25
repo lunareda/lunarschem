@@ -540,6 +540,18 @@ impl FerroSchemUi {
         self.open_layouts.parked.insert(owner, part);
     }
 
+    /// The results of LVS, each with the open layout it is of.
+    pub(crate) fn lvs_results(&self) -> impl Iterator<Item = (Option<&LoadedLayout>, &LvsResult)> {
+        let live = (self.open_layouts.owner, self.layout_checks.lvs.as_ref());
+        let parked = self.open_layouts.parked.iter();
+        std::iter::once(live)
+            .chain(parked.map(|(owner, part)| (*owner, part.lvs.as_ref())))
+            .filter_map(|(owner, lvs)| {
+                let layout = self.layout_tab(owner).and_then(FileTab::layout);
+                Some((layout, lvs?))
+            })
+    }
+
     /// Do `act` with the view of each open layout.
     pub(crate) fn every_layout_view(
         &mut self,

@@ -11,12 +11,14 @@
 use std::path::Path;
 use std::process::ExitCode;
 
+use ferroschem_engine::Circuit;
 use ferroschem_script::{CornerConfig, LoadedWorkspace, TestbenchConfig};
 use ferroschem_sim::CornerSpec;
 use serde_json::{Value, json};
 
 use super::{open, print_json};
 use crate::flags::Flags;
+use crate::simulate::sim::layouts::circuit;
 use crate::simulate::sim::{parse_sim_args, run_and_measure};
 
 pub(crate) fn run_list(args: &[String]) -> Result<(), String> {
@@ -66,7 +68,8 @@ pub(crate) fn run_list(args: &[String]) -> Result<(), String> {
 }
 
 pub(crate) fn run_test(args: &[String]) -> Result<ExitCode, String> {
-    let flags = Flags::parse(args, &["corner", "timeout"], &["json"])?;
+    let flags = Flags::parse(args, &["corner", "timeout", "circuit"], &["json"])?;
+    let asked = flags.one("circuit").map(circuit).transpose()?;
     let (_, ws) = open()?;
     let wanted = &flags.positional;
     let picked: Vec<(&String, &TestbenchConfig)> = ws
@@ -88,7 +91,7 @@ pub(crate) fn run_test(args: &[String]) -> Result<ExitCode, String> {
     let mut results = Vec::new();
     let mut failed = 0usize;
     for (name, tb) in picked {
-        let outcome = run_one(&ws, tb, flags.one("corner"), flags.one("timeout"));
+        let outcome = run_one(&ws, tb, flags.one("corner"), flags.one("timeout"), asked);
         let (pass, value) = match outcome {
             Ok(checks) => {
                 let pass = checks.iter().all(|c| c["pass"] == true);
@@ -180,12 +183,13 @@ fn needs_device_currents(signal: &str) -> bool {
 }
 
 /// Simulate one testbench and check its limits; one entry per signal and corner. `timeout`, in seconds,
-/// goes before the testbench's own.
+/// and `asked` go before the testbench's own.
 fn run_one(
     ws: &LoadedWorkspace,
     tb: &TestbenchConfig,
     only_corner: Option<&str>,
     timeout: Option<&str>,
+    asked: Option<Circuit>,
 ) -> Result<Vec<Value>, String> {
     let file = Path::new(&ws.root).join(&tb.file);
     let mut argv: Vec<String> = vec![file.to_string_lossy().into_owned()];
@@ -205,6 +209,8 @@ fn run_one(
     }
     let mut parsed = parse_sim_args(&argv)?;
     parsed.corners = corners_for(ws, tb, only_corner)?;
+    let own = tb.circuit.as_deref().map(circuit).transpose()?;
+    parsed.circuit.circuit = asked.or(own);
     let (_, _, measures) = run_and_measure(&parsed)?;
     let mut checks = Vec::new();
     for ((signal, limit), measure) in tb.limits.iter().zip(&measures) {

@@ -3,10 +3,10 @@
 //! helpers, click-net probing, and DC operating-point canvas badge synthesis.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::path::Path;
 
 use egui::{RichText, Ui};
 use ferroschem_core::Point;
+use ferroschem_engine::Circuit;
 use ferroschem_sim::{AcSweepKind, AnalysisMode, CornerSpec, IntegrationMethod, PrepareDiagnostic};
 use ferrowave::format_si;
 use serde_json::{Value, json};
@@ -25,6 +25,7 @@ use crate::components::panel::{PanelFrame, PanelId, PanelView};
 use crate::components::segmented::Segmented;
 use crate::components::text_access::AcceptSetValue;
 use crate::components::toast::Severity;
+use crate::sim::circuit::{Extracting, FoundLayouts};
 use crate::sim::corners::{ActiveCornerRun, PendingCornerRun};
 use crate::style::icons::{IconId, icon_label_button};
 use crate::style::theme::UiTheme;
@@ -75,6 +76,11 @@ pub struct SimUiState {
     pub show_corners_section: bool,
     pub(crate) corner_queue: VecDeque<PendingCornerRun>,
     pub(crate) active_corner: Option<ActiveCornerRun>,
+    /// The extractions the run under way waits for.
+    pub(crate) extracting: Option<Extracting>,
+    pub(crate) found_layouts: FoundLayouts,
+    /// PDKs to choose from, when more than one suits a layout.
+    pub(crate) which_pdk: Vec<String>,
 }
 
 impl Default for SimUiState {
@@ -117,6 +123,9 @@ impl Default for SimUiState {
             show_corners_section: false,
             corner_queue: VecDeque::new(),
             active_corner: None,
+            extracting: None,
+            found_layouts: FoundLayouts::default(),
+            which_pdk: Vec::new(),
         }
     }
 }
@@ -344,14 +353,12 @@ impl FerroSchemUi {
             return;
         }
 
-        let working_dir = self
-            .source_path
-            .as_deref()
-            .and_then(|p| Path::new(p).parent())
-            .and_then(|d| {
-                let s = d.to_string_lossy();
-                (!s.is_empty()).then(|| s.into_owned())
-            });
+        if self.run_circuit() != Circuit::Schematic {
+            self.run_with_layouts(false);
+            return;
+        }
+
+        let working_dir = self.run_folder();
         let mut params = serde_json::Map::new();
         if self.sim_ui.one_way {
             params.insert("one_way".into(), serde_json::json!({}));
@@ -458,9 +465,8 @@ impl FerroSchemUi {
     pub fn cancel_running_sim(&mut self) {
         self.sim_ui.corner_queue.clear();
         self.sim_ui.active_corner = None;
-        if let Some(run_id) = self.sim_ui.active_run_id.take() {
-            self.platform_requests
-                .push(PlatformRequest::CancelSimulation { run_id });
+        if let Some(cancel) = self.sim_ui.take_running() {
+            self.platform_requests.push(cancel);
             self.sim_ui.status = SimRunStatus::Idle;
             self.toasts.push(
                 crate::components::toast::Severity::Info,

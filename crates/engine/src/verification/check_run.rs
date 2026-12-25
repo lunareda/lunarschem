@@ -21,6 +21,7 @@ use ferrolayout_verify::{
 use serde_json::Value;
 
 use crate::lvs::SchematicSide;
+use crate::simulation::with_layouts::ExtractionKey;
 use crate::verify::Job;
 use crate::{EngineError, Session};
 
@@ -72,6 +73,8 @@ pub(crate) struct Checked {
     pub layout: String,
     /// Which open layout it was.
     pub open: Option<u64>,
+    /// What an extraction of it is kept under.
+    pub extraction: Option<ExtractionKey>,
 }
 
 impl Checked {
@@ -80,6 +83,7 @@ impl Checked {
             pdk: job.pdk.name.clone(),
             layout: job.source.path.clone(),
             open: job.open,
+            extraction: job.extraction.clone(),
         }
     }
 }

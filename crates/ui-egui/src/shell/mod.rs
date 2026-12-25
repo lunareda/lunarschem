@@ -21,6 +21,7 @@ pub(crate) mod recovery_prompt;
 mod ribbon;
 mod ribbon_context;
 mod ribbon_menus;
+pub mod run_target;
 pub(crate) mod shortcuts_overlay;
 pub(crate) mod status_bar;
 pub(crate) mod subcircuit_dialog;
@@ -28,6 +29,7 @@ pub(crate) mod tool_actions;
 pub(crate) mod toolbar;
 pub mod toolbar_prefs;
 pub mod tools;
+mod top_circuit;
 pub(crate) mod top_more;
 pub(crate) mod top_sim;
 pub(crate) mod top_tabs;
@@ -304,7 +306,8 @@ pub fn show_top_app_bar(
                         layout.register_rect("top.persistence_status", resp.rect);
                     }
 
-                    if !on_home {
+                    // The start page has nothing to run, which its greyed button says.
+                    if !on_home || !compact {
                         top_sim::show_top_sim(ui_state, ui, theme, layout, compact, upright_phone);
                     }
 

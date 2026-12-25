@@ -11,7 +11,7 @@ use ferrolayout_verify::{Tool, ToolHost, ToolOutput, ToolRequest, VerifyError};
 use ferroschem_engine::VerifyRun;
 use ferroschem_ui_egui::{
     CHECKS_NEED_BRIDGE, CheckPage, CheckStatus, NO_LAYOUT_YET, PanelId, PanelPlacement,
-    PlatformRequest, Verdict,
+    PlatformRequest, RunTarget, SimDelivery, Verdict,
 };
 
 const LAYOUT: &str = "/d/top.mag";
@@ -302,6 +302,104 @@ fn an_extraction_offers_the_overlay_and_explains_a_testbench_without_its_cell() 
         "{:?}",
         h.app.last_error()
     );
+    Ok(())
+}
+
+/// FerroSchem issue 25: a testbench of `top`, simulated both ways with the choice beside Run.
+#[test]
+fn run_extracts_the_layout_and_simulates_the_circuit_chosen_beside_it() -> Result<(), String> {
+    let mut h = with_tools(false);
+    let run = |h: &mut Harness, id: &str, params: serde_json::Value| {
+        let done = h.app.session.execute(id, &params);
+        done.map(|_| ()).map_err(|e| e.to_string())
+    };
+    let cell = "v {xschem version=3.4.5 file_version=1.2}\n\
+        C {devices/ipin.sym} 0 0 0 0 {name=p1 lab=a}\n\
+        C {devices/ipin.sym} 0 60 0 0 {name=p2 lab=b}\n\
+        C {devices/res.sym} 100 0 0 0 {name=R1 value=1k}\n";
+    run(
+        &mut h,
+        "lib.register_schematic",
+        serde_json::json!({ "name": "top.sch", "text": cell }),
+    )?;
+    let symbol = "v {xschem version=3.4.5 file_version=1.2}\n\
+        K {type=subcircuit format=\"@name @pinlist @symname\" template=\"name=x1\"}\n\
+        B 5 -2 -2 2 2 {name=a dir=in}\nB 5 -2 58 2 62 {name=b dir=in}\n";
+    run(
+        &mut h,
+        "lib.register_symbol",
+        serde_json::json!({ "name": "top.sym", "text": symbol }),
+    )?;
+    let place =
+        serde_json::json!({ "symbol": "top.sym", "pos": [0, 0], "props": { "name": "x1" } });
+    run(&mut h, "sch.instance.place", place)?;
+    h.app.session.show_layout(None);
+    h.app.open_layout_path(LAYOUT);
+    // The layout is in front: Run checks it.
+    h.idle(3);
+    assert_eq!(h.app.run_target(), RunTarget::LayoutCheck);
+    h.app.drain_platform_requests();
+    h.key(egui::Key::F5, egui::Modifiers::NONE);
+    let asked = h.app.drain_platform_requests();
+    assert!(matches!(
+        asked[..],
+        [PlatformRequest::RunLayoutCheck { .. }]
+    ));
+    h.app.stop_layout_check();
+    h.app.show_document_view();
+    // The cells with a layout are looked for once the edits pause.
+    h.idle(40);
+    assert_eq!(h.app.run_target(), RunTarget::Simulation);
+
+    h.click("top.sim.circuit")?;
+    h.click("top.sim.circuit.both")?;
+    h.key(egui::Key::Escape, egui::Modifiers::NONE);
+    h.app.drain_platform_requests();
+    h.app.run_or_stop();
+    let mut labels = Vec::new();
+    for _ in 0..3 {
+        for request in h.app.drain_platform_requests() {
+            match request {
+                PlatformRequest::RunLayoutCheck {
+                    run_id,
+                    tab_id,
+                    check,
+                } => {
+                    let run = check.take().ok_or("the check was already taken")?;
+                    h.app.deliver_layout_check(run_id, tab_id, run.run());
+                }
+                PlatformRequest::RunSimulation {
+                    run_id,
+                    tab_id,
+                    deck,
+                    ..
+                } => {
+                    labels.push(deck.contains("Xlayout"));
+                    let done = SimDelivery {
+                        raw_bytes: dock_support::RAW.to_vec(),
+                        ..SimDelivery::default()
+                    };
+                    h.app.deliver_sim_result(run_id, tab_id, Ok(done));
+                }
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(labels, [false, true], "{:?}", h.app.last_error());
+    let data = h.app.session.sim_dataset().ok_or("no results")?;
+    let corners: Vec<_> = data
+        .plots
+        .iter()
+        .filter_map(|p| p.corner.as_deref())
+        .collect();
+    assert_eq!(corners, ["schematic", "layout"]);
+    assert!(h.app.simulated_layouts()[0].contains("LVS not run"));
+
+    // Stopped while it extracts, a run asks for nothing more.
+    h.app.run_or_stop();
+    assert!(h.app.run_target_running());
+    h.app.run_or_stop();
+    assert!(!h.app.run_target_running());
     Ok(())
 }
 

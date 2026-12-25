@@ -224,6 +224,11 @@ pub struct FerroSchemUi {
     /// Which layout the app opens with.
     pub startup_layout: crate::app::startup::StartupLayout,
     pub sim_ui: SimUiState,
+    /// Which circuit Run simulates, by the path of the schematic. Those of a workspace go into its local
+    /// file.
+    pub(crate) run_choices: BTreeMap<String, ferroschem_script::RunChoice>,
+    /// The sheet of the choice beside Run on a phone.
+    pub(crate) run_sheet_open: bool,
     /// Shared by every tab.
     pub(crate) next_sim_run_id: u64,
     pub web_sim: Option<WebSimConfig>,
@@ -461,6 +466,8 @@ impl FerroSchemUi {
             startup_layout: crate::app::startup::StartupLayout::default(),
             sim_ui: SimUiState::default(),
             next_sim_run_id: 1,
+            run_choices: BTreeMap::new(),
+            run_sheet_open: false,
             web_sim: None,
             python_runner: PythonRunnerUiState::default(),
             script_console: ScriptConsoleUiState::default(),
