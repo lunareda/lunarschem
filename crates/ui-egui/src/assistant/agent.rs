@@ -114,6 +114,10 @@ impl AgentSession {
     }
 
     fn apply(&mut self, event: AcpEvent) {
+        // Requests sent behind a failed start fail too; the first reason is the one to show.
+        if self.ended.is_some() {
+            return;
+        }
         match event {
             AcpEvent::SessionReady => {
                 self.ready = true;

@@ -483,3 +483,48 @@ fn offered_models_fill_the_provider_and_a_pick_waits_for_the_session() -> TestRe
     assert_eq!(set_models(app.drain_platform_requests()), ["fast"]);
     Ok(())
 }
+
+/// A coding assistant picked in an earlier launch is shown as picked but does not
+/// run. Its first message starts it; before, it went to an endpoint without a model.
+#[test]
+fn the_first_message_starts_the_assistant_picked_in_an_earlier_launch() -> TestResult {
+    let mut settings = app_with_found_assistant()?.assistant.settings;
+    let mut app = FerroSchemUi::new();
+    app.set_show_ai_features(true);
+    app.assistant.agent.supported = true;
+    settings.active = Some("assistant.opencode".to_owned());
+    for provider in &mut settings.providers {
+        if provider.id == "assistant.helper" {
+            provider.id = "assistant.opencode".to_owned();
+            provider.kind = ferroschem_assistant::AiProviderKind::CodingAssistant {
+                assistant_id: "opencode".to_owned(),
+            };
+        }
+    }
+    app.set_ai_settings(settings);
+    app.drain_platform_requests();
+
+    app.send_starter_prompt("Explain this circuit");
+    assert_eq!(app.assistant.last_error, None);
+    let sent: Vec<_> = app
+        .drain_platform_requests()
+        .into_iter()
+        .filter_map(|r| match r {
+            PlatformRequest::AssistantAgentStart { assistant_id, .. } => Some(assistant_id),
+            PlatformRequest::AssistantAgentPrompt { text } => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0], "opencode");
+    assert!(sent[1].ends_with("Explain this circuit"));
+
+    // When the start fails, what was sent behind it fails too. The first reason stays.
+    app.handle_agent_events(vec![
+        AcpEvent::Stopped("not installed".to_owned()),
+        AcpEvent::Stopped("not running".to_owned()),
+    ]);
+    let session = app.assistant.agent.session.as_ref().ok_or("no session")?;
+    assert_eq!(session.ended.as_deref(), Some("not installed"));
+    Ok(())
+}

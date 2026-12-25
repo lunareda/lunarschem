@@ -566,6 +566,27 @@ impl FerroSchemUi {
     /// Fill the composer with a starter prompt and send it to the open chat.
     pub fn send_starter_prompt(&mut self, prompt: &str) {
         prompt.clone_into(&mut self.assistant.prompt_draft);
+        self.send_prompt_draft();
+    }
+
+    /// Send the composer's text to the provider picked in the panel. A coding
+    /// assistant picked in an earlier launch has not been started yet, so its
+    /// first message starts it.
+    pub fn send_prompt_draft(&mut self) {
+        let picked = self
+            .assistant
+            .settings
+            .active_provider()
+            .filter(|p| p.is_coding_assistant())
+            .map(|p| p.id.clone());
+        if let Some(id) = picked
+            && !self.coding_assistant_open()
+        {
+            self.select_ai_provider(&id);
+            if !self.coding_assistant_open() {
+                return; // `last_error` says why it did not start.
+            }
+        }
         let result = if self.coding_assistant_open() {
             self.send_agent_prompt()
         } else {
@@ -1033,14 +1054,7 @@ fn show_prompt_composer(
         };
         let enter = show_prompt_input(ui_state, ui, send_clicked, layout);
         if (send_clicked || enter) && !busy && !ui_state.assistant.prompt_draft.trim().is_empty() {
-            let result = if agent_open {
-                ui_state.send_agent_prompt()
-            } else {
-                ui_state.submit_assistant_prompt()
-            };
-            if let Err(err) = result {
-                ui_state.assistant.last_error = Some(err);
-            }
+            ui_state.send_prompt_draft();
         }
     });
 }
