@@ -339,6 +339,20 @@ fn top_switcher_and_workspace_dialogs_emit_requests_and_close_on_esc() -> Result
             .contains_key("top.workspace_switcher")
     );
 
+    // The files button shows and hides the panel, and leads there from Home.
+    let shown = |app: &FerroSchemUi| app.panels.is_shown(PanelId::Workspace, true);
+    app.close_panel(PanelId::Workspace);
+    frame(&mut app, &ctx, Vec::new());
+    click(&mut app, &ctx, "top.workspace_files")?;
+    assert!(shown(&app));
+    app.view = AppView::Home;
+    frame(&mut app, &ctx, Vec::new());
+    click(&mut app, &ctx, "top.workspace_files")?;
+    assert!(app.view == AppView::Workspace && shown(&app));
+    frame(&mut app, &ctx, Vec::new());
+    click(&mut app, &ctx, "top.workspace_files")?;
+    assert!(!shown(&app));
+
     // New File dialog creates a schematic in the chosen folder, and Esc closes an open dialog.
     app.open_new_file_dialog(
         "/amp".to_owned(),

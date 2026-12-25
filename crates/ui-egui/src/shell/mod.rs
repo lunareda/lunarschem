@@ -49,6 +49,7 @@ use crate::app::types::{
 };
 use crate::components::button::UiButton;
 use crate::components::menu::menu_button;
+use crate::components::panel::PanelId;
 use crate::shell::history_bar::{redo_tooltip, undo_tooltip};
 use crate::shell::top_tabs::{show_tab_menu, show_tab_strip};
 use crate::style::icons::{IconId, icon_button};
@@ -86,6 +87,11 @@ pub fn show_top_app_bar(
             // On Home, the buttons that act on a document are disabled.
             let on_home = ui_state.view == AppView::Home;
             ui.horizontal_centered(|ui| {
+                // A phone opens the files from its More menu.
+                if !phone {
+                    show_files_toggle(ui_state, ui, theme, layout);
+                }
+
                 // On a phone's Home, with a document open, the same place takes
                 // the user back to it: a phone has no tab strip to tap instead.
                 let back = phone && on_home && !ui_state.tab_summaries().is_empty();
@@ -307,6 +313,34 @@ fn top_toggle(
         .selected(on)
         .tooltip(name)
         .paint(ui, theme.text_primary)
+}
+
+/// The button at the left end of the bar that shows and hides the workspace's files. Without a
+/// workspace, the panel offers to open or make one.
+fn show_files_toggle(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    let id = PanelId::Workspace;
+    // Home covers the panels, and a collapsed panel shows no files.
+    let on_home = ui_state.view == AppView::Home;
+    let collapsed = ui_state.panels.get(id).collapsed;
+    let shown = !on_home && !collapsed && ui_state.panels.is_shown(id, ui_state.has_schematic());
+    let button = top_toggle(ui, theme, IconId::SplitLeft, "Workspace Files", shown);
+    if button.clicked() {
+        ui_state.view = AppView::Workspace;
+        if shown {
+            ui_state.toggle_panel(id);
+        } else {
+            ui_state.open_panel(id);
+            if collapsed {
+                ui_state.set_panel_collapsed(id, false);
+            }
+        }
+    }
+    layout.register_rect("top.workspace_files", button.rect);
 }
 
 /// Render a compact local-persistence / offline status pill with a descriptive hover tooltip.
