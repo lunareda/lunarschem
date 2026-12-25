@@ -12,6 +12,13 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Live check of the first-round fixes (2026-12-25), FerroSignal 0.5.1 and FerroLayout 0.4.5:** the waveform and layout
+  fixes of issue 36 are in the app with these tags. Fixed on the way: `U` now says which rubberband mode is set, the
+  context menu label fits on one line, and (in FerroLayout) drawing by clicks picks a layer as dragging does.
+  - *Checked:* all tests and the web build on macOS, the desktop app with a local agent, and the web app at laptop and
+    phone sizes.
+  - *Not checked:* the adaptive Light/Dark icon (needs a build made with Xcode), trackpad gestures, DRC marker stepping
+    across cells, and Linux and Windows with the new tags.
 - **Linux from scratch (2026-12-25):** the inverter, analog, digital and mixed tutorials pass from an empty folder in
   the desktop app on Ubuntu 26.04, with LibreLane 3.1.1 in its container. Bugs found on the way, each with a test:
   - An unsaved sheet kept the workspace it was made in when another was opened, so the top bar named the wrong one and a finished

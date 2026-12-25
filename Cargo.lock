@@ -1219,8 +1219,8 @@ dependencies = [
 
 [[package]]
 name = "ferrolayout"
-version = "0.4.4"
-source = "git+https://github.com/ferromicro/ferrolayout.git?tag=v0.4.4#42dce942f7ad086661e81a8ebaf134a08a261697"
+version = "0.4.5"
+source = "git+https://github.com/ferromicro/ferrolayout.git?tag=v0.4.5#f86fa5ee907c1291939966ab698f7b0af9515790"
 dependencies = [
  "i_overlay",
  "miniz_oxide 0.8.9",
@@ -1231,8 +1231,8 @@ dependencies = [
 
 [[package]]
 name = "ferrolayout-egui"
-version = "0.4.4"
-source = "git+https://github.com/ferromicro/ferrolayout.git?tag=v0.4.4#42dce942f7ad086661e81a8ebaf134a08a261697"
+version = "0.4.5"
+source = "git+https://github.com/ferromicro/ferrolayout.git?tag=v0.4.5#f86fa5ee907c1291939966ab698f7b0af9515790"
 dependencies = [
  "egui",
  "ferrolayout",
@@ -1242,8 +1242,8 @@ dependencies = [
 
 [[package]]
 name = "ferrolayout-engine"
-version = "0.4.4"
-source = "git+https://github.com/ferromicro/ferrolayout.git?tag=v0.4.4#42dce942f7ad086661e81a8ebaf134a08a261697"
+version = "0.4.5"
+source = "git+https://github.com/ferromicro/ferrolayout.git?tag=v0.4.5#f86fa5ee907c1291939966ab698f7b0af9515790"
 dependencies = [
  "base64 0.22.1",
  "ferrolayout",
@@ -1253,8 +1253,8 @@ dependencies = [
 
 [[package]]
 name = "ferrolayout-verify"
-version = "0.4.4"
-source = "git+https://github.com/ferromicro/ferrolayout.git?tag=v0.4.4#42dce942f7ad086661e81a8ebaf134a08a261697"
+version = "0.4.5"
+source = "git+https://github.com/ferromicro/ferrolayout.git?tag=v0.4.5#f86fa5ee907c1291939966ab698f7b0af9515790"
 dependencies = [
  "ferrolayout",
  "serde",
@@ -1508,8 +1508,8 @@ dependencies = [
 
 [[package]]
 name = "ferrosignal"
-version = "0.5.0"
-source = "git+https://github.com/ferromicro/ferrosignal.git?tag=v0.5.0#7634a386c4ecab451d5467c38a56ee4284175205"
+version = "0.5.1"
+source = "git+https://github.com/ferromicro/ferrosignal.git?tag=v0.5.1#8c1919576475bb5c47e720b9eff237d3f102dbf1"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -1518,8 +1518,8 @@ dependencies = [
 
 [[package]]
 name = "ferrosignal-egui"
-version = "0.5.0"
-source = "git+https://github.com/ferromicro/ferrosignal.git?tag=v0.5.0#7634a386c4ecab451d5467c38a56ee4284175205"
+version = "0.5.1"
+source = "git+https://github.com/ferromicro/ferrosignal.git?tag=v0.5.1#8c1919576475bb5c47e720b9eff237d3f102dbf1"
 dependencies = [
  "egui",
  "ferrosignal",
@@ -1529,8 +1529,8 @@ dependencies = [
 
 [[package]]
 name = "ferrosignal-fst"
-version = "0.5.0"
-source = "git+https://github.com/ferromicro/ferrosignal.git?tag=v0.5.0#7634a386c4ecab451d5467c38a56ee4284175205"
+version = "0.5.1"
+source = "git+https://github.com/ferromicro/ferrosignal.git?tag=v0.5.1#8c1919576475bb5c47e720b9eff237d3f102dbf1"
 dependencies = [
  "ferrosignal",
  "lz4_flex",
@@ -1541,8 +1541,8 @@ dependencies = [
 
 [[package]]
 name = "ferrosignal-raw"
-version = "0.5.0"
-source = "git+https://github.com/ferromicro/ferrosignal.git?tag=v0.5.0#7634a386c4ecab451d5467c38a56ee4284175205"
+version = "0.5.1"
+source = "git+https://github.com/ferromicro/ferrosignal.git?tag=v0.5.1#8c1919576475bb5c47e720b9eff237d3f102dbf1"
 dependencies = [
  "ferrosignal",
  "serde",
@@ -1551,8 +1551,8 @@ dependencies = [
 
 [[package]]
 name = "ferrosignal-vcd"
-version = "0.5.0"
-source = "git+https://github.com/ferromicro/ferrosignal.git?tag=v0.5.0#7634a386c4ecab451d5467c38a56ee4284175205"
+version = "0.5.1"
+source = "git+https://github.com/ferromicro/ferrosignal.git?tag=v0.5.1#8c1919576475bb5c47e720b9eff237d3f102dbf1"
 dependencies = [
  "ferrosignal",
  "thiserror 2.0.21",

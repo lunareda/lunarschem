@@ -778,7 +778,7 @@ impl FerroSchemUi {
             );
         }
         if cycle_rubberband {
-            self.rubberband_mode = self.rubberband_mode.cycle();
+            self.cycle_rubberband_mode();
         }
         if clear_highlights {
             self.clear_highlighted_nets();

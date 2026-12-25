@@ -262,7 +262,7 @@ pub(crate) fn show_canvas_menu(
                     "canvas_menu.edit_symbol".to_owned(),
                 ),
                 Entry::DragWithWires => (
-                    "Drag with Wires (Rubberband)  [Shift+M]".into(),
+                    "Drag with Wires  [Shift+M]".into(),
                     !ui_state.session.selection.is_empty(),
                     "canvas_menu.drag_rubberband".to_owned(),
                 ),

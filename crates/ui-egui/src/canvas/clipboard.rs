@@ -248,6 +248,18 @@ impl FerroSchemUi {
             .unwrap_or(self.rubberband_mode)
     }
 
+    /// Step the default rubberband mode (`U`) and say which one is now set.
+    pub(crate) fn cycle_rubberband_mode(&mut self) {
+        self.rubberband_mode = self.rubberband_mode.cycle();
+        let text = format!("Rubberband: {}", self.rubberband_mode.short_label());
+        self.toasts.push_in(
+            self.active_tab_id,
+            "rubberband",
+            crate::components::toast::Severity::Info,
+            text,
+        );
+    }
+
     /// Enter keyboard modal Move mode (`M`) for the current selection.
     pub fn begin_modal_move(&mut self) -> bool {
         self.move_rubberband_override = None;

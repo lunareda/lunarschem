@@ -293,7 +293,7 @@ pub fn run(ui: &mut FerroSchemUi, ctx: &Context, tool: &Tool) {
         "edit.delete" => {
             let _ = ui.delete_selection();
         }
-        "edit.rubberband" => ui.rubberband_mode = ui.rubberband_mode.cycle(),
+        "edit.rubberband" => ui.cycle_rubberband_mode(),
         "edit.snap" => ui.toggle_grid_snap(),
         "inspect.highlight" => {
             if let Some(net) = ui.resolve_highlight_net_target() {
