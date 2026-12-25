@@ -60,6 +60,17 @@ impl Session {
         out
     }
 
+    /// The sheet `name` is open in the hierarchy, or holds edits that are in no file. A
+    /// newer copy of its file must not take its place then.
+    #[must_use]
+    pub fn is_sheet_in_use(&self, name: &str) -> bool {
+        self.unsaved_sheets.contains(name)
+            || self
+                .hierarchy_stack
+                .iter()
+                .any(|level| level.child_library_key == name)
+    }
+
     /// Whether every child sheet matches its file: none was left by
     /// ascending with edits, and no level below the top changed.
     pub(crate) fn child_sheets_saved(&self) -> bool {

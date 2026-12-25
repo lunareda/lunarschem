@@ -339,6 +339,17 @@ fn make_symbol_from_schematic_layouts_preserves_props_and_netlists_cleanly()
     assert!(p_out.pos.x > 0.0);
     assert!(p_vdd.pos.y < p_in.pos.y);
     assert!(p_vss.pos.y > p_in.pos.y);
+    // The labels of the two rails used to be written over each other.
+    let label_y = |name: &str| {
+        let texts = &gen_sym.graphics.texts;
+        texts.iter().find(|t| t.text == name).map(|t| t.pos.y)
+    };
+    let (vdd_y, vss_y) = (label_y("VDD"), label_y("VSS"));
+    assert!(
+        vdd_y
+            .zip(vss_y)
+            .is_some_and(|(top, bottom)| bottom - top >= 20.0)
+    );
 
     // Register subcircuit schematic and use the newly generated symbol in a parent schematic.
     let sub_clean_sch = "(ferroschem_sch\n  (version 1)\n\

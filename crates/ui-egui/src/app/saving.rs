@@ -473,23 +473,53 @@ impl FerroSchemUi {
         }
     }
 
-    /// The host wrote the file at `path` for `tab_id`: it was as `before` and is as `now`. That is
-    /// no other program's change for the other tabs that use the file either.
-    pub fn note_file_written(
+    /// The host wrote `text` to the file at `path` for `tab_id`: it was as `before` and is as
+    /// `now`. Other tabs that use the sheet as a subcircuit take it over, so that a testbench
+    /// runs with the circuit just saved in the tab beside it. `is_path` says whether a tab's
+    /// name for a file is this one.
+    pub fn note_sheet_written(
         &mut self,
         tab_id: u64,
         path: &str,
-        before: Option<FileStamp>,
-        now: Option<FileStamp>,
+        text: &str,
+        (before, now): (Option<FileStamp>, Option<FileStamp>),
+        is_path: impl Fn(&str) -> bool,
     ) {
         let others: Vec<u64> = self
             .tab_summaries()
             .iter()
             .map(|tab| tab.id)
-            .filter(|&id| before.is_some() && self.known_file(id, path) == before)
+            .filter(|&id| id != tab_id)
             .collect();
         for id in others {
-            self.note_file(id, path, now);
+            let Some(session) = self.tab_session_mut(id) else {
+                continue;
+            };
+            let sheets: Vec<(String, String)> = session
+                .sheet_sources
+                .iter()
+                .filter(|(_, source)| is_path(source))
+                .map(|(name, source)| (name.clone(), source.clone()))
+                .collect();
+            for (name, source) in sheets {
+                // A tab with work of its own on the sheet keeps it, and is asked when it is
+                // saved. So is the tab that has the file itself open.
+                if before.is_none()
+                    || session.known_files.get(&source).copied() != before
+                    || session.is_sheet_in_use(&name)
+                {
+                    continue;
+                }
+                let registered = session.execute(
+                    "lib.register_schematic",
+                    &json!({ "name": name, "text": text }),
+                );
+                if registered.is_ok()
+                    && let Some(now) = now
+                {
+                    session.known_files.insert(source, now);
+                }
+            }
         }
         self.note_file(tab_id, path, now);
     }

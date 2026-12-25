@@ -101,7 +101,7 @@ impl FerroSchemUi {
         let running = self.run_target_running();
         match self.run_target() {
             RunTarget::Testbench if running => self.stop_hdl(),
-            RunTarget::Testbench => self.run_hdl(false),
+            RunTarget::Testbench => self.run_testbench_in_front(),
             RunTarget::LayoutCheck if running => self.stop_layout_check(),
             RunTarget::LayoutCheck => {
                 let page = self.layout_checks.page;

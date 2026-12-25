@@ -203,3 +203,26 @@ fn component_picker_searches_favorites_previews_overrides_params_and_places()
     assert_eq!(placed.props.get("value"), Some("4.7k"));
     Ok(())
 }
+
+/// `nfet_01v8` kept the `nfet3_01v8` that was chosen after fewer letters, and Enter placed that.
+#[test]
+fn typing_a_name_selects_the_part_of_that_name() {
+    let mut ui = FerroSchemUi::new();
+    let ctx = egui::Context::default();
+    run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
+    press_key(&mut ui, &ctx, Key::A);
+    let mut selected = |query: &str| {
+        ui.component_picker.query = query.to_owned();
+        for _ in 0..2 {
+            run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
+        }
+        press_key(&mut ui, &ctx, Key::ArrowDown);
+        ui.component_picker.query = "nmos".to_owned();
+        run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
+        ui.component_picker.selected_id.clone().unwrap_or_default()
+    };
+    for start in ["m", "nm"] {
+        let id = selected(start);
+        assert!(id.contains("nmos.sym"), "{start}, then nmos: {id}");
+    }
+}

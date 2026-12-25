@@ -85,7 +85,7 @@ impl Session {
         let options = MakeSymbolOptions {
             symbol_name: symbol_key.clone(),
             pin_layout: PinLayoutMode::PowerTopBottom,
-            half_width: HALF_WIDTH,
+            half_width: Some(HALF_WIDTH),
             preserve_existing_props: false,
             ..MakeSymbolOptions::default()
         };

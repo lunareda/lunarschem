@@ -186,7 +186,7 @@ impl Session {
                 .collect());
         }
         let segments = route_segments(a, b, route);
-        if !split {
+        if !split || obstacles.ties_edge_pins(a, b) {
             return Ok(segments);
         }
         let kept: Vec<(Point, Point)> = segments

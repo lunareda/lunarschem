@@ -475,6 +475,11 @@ pub fn suggest_smart_analysis(
     None
 }
 
+/// A run with more time points than this is slow to simulate and to draw.
+const MANY_POINTS: f64 = 100_000.0;
+/// Time points that ngspice makes for each period of a pulse source, about.
+const POINTS_PER_PULSE: f64 = 40.0;
+
 /// Inspect `tran` against schematic sources and point budgets to warn about jagged or huge runs.
 #[must_use]
 pub fn analyze_tran_warnings(
@@ -501,7 +506,7 @@ pub fn analyze_tran_warnings(
         (None, None) => tstop / 1000.0,
     };
     let est_points = span / effective_step;
-    if est_points > 100_000.0 {
+    if est_points > MANY_POINTS {
         warnings.push(format!(
             "Estimated ~{} points over this window may run slowly; increase Max Timestep or shorten Stop Time.",
             format_count(est_points)
@@ -525,7 +530,9 @@ pub fn analyze_tran_warnings(
                 let rec = format_spice_eng(period / 30.0);
                 let coarse_default = max_step_val.is_none() && (tstop / 200.0) > max_needed;
                 let coarse_tmax = max_step_val.is_some_and(|m| m > max_needed);
-                if coarse_default || coarse_tmax {
+                // No advice that would make the run too large.
+                let fits = span / (period / 30.0) <= MANY_POINTS;
+                if fits && (coarse_default || coarse_tmax) {
                     warnings.push(format!(
                         "{src_name} is a {} Hz sine wave (period {}); set Max Timestep <= {rec} for a smooth sinusoid.",
                         parsed.sine.freq.trim(),
@@ -537,14 +544,14 @@ pub fn analyze_tran_warnings(
                 && period.is_finite()
                 && period > 0.0
             {
-                let max_needed = period / 16.0;
-                let rec = format_spice_eng(period / 25.0);
-                let coarse_default = max_step_val.is_none() && (tstop / 200.0) > max_needed;
-                let coarse_tmax = max_step_val.is_some_and(|m| m > max_needed);
-                if coarse_default || coarse_tmax {
+                // ngspice puts time points on every edge by itself, so the step needs no advice.
+                // They make a long run of a fast clock large, whatever the step is.
+                let periods = tstop / period;
+                if periods * POINTS_PER_PULSE > MANY_POINTS {
                     warnings.push(format!(
-                        "{src_name} repeats every {}; set Max Timestep <= {rec} so edges are resolved cleanly.",
+                        "{src_name} repeats every {}, about {} times until Stop Time; this may run slowly. Shorten Stop Time.",
                         format_spice_eng(period),
+                        format_count(periods),
                     ));
                 }
             }
@@ -991,5 +998,24 @@ mod tests {
             uic: false,
         };
         assert!(!analyze_tran_warnings(&stale_step, &session.document, &resolver).is_empty());
+    }
+
+    /// A clock got the advice of a smaller step, which it does not need, and which made a run that
+    /// was far too long larger still.
+    #[test]
+    fn a_clock_is_warned_about_a_long_run_and_not_about_its_step() {
+        let session = session_with_vsource("pulse(0 1.8 10n 0.1n 0.1n 9.9n 20n)");
+        let warnings = |stop: &str| {
+            let tran = TranSpec {
+                stop: stop.to_owned(),
+                step: String::new(),
+                max_step: String::new(),
+                ..TranSpec::default()
+            };
+            analyze_tran_warnings(&tran, &session.document, &session.resolver())
+        };
+        assert!(warnings("1.4u").is_empty());
+        let long = warnings("5m");
+        assert!(long.len() == 1 && long.iter().all(|w| w.contains("Shorten Stop Time")));
     }
 }

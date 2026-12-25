@@ -211,6 +211,16 @@ fn a_straight_wire_through_parts_puts_them_in_series() -> TestResult {
         )
         .is_err()
     );
+    // The body and the source of a transistor sit side by side on its edge, and are
+    // tied with a straight wire on almost every sheet.
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/nmos.sym", "pos": [200.0, 0.0], "name": "M1" }),
+    )?;
+    s.execute(
+        "sch.wire.add",
+        &json!({ "a": [220.0, 0.0], "b": [220.0, 30.0], "route": "manhattan_h" }),
+    )?;
     Ok(())
 }
 

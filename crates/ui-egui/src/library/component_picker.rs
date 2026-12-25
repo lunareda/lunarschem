@@ -966,7 +966,17 @@ fn sync_catalog_cache(ui_state: &mut FerroSchemUi) {
                 .filter(|e| e.library.eq_ignore_ascii_case(lib))
                 .collect(),
         };
-        ui_state.component_picker.cached_items = filtered;
+        let picker = &mut ui_state.component_picker;
+        // While somebody types, the best match is the one Enter places, not a part that
+        // was chosen for fewer letters and still matches further down.
+        let typed = picker
+            .cached_catalog_key
+            .as_ref()
+            .is_some_and(|(_, before, _)| *before != key.1);
+        if typed && !key.1.is_empty() {
+            picker.selected_id = filtered.first().map(|e| e.id.clone());
+        }
+        picker.cached_items = filtered;
     }
     ui_state.component_picker.cached_catalog_key = Some(key);
 }

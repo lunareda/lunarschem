@@ -67,10 +67,15 @@ pub fn generate_hdl_fsym(
         .max()
         .unwrap_or(0);
     let longest = i64::try_from(longest).unwrap_or(i64::MAX / 16).min(40);
+    // The names along the bottom stand side by side, so the pins are as far apart as the longest.
+    let bottom_name = bottom.iter().map(|pin| pin.len()).max().unwrap_or(0);
+    let bottom_name = i64::try_from(bottom_name).unwrap_or(40).min(40) * 6 + 4;
+    let bottom_step = round_up(bottom_name, STEP).max(STEP);
+    let bottom_count = i64::try_from(bottom.len()).unwrap_or(0);
     // Room for a label on each side, rounded up to the grid.
     let half_w = round_up(longest.saturating_mul(6).saturating_add(30), 10)
         .max(round_up(
-            i64::try_from(bottom.len()).unwrap_or(0) * STEP / 2 + 10,
+            (bottom_count - 1).max(0) * bottom_step / 2 + bottom_name.max(20),
             10,
         ))
         .max(40);
@@ -131,7 +136,7 @@ pub fn generate_hdl_fsym(
         label(&mut labels, pin, half_w - 4, y - 6, true);
     }
     for (index, pin) in bottom.iter().enumerate() {
-        let x = row_y(index, bottom.len());
+        let x = row_y(index, bottom.len()) * bottom_step / STEP;
         if index < code_pins {
             pin_line(&mut out, pin, "inout", x, half_h + STUB);
         } else {

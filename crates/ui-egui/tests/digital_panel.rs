@@ -488,6 +488,16 @@ fn all_testbenches_run_and_each_keeps_its_result() -> Result<(), String> {
     h.click("digital.test.0")?;
     assert_eq!(h.app.digital.top.as_deref(), Some("tb"));
     assert_eq!(h.app.digital.diagnostics.len(), 1);
+
+    // Run above a testbench runs that one, not the one chosen before.
+    h.app.close_panel(PanelId::Digital);
+    h.app.open_source(2);
+    h.idle(3);
+    h.click("source.run")?;
+    let asked = h.app.drain_platform_requests().into_iter().any(|r| {
+        matches!(r, PlatformRequest::RunHdl { request, .. } if request.top.as_deref() == Some("tb_two"))
+    });
+    assert!(asked, "another testbench was run");
     Ok(())
 }
 

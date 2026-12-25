@@ -225,7 +225,7 @@ pub(crate) fn show_workspace_dialog(
                     ui.label(muted_caption(format!("In {folder_label}"), theme));
                     ui.add_space(4.0);
                     Form::new("workspace_new_file_form").show(ui, |form| {
-                        let resp = form.text("File name", name);
+                        let resp = form.name("File name", name);
                         rects.push(("modal.workspace_dialog.name", resp.rect));
                     });
                     ui.label(muted_caption(
@@ -273,7 +273,7 @@ pub(crate) fn show_workspace_dialog(
                     ui.label(muted_caption(format!("Inside {folder_label}"), theme));
                     ui.add_space(4.0);
                     Form::new("workspace_new_folder_form").show(ui, |form| {
-                        let resp = form.text("Folder name", name);
+                        let resp = form.name("Folder name", name);
                         rects.push(("modal.workspace_dialog.name", resp.rect));
                     });
                 },
@@ -315,7 +315,7 @@ pub(crate) fn show_workspace_dialog(
                     ui.label(muted_caption(format!("Current: {old_rel}"), theme));
                     ui.add_space(4.0);
                     Form::new("workspace_rename_form").show(ui, |form| {
-                        let resp = form.text("New name", new_name);
+                        let resp = form.name("New name", new_name);
                         rects.push(("modal.workspace_dialog.name", resp.rect));
                     });
                 },

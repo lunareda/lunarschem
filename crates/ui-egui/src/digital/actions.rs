@@ -102,6 +102,27 @@ impl FerroSchemUi {
         }
     }
 
+    /// Run from the editor or the top bar: the testbench in the file in front, when there is one,
+    /// and otherwise the one last chosen.
+    pub(crate) fn run_testbench_in_front(&mut self) {
+        self.refresh_hdl_modules();
+        let path = self.front_source().and_then(|tab| self.source_file(tab));
+        if let Some(path) = path.map(|file| file.path.clone()) {
+            let digital = &self.digital;
+            let here = |name: &String| {
+                let mut modules = digital.modules.iter();
+                *name == path || modules.any(|m| m.testbench && m.path == path && m.name == *name)
+            };
+            // One of several in the file stays chosen.
+            let chosen = digital.top.as_ref().is_some_and(here);
+            let found = self.hdl_tests().into_iter().find(here);
+            if !chosen && let Some(name) = found {
+                self.digital.top = Some(name);
+            }
+        }
+        self.run_hdl(false);
+    }
+
     /// See [`Self::run_hdl`]. A `quiet` check was started by typing: it says nothing when it cannot
     /// run, and gives way to what the user starts.
     pub(crate) fn start_hdl(&mut self, lint: bool, quiet: bool) {

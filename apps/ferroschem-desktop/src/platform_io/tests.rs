@@ -829,6 +829,66 @@ fn a_child_sheet_uses_the_workspace_symbol_over_a_built_in_of_the_same_name() ->
     Ok(())
 }
 
+/// A cell placed in an open testbench was drawn, but its circuit was read only when the testbench
+/// was opened again, so the first run failed. A change saved in the cell's own tab never came.
+#[test]
+fn a_placed_cell_is_simulated_with_its_circuit_as_last_saved() -> Result<(), String> {
+    let dir = scratch_dir("placed_cell")?;
+    let sheet = |value: &str| {
+        format!(
+            "(ferroschem_sch\n  (version 1)\n  (instance \"devices/res.sym\" (at 0 0) (rot 0) (flip false) (prop \"name\" \"R1\") (prop \"value\" \"{value}\") (prop \"m\" \"1\"))\n)\n"
+        )
+    };
+    let write = |name: &str, text: &str| -> Result<PathBuf, String> {
+        let path = dir.join(name);
+        fs::write(&path, text).map_err(|e| e.to_string())?;
+        Ok(path)
+    };
+    write(
+        "cell.fsym",
+        "(ferroschem_sym\n  (version 1)\n  (prop \"type\" \"subcircuit\")\n  (prop \"format\" \"@name @pinlist @symname\")\n  (pin \"p\" (dir inout) (at 0 0) (size 5 5))\n)\n",
+    )?;
+    let cell = write("cell.fsch", &sheet("1k"))?;
+    let bench = write("tb.fsch", "(ferroschem_sch\n  (version 1)\n)\n")?;
+
+    let mut ui = FerroSchemUi::new();
+    load_file_into_ui(&mut ui, &cell, &[], true)?;
+    load_file_into_ui(&mut ui, &bench, &[], true)?;
+    let mut parts = PartsLoaded::default();
+    parts.load_new(&mut ui, &[]);
+    let place = json!({ "symbol": "cell.fsym", "pos": [0, 0], "name": "X1" });
+    ui.session
+        .execute("sch.instance.place", &place)
+        .map_err(|e| e.to_string())?;
+    parts.load_new(&mut ui, &[]);
+    let netlist = |ui: &mut FerroSchemUi| -> Result<String, String> {
+        let out = ui.session.execute("netlist.spice", &json!({}));
+        Ok(out.map_err(|e| e.to_string())?["spice"].to_string())
+    };
+    assert!(
+        netlist(&mut ui)?.contains(" 1k "),
+        "the cell is in the netlist"
+    );
+
+    let bench_tab = ui.active_tab_index();
+    assert!(ui.switch_tab(bench_tab - 1));
+    ui.session
+        .execute(
+            "sch.prop.set",
+            &json!({ "target": { "kind": "instance", "name": "R1" }, "key": "value", "value": "2k" }),
+        )
+        .map_err(|e| e.to_string())?;
+    ui.request_save();
+    layouts::pump_until(&mut ui, None, |ui| !ui.is_saving_any())?;
+    assert!(ui.switch_tab(bench_tab));
+    assert!(
+        netlist(&mut ui)?.contains(" 2k "),
+        "the saved change is used"
+    );
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
 /// Several files picked or dropped together: each opens by what it is, and one that cannot be
 /// read is reported without keeping the others from opening.
 #[test]

@@ -179,7 +179,7 @@ fn toolbar(
             .show(ui, theme);
         frame.layout.register_rect("source.run", run.rect);
         if run.clicked() {
-            ui_state.run_hdl(false);
+            ui_state.run_testbench_in_front();
             ui_state.open_panel(PanelId::Digital);
         }
     });

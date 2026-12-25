@@ -222,6 +222,23 @@ impl<'a> Obstacles<'a> {
         cut(a, b, self.parts.iter())
     }
 
+    /// `a` and `b` are neighbouring pins on one edge of a part, such as the body and the
+    /// source of a transistor. Nothing of the part lies inside the way between them, so a
+    /// wire from one to the other is a tie somebody asked for.
+    pub(crate) fn ties_edge_pins(&self, a: Point, b: Point) -> bool {
+        is_straight(a, b)
+            && self.parts.iter().any(|part| {
+                let has = |at: Point| part.pins.iter().any(|&p| same(p, at));
+                has(a)
+                    && has(b)
+                    && !part
+                        .pins
+                        .iter()
+                        .any(|&p| !same(p, a) && !same(p, b) && on_segment(p, a, b))
+                    && !part.body.as_ref().is_some_and(|body| crosses(body, a, b))
+            })
+    }
+
     /// `strict` also keeps the L asked for off other wires. A person who points an L
     /// at a wire's end means to join it, so drawing is not strict.
     fn route_with(

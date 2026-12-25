@@ -12,6 +12,20 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Bugs found while writing the step-by-step tutorials (2026-12-25):** four tutorials in the docs (inverter, analog, digital, mixed) were
+  worked through in the macOS app from an empty folder.
+  - A block placed in an open testbench had no circuit until the file was opened again, so the first run failed
+    (`PartsLoaded` in `platform_io/design_files.rs`). A sheet saved in its own tab now reaches the testbenches that use it
+    (`note_sheet_written` in `app/saving.rs`); a tab with its own edits of that sheet keeps them and asks.
+  - Run above a testbench ran the default one; it runs the one in front now (`run_testbench_in_front`).
+  - The analysis window advised a smaller time step for every pulse source. ngspice puts time points on the edges by itself, so the advice was
+    wrong and could make a run huge. It warns about a Stop Time of too many clock periods instead (`analyze_tran_warnings`).
+  - A straight wire from a transistor's body to its source was refused. Make Symbol wrote labels over each other, and did not know `VPWR` and
+    `VGND` as supplies; the symbol of a Verilog block wrote its supply names into each other.
+  - The component picker selects the exact name typed, and the new-file windows start with the name field in use.
+  - *Noticed, not changed:* the analysis window opened with S starts at 5 ms whatever the sources are, while Run on a sheet without an analysis
+    suggests a fitting one. LVS against an empty sheet says "0 differences" in red.
+  - *Checked:* all tests, the web build, and on screen in the macOS app. *Not checked:* Linux and Windows.
 - **A coding assistant works again after a restart (2026-12-25):** the panel showed the assistant picked last time, but nothing had started
   it, and sending said "model name must not be empty". Picking it again did nothing. The first message starts it now
   (`send_prompt_draft` in `assistant/panel.rs`), and a failed start keeps its first reason. Tried on screen in the macOS app; not on

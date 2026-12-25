@@ -2,7 +2,7 @@
 //! Reading design files from disk, finding the symbols and subcircuit sheets
 //! a design refers to, and writing each sheet back to its own file.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -193,6 +193,52 @@ pub(crate) fn autoload_subcircuit_sheets(
     Ok(())
 }
 
+/// The parts of each open design whose files were looked for.
+#[derive(Debug, Default)]
+pub(crate) struct PartsLoaded {
+    revision: Option<(u64, u64)>,
+    by_tab: BTreeMap<u64, BTreeSet<String>>,
+}
+
+impl PartsLoaded {
+    /// Load the subcircuit sheets of parts placed since the design was opened, however they
+    /// got there: without them a new testbench could not be simulated until it was opened
+    /// again. Looks at the design in front, and only when it has a part it did not have.
+    pub(crate) fn load_new(&mut self, ui: &mut FerroSchemUi, lib_dirs: &[PathBuf]) {
+        let tab = ui.active_tab_id();
+        let now = Some((tab, ui.session.revision()));
+        if self.revision == now {
+            return;
+        }
+        self.revision = now;
+        let Some(sheet) = ui.session.document.as_schematic() else {
+            return;
+        };
+        let known = self.by_tab.entry(tab).or_default();
+        let before = known.len();
+        for part in &sheet.instances {
+            if !known.contains(&part.symbol) {
+                known.insert(part.symbol.clone());
+            }
+        }
+        if known.len() == before {
+            return;
+        }
+        let Some(folder) = ui
+            .source_path
+            .clone()
+            .map(PathBuf::from)
+            .or_else(|| Some(Path::new(ui.workspace_ui.root.as_deref()?).join("unsaved")))
+        else {
+            return;
+        };
+        let search = design_search_dirs(ui, &folder, lib_dirs);
+        if let Err(err) = autoload_subcircuit_sheets(ui, &search, &mut BTreeSet::new()) {
+            ui.report_error(err);
+        }
+    }
+}
+
 /// Where to find the files a design at `path` refers to: the project's
 /// library folders, then `lib_dirs`, then the design's own folder, in xschem's
 /// order (see [`AssetSearch`]).
@@ -339,7 +385,13 @@ fn write_design_file(
 ) -> Result<(), String> {
     let before = FileStamp::of(path);
     write_output_file(path, text.as_bytes())?;
-    ui.note_file_written(tab_id, &path.to_string_lossy(), before, FileStamp::of(path));
+    let real = ferroschem_files::real_path(path).ok();
+    let is_path = |name: &str| {
+        Path::new(name) == path
+            || (real.is_some() && ferroschem_files::real_path(Path::new(name)).ok() == real)
+    };
+    let stamps = (before, FileStamp::of(path));
+    ui.note_sheet_written(tab_id, &path.to_string_lossy(), text, stamps, is_path);
     Ok(())
 }
 

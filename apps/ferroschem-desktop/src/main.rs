@@ -40,8 +40,8 @@ use ferroschem_ui_egui::{AppView, FerroSchemUi, NativeLibraryProvider, RecoveryA
 use platform_io::deferred_dialogs::DeferredDialogs;
 use platform_io::recovery::RecoveryJournal;
 use platform_io::{
-    NativeFileDialogs, autoload_referenced_symbols, load_file_into_ui, open_any_file, open_files,
-    process_platform_requests_with_env,
+    NativeFileDialogs, PartsLoaded, autoload_referenced_symbols, load_file_into_ui, open_any_file,
+    open_files, process_platform_requests_with_env,
 };
 use prefs::{DesktopPreferences, default_prefs_path};
 use prefs_saver::PrefsSaver;
@@ -143,6 +143,7 @@ struct DesktopApp {
     /// The user agreed to quit; the window closes next.
     quit: Option<QuitAnswer>,
     lib_dirs: Vec<PathBuf>,
+    parts_loaded: PartsLoaded,
     prefs_path: Option<PathBuf>,
     prefs_saver: PrefsSaver,
     control_server: Option<ControlServer>,
@@ -252,6 +253,7 @@ impl DesktopApp {
             recovery,
             quit: None,
             lib_dirs: args.lib_dirs.clone(),
+            parts_loaded: PartsLoaded::default(),
             prefs_path,
             prefs_saver,
             control_server: None,
@@ -436,6 +438,7 @@ impl DesktopApp {
                     let mut loaded = BTreeSet::new();
                     let search = ferroschem_files::AssetSearch::new(None, &self.lib_dirs);
                     let _ = autoload_referenced_symbols(&mut self.ui, &search, &mut loaded);
+                    self.parts_loaded.load_new(&mut self.ui, &self.lib_dirs);
                 }
                 if cmd_id == "doc.load" {
                     self.ui.view = AppView::Workspace;
@@ -508,6 +511,7 @@ impl eframe::App for DesktopApp {
             .and_then(ControlServer::discovery_path)
             .is_some();
         self.ui.ui(ctx);
+        self.parts_loaded.load_new(&mut self.ui, &self.lib_dirs);
         let control_discovery = self
             .control_server
             .as_ref()

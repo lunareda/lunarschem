@@ -66,6 +66,21 @@ impl FormRows<'_> {
         })
     }
 
+    /// [`text`](Self::text) with the caret in it from the moment the form opens, for the
+    /// one name a dialog asks for.
+    pub fn name(&mut self, label: &str, value: &mut String) -> Response {
+        let response = self.text(label, value);
+        let ctx = self.ui.ctx().clone();
+        let pass = ctx.cumulative_pass_nr();
+        let seen = response.id.with("shown_in_pass");
+        let before = ctx.data_mut(|d| d.get_temp::<u64>(seen));
+        if before.is_none_or(|last| last + 1 < pass) {
+            response.request_focus();
+        }
+        ctx.data_mut(|d| d.insert_temp(seen, pass));
+        response
+    }
+
     /// The form's own `Ui`, for a row that needs more.
     pub fn ui(&mut self) -> &mut Ui {
         self.ui

@@ -51,8 +51,9 @@ impl PinLayoutMode {
 pub struct MakeSymbolOptions {
     pub symbol_name: String,
     pub pin_layout: PinLayoutMode,
-    /// Distance from symbol origin `(0, 0)` to left/right pin tips (`150.0` by default).
-    pub half_width: f64,
+    /// Distance from symbol origin `(0, 0)` to left/right pin tips. When left out, 150 for
+    /// the classic layout, and what the labels need with the power pins at top and bottom.
+    pub half_width: Option<f64>,
     /// Pitch between adjacent pins (`20.0` by default).
     pub pin_spacing: f64,
     /// Stub lead length between pin tip and symbol body box (`20.0` by default).
@@ -66,7 +67,7 @@ impl Default for MakeSymbolOptions {
         Self {
             symbol_name: "untitled.fsym".to_owned(),
             pin_layout: PinLayoutMode::Classic,
-            half_width: 150.0,
+            half_width: None,
             pin_spacing: 20.0,
             lead_length: 20.0,
             preserve_existing_props: true,
@@ -162,8 +163,11 @@ impl Session {
             }
         };
 
-        let half_width = parse_f64_param(params, "width", 150.0)?;
-        if half_width < 40.0 {
+        let half_width = match params.get("width") {
+            None | Some(Value::Null) => None,
+            Some(_) => Some(parse_f64_param(params, "width", 150.0)?),
+        };
+        if half_width.is_some_and(|w| w < 40.0) {
             return Err(EngineError::InvalidParams(
                 "`width` must be at least 40.0".into(),
             ));
@@ -300,7 +304,7 @@ fn classify_power_rail(pin_name: &str) -> Option<EdgePlacement> {
     }
     let is_top = matches!(
         base.as_str(),
-        "vdd" | "vcc" | "avdd" | "dvdd" | "vdda" | "vddd" | "vp" | "vpos" | "vbat"
+        "vdd" | "vcc" | "avdd" | "dvdd" | "vdda" | "vddd" | "vp" | "vpos" | "vbat" | "vpwr" | "vpb"
     ) || base.starts_with("vdd_")
         || base.starts_with("vcc_")
         || base.starts_with("avdd_")
@@ -318,6 +322,8 @@ fn classify_power_rail(pin_name: &str) -> Option<EdgePlacement> {
             | "vssd"
             | "vn"
             | "vneg"
+            | "vgnd"
+            | "vnb"
             | "sub"
             | "vsub"
             | "gnda"
@@ -424,17 +430,38 @@ pub fn generate_symbol_from_schematic(
     } else {
         20.0
     };
-    let body_hw = (opts.half_width - lead).max(min_body_hw);
+    let sym_stem = opts
+        .symbol_name
+        .rsplit('/')
+        .next()
+        .unwrap_or(&opts.symbol_name);
+    let title = sym_stem
+        .strip_suffix(".fsym")
+        .or_else(|| sym_stem.strip_suffix(".sym"))
+        .unwrap_or(sym_stem);
+    let title_half = title.chars().count() as f64 * 0.5 * 0.3 * 30.0;
+    let label_width = |ports: &[ExtractedPort]| {
+        let longest = ports.iter().map(|p| p.name.chars().count()).max();
+        longest.unwrap_or(0) as f64 * LABEL_CHAR
+    };
+    let wanted_hw = match (opts.half_width, opts.pin_layout) {
+        (Some(half_width), _) => half_width - lead,
+        (None, PinLayoutMode::Classic) => 150.0 - lead,
+        (None, PinLayoutMode::PowerTopBottom) => {
+            let side = label_width(&left_ports).max(label_width(&right_ports));
+            // The symbol's own sheet shows `@symname` in place of the name.
+            let title_right = title_half.max("@symname".len() as f64 * 9.0 - title_half);
+            ((side + title_right + 15.0) / 10.0).ceil() * 10.0
+        }
+    };
+    let body_hw = wanted_hw.max(min_body_hw);
     let pin_x_abs = body_hw + lead;
 
     let lr_rows = left_ports.len().max(right_ports.len()).max(1);
     let y_first = -((lr_rows as f64 - 1.0) * 0.5) * spacing;
-    let mut body_top = y_first - spacing * 0.5;
-    let mut body_bot = y_first + (lr_rows as f64) * spacing - spacing * 0.5;
-    if (!top_ports.is_empty() || !bottom_ports.is_empty()) && (body_bot - body_top) < 40.0 {
-        body_top -= 10.0;
-        body_bot += 10.0;
-    }
+    // The labels of the power pins get room of their own above and below the rows.
+    let body_top = y_first - spacing * 0.5 - rail_room(&top_ports);
+    let body_bot = y_first + (lr_rows as f64) * spacing - spacing * 0.5 + rail_room(&bottom_ports);
 
     let mut sym = Symbol::default();
     let mut preserved_existing_props = false;
@@ -453,15 +480,13 @@ pub fn generate_symbol_from_schematic(
         sym.props.set("template", "name=x1");
     }
 
-    let sym_stem = opts
-        .symbol_name
-        .rsplit('/')
-        .next()
-        .unwrap_or(&opts.symbol_name);
-    let title_x = clean_coord(-(sym_stem.len() as f64) * 0.5 * 0.3 * 30.0);
+    let title_x = clean_coord(-title_half);
     sym.graphics.texts.push(Text {
         text: "@symname".to_owned(),
-        pos: Point::new(title_x, clean_coord(-20.0 * 0.3)),
+        pos: Point::new(
+            title_x,
+            clean_coord(y_first + (lr_rows as f64 - 1.0) * 0.5 * spacing - 6.0),
+        ),
         rot: Rotation::Deg0,
         flip: false,
         xscale: 0.3,
@@ -584,6 +609,23 @@ pub fn generate_symbol_from_schematic(
     }
 }
 
+/// Width of one letter of a pin label, at its scale of 0.2.
+const LABEL_CHAR: f64 = 6.0;
+
+/// Height inside the body for the labels of the pins on its top or bottom edge, in whole
+/// grid steps so that the pins stay on the grid. One label is written across; several
+/// stand on end, side by side.
+fn rail_room(ports: &[ExtractedPort]) -> f64 {
+    match ports {
+        [] => 0.0,
+        [_] => 20.0,
+        _ => {
+            let longest = ports.iter().map(|p| p.name.chars().count()).max();
+            ((longest.unwrap_or(0) as f64 * LABEL_CHAR + 10.0) / 10.0).ceil() * 10.0
+        }
+    }
+}
+
 fn generic_box_props(port: &ExtractedPort) -> Properties {
     let mut props = Properties::new();
     props.set("name", &port.name);
@@ -607,6 +649,7 @@ fn emit_vertical_edge_pins(
     }
     let x_first = -((ports.len() as f64 - 1.0) * 0.5) * spacing;
     let pin_y = clean_coord(body_edge_y + lead_dy);
+    let across = ports.len() == 1;
     for (idx, port) in ports.into_iter().enumerate() {
         let x = clean_coord(x_first + (idx as f64) * spacing);
         let dir = match port.kind {
@@ -627,16 +670,28 @@ fn emit_vertical_edge_pins(
             b: Point::new(x, pin_y),
             props: Properties::new(),
         });
-        let label_y = if is_top {
-            clean_coord(body_edge_y + text_dist)
+        let half = port.name.chars().count() as f64 * LABEL_CHAR * 0.5;
+        let (pos, rot, flip) = if across {
+            let y = if is_top {
+                body_edge_y + text_dist
+            } else {
+                body_edge_y - text_dist - 8.0
+            };
+            (Point::new(clean_coord(x - half), y), Rotation::Deg0, false)
         } else {
-            clean_coord(body_edge_y - text_dist)
+            let y = if is_top {
+                body_edge_y + text_dist
+            } else {
+                body_edge_y - text_dist
+            };
+            let at = Point::new(clean_coord(x - 4.0), clean_coord(y));
+            (at, Rotation::Deg90, !is_top)
         };
         sym.graphics.texts.push(Text {
             text: port.name,
-            pos: Point::new(clean_coord(x - 4.0), label_y),
-            rot: Rotation::Deg90,
-            flip: !is_top,
+            pos,
+            rot,
+            flip,
             xscale: 0.2,
             yscale: 0.2,
             layer: LayerRole::Text,

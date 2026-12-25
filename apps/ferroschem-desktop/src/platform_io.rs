@@ -464,7 +464,7 @@ pub(crate) mod workspace_files;
 pub(crate) mod workspace_watch;
 use design_files::{DesignSave, design_search_dirs, read_bounded_bytes, save_design};
 pub(crate) use design_files::{
-    autoload_referenced_symbols, autoload_subcircuit_sheets, read_bounded_utf8,
+    PartsLoaded, autoload_referenced_symbols, autoload_subcircuit_sheets, read_bounded_utf8,
 };
 use ferroschem_files::AssetSearch;
 
