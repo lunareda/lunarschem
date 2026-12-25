@@ -50,6 +50,12 @@ pub fn usual_install_dirs(home: Option<&Path>) -> Vec<PathBuf> {
     ] {
         out.push(PathBuf::from(fixed));
     }
+    if cfg!(target_os = "macos") {
+        // KLayout's own disk image, and the folder that Homebrew's package makes.
+        for app in ["klayout.app", "KLayout/klayout.app"] {
+            out.push(Path::new("/Applications").join(app).join("Contents/MacOS"));
+        }
+    }
     if let Some(home) = home {
         out.push(home.join(".local").join("bin"));
         out.push(home.join("bin"));
@@ -124,8 +130,29 @@ pub fn find_program(name: &str, extra: &[PathBuf]) -> Option<PathBuf> {
     };
     dirs.iter().find_map(|dir| {
         let mut found = names.iter().map(|name| dir.join(name));
-        found.find(|p| is_program(p))
+        found.find(|p| is_program(p) && !is_developer_placeholder(p))
     })
+}
+
+/// Whether `path` is one of the `/usr/bin` programs that every Mac has and that, without Apple's
+/// developer tools, only open a window offering to install them.
+fn is_developer_placeholder(path: &Path) -> bool {
+    const NAMES: &[&str] = &["cc", "c++", "clang", "clang++", "gcc", "g++", "python3"];
+    cfg!(target_os = "macos")
+        && path.parent() == Some(Path::new("/usr/bin"))
+        && path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| NAMES.contains(&n))
+        && std::env::var_os("DEVELOPER_DIR").is_none()
+        && ![
+            // The folder chosen with `xcode-select`, then the two that it looks for itself.
+            "/var/db/xcode_select_link",
+            "/Library/Developer/CommandLineTools",
+            "/Applications/Xcode.app",
+        ]
+        .iter()
+        .any(|dir| Path::new(dir).is_dir())
 }
 
 fn is_program(path: &Path) -> bool {

@@ -52,24 +52,6 @@ impl Default for NativeNgspiceBackend {
     }
 }
 
-/// Where an ngspice that was moved after its build (the copy bundled with FerroSchem) finds its
-/// start-up scripts and code models: `<root>/bin/ngspice` with `<root>/share/ngspice/scripts`
-/// and `<root>/lib/ngspice`. The bundled `spinit` names `$FERROSCHEM_NGSPICE_LIB`
-/// (`scripts/build-ngspice-native.sh`); for any other ngspice these name its own folders.
-fn bundle_env(program: &Path) -> Vec<(&'static str, PathBuf)> {
-    let Some(root) = program.parent().and_then(Path::parent) else {
-        return Vec::new();
-    };
-    let scripts = root.join("share").join("ngspice").join("scripts");
-    if !scripts.join("spinit").is_file() {
-        return Vec::new();
-    }
-    vec![
-        ("SPICE_SCRIPTS", scripts),
-        ("FERROSCHEM_NGSPICE_LIB", root.join("lib").join("ngspice")),
-    ]
-}
-
 impl NativeNgspiceBackend {
     /// The `ngspice` program a run starts now.
     #[must_use]
@@ -206,7 +188,7 @@ impl SimBackend for NativeNgspiceBackend {
         let program = self.program();
         let mut cmd = Command::new(&program);
         // A variable the user set themselves wins.
-        for (name, value) in bundle_env(&program) {
+        for (name, value) in ferroschem_toolpaths::ngspice_env(&program) {
             if env::var_os(name).is_none() {
                 cmd.env(name, value);
             }

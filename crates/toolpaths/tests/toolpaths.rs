@@ -230,7 +230,8 @@ fn openvaf_is_found_by_the_name_its_releases_use() {
     assert_eq!(found.map(|r| r.path), Some(program.clone()));
 }
 
-/// The command line of the installer and the archives never looked for the ngspice beside it.
+/// The command line of the installer and the archives never looked for the ngspice beside it, and
+/// started through a link in `~/.local/bin` it looked beside the link.
 #[test]
 fn the_ngspice_beside_the_program_is_found() -> std::io::Result<()> {
     let dir = std::env::temp_dir().join(format!("ferroschem-bundled-{}", std::process::id()));
@@ -245,6 +246,15 @@ fn the_ngspice_beside_the_program_is_found() -> std::io::Result<()> {
     };
     std::fs::write(root.join(name), "")?;
     let found = ferroschem_toolpaths::bundled_beside(&dir);
+    #[cfg(unix)]
+    {
+        let links = dir.join("links");
+        std::fs::create_dir_all(&links)?;
+        std::fs::write(dir.join("ferroschem-cli"), "")?;
+        std::os::unix::fs::symlink(dir.join("ferroschem-cli"), links.join("ferroschem-cli"))?;
+        let linked = ferroschem_toolpaths::bundled_with(&links.join("ferroschem-cli"));
+        assert!(linked.contains_key(&Tool::Ngspice));
+    }
     std::fs::remove_dir_all(&dir)?;
     assert_eq!(found.get(&Tool::Ngspice), Some(&root.join(name)));
     assert!(found.contains_key(&Tool::NgspiceScripts));

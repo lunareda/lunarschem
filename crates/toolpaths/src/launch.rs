@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! What an outside program needs on Windows before it is started; nothing on other systems.
+//! What an outside program needs before it is started on Windows and macOS; nothing on Linux.
+//!
+//! On a Mac, Apple's compiler does not look in Homebrew's folders, where a build finds the libraries
+//! that a tool needs, as Verilator does for its waveforms.
 //!
 //! Windows looks for the libraries of a program, and compilers look for their own parts, on `PATH`.
 //! The folders of the tools FerroSchem found come first in it for the started program. A tool set in
@@ -12,6 +15,8 @@ use std::process::Command;
 pub fn prepare(command: &mut Command) -> &mut Command {
     #[cfg(windows)]
     windows::prepare(command);
+    #[cfg(target_os = "macos")]
+    macos::prepare(command);
     command
 }
 
@@ -21,6 +26,32 @@ pub fn without_window(command: &mut Command) -> &mut Command {
     #[cfg(windows)]
     windows::without_window(command);
     command
+}
+
+#[cfg(target_os = "macos")]
+mod macos {
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    /// Homebrew on Apple silicon. On an Intel Mac it uses `/usr/local`, where the compiler looks.
+    const HOMEBREW: &str = "/opt/homebrew";
+
+    pub(super) fn prepare(command: &mut Command) {
+        for (name, folder) in [("CPATH", "include"), ("LIBRARY_PATH", "lib")] {
+            let folder = Path::new(HOMEBREW).join(folder);
+            let set_already = command.get_envs().any(|(n, _)| n == name);
+            if set_already || !folder.is_dir() {
+                continue;
+            }
+            // What the user has set comes first.
+            let own = std::env::var_os(name).filter(|v| !v.is_empty());
+            let mut all: Vec<PathBuf> = own.iter().flat_map(std::env::split_paths).collect();
+            all.push(folder);
+            if let Ok(joined) = std::env::join_paths(all) {
+                command.env(name, joined);
+            }
+        }
+    }
 }
 
 #[cfg(windows)]

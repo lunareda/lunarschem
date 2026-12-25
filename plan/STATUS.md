@@ -12,6 +12,20 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **macOS from scratch (2026-12-25):** every tool on the docs' macOS page was installed on a new macOS 27 (virtual Mac, Apple silicon) with the
+  packaged app, and used on real designs. Fixed on the way:
+  - The signature of the `.app` forbade the bundled ngspice to load its code models, so every run with a digital block or an A/D bridge
+    failed in a fresh install. `apps/ferroschem-desktop/macos/entitlements.plist` allows it, and `release.yml` runs such a circuit in the packaged app.
+  - `ferroschem-cli` started through a link did not find the bundled ngspice (`bundled_with`).
+  - The checks and builds of digital blocks started the bundled ngspice without its folders; `ferroschem_toolpaths::ngspice_env` is now used
+    everywhere that starts ngspice.
+  - Compilers started by FerroSchem on macOS look in Homebrew's folders too (`launch.rs`): Verilator's FST waveforms need `lz4`.
+  - Without Apple's developer tools, `/usr/bin/cc` and `python3` no longer count as found; KLayout is found in Applications.
+  - `ferroschem-cli hdl` uses the workspace's own tool paths, as the other commands do. cocotb's Python comes first on the `PATH` of its run:
+    Verilator's build starts `python3`, and another version refused cocotb's settings.
+  - Verible, Yosys, cocotb and LibreLane (Nix, and its container) were tested as well, LibreLane also from the desktop app.
+  - *Not checked:* Linux and Windows. The bundled ngspice is used there too, so the block checks there may change from "not inside
+    analog simulations" to working.
 - **Three systems for 0.1.0 (2026-12-25):** releases are for macOS on Apple silicon, Windows x64 and Linux x64. The other three builds are marked
   `opt_in` in `release.yml` until they are tested (ADR 0032). The docs have one page for them, with building from source at the
   reader's own risk; the README and the website's download page say the same.

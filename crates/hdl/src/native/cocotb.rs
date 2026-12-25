@@ -49,7 +49,7 @@ pub(crate) fn run(request: &HdlRequest, cancel: &AtomicBool) -> Result<HdlOutput
     let ran = job.step("cocotb", &program(Tool::Python), args)?;
     if job.exit_code() == Some(NO_COCOTB) {
         return Err(HdlError::NotSupported(format!(
-            "cocotb 2 is not installed for {}. Install it with `python -m pip install cocotb`, or name the Python that has it as `python` under [tools]",
+            "cocotb 2 is not installed for {}. Install it in a virtual environment of Python, and name that environment's `python` in Preferences > Tools or under [tools]",
             program(Tool::Python).display()
         )));
     }
@@ -113,15 +113,19 @@ fn build_args(request: &HdlRequest) -> Vec<String> {
     }
 }
 
-/// cocotb looks its simulator up on `PATH`, so the ones that FerroSchem found go first there.
+/// cocotb looks its simulator up on `PATH`, so the ones that FerroSchem found go first there, after
+/// the Python that runs cocotb.
 fn environment(simulator: Simulator) -> Result<Vec<(OsString, OsString)>, HdlError> {
     let tools: &[Tool] = match simulator {
         Simulator::Icarus => &[Tool::Iverilog, Tool::Vvp],
         Simulator::Verilator => &[Tool::Verilator],
         Simulator::Ghdl => &[Tool::Ghdl],
     };
+    // Verilator's build starts `python3` with the settings of cocotb's Python, which another version
+    // refuses. A virtual environment has that name beside the program; Windows has no `python3`.
+    let python = (!cfg!(windows)).then_some(Tool::Python);
     let mut dirs: Vec<PathBuf> = Vec::new();
-    for tool in tools {
+    for tool in python.iter().chain(tools) {
         let found = program(*tool);
         let dir = found.parent().filter(|dir| !dir.as_os_str().is_empty());
         dirs.extend(dir.map(PathBuf::from));

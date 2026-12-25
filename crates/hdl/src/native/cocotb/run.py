@@ -17,7 +17,7 @@ def main() -> int:
         from cocotb_tools.runner import get_runner
     except ImportError:
         print(f"error: cocotb 2 is not installed for {sys.executable}. "
-              f"Install it with: {sys.executable} -m pip install cocotb")
+              "Install it in a virtual environment.")
         return 3
     job = json.loads(Path("ferroschem_cocotb.json").read_text(encoding="utf-8"))
     here = Path.cwd()

@@ -237,7 +237,7 @@ fn moved_ngspice_gets_its_scripts_and_code_models() -> Result<(), Box<dyn std::e
         scripts.join("spinit"),
         "codemodel $FERROSCHEM_NGSPICE_LIB/analog.cm\n",
     )?;
-    let env = bundle_env(&root.path().join("bin/ngspice"));
+    let env = ferroschem_toolpaths::ngspice_env(&root.path().join("bin/ngspice"));
     assert_eq!(
         env,
         vec![
@@ -245,7 +245,7 @@ fn moved_ngspice_gets_its_scripts_and_code_models() -> Result<(), Box<dyn std::e
             ("FERROSCHEM_NGSPICE_LIB", root.path().join("lib/ngspice")),
         ]
     );
-    assert!(bundle_env(Path::new("ngspice")).is_empty());
+    assert!(ferroschem_toolpaths::ngspice_env(Path::new("ngspice")).is_empty());
     Ok(())
 }
 

@@ -203,13 +203,22 @@ pub(crate) struct ToolAlias<'a> {
     pub program: &'a Path,
 }
 
-/// The environment for a script step: `POSIXLY_CORRECT`, and `PATH` with `tools` in front when
+/// Where `ngspice` finds its scripts and code models, as the analog runner sets it.
+fn own_folders(ngspice: &Path) -> Vec<(OsString, OsString)> {
+    ferroschem_toolpaths::ngspice_env(ngspice)
+        .into_iter()
+        .map(|(name, folder)| (name.into(), folder.into()))
+        .collect()
+}
+
+/// The environment for a script step: ngspice's own folders, `POSIXLY_CORRECT`, and `PATH` with `tools` in front when
 /// an alias was made.
 fn script_env(tools: Option<&Path>) -> Vec<(OsString, OsString)> {
     let mut env: Vec<(OsString, OsString)> = SCRIPT_ENV
         .iter()
         .map(|(k, v)| (OsString::from(k), OsString::from(v)))
         .collect();
+    env.extend(own_folders(&ngspice()));
     if let Some(dir) = tools {
         let mut dirs = vec![dir.to_path_buf()];
         if let Some(path) = std::env::var_os("PATH") {
@@ -277,17 +286,18 @@ pub(crate) fn run_check(deck: &str) -> Result<String, HdlError> {
     std::fs::write(dir.path().join(FILE), deck)
         .map_err(|e| HdlError::Run(format!("cannot write a check circuit: {e}")))?;
     let cancel = AtomicBool::new(false);
+    let program = ngspice();
     let limits = Limits {
         deadline: Instant::now() + Duration::from_secs(60),
         timeout_ms: 60_000,
         cancel: &cancel,
         dump_cap: None,
-        env: Vec::new(),
+        env: own_folders(&program),
     };
     let mut log = String::new();
     run_step(
         "ngspice",
-        &ngspice(),
+        &program,
         &["-b".into(), FILE.into()],
         dir.path(),
         &limits,

@@ -77,6 +77,9 @@ minimum-system-version = "11.0"
 # downloaded in a browser is called "damaged" on Apple silicon; with it macOS offers
 # Open Anyway in Privacy & Security. Tried in the update lab (ADR 0036).
 signing-identity = "-"
+# Lets the bundled ngspice load its code models and the models a user compiles (Verilog-A, C and
+# Verilog blocks). The signature turns on the hardened runtime, which refuses them otherwise.
+entitlements = "macos/entitlements.plist"
 
 [package.metadata.packager.deb]
 depends = ["libgtk-3-0", "libxkbcommon-x11-0", "libgl1"]

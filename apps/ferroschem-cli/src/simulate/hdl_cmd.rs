@@ -74,6 +74,8 @@ fn open_project(flags: &Flags) -> Result<(Session, Map<String, Value>), String> 
     let settings = ferroschem_script::SHARED_FILE_NAMES;
     if schematic.is_none() && settings.iter().any(|name| folder.join(name).is_file()) {
         session.open_workspace(folder).map_err(|e| e.to_string())?;
+        // As for every other command: the workspace's own tool paths count.
+        session.trust_workspace_tools(true);
     }
     let mut params = Map::new();
     params.insert("project_dir".to_owned(), Value::from(dir));

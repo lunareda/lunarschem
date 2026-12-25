@@ -176,6 +176,15 @@ jobs:
           cargo packager --release --target ${{ matrix.target }} \
             -p ferroschem-desktop --formats ${{ matrix.formats }} --out-dir "$GITHUB_WORKSPACE/dist/packages"
 
+      # The signature can forbid ngspice to load its code models, and then every run with a digital
+      # block or an A/D bridge fails. Only an ngspice inside the signed app shows it.
+      - name: The ngspice in the app loads its code models
+        if: runner.os == 'macOS'
+        run: |
+          app=$(find dist/packages -maxdepth 2 -name "FerroSchem.app" | head -1)
+          "$app/Contents/MacOS/ferroschem-cli" sim crates/ui-egui/assets/examples/xspice_ripple_counter.fsch \
+            --tool "ngspice=$app/Contents/Resources/ngspice/bin/ngspice"
+
       - name: Portable archive
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
