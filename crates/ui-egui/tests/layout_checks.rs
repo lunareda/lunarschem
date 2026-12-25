@@ -395,6 +395,12 @@ fn run_extracts_the_layout_and_simulates_the_circuit_chosen_beside_it() -> Resul
     assert_eq!(corners, ["schematic", "layout"]);
     assert!(h.app.simulated_layouts()[0].contains("LVS not run"));
 
+    // The menu at Run says how it went.
+    h.idle(3);
+    h.click("top.sim.circuit")?;
+    assert!(h.has("top.sim.last") && h.has("top.sim.analysis"));
+    h.key(egui::Key::Escape, egui::Modifiers::NONE);
+
     // Stopped while it extracts, a run asks for nothing more.
     h.app.run_or_stop();
     assert!(h.app.run_target_running());

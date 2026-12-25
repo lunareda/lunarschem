@@ -22,15 +22,16 @@ pub(crate) fn show_workspace_switcher(
     let readonly = ui_state.env_status.runtime == HostRuntimeKind::WebWasm;
     let active_root = ui_state.workspace_ui.root.clone();
     let active_name = ui_state.workspace_name();
-    let label = active_name.as_deref().unwrap_or("Workspace");
-    let display = truncate_label(label, 18);
+    let display = active_name.as_deref().map(|name| truncate_label(name, 18));
     let mod_key = primary_mod_label();
 
-    let button = egui::Button::new(format!("      {display}")).fill(if active_root.is_some() {
-        theme.surface_card
-    } else {
-        egui::Color32::TRANSPARENT
-    });
+    // Only the name of an open workspace is worth the room.
+    let button = match &display {
+        Some(name) => egui::Button::new(format!("      {name}")).fill(theme.surface_card),
+        None => egui::Button::new("")
+            .min_size(egui::Vec2::splat(22.0))
+            .frame(false),
+    };
     let mut open_recent: Option<String> = None;
 
     let menu = egui::menu::menu_custom_button(ui, button, |ui| {
@@ -147,18 +148,25 @@ pub(crate) fn show_workspace_switcher(
         }
     });
 
+    if display.is_none() {
+        menu.response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Workspace"));
+    }
     let rect = menu
         .response
         .on_hover_text(active_root.as_deref().unwrap_or("Open or switch workspace"))
         .rect;
-    let icon_rect = egui::Rect::from_center_size(
-        egui::pos2(rect.left() + 11.0, rect.center().y),
-        egui::Vec2::splat(12.0),
-    );
+    let (x, size) = if display.is_some() {
+        (rect.left() + 11.0, 12.0)
+    } else {
+        (rect.center().x, 16.0)
+    };
+    let icon_rect =
+        egui::Rect::from_center_size(egui::pos2(x, rect.center().y), egui::Vec2::splat(size));
     let icon_color = if active_root.is_some() {
         theme.accent_hover
     } else {
-        theme.text_muted
+        theme.text_primary
     };
     paint_icon(ui.painter(), icon_rect, IconId::Folder, icon_color);
     layout.register_rect("top.workspace_switcher", rect);

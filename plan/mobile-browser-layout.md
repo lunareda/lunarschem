@@ -113,7 +113,7 @@ else opens as a sheet over the canvas and closes again.
   page, with the canvas as the first tab. A tap switches pages, a swipe along the strip scrolls it,
   and each tab has a close button with a 44 pt hit area. The pages keep their state while hidden.
   Bottom sheets stay one at a time and open over whichever page is showing.
-- **Status bar:** off in the phone class; the save dot in the top bar carries its main message.
+- **Status bar:** off in the phone class; the save mark in the top bar shows only when something was not kept.
 - **Toasts:** full width at the top, under the top bar, so they never cover the dock.
 - **Home:** one column. The menu becomes a row of tabs under the top bar (Recent, Examples,
   Preferences, More) instead of a side rail; example and recent cards keep their thumbnail at full

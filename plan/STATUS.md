@@ -12,13 +12,24 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **A top bar with room for the open files (2026-12-25):** at a width of 1024 the tabs get about 540 points in place of 150.
+  - Home, Console, Theme and the assistant are icons with their name as tooltip. The assistant still counts the edits that wait. The
+    workspace button is an icon until a workspace is open, and then shows its name.
+  - "Saved locally" is gone. The top bar speaks up only when something was not kept (`PersistenceStatus::needs_attention`); the normal
+    state is on Home and in the tooltip of Save.
+  - Run and its choice are one button with an arrow (`shell/run_menu.rs`). The menu also holds the analysis and the last run. Only a
+    run under way, a failure or a check with findings stands beside Run, on its left, so that Run stays in its place.
+  - Phone: History is in the More menu only, and the save dot shows only when something was not kept.
+  - *Checked:* all tests; on screen in the macOS app (Both, Stop, the menu, Home) and in the web app at 1024 points and as a phone, upright
+    and sideways.
+  - *Not checked:* Linux and Windows; on screen, the mark for work that was not kept and the count at the assistant.
 - **Run with the wires of the layout, and Run follows what is in front (2026-12-25), issue 25:**
   [ADR 0044](./adr/0044-simulating-with-the-wires-of-the-layout.md), [`parasitics-plan.md`](./parasitics-plan.md).
-  - Beside Run: Schematic, With parasitics or Both, with a tick for each cell that has a layout (`shell/top_circuit.rs`, `sim/circuit.rs`,
+  - Beside Run: Schematic, With parasitics or Both, with a tick for each cell that has a layout (`shell/run_menu.rs`, `sim/circuit.rs`,
     engine `simulation/with_layouts.rs`). For a layout in front: DRC, LVS or Extraction. With nothing to run, Run is grey.
   - Command line: `sim` and `test` take `--circuit`. Workspace file: `circuit` in a testbench.
   - *Fixed with it:* parts with `lvs_ignore` and Verilog blocks were lost when a layout was simulated.
-  - FerroLayout is pinned to the commit `1c587d9`, not to a tag. Push FerroLayout before FerroSchem.
+  - FerroLayout is pinned to its tag `v0.4.4`.
   - *Found while trying it:* starting values (`.nodeset`) of nets inside a cell were lost, and the regulator settled at 3.3 V. They go to the
     net's name in the layout now, and those without one are listed with the results. The currents of each device inside a layout made
     74 MB, too much for the Local Bridge; they are left out (`crates/sim/src/run/raw_columns.rs`).
@@ -35,8 +46,6 @@
   - *30:* when more than one PDK suits a layout, the Layout Checks panel offers them as buttons and runs again with the one clicked, also over
     the Local Bridge. The command line names `--pdk`.
   - *29:* in FerroLayout: a report of Netgen before 1.5.230 is understood. It is a match only when the pins of the top cells are the same.
-  - *FerroLayout is pinned to a commit for now*, not to a tag: the owner tags `v0.4.4` later. Then put the tag in the four lines of
-    `Cargo.toml` and run `cargo xtask third-party`.
   - *23:* file dialogs open on the main thread on macOS (done earlier, in `platform_io.rs`).
   - *Checked:* all tests; on screen in the macOS app (a run from outside with Stop, the PDK buttons) and in the web app with the Local Bridge.
   - *Not checked:* clicking in a macOS file dialog with a real mouse (issue 23): the test driver cannot click there, not even in TextEdit.

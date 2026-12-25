@@ -244,7 +244,7 @@ fn clicking_recent_item_on_home_page_emits_open_recent_platform_request() -> Res
 }
 
 #[test]
-fn persistence_status_badge_renders_only_when_host_provides_it() {
+fn the_save_state_takes_room_in_the_top_bar_only_when_something_is_not_kept() {
     let ctx = egui::Context::default();
     let mut app = FerroSchemUi::new();
 
@@ -274,12 +274,17 @@ fn persistence_status_badge_renders_only_when_host_provides_it() {
     );
 
     app.view = AppView::Workspace;
-    run_frame(&mut app, &ctx, default_input(928.0, 740.0));
-    assert!(
-        app.last_layout
-            .registered_controls
-            .contains("top.persistence_status")
-    );
+    let mut shown = |status: PersistenceStatus| {
+        app.persistence_status = Some(status);
+        run_frame(&mut app, &ctx, default_input(928.0, 740.0));
+        let controls = &app.last_layout.registered_controls;
+        controls.contains("top.persistence_status")
+    };
+    assert!(!shown(PersistenceStatus::SavedLocal { offline: true }));
+    assert!(shown(PersistenceStatus::Error {
+        message: "full".to_owned(),
+        offline: false,
+    }));
 }
 
 fn sample(id: &str) -> Result<&'static BuiltinSample, String> {

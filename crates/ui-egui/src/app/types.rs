@@ -762,6 +762,12 @@ impl PersistenceStatus {
         }
     }
 
+    /// Whether something was not kept, or cannot be.
+    #[must_use]
+    pub const fn needs_attention(&self) -> bool {
+        matches!(self, Self::Partly { .. } | Self::Error { .. })
+    }
+
     /// Machine-readable slug exported in `window.ferroschem.state()`.
     #[must_use]
     pub const fn status_slug(&self) -> &'static str {

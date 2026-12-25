@@ -4,46 +4,42 @@
 //! in front. Both act through the same `sim.run` and `sim.setup` tools as
 //! the toolbar, so they are never out of step with it.
 
-use egui::{RichText, Ui};
+use egui::{CornerRadius, Frame, RichText, Stroke, Ui};
 
 use crate::app::types::SimRunStatus;
 use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::panel::PanelId;
 use crate::layout_checks::state::{CheckPage, CheckStatus, Verdict};
+use crate::shell::run_menu;
 use crate::shell::run_target::RunTarget;
 use crate::shell::tool_actions::{enabled, run};
 use crate::shell::tools::tool;
 use crate::style::icons::IconId;
 use crate::style::theme::UiTheme;
 
-/// Width left of Run from which the analysis is shown there too.
-const ROOM_FOR_TABS: f32 = 260.0;
-
-/// Draw in a right-to-left row: the status first, so it sits right of the button.
+/// Draw in a right-to-left row: Run first, so that it stays in its place when the state comes and goes.
 pub(crate) fn show_top_sim(
     ui_state: &mut FerroSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
     compact: bool,
-    upright_phone: bool,
 ) {
-    let (Some(run_tool), Some(setup_tool)) = (tool("sim.run"), tool("sim.setup")) else {
-        return;
-    };
-    let target = ui_state.run_target();
-    let ctx = ui.ctx().clone();
+    show_button(ui_state, ui, theme, layout, compact);
+    show_state(ui_state, ui, theme, layout, compact);
+}
 
-    // An upright phone has no room to say that a run is done; its plot has opened.
-    let done = matches!(ui_state.sim_ui.status, SimRunStatus::Completed { .. });
-    let status = match target {
-        RunTarget::Simulation if !(upright_phone && done) => {
-            status_text(&ui_state.sim_ui.status, theme, compact)
-        }
-        RunTarget::LayoutCheck if !compact => check_text(ui_state, theme),
-        _ => None,
-    };
+/// How the run goes, or what went wrong with the last one.
+fn show_state(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    compact: bool,
+) {
+    // A run that went well shows its result, and stands in the menu at Run.
+    let status = last_run(ui_state, theme, compact).filter(|(_, color, _)| *color != theme.success);
     if let Some((text, color, tip)) = status {
         let chip = ui
             .add(
@@ -53,14 +49,29 @@ pub(crate) fn show_top_sim(
             .on_hover_text(tip)
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         if chip.clicked() {
-            if target == RunTarget::LayoutCheck {
+            if ui_state.run_target() == RunTarget::LayoutCheck {
                 ui_state.open_panel(PanelId::LayoutChecks);
             } else {
-                run(ui_state, &ctx, setup_tool);
+                ui_state.open_panel(PanelId::SimSetup);
             }
         }
         layout.register_rect("top.sim.status", chip.rect);
     }
+}
+
+/// Run or Stop.
+fn show_button(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    compact: bool,
+) {
+    let Some(run_tool) = tool("sim.run") else {
+        return;
+    };
+    let target = ui_state.run_target();
+    let ctx = ui.ctx().clone();
 
     let running = ui_state.run_target_running();
     let state = enabled(ui_state, run_tool);
@@ -68,7 +79,10 @@ pub(crate) fn show_top_sim(
         (IconId::Stop, "Stop".to_owned())
     } else {
         let what = match target {
-            RunTarget::Simulation => "Run simulation".to_owned(),
+            RunTarget::Simulation => {
+                let (analysis, _, _) = analysis_text(ui_state, theme);
+                format!("Run simulation: {analysis}")
+            }
             RunTarget::Testbench => "Run the testbench".to_owned(),
             RunTarget::LayoutCheck => format!("Run {}", ui_state.layout_checks.page.label()),
             RunTarget::Nothing(_) => "Run".to_owned(),
@@ -83,82 +97,113 @@ pub(crate) fn show_top_sim(
         .icon(icon)
         .enabled(state.is_ok())
         .tooltip(&tip);
-    if !compact {
-        button = button.label(if running { "Stop" } else { "Run" });
-    }
-    let response = if running {
-        button
+    if running {
+        ui_state.run_sheet_open = false;
+        if !compact {
+            button = button.label("Stop");
+        }
+        let response = button
             .variant(ButtonVariant::Danger)
             .selected(true)
-            .show(ui, theme)
+            .show(ui, theme);
+        layout.register_rect("top.sim", response.rect);
+        if response.clicked() {
+            run(ui_state, &ctx, run_tool);
+        }
+        return;
+    }
+    let label = run_menu::choice_label(ui_state, target);
+    if !compact {
+        button = button.label(label);
+    }
+    let response = if run_menu::has_menu(target) {
+        // Run and the arrow of its menu are one button to the eye.
+        Frame::new()
+            .fill(theme.surface_card)
+            .stroke(Stroke::new(1.0_f32, theme.border_subtle))
+            .corner_radius(CornerRadius::same(5))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    // The bar goes from right to left.
+                    run_menu::show(ui_state, ui, theme, layout, compact);
+                    button.paint(ui, theme.accent)
+                })
+                .inner
+            })
+            .inner
     } else {
+        ui_state.run_sheet_open = false;
         button.paint(ui, theme.accent)
     };
     if response.clicked() {
         run(ui_state, &ctx, run_tool);
     }
     layout.register_rect("top.sim", response.rect);
-    super::top_circuit::show(ui_state, ui, theme, layout, compact);
+}
 
-    // The tabs need the room more: the setup can also be reached from the Simulate menu.
-    if !compact && target.simulates() && ui.available_width() > ROOM_FOR_TABS {
-        let resolver = ui_state.session.resolver();
-        let mode = ui_state.sim_ui.mode;
-        let detected =
-            crate::sim::analysis::detect_schematic_analysis(&ui_state.session.document, &resolver);
-        let (pill_text, pill_color, pill_tip) = if mode != ferroschem_sim::AnalysisMode::Auto {
-            let label = format!("Override: {}", crate::sim::panel::analysis_mode_label(mode));
-            (
-                label,
-                theme.warning,
-                "Temporary Quick-Sim override active (ignoring schematic directive). Click to edit Simulation Command [S]".to_owned(),
-            )
-        } else if let Some(dir) = detected {
-            let short: String = dir.primary_line.chars().take(24).collect();
-            let shown = if dir.primary_line.chars().count() > 24 {
-                format!("{short}...")
-            } else {
-                short
-            };
-            (
-                shown,
-                theme.text_muted,
-                format!(
-                    "Active schematic analysis: {}\nClick to edit [S]",
-                    dir.primary_line
-                ),
-            )
-        } else {
-            (
-                ".op (Auto)".to_owned(),
-                theme.text_muted,
-                "No SPICE directive on schematic (defaults to .op). Click to add Simulation Command [S]".to_owned(),
-            )
-        };
-        let pill = ui
-            .add(
-                egui::Button::new(RichText::new(pill_text).small().color(pill_color))
-                    .frame(true)
-                    .min_size(egui::vec2(0.0, 22.0)),
-            )
-            .on_hover_text(pill_tip)
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
-        if pill.clicked() {
-            ui_state.open_directive_dialog(None);
-        }
-        layout.register_rect("top.sim.analysis", pill.rect);
+/// Text, colour and tooltip of the last run of what is in front, or of the one under way.
+pub(super) fn last_run(
+    ui_state: &FerroSchemUi,
+    theme: &UiTheme,
+    compact: bool,
+) -> Option<(String, egui::Color32, String)> {
+    match ui_state.run_target() {
+        RunTarget::Simulation => status_text(&ui_state.sim_ui.status, theme, compact),
+        RunTarget::LayoutCheck => check_text(ui_state, theme, compact),
+        RunTarget::Testbench | RunTarget::Nothing(_) => None,
     }
 }
 
-/// The same for the check of the layout in front.
-fn check_text(ui_state: &FerroSchemUi, theme: &UiTheme) -> Option<(String, egui::Color32, String)> {
+/// The analysis that Run does, its colour, and where it comes from.
+pub(super) fn analysis_text(
+    ui_state: &FerroSchemUi,
+    theme: &UiTheme,
+) -> (String, egui::Color32, &'static str) {
+    let mode = ui_state.sim_ui.mode;
+    if mode != ferroschem_sim::AnalysisMode::Auto {
+        let label = crate::sim::panel::analysis_mode_label(mode);
+        return (
+            format!("Override: {label}"),
+            theme.warning,
+            "Set in Simulation Setup, in place of what the schematic says",
+        );
+    }
+    let resolver = ui_state.session.resolver();
+    let document = &ui_state.session.document;
+    match crate::sim::analysis::detect_schematic_analysis(document, &resolver) {
+        Some(directive) => {
+            let mut text: String = directive.primary_line.chars().take(32).collect();
+            if directive.primary_line.chars().count() > 32 {
+                text.push_str("...");
+            }
+            (text, theme.text_primary, "From the schematic")
+        }
+        None => (
+            ".op (Auto)".to_owned(),
+            theme.text_muted,
+            "The schematic names no analysis",
+        ),
+    }
+}
+
+/// The state of the check of the layout in front.
+fn check_text(
+    ui_state: &FerroSchemUi,
+    theme: &UiTheme,
+    compact: bool,
+) -> Option<(String, egui::Color32, String)> {
     let checks = &ui_state.layout_checks;
     let page = checks.page;
     let name = page.label();
     let tip = "Click for the results".to_owned();
     match &checks.status {
         CheckStatus::Running { page, what, .. } => {
-            let text = format!("{} of {what}", page.label());
+            let text = if compact {
+                "Running".to_owned()
+            } else {
+                format!("{} of {what}", page.label())
+            };
             return Some((text, theme.accent, tip));
         }
         CheckStatus::Failed {
@@ -204,7 +249,13 @@ pub(super) fn status_text(
                 } else {
                     ""
                 };
-                format!("Running {short}{more}")
+                // A step with a verb of its own, such as "Extracting ldo", says enough.
+                let verb = if short.starts_with("Extracting") {
+                    ""
+                } else {
+                    "Running "
+                };
+                format!("{verb}{short}{more}")
             };
             Some((text, theme.accent, format!("{summary}\n{open}")))
         }

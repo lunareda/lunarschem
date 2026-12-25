@@ -380,8 +380,10 @@ fn narrow_640x740_top_bar_controls_and_tabs_do_not_overlap() -> Result<(), &'sta
     app.load_sample(rc);
     app.open_new_tab();
     app.load_sample(rc);
-    app.persistence_status =
-        Some(ferroschem_ui_egui::PersistenceStatus::SavedLocal { offline: false });
+    app.persistence_status = Some(ferroschem_ui_egui::PersistenceStatus::Error {
+        message: "full".to_owned(),
+        offline: false,
+    });
     app.set_show_ai_features(true);
 
     run_frame(&mut app, &ctx, default_input(640.0, 740.0));

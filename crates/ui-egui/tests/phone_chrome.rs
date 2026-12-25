@@ -647,7 +647,6 @@ fn phone_hides_bottom_history_bar_and_opens_history_sheet_in_portrait_and_landsc
         portrait.app.last_layout.history_bar_rect.is_none(),
         "phone portrait should hide bottom history bar"
     );
-    assert!(portrait.has("top.history"));
 
     portrait
         .app
@@ -657,7 +656,8 @@ fn phone_hides_bottom_history_bar_and_opens_history_sheet_in_portrait_and_landsc
     portrait.app.rotate_selected_instances(1)?;
     portrait.frames(2);
 
-    portrait.tap("top.history")?;
+    portrait.tap("top.more")?;
+    portrait.tap("top.more.history")?;
     assert!(portrait.has("phone.sheet.history"));
     assert!(portrait.has("history.panel.search"));
 
@@ -673,8 +673,8 @@ fn phone_hides_bottom_history_bar_and_opens_history_sheet_in_portrait_and_landsc
         landscape.app.last_layout.history_bar_rect.is_none(),
         "phone landscape should hide bottom history bar"
     );
-    assert!(landscape.has("top.history"));
-    landscape.tap("top.history")?;
+    landscape.tap("top.more")?;
+    landscape.tap("top.more.history")?;
     let sheet = landscape
         .rect("phone.sheet.history")
         .ok_or("missing landscape history sheet")?;

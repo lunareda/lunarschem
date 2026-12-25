@@ -21,6 +21,7 @@ pub(crate) mod recovery_prompt;
 mod ribbon;
 mod ribbon_context;
 mod ribbon_menus;
+mod run_menu;
 pub mod run_target;
 pub(crate) mod shortcuts_overlay;
 pub(crate) mod status_bar;
@@ -29,7 +30,6 @@ pub(crate) mod tool_actions;
 pub(crate) mod toolbar;
 pub mod toolbar_prefs;
 pub mod tools;
-mod top_circuit;
 pub(crate) mod top_more;
 pub(crate) mod top_sim;
 pub(crate) mod top_tabs;
@@ -47,11 +47,11 @@ use crate::app::FerroSchemUi;
 use crate::app::types::{
     AppView, PersistenceStatus, ShellLayoutSnapshot, primary_mod_label, shift_mod_label,
 };
+use crate::components::button::UiButton;
 use crate::components::menu::menu_button;
-use crate::components::panel::PanelId;
 use crate::shell::history_bar::{redo_tooltip, undo_tooltip};
 use crate::shell::top_tabs::{show_tab_menu, show_tab_strip};
-use crate::style::icons::{IconId, icon_button, icon_label_button};
+use crate::style::icons::{IconId, icon_button};
 use crate::style::layout::{SIDEWAYS_BAR_HEIGHT, SizeClass};
 use crate::style::theme::UiTheme;
 
@@ -97,10 +97,8 @@ pub fn show_top_app_bar(
                         theme.text_primary,
                         true,
                     )
-                } else if ultra_compact {
-                    icon_button(ui, IconId::Home, "Home", theme.text_primary, true)
                 } else {
-                    icon_label_button(ui, IconId::Home, "Home", on_home, theme.text_primary)
+                    top_toggle(ui, theme, IconId::Home, "Home", on_home)
                 };
                 if home_resp.clicked() {
                     ui_state.view = if back {
@@ -161,7 +159,10 @@ pub fn show_top_app_bar(
 
                 // On a phone, Save stays in the File menu to leave the tabs room.
                 if !phone {
-                    let save_tip = format!("Save [{mod_key}S]");
+                    let mut save_tip = format!("Save [{mod_key}S]");
+                    if let Some(kept) = &ui_state.persistence_status {
+                        save_tip = format!("{save_tip}\n{}", kept.short_label());
+                    }
                     if icon_button(ui, IconId::Save, &save_tip, theme.text_primary, !on_home)
                         .clicked()
                     {
@@ -192,25 +193,6 @@ pub fn show_top_app_bar(
                 }
                 layout.register("top.redo");
 
-                if phone && !on_home {
-                    let past_state = ui_state.session.history().can_redo();
-                    let hist_tip = if past_state {
-                        "History (viewing past snapshot)"
-                    } else {
-                        "History timeline"
-                    };
-                    let hist_resp =
-                        icon_button(ui, IconId::Clock, hist_tip, theme.text_primary, true);
-                    if past_state {
-                        let dot_pos = hist_resp.rect.right_top() + Vec2::new(-3.0, 4.0);
-                        ui.painter().circle_filled(dot_pos, 3.0, theme.warning);
-                    }
-                    if hist_resp.clicked() {
-                        ui_state.open_panel(PanelId::History);
-                    }
-                    layout.register_rect("top.history", hist_resp.rect);
-                }
-
                 ui.separator();
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -229,24 +211,13 @@ pub fn show_top_app_bar(
                         }
                         layout.register_rect("top.preferences", gear.rect);
 
-                        let theme_resp = if compact {
-                            icon_button(
-                                ui,
-                                IconId::Palette,
-                                &format!("UI Theme ({})", ui_state.theme_id.label()),
-                                theme.text_primary,
-                                true,
-                            )
-                        } else {
-                            icon_label_button(
-                                ui,
-                                IconId::Palette,
-                                ui_state.theme_id.label(),
-                                false,
-                                theme.text_primary,
-                            )
-                            .on_hover_text("UI Theme")
-                        };
+                        let theme_resp = icon_button(
+                            ui,
+                            IconId::Palette,
+                            &format!("UI Theme ({})", ui_state.theme_id.label()),
+                            theme.text_primary,
+                            true,
+                        );
                         theme_menu(ui_state, ui, &theme_resp, layout);
                         layout.register_rect("top.theme", theme_resp.rect);
 
@@ -257,17 +228,17 @@ pub fn show_top_app_bar(
                             } else {
                                 "AI Assistant".to_owned()
                             };
-                            let resp = if compact {
-                                icon_button(ui, IconId::Sparkles, &label, theme.accent, true)
-                            } else {
-                                icon_label_button(
-                                    ui,
-                                    IconId::Sparkles,
-                                    &label,
-                                    ui_state.panels.assistant.open,
-                                    theme.accent,
-                                )
-                            };
+                            let open = ui_state.panels.assistant.open;
+                            let mut button = UiButton::new()
+                                .icon(IconId::Sparkles)
+                                .selected(open)
+                                .tooltip(&label);
+                            // Edits that wait for a yes are worth the room.
+                            let count = pending.to_string();
+                            if pending > 0 {
+                                button = button.label(&count);
+                            }
+                            let resp = button.paint(ui, theme.accent);
                             if resp.clicked() {
                                 ui_state.toggle_assistant_panel();
                             }
@@ -276,24 +247,13 @@ pub fn show_top_app_bar(
 
                         // The script console works on a schematic, so the start page hides it.
                         if !on_home {
-                            let console_resp = if compact {
-                                icon_button(
-                                    ui,
-                                    IconId::Terminal,
-                                    "Toggle Script Console [Ctrl+`]",
-                                    theme.text_primary,
-                                    true,
-                                )
-                            } else {
-                                icon_label_button(
-                                    ui,
-                                    IconId::Terminal,
-                                    "Console",
-                                    ui_state.panels.script_console.open,
-                                    theme.text_primary,
-                                )
-                                .on_hover_text("Toggle Script Console [Ctrl+`]")
-                            };
+                            let console_resp = top_toggle(
+                                ui,
+                                theme,
+                                IconId::Terminal,
+                                "Script Console [Ctrl+`]",
+                                ui_state.panels.script_console.open,
+                            );
                             if console_resp.clicked() {
                                 ui_state.toggle_script_console();
                             }
@@ -301,14 +261,16 @@ pub fn show_top_app_bar(
                         }
                     }
 
-                    if let Some(status) = ui_state.persistence_status.as_ref() {
+                    // That all is well stands at Save and on the start page.
+                    let trouble = ui_state.persistence_status.as_ref();
+                    if let Some(status) = trouble.filter(|s| s.needs_attention()) {
                         let resp = render_persistence_badge(ui, status, theme, ultra_compact);
                         layout.register_rect("top.persistence_status", resp.rect);
                     }
 
                     // The start page has nothing to run, which its greyed button says.
                     if !on_home || !compact {
-                        top_sim::show_top_sim(ui_state, ui, theme, layout, compact, upright_phone);
+                        top_sim::show_top_sim(ui_state, ui, theme, layout, compact);
                     }
 
                     // The buttons on the right are placed first, so the tabs
@@ -330,6 +292,21 @@ pub fn show_top_app_bar(
             });
         });
     layout.top_bar_rect = Some(resp.response.rect);
+}
+
+/// A button of the top bar that is on or off. Its name is the tooltip: the room belongs to the tabs.
+fn top_toggle(
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    icon: IconId,
+    name: &str,
+    on: bool,
+) -> egui::Response {
+    UiButton::new()
+        .icon(icon)
+        .selected(on)
+        .tooltip(name)
+        .paint(ui, theme.text_primary)
 }
 
 /// Render a compact local-persistence / offline status pill with a descriptive hover tooltip.

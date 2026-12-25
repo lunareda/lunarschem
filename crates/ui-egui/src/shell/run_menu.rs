@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The choice beside Run in the top bar: which circuit a schematic is simulated with, or which check a
-//! layout gets. A menu under a pill; on a phone an arrow that opens the same as a sheet.
+//! The menu at Run in the top bar: which circuit a schematic is simulated with, the analysis and the last
+//! run, or which check a layout gets. On a narrow bar and on a phone it opens as a sheet.
 
 use egui::{Id, RichText, Ui};
 use ferroschem_engine::{Circuit, LayoutCell};
@@ -10,17 +10,19 @@ use crate::app::tabs::file_name_from_path;
 use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::menu::mark_menu_open;
+use crate::components::panel::PanelId;
 use crate::components::select::Select;
 use crate::components::sheet::Sheet;
 use crate::components::status::{Tone, badge};
 use crate::layout_checks::state::CheckPage;
 use crate::shell::run_target::RunTarget;
+use crate::shell::top_sim::{analysis_text, last_run};
 use crate::sim::circuit::{holder, is_left_out, layout_name};
-use crate::style::icons::IconId;
+use crate::style::icons::{IconId, paint_icon};
 use crate::style::theme::UiTheme;
 
 const MENU_WIDTH: f32 = 330.0;
-const CHECKS_WIDTH: f32 = 130.0;
+const CHECKS_WIDTH: f32 = 210.0;
 /// A row that a finger can hit.
 const PHONE_ROW: f32 = 40.0;
 
@@ -40,7 +42,25 @@ const fn circuit_hint(circuit: Circuit) -> &'static str {
     }
 }
 
-/// Draw the choice, when there is one to make.
+/// Whether Run has a menu for `target`.
+pub(super) fn has_menu(target: RunTarget) -> bool {
+    matches!(target, RunTarget::Simulation | RunTarget::LayoutCheck)
+}
+
+/// What stands on the Run button: `Run`, or the choice when there is one.
+pub(super) fn choice_label(ui_state: &FerroSchemUi, target: RunTarget) -> &'static str {
+    match target {
+        RunTarget::LayoutCheck => ui_state.layout_checks.page.label(),
+        RunTarget::Simulation => match ui_state.run_circuit() {
+            Circuit::Schematic => "Run",
+            Circuit::Layout => "Parasitics",
+            Circuit::Both => "Both",
+        },
+        RunTarget::Testbench | RunTarget::Nothing(_) => "Run",
+    }
+}
+
+/// Draw the arrow at Run, and its menu.
 pub(super) fn show(
     ui_state: &mut FerroSchemUi,
     ui: &mut Ui,
@@ -49,38 +69,15 @@ pub(super) fn show(
     compact: bool,
 ) {
     let target = ui_state.run_target();
-    let (label, chosen) = match target {
-        RunTarget::Simulation => {
-            ui_state.follow_layout_cells(ui.ctx());
-            let circuit = ui_state.run_circuit();
-            let none = ui_state.sim_ui.found_layouts.cells.is_empty();
-            if none && circuit == Circuit::Schematic {
-                ui_state.run_sheet_open = false;
-                return;
-            }
-            (circuit_label(circuit), circuit != Circuit::Schematic)
-        }
-        RunTarget::LayoutCheck => (ui_state.layout_checks.page.label(), false),
-        RunTarget::Testbench | RunTarget::Nothing(_) => {
-            ui_state.run_sheet_open = false;
-            return;
-        }
-    };
-    let color = if chosen {
-        theme.accent
-    } else {
-        theme.text_muted
-    };
-    let tip = if target == RunTarget::Simulation {
-        "What Run simulates"
-    } else {
-        "Which check Run starts"
-    };
+    if target == RunTarget::Simulation {
+        ui_state.follow_layout_cells(ui.ctx());
+    }
+    let tip = "What Run does";
     if compact {
         let open = UiButton::new()
             .icon(IconId::ChevronDown)
             .tooltip(tip)
-            .paint(ui, color);
+            .paint(ui, theme.accent);
         if open.clicked() {
             ui_state.run_sheet_open = true;
         }
@@ -89,13 +86,10 @@ pub(super) fn show(
         return;
     }
     ui_state.run_sheet_open = false;
-    let pill = egui::Button::new(
-        RichText::new(format!("{label} \u{23F7}"))
-            .small()
-            .color(color),
-    )
-    .min_size(egui::vec2(0.0, 22.0));
-    let menu = egui::menu::menu_custom_button(ui, pill, |ui| {
+    let arrow = egui::Button::new("")
+        .min_size(egui::vec2(20.0, 22.0))
+        .frame(false);
+    let menu = egui::menu::menu_custom_button(ui, arrow, |ui| {
         mark_menu_open(ui.ctx());
         ui.set_width(if target == RunTarget::LayoutCheck {
             CHECKS_WIDTH
@@ -106,12 +100,19 @@ pub(super) fn show(
             ui.close_menu();
         }
     });
-    let pill = menu.response.on_hover_text(tip);
-    if pill.clicked() && target == RunTarget::Simulation {
+    let arrow = menu.response.on_hover_text(tip);
+    arrow.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip));
+    paint_icon(
+        ui.painter(),
+        egui::Rect::from_center_size(arrow.rect.center(), egui::Vec2::splat(12.0)),
+        IconId::ChevronDown,
+        theme.accent,
+    );
+    if arrow.clicked() && target == RunTarget::Simulation {
         // A file may have come into the layout folder since.
         ui_state.look_for_layouts();
     }
-    layout.register_rect("top.sim.circuit", pill.rect);
+    layout.register_rect("top.sim.circuit", arrow.rect);
 }
 
 fn show_sheet(
@@ -128,11 +129,11 @@ fn show_sheet(
     let shown = Sheet::new(Id::new("run_choice_sheet"), ctx.screen_rect(), "Run")
         .backdrop(true)
         .show(&ctx, theme, |ui| {
-            let mut run = false;
+            let (mut run, mut left) = (false, false);
             egui::ScrollArea::vertical()
                 .id_salt("run_choice_scroll")
                 .show(ui, |ui| {
-                    show_body(ui_state, ui, theme, layout, target, true);
+                    left = show_body(ui_state, ui, theme, layout, target, true);
                     ui.add_space(8.0);
                     let label = run_label(ui_state, target);
                     let button = UiButton::new()
@@ -143,13 +144,14 @@ fn show_sheet(
                     run = button.clicked();
                     layout.register_rect("top.sim.circuit.run", button.rect);
                 });
-            run
+            (run, left)
         });
     layout.register_rect("top.sim.circuit.sheet", shown.rect);
-    if shown.inner {
+    let (run, left) = shown.inner;
+    if run {
         ui_state.run_or_stop();
     }
-    if shown.closed || shown.inner {
+    if shown.closed || run || left {
         ui_state.run_sheet_open = false;
     }
 }
@@ -165,7 +167,7 @@ fn run_label(ui_state: &FerroSchemUi, target: RunTarget) -> String {
     }
 }
 
-/// The menu's rows. `true` when the choice was made and the menu can close.
+/// The menu's rows. `true` when the menu can close.
 fn show_body(
     ui_state: &mut FerroSchemUi,
     ui: &mut Ui,
@@ -175,8 +177,73 @@ fn show_body(
     phone: bool,
 ) -> bool {
     if target == RunTarget::LayoutCheck {
-        return show_checks(ui_state, ui, layout, phone);
+        // On a phone a check is chosen and then run from the sheet.
+        let picked = show_checks(ui_state, ui, layout, phone) && !phone;
+        return show_last(ui_state, ui, theme, layout) || picked;
     }
+    let no_layouts = ui_state.sim_ui.found_layouts.cells.is_empty();
+    if !no_layouts || ui_state.run_circuit() != Circuit::Schematic {
+        show_circuits(ui_state, ui, theme, layout, phone);
+        ui.separator();
+    }
+    let (analysis, color, from) = analysis_text(ui_state, theme);
+    let edit = ui
+        .horizontal(|ui| {
+            heading(ui, theme, "Analysis");
+            ui.label(RichText::new(analysis).small().color(color))
+                .on_hover_text(from);
+            UiButton::new().label("Edit").show(ui, theme)
+        })
+        .inner;
+    layout.register_rect("top.sim.analysis", edit.rect);
+    if edit.clicked() {
+        ui_state.open_directive_dialog(None);
+    }
+    show_last(ui_state, ui, theme, layout) || edit.clicked()
+}
+
+/// How the last run went, with the way to its log or results. `true` when it was taken.
+fn show_last(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) -> bool {
+    let Some((text, color, tip)) = last_run(ui_state, theme, false) else {
+        return false;
+    };
+    let checks = ui_state.run_target() == RunTarget::LayoutCheck;
+    if checks {
+        ui.separator();
+    }
+    let open = ui
+        .horizontal_wrapped(|ui| {
+            heading(ui, theme, "Last run");
+            ui.label(RichText::new(text).small().color(color))
+                .on_hover_text(tip);
+            let label = if checks { "Results" } else { "Log" };
+            UiButton::new().label(label).show(ui, theme)
+        })
+        .inner;
+    layout.register_rect("top.sim.last", open.rect);
+    if open.clicked() {
+        ui_state.open_panel(if checks {
+            PanelId::LayoutChecks
+        } else {
+            PanelId::SimSetup
+        });
+    }
+    open.clicked()
+}
+
+/// Which circuit is simulated, and the cells that come from their layouts.
+fn show_circuits(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    phone: bool,
+) {
     let choice = ui_state.run_choice();
     let mut next = choice.clone();
     heading(ui, theme, "Simulate");
@@ -261,8 +328,6 @@ fn show_body(
     if next != choice {
         ui_state.set_run_choice(next);
     }
-    // More than one thing can be set here, so it stays open.
-    false
 }
 
 fn heading(ui: &mut Ui, theme: &UiTheme, text: &str) {
