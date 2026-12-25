@@ -456,6 +456,104 @@ fn scaled_badge_font_size(painter: &egui::Painter) -> f32 {
     (egui::TextStyle::Monospace.resolve(&style).size * 0.80).clamp(10.0, 14.0)
 }
 
+/// Paint a custom schematic probe cursor anchored with its tip at `tip`.
+/// Shows a voltage stylus by default, a current-clamp icon over pins/devices, and a
+/// thermometer/power probe when holding Alt or hovering a power target.
+pub(crate) fn paint_probe_cursor_icon(
+    painter: &egui::Painter,
+    tip: Pos2,
+    target: Option<&ProbeTarget>,
+    alt_held: bool,
+) {
+    let outline = Color32::from_rgba_unmultiplied(0x10, 0x12, 0x16, 220);
+    let metal = Color32::from_rgb(0xe2, 0xe8, 0xf0);
+    let highlight = Color32::from_rgba_unmultiplied(0xff, 0xff, 0xff, 180);
+
+    match target {
+        Some(ProbeTarget::CurrentDevice { .. } | ProbeTarget::CurrentPin { .. }) => {
+            let emerald = Color32::from_rgb(0x10, 0xb9, 0x81);
+            let center = Pos2::new(tip.x + 8.0, tip.y + 8.0);
+            let r = 6.5_f32;
+            // Open current-clamp jaws around center, with handle extending down-right.
+            let mut jaw = Vec::with_capacity(14);
+            for i in 0..=12 {
+                let t = f32::from(i as u8) / 12.0;
+                let a = -0.35 * std::f32::consts::PI + t * 1.65 * std::f32::consts::PI;
+                jaw.push(Pos2::new(center.x + r * a.cos(), center.y + r * a.sin()));
+            }
+            painter.add(egui::Shape::line(
+                jaw.clone(),
+                Stroke::new(4.2_f32, outline),
+            ));
+            painter.add(egui::Shape::line(jaw, Stroke::new(2.2_f32, emerald)));
+            let h0 = Pos2::new(center.x + 4.5, center.y + 4.5);
+            let h1 = Pos2::new(center.x + 12.5, center.y + 12.5);
+            painter.line_segment([h0, h1], Stroke::new(5.0_f32, outline));
+            painter.line_segment([h0, h1], Stroke::new(3.0_f32, emerald));
+            // Precision hotspot dot right at pointer tip.
+            painter.circle_filled(tip, 2.5, outline);
+            painter.circle_filled(tip, 1.4, metal);
+        }
+        Some(ProbeTarget::PowerDevice { .. }) => {
+            paint_power_probe_cursor(painter, tip, outline, metal, highlight);
+        }
+        _ if alt_held => {
+            paint_power_probe_cursor(painter, tip, outline, metal, highlight);
+        }
+        _ => {
+            // Classic angled voltage probe stylus with its metallic needle tip at `tip`.
+            let amber = Color32::from_rgb(0xf5, 0x9e, 0x0b);
+            let collar = Pos2::new(tip.x + 5.5, tip.y + 5.5);
+            let grip_end = Pos2::new(tip.x + 15.5, tip.y + 15.5);
+            let lead_mid = Pos2::new(tip.x + 19.5, tip.y + 17.0);
+            let lead_end = Pos2::new(tip.x + 21.5, tip.y + 13.5);
+
+            // Soft lead tail
+            painter.add(egui::Shape::line(
+                vec![grip_end, lead_mid, lead_end],
+                Stroke::new(3.0_f32, outline),
+            ));
+            painter.add(egui::Shape::line(
+                vec![grip_end, lead_mid, lead_end],
+                Stroke::new(1.5_f32, amber),
+            ));
+            // Insulated probe barrel
+            painter.line_segment([collar, grip_end], Stroke::new(6.2_f32, outline));
+            painter.line_segment([collar, grip_end], Stroke::new(4.0_f32, amber));
+            painter.line_segment(
+                [
+                    Pos2::new(collar.x + 1.5, collar.y + 0.5),
+                    Pos2::new(grip_end.x - 1.5, grip_end.y - 2.5),
+                ],
+                Stroke::new(1.0_f32, highlight),
+            );
+            // Metallic probe needle
+            painter.line_segment([tip, collar], Stroke::new(3.4_f32, outline));
+            painter.line_segment([tip, collar], Stroke::new(1.7_f32, metal));
+            painter.circle_filled(tip, 1.3, metal);
+        }
+    }
+}
+
+fn paint_power_probe_cursor(
+    painter: &egui::Painter,
+    tip: Pos2,
+    outline: Color32,
+    metal: Color32,
+    highlight: Color32,
+) {
+    let rose = Color32::from_rgb(0xf4, 0x3f, 0x5e);
+    let stem_top = Pos2::new(tip.x + 4.5, tip.y + 4.5);
+    let bulb = Pos2::new(tip.x + 14.5, tip.y + 14.5);
+    painter.line_segment([tip, stem_top], Stroke::new(3.2_f32, outline));
+    painter.line_segment([tip, stem_top], Stroke::new(1.5_f32, metal));
+    painter.line_segment([stem_top, bulb], Stroke::new(5.6_f32, outline));
+    painter.line_segment([stem_top, bulb], Stroke::new(3.2_f32, rose));
+    painter.circle_filled(bulb, 4.6, outline);
+    painter.circle_filled(bulb, 3.2, rose);
+    painter.circle_filled(Pos2::new(bulb.x - 1.0, bulb.y - 1.0), 1.0, highlight);
+}
+
 /// Paint voltage/current-clamp/power hover indicators for `target`.
 pub(crate) fn paint_probe_target_overlay(
     painter: &egui::Painter,

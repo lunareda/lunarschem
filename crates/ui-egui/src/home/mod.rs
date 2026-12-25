@@ -180,12 +180,12 @@ fn show_pending_pdk_sample_dialog(
 
     let enter = std::mem::take(&mut ui_state.dialog_enter);
     let primary_label = if downloading {
-        "Downloading..."
+        "Downloading...".to_owned()
     } else {
-        "Install SkyWater 130A Pack"
+        format!("Install {}", pack.name)
     };
     let outcome = crate::components::dialog::Dialog::new(
-        crate::components::dialog::DialogButton::id(primary_label, "pdk.dialog.install"),
+        crate::components::dialog::DialogButton::id(&primary_label, "pdk.dialog.install"),
         crate::components::dialog::DialogButton::id("Cancel", "pdk.dialog.cancel"),
     )
     .extra(crate::components::dialog::DialogButton::id(

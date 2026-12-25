@@ -419,3 +419,40 @@ fn quick_place_shortcuts_arm_parts_without_ribbon_place_strip() -> Result<(), St
     }
     Ok(())
 }
+
+#[test]
+fn rubberband_shortcuts_cycle_mode_and_start_orthogonal_move() -> Result<(), String> {
+    let mut h = Harness::new();
+    h.idle(2);
+    let initial = h.app.rubberband_mode;
+    run(
+        &mut h,
+        NONE,
+        vec![
+            key_event(Key::U, true, NONE),
+            key_event(Key::U, false, NONE),
+        ],
+    );
+    h.idle(2);
+    assert_eq!(h.app.rubberband_mode, initial.cycle());
+
+    // Reset mode to Off, select everything, and press Shift+M -> starts orthogonal rubberband move.
+    h.app.rubberband_mode = ferroschem_ui_egui::UiRubberbandMode::Off;
+    h.app.select_all();
+    h.idle(2);
+    run(
+        &mut h,
+        SHIFT,
+        vec![
+            key_event(Key::M, true, SHIFT),
+            key_event(Key::M, false, SHIFT),
+        ],
+    );
+    h.idle(2);
+    assert!(h.app.drag_move.is_some());
+    assert_eq!(
+        h.app.active_move_rubberband(),
+        ferroschem_ui_egui::UiRubberbandMode::Orthogonal
+    );
+    Ok(())
+}

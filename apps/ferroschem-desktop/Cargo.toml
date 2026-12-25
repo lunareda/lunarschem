@@ -73,6 +73,7 @@ binaries = [
 
 [package.metadata.packager.macos]
 minimum-system-version = "11.0"
+info-plist-path = "Info.plist"
 # Ad-hoc signature over the whole bundle until a Developer ID is set up. Without it a copy
 # downloaded in a browser is called "damaged" on Apple silicon; with it macOS offers
 # Open Anyway in Privacy & Security. Tried in the update lab (ADR 0036).

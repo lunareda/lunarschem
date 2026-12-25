@@ -183,10 +183,29 @@ pub(crate) fn show_component_dialog(
                             value: &mut dialog.new_value,
                         }),
                     );
+                let focus_id = ui.id().with((
+                    "comp_dialog_autofocus",
+                    ui_state.active_tab_id,
+                    dialog.instance_idx,
+                ));
+                let needs_focus = ui.data(|d| !d.get_temp::<bool>(focus_id).unwrap_or(false));
+                let primary_row_idx = rows
+                    .iter()
+                    .position(|r| r.key.eq_ignore_ascii_case("value"))
+                    .unwrap_or(0);
                 let (enter_key, shift) =
                     ui.input(|i| (i.key_pressed(egui::Key::Enter), i.modifiers.shift));
                 let mut edited = false;
-                for ((row, resp), &is_multi) in rows.iter_mut().zip(&shown.fields).zip(&multiline) {
+                for (row_idx, ((row, resp), &is_multi)) in rows
+                    .iter_mut()
+                    .zip(&shown.fields)
+                    .zip(&multiline)
+                    .enumerate()
+                {
+                    if needs_focus && row_idx == primary_row_idx {
+                        resp.request_focus();
+                        ui.data_mut(|d| d.insert_temp(focus_id, true));
+                    }
                     // One-line values stay one line: Enter applies the dialog instead.
                     if !is_multi && resp.has_focus() && enter_key && !shift {
                         *row.draft = row.draft.replace(['\r', '\n'], "");
@@ -233,13 +252,13 @@ pub(crate) fn show_component_dialog(
         }
 
         ui.add_space(6.0);
-        let submit_enter = enter && !dialog.multiline_focused;
+        // `shortcuts.rs` already requires Cmd/Ctrl+Enter when `dialog.multiline_focused` is true.
         let outcome = Dialog::new(
             DialogButton::id("OK", "modal.component.ok"),
             DialogButton::id("Cancel", "modal.component.cancel"),
         )
         .error(dialog.error.as_deref())
-        .enter(submit_enter)
+        .enter(enter)
         .footer(ui, theme, layout);
 
         action = Some(match outcome {

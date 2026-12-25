@@ -91,13 +91,15 @@ const ICNS_ENTRIES: &[(&[u8; 4], u32)] = &[
     (b"ic14", 512),
 ];
 
-/// The drawings of a mark: as it is, bolder for small sizes, and for maskable icons, without the tile's
-/// outline. A maskable icon is cropped by the system (a circle, a squircle), so a drawn
-/// outline would show as a square inside it.
+/// The drawings of a mark: as it is, bolder for small sizes, for maskable icons without the
+/// tile's outline, and inverted for macOS Dark Mode app icons.
 pub struct IconTrees {
     pub plain: resvg::usvg::Tree,
     pub small: Option<resvg::usvg::Tree>,
     pub maskable: resvg::usvg::Tree,
+    pub dark_plain: resvg::usvg::Tree,
+    pub dark_small: Option<resvg::usvg::Tree>,
+    source_svg: String,
 }
 
 impl IconTrees {
@@ -109,6 +111,13 @@ impl IconTrees {
             .as_ref()
             .filter(|_| size <= SMALL_PX)
             .unwrap_or(&self.plain)
+    }
+
+    fn get_dark(&self, size: u32) -> &resvg::usvg::Tree {
+        self.dark_small
+            .as_ref()
+            .filter(|_| size <= SMALL_PX)
+            .unwrap_or(&self.dark_plain)
     }
 }
 
@@ -136,15 +145,53 @@ pub fn load_svg(path: &Path) -> Result<IconTrees, String> {
         resvg::usvg::Tree::from_data(text.as_bytes(), &resvg::usvg::Options::default())
             .map_err(|e| format!("`{}` is not a usable SVG: {e}", path.display()))
     };
+    let small_text = if favicon.is_file() {
+        Some(read_svg(&favicon)?)
+    } else {
+        None
+    };
     Ok(IconTrees {
         plain: parse(&text)?,
-        small: if favicon.is_file() {
-            Some(parse(&read_svg(&favicon)?)?)
-        } else {
-            None
-        },
+        small: small_text.as_deref().map(parse).transpose()?,
         maskable: parse(&without_tile_outline(&text))?,
+        dark_plain: parse(&dark_mode_svg(&text))?,
+        dark_small: small_text
+            .as_deref()
+            .map(|t| parse(&dark_mode_svg(t)))
+            .transpose()?,
+        source_svg: text,
     })
+}
+
+/// Swap the brand tile colour (`#8ec07c`) and dark ink (`#1d2021`) so macOS Dark Mode renders a
+/// crisp bright green mark on a dark tile instead of auto-darkening dark ink onto black (issue #37).
+fn dark_mode_svg(text: &str) -> String {
+    const SENTINEL: &str = "__FERROSCHEM_TILE_TMP__";
+    text.replace("#8ec07c", SENTINEL)
+        .replace("#1d2021", "#8ec07c")
+        .replace(SENTINEL, "#1d2021")
+}
+
+/// Strip the outer `<rect .../>` background tile and scale the SVG to the 1024x1024 Icon Composer
+/// canvas so macOS 26+ renders native Light and Dark Liquid Glass backgrounds behind the mark.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn icon_composer_marks(text: &str) -> Option<(String, String)> {
+    let start = text.find("<rect")?;
+    let end = text.get(start..)?.find("/>")? + start + 2;
+    let mut light = format!(
+        "{}{}",
+        text.get(..start).unwrap_or_default(),
+        text.get(end..).unwrap_or_default()
+    );
+    if !light.contains("width=\"1024\"") {
+        light = light.replacen(
+            "viewBox=\"0 0 64 64\"",
+            "width=\"1024\" height=\"1024\" viewBox=\"0 0 64 64\"",
+            1,
+        );
+    }
+    let dark = dark_mode_svg(&light);
+    Some((light, dark))
 }
 
 /// `text` with the `stroke` and `stroke-width` of its first `<rect>` (the tile) removed.
@@ -184,6 +231,11 @@ pub fn render_png(trees: &IconTrees, size: u32, maskable: bool) -> Result<Vec<u8
 /// around the tile.
 pub fn render_macos_png(trees: &IconTrees, size: u32) -> Result<Vec<u8>, String> {
     render_scaled(trees.get(size, false), size, MACOS_TILE_SCALE, false)
+}
+
+/// Draw the macOS Dark Mode variant (bright mark on dark tile) on the macOS icon grid.
+pub fn render_macos_dark_png(trees: &IconTrees, size: u32) -> Result<Vec<u8>, String> {
+    render_scaled(trees.get_dark(size), size, MACOS_TILE_SCALE, false)
 }
 
 /// Draw `tree` centred, `scale` of `size` across, over the tile colour when `filled`.
@@ -277,7 +329,197 @@ pub fn write_package_icons(trees: &IconTrees, out_dir: &Path) -> Result<Vec<Path
     let path = out_dir.join("icon.icns");
     write(&path, &icns_bytes(&icns)?)?;
     written.push(path);
+    if let Some(car) = write_macos_assets_car(trees, out_dir)? {
+        written.push(car);
+    }
     Ok(written)
+}
+
+/// On macOS with Xcode's `actool`, compile an Icon Composer `AppIcon.icon` bundle containing
+/// native Light and Dark appearances into `<out_dir>/Assets.car` (issue #37). Falls back to
+/// `AppIcon.appiconset` on older Xcode versions. Returns `Ok(None)` elsewhere.
+#[cfg(target_os = "macos")]
+fn write_macos_assets_car(trees: &IconTrees, out_dir: &Path) -> Result<Option<PathBuf>, String> {
+    use std::process::Command;
+
+    let actool_ok = Command::new("xcrun")
+        .args(["--find", "actool"])
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !actool_ok {
+        return Ok(None);
+    }
+
+    let tmp = out_dir.join("_actool_tmp");
+    let _ = fs::remove_dir_all(&tmp);
+
+    // Prefer macOS 26+ Icon Composer `.icon` bundle so Dark, Light, Clear, and Tinted icon styles
+    // are authored explicitly inside `Assets.car`.
+    if let Some((light_svg, dark_svg)) = icon_composer_marks(&trees.source_svg) {
+        let icon_bundle = tmp.join("AppIcon.icon");
+        let assets_dir = icon_bundle.join("Assets");
+        fs::create_dir_all(&assets_dir)
+            .map_err(|e| format!("failed to create `{}`: {e}", assets_dir.display()))?;
+        write(&assets_dir.join("mark-light.svg"), light_svg.as_bytes())?;
+        write(&assets_dir.join("mark-dark.svg"), dark_svg.as_bytes())?;
+        const ICON_JSON: &str = r#"{
+  "fill-specializations" : [
+    {
+      "value" : {
+        "solid" : "srgb:0.55686,0.75294,0.48627,1.00000"
+      }
+    },
+    {
+      "appearance" : "dark",
+      "value" : {
+        "solid" : "srgb:0.11373,0.12549,0.12941,1.00000"
+      }
+    }
+  ],
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "hidden-specializations" : [
+            {
+              "value" : false
+            },
+            {
+              "appearance" : "dark",
+              "value" : true
+            }
+          ],
+          "image-name" : "mark-light.svg",
+          "name" : "mark-light"
+        },
+        {
+          "hidden-specializations" : [
+            {
+              "value" : true
+            },
+            {
+              "appearance" : "dark",
+              "value" : false
+            }
+          ],
+          "image-name" : "mark-dark.svg",
+          "name" : "mark-dark"
+        }
+      ],
+      "shadow" : {
+        "kind" : "none",
+        "opacity" : 0.0
+      },
+      "translucency" : {
+        "enabled" : false,
+        "value" : 0.0
+      }
+    }
+  ],
+  "supported-platforms" : {
+    "squares" : [
+      "macOS"
+    ]
+  }
+}"#;
+        write(&icon_bundle.join("icon.json"), ICON_JSON.as_bytes())?;
+        let partial = tmp.join("partial.plist");
+        let output = Command::new("xcrun")
+            .args([
+                "actool",
+                &icon_bundle.to_string_lossy(),
+                "--compile",
+                &out_dir.to_string_lossy(),
+                "--platform",
+                "macosx",
+                "--minimum-deployment-target",
+                "26.0",
+                "--target-device",
+                "mac",
+                "--app-icon",
+                "AppIcon",
+                "--output-partial-info-plist",
+                &partial.to_string_lossy(),
+            ])
+            .output()
+            .map_err(|e| format!("failed to run `xcrun actool`: {e}"))?;
+        if output.status.success() {
+            let _ = fs::remove_dir_all(&tmp);
+            let car = out_dir.join("Assets.car");
+            return Ok(car.is_file().then_some(car));
+        }
+    }
+
+    // Fallback for older Xcode (< 26) or restricted environments: compile `.appiconset`.
+    let appiconset = tmp.join("Icons.xcassets").join("AppIcon.appiconset");
+    fs::create_dir_all(&appiconset)
+        .map_err(|e| format!("failed to create `{}`: {e}", appiconset.display()))?;
+
+    const SLOTS: &[(u32, u32, u32)] = &[
+        (16, 1, 16),
+        (16, 2, 32),
+        (32, 1, 32),
+        (32, 2, 64),
+        (128, 1, 128),
+        (128, 2, 256),
+        (256, 1, 256),
+        (256, 2, 512),
+        (512, 1, 512),
+        (512, 2, 1024),
+    ];
+    let mut entries = Vec::with_capacity(SLOTS.len() * 2);
+    for &(pt, scale, px) in SLOTS {
+        let light_name = format!("icon_{pt}x{pt}@{scale}x.png");
+        write(&appiconset.join(&light_name), &render_macos_png(trees, px)?)?;
+        entries.push(format!(
+            r#"{{"filename":"{light_name}","idiom":"mac","scale":"{scale}x","size":"{pt}x{pt}"}}"#
+        ));
+
+        let dark_name = format!("icon_{pt}x{pt}@{scale}x_dark.png");
+        write(
+            &appiconset.join(&dark_name),
+            &render_macos_dark_png(trees, px)?,
+        )?;
+        entries.push(format!(
+            r#"{{"appearances":[{{"appearance":"luminosity","value":"dark"}}],"filename":"{dark_name}","idiom":"mac","scale":"{scale}x","size":"{pt}x{pt}"}}"#
+        ));
+    }
+    let contents = format!(
+        r#"{{"images":[{}],"info":{{"author":"xcode","version":1}}}}"#,
+        entries.join(",")
+    );
+    write(&appiconset.join("Contents.json"), contents.as_bytes())?;
+
+    let partial = tmp.join("partial.plist");
+    let status = Command::new("xcrun")
+        .args([
+            "actool",
+            "--compile",
+            &out_dir.to_string_lossy(),
+            "--platform",
+            "macosx",
+            "--minimum-deployment-target",
+            "11.0",
+            "--app-icon",
+            "AppIcon",
+            "--output-partial-info-plist",
+            &partial.to_string_lossy(),
+            &tmp.join("Icons.xcassets").to_string_lossy(),
+        ])
+        .output()
+        .map_err(|e| format!("failed to run `xcrun actool`: {e}"))?;
+    let _ = fs::remove_dir_all(&tmp);
+    if !status.status.success() {
+        let err = String::from_utf8_lossy(&status.stderr);
+        return Err(format!("`xcrun actool` failed: {}", err.trim()));
+    }
+    let car = out_dir.join("Assets.car");
+    Ok(car.is_file().then_some(car))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn write_macos_assets_car(_trees: &IconTrees, _out_dir: &Path) -> Result<Option<PathBuf>, String> {
+    Ok(None)
 }
 
 /// An `.ico` file holding PNG images (read by Windows Vista and later).
@@ -464,6 +706,17 @@ mod tests {
         }
         assert_eq!(at, icns.len());
         let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn dark_mode_macos_icon_renders_valid_distinct_png() -> Result<(), String> {
+        let trees = brand_tree()?;
+        let light = render_macos_png(&trees, 128)?;
+        let dark = render_macos_dark_png(&trees, 128)?;
+        assert_eq!(dark.get(..8), Some(&PNG_SIGNATURE[..]));
+        assert_eq!(png_size(&dark), Some((128, 128)));
+        assert_ne!(light, dark, "dark appearance icon must differ from light");
         Ok(())
     }
 }

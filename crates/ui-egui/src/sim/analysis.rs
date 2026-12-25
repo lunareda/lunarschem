@@ -175,6 +175,7 @@ pub struct DirectiveDialogState {
     pub free_text: String,
     pub show_extra_lines: bool,
     pub error: Option<String>,
+    pub multiline_focused: bool,
 }
 
 impl DirectiveDialogState {
@@ -206,6 +207,7 @@ impl DirectiveDialogState {
             free_text,
             show_extra_lines,
             error: None,
+            multiline_focused: false,
         }
     }
 
@@ -227,6 +229,7 @@ impl DirectiveDialogState {
             free_text,
             show_extra_lines,
             error: None,
+            multiline_focused: false,
         }
     }
 }
@@ -815,13 +818,13 @@ pub fn format_directive_text(spec: &AnalysisSpec) -> String {
     primary
 }
 
-fn format_tran_card(tran: &TranSpec) -> String {
+/// Effective print step (`TSTEP`) used for a transient command when left empty (`auto`).
+#[must_use]
+pub fn resolved_tran_step(tran: &TranSpec) -> String {
     let stop = non_empty_or(&tran.stop, "5m");
     let max_step = tran.max_step.trim();
-    let start = tran.start.trim();
     let explicit_step = tran.step.trim();
-
-    let step = if !explicit_step.is_empty() {
+    if !explicit_step.is_empty() {
         explicit_step.to_owned()
     } else if !max_step.is_empty() {
         max_step.to_owned()
@@ -829,7 +832,14 @@ fn format_tran_card(tran: &TranSpec) -> String {
         format_spice_eng(val / 1000.0)
     } else {
         "1u".to_owned()
-    };
+    }
+}
+
+fn format_tran_card(tran: &TranSpec) -> String {
+    let stop = non_empty_or(&tran.stop, "5m");
+    let max_step = tran.max_step.trim();
+    let start = tran.start.trim();
+    let step = resolved_tran_step(tran);
 
     let mut card = if !max_step.is_empty() {
         let tstart = if start.is_empty() { "0" } else { start };

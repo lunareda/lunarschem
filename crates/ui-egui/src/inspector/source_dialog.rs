@@ -97,7 +97,6 @@ pub(crate) fn show_source_dialog(
             ui.label(muted_caption(kind_label, theme));
         }
 
-        let mut preset_applied: Option<String> = None;
         egui::ScrollArea::vertical()
             .id_salt("source_dialog_scroll")
             .max_height(max_scroll_h)
@@ -116,7 +115,8 @@ pub(crate) fn show_source_dialog(
                     ("modal_source", ui_state.active_tab_id, dialog.instance_idx),
                 );
                 if let Some(preset) = outcome.preset_value {
-                    preset_applied = Some(preset.to_owned());
+                    // Populate the form from the preset without closing so the user can tweak values first.
+                    dialog.spec = parse_source_value(preset);
                 }
                 if phone {
                     let visible = ui.clip_rect();
@@ -126,10 +126,6 @@ pub(crate) fn show_source_dialog(
 
         if close_clicked {
             action = Some(OutcomeAction::Cancel);
-            return;
-        }
-        if let Some(val) = preset_applied {
-            action = Some(OutcomeAction::Apply(val));
             return;
         }
         ui.add_space(6.0);

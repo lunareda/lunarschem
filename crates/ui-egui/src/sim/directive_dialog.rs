@@ -202,16 +202,12 @@ pub(crate) fn show_directive_dialog(
             DirectiveDialogTab::SpiceDirective => dialog.free_text.trim().to_owned(),
         };
         let validation_err = validate_candidate(&candidate_text);
-        let submit_enter =
-            enter && dialog.tab == DirectiveDialogTab::SimCommand && validation_err.is_none();
+        let submit_enter = enter && validation_err.is_none();
         let outcome = Dialog::new(
-            DialogButton::id("Save & Run", "modal.directive.save_run"),
+            DialogButton::id("Save to Schematic", "modal.directive.save"),
             DialogButton::id("Cancel", "modal.directive.cancel"),
         )
-        .extra(DialogButton::id(
-            "Save to Schematic",
-            "modal.directive.save",
-        ))
+        .extra(DialogButton::id("Save & Run", "modal.directive.save_run"))
         .error(dialog.error.as_deref().or(validation_err.as_deref()))
         .enter(submit_enter)
         .show_in_ui(ui, theme, layout);
@@ -228,7 +224,7 @@ pub(crate) fn show_directive_dialog(
                 } else {
                     Action::Save {
                         text: candidate_text,
-                        run_after: true,
+                        run_after: false,
                     }
                 }
             }
@@ -239,7 +235,7 @@ pub(crate) fn show_directive_dialog(
                 } else {
                     Action::Save {
                         text: candidate_text,
-                        run_after: false,
+                        run_after: true,
                     }
                 }
             }
@@ -339,6 +335,10 @@ fn show_sim_command_tab(
                 }
             });
             ui.add_space(4.0);
+            let tstep_hint = format!(
+                "auto ({})",
+                super::analysis::resolved_tran_step(&dialog.spec.tran)
+            );
             param_grid(
                 ui,
                 theme,
@@ -357,7 +357,11 @@ fn show_sim_command_tab(
                         &mut dialog.spec.tran.start,
                         "0",
                     ),
-                    ("Print Step TSTEP (opt)", &mut dialog.spec.tran.step, "auto"),
+                    (
+                        "Print Step TSTEP (opt)",
+                        &mut dialog.spec.tran.step,
+                        tstep_hint.as_str(),
+                    ),
                 ],
             );
             ui.checkbox(
@@ -511,15 +515,17 @@ fn show_sim_command_tab(
     if ui.small_button(extra_label).clicked() {
         dialog.show_extra_lines = !dialog.show_extra_lines;
     }
+    dialog.multiline_focused = false;
     if dialog.show_extra_lines {
-        ui.add(
+        let resp = ui.add(
             TextEdit::multiline(&mut dialog.spec.extra_lines)
                 .margin(crate::style::INPUT_MARGIN)
                 .desired_rows(3)
                 .desired_width((body_w - margin_x).max(120.0))
                 .code_editor(),
-        )
-        .accept_set_value(ui, &mut dialog.spec.extra_lines);
+        );
+        dialog.multiline_focused = resp.has_focus();
+        resp.accept_set_value(ui, &mut dialog.spec.extra_lines);
     }
 
     ui.add_space(6.0);

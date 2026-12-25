@@ -231,9 +231,9 @@ pub struct OpBadge {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum NavigationPreset {
     #[default]
+    ClassicCad,
     PanFirstTrackpad,
     PanFirstMouse,
-    ClassicCad,
 }
 
 impl NavigationPreset {
@@ -241,9 +241,9 @@ impl NavigationPreset {
     #[must_use]
     pub const fn all() -> [Self; 3] {
         [
+            Self::ClassicCad,
             Self::PanFirstTrackpad,
             Self::PanFirstMouse,
-            Self::ClassicCad,
         ]
     }
 
@@ -283,7 +283,7 @@ impl NavigationPreset {
     pub const fn summary(self) -> &'static str {
         match self {
             Self::PanFirstTrackpad => {
-                "Left-drag: Pan · 2-Finger/Right-drag, Middle-drag, Shift+Drag: Box Select"
+                "Left-drag: Pan · Shift+Drag, Right-drag, Middle-drag: Box Select"
             }
             Self::PanFirstMouse => {
                 "Left-drag, Right-drag: Pan · Middle-drag, Shift+Drag: Box Select"
@@ -312,7 +312,7 @@ pub struct NavigationConfig {
 
 impl Default for NavigationConfig {
     fn default() -> Self {
-        Self::from_preset(NavigationPreset::PanFirstTrackpad)
+        Self::from_preset(NavigationPreset::default())
     }
 }
 

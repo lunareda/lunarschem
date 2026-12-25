@@ -1409,7 +1409,7 @@ fn source_popup_edits_vsource_and_commits_single_undo() -> Result<(), Box<dyn Er
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(app.source_dialog.is_some());
 
-    // Click Sine 1kHz preset inside the Source Popup.
+    // Click Sine 1kHz preset inside the Source Popup -> populates fields without closing yet.
     let preset_btn = app
         .last_layout
         .control_rects
@@ -1417,6 +1417,12 @@ fn source_popup_edits_vsource_and_commits_single_undo() -> Result<(), Box<dyn Er
         .copied()
         .ok_or("missing inspector.vsource.preset.sine")?;
     click_at(&mut app, &ctx, preset_btn.center(), false);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(app.source_dialog.is_some());
+    assert_eq!(app.session.history().cursor(), before_cursor);
+
+    // Confirm with Enter -> applies the populated value and commits a single undo step.
+    press_key(&mut app, &ctx, Key::Enter);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(app.source_dialog.is_none());
     assert_eq!(app.session.history().cursor(), before_cursor + 1);
@@ -1600,5 +1606,59 @@ fn probing_a_subcircuit_block_selects_it_for_descending() -> Result<(), Box<dyn 
 
     app.descend_hierarchy("x1")?;
     assert!(!app.session.hier_path().is_empty());
+    Ok(())
+}
+
+#[test]
+fn directive_dialog_enter_saves_without_running_and_resolves_auto_tstep()
+-> Result<(), Box<dyn Error>> {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    app.sim_ui.mode = AnalysisMode::Tran;
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    press_key(&mut app, &ctx, Key::S);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    let tran_btn = app
+        .last_layout
+        .control_rects
+        .get("modal.directive.kind.tran")
+        .copied()
+        .ok_or("missing modal.directive.kind.tran")?;
+    click_at(&mut app, &ctx, tran_btn.center(), false);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    let dlg = app.directive_dialog.as_mut().ok_or("dialog did not open")?;
+    dlg.spec.tran.stop = "20n".to_owned();
+    dlg.spec.tran.step.clear();
+    dlg.spec.tran.max_step.clear();
+    dlg.spec.tran.start.clear();
+
+    // Enter triggers the Primary action ("Save to Schematic"), not "Save & Run".
+    press_key(&mut app, &ctx, Key::Enter);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(app.directive_dialog.is_none());
+    assert!(matches!(app.sim_ui.status, SimRunStatus::Idle));
+    assert!(
+        !app.drain_platform_requests()
+            .iter()
+            .any(|r| matches!(r, PlatformRequest::RunSimulation { .. })),
+        "Enter in directive dialog must save to schematic without running simulation"
+    );
+    let saved_values: Vec<String> = app
+        .session
+        .document
+        .as_schematic()
+        .map(|sch| {
+            sch.instances
+                .iter()
+                .filter_map(|inst| inst.props.get("value").map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    assert!(
+        saved_values.iter().any(|v| v.contains(".tran 20p 20n")),
+        "auto TSTEP for 20n stop time must resolve to .tran 20p 20n, got: {saved_values:?}"
+    );
     Ok(())
 }

@@ -126,16 +126,22 @@ impl<'a> Dialog<'a> {
             if let Some(primary) = self.primary {
                 button(ui, primary, ButtonVariant::Primary, DialogOutcome::Primary);
             }
+            let mut danger_extra = None;
+            if let Some((extra, variant)) = self.extra {
+                if variant == ButtonVariant::Danger {
+                    danger_extra = Some((extra, variant));
+                } else {
+                    button(ui, extra, variant, DialogOutcome::Extra);
+                }
+            }
             button(
                 ui,
                 self.cancel,
                 ButtonVariant::Secondary,
                 DialogOutcome::Cancel,
             );
-            if let Some((extra, variant)) = self.extra {
-                if variant == ButtonVariant::Danger {
-                    ui.add_space(16.0);
-                }
+            if let Some((extra, variant)) = danger_extra {
+                ui.add_space(16.0);
                 button(ui, extra, variant, DialogOutcome::Extra);
             }
         });

@@ -213,7 +213,7 @@ fn shift_click_and_marquee_box_select_multiple_objects_without_stealing_focus()
     pan_press.events.push(Event::PointerMoved(empty_a));
     pan_press.events.push(Event::PointerButton {
         pos: empty_a,
-        button: PointerButton::Primary,
+        button: PointerButton::Secondary,
         pressed: true,
         modifiers: Modifiers::NONE,
     });
@@ -227,7 +227,7 @@ fn shift_click_and_marquee_box_select_multiple_objects_without_stealing_focus()
     pan_release.events.push(Event::PointerMoved(empty_c));
     pan_release.events.push(Event::PointerButton {
         pos: empty_c,
-        button: PointerButton::Primary,
+        button: PointerButton::Secondary,
         pressed: false,
         modifiers: Modifiers::NONE,
     });
@@ -235,7 +235,7 @@ fn shift_click_and_marquee_box_select_multiple_objects_without_stealing_focus()
     assert!(
         (app.camera.offset.x - offset_before_pan.x).abs() > 1.0
             || (app.camera.offset.y - offset_before_pan.y).abs() > 1.0,
-        "plain left-drag on background should pan the camera"
+        "right-drag on background should pan the camera in Classic CAD default"
     );
 
     // Shift + Marquee drag from (-80, -60) to (180, 100) selects enclosed instances & wires.
@@ -954,8 +954,12 @@ fn navigation_presets_drive_secondary_middle_marquee_and_scroll_pan() {
     let box_a = Pos2::new(box_a_s.x as f32, box_a_s.y as f32);
     let box_b = Pos2::new(box_b_s.x as f32, box_b_s.y as f32);
 
-    // 1. Default Pan-First (Trackpad): Secondary-drag (2-finger click-drag) marquee selects.
-    assert_eq!(app.navigation.preset, NavigationPreset::PanFirstTrackpad);
+    // 1. Default preset is Classic CAD (Left-drag box-selects, Right/Middle/Space-drag pans).
+    assert_eq!(app.navigation.preset, NavigationPreset::ClassicCad);
+
+    // Switch to Pan-First (Trackpad) and verify Secondary/Middle-drag marquee select.
+    app.navigation
+        .apply_preset(NavigationPreset::PanFirstTrackpad);
     drag_pointer(
         &mut app,
         &ctx,

@@ -677,7 +677,7 @@ impl SimTab<'_> {
         let Some(dataset) = self.session.sim_dataset() else {
             self.queue(ProbeRequest::Voltage {
                 net: net_name.to_owned(),
-                new_pane: false,
+                new_pane,
             });
             return Err(format!(
                 "Queued probe V({net_name}) — run simulation [F5] to display waveform."

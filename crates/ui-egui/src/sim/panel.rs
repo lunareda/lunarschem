@@ -240,7 +240,15 @@ impl FerroSchemUi {
             AnalysisMode::Tran => "tran",
             AnalysisMode::Custom => "custom",
         };
-        let timeout_ms: Option<u64> = self.sim_ui.timeout_ms.trim().parse::<u64>().ok();
+        let timeout_trim = self.sim_ui.timeout_ms.trim();
+        let timeout_ms: Option<u64> = if timeout_trim.is_empty() {
+            None
+        } else {
+            let parsed = timeout_trim.parse::<u64>().map_err(|_| {
+                "Simulation timeout must be a whole number of milliseconds (e.g. 60000)".to_owned()
+            })?;
+            Some(parsed)
+        };
 
         let mut payload = json!({
             "mode": mode_str,
@@ -306,6 +314,7 @@ impl FerroSchemUi {
         self.session
             .execute("sim.config.set", &payload)
             .map_err(|e| e.to_string())?;
+        self.apply_trtol_draft()?;
         if !self.session.sim_corners().is_empty() {
             self.sim_ui.corners = self.session.sim_corners().to_vec();
         }
@@ -568,6 +577,9 @@ impl FerroSchemUi {
                 self.open_or_notify_probed_waveform(&name);
             }
             Ok(None) => {}
+            Err(message) if message.starts_with("Queued probe ") => {
+                self.notify_probe(Severity::Info, message);
+            }
             Err(message) => self.report_error(message),
         }
     }

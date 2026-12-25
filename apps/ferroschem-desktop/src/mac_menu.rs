@@ -61,6 +61,9 @@ fn app_menu() -> Result<Submenu, muda::Error> {
         // Run like the system menu's other commands (`run_native_command`).
         &MenuItem::with_id("app.update.check", "Check for Updates...", true, None),
         &PredefinedMenuItem::separator(),
+        // Cmd+, stays with egui so the shortcut is never handled twice.
+        &MenuItem::with_id("ui.preferences", "Settings...", true, None),
+        &PredefinedMenuItem::separator(),
         &PredefinedMenuItem::services(None),
         &PredefinedMenuItem::separator(),
         &PredefinedMenuItem::hide(None),

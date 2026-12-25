@@ -171,7 +171,11 @@ jobs:
       - name: Installers
         if: matrix.formats != ''
         run: |
-          perl -0pi -e 's/^\[package\.metadata\.packager\.macos\]/resources = [{ src = "..\/..\/dist\/ngspice", target = "ngspice" }]\n\n$&/m' apps/ferroschem-desktop/Cargo.toml
+          if [ "${{ runner.os }}" = "macOS" ] && [ -f target/icons/Assets.car ]; then
+            perl -0pi -e 's/^\[package\.metadata\.packager\.macos\]/resources = [{ src = "..\/..\/dist\/ngspice", target = "ngspice" }, { src = "..\/..\/target\/icons\/Assets.car", target = "Assets.car" }]\n\n$&/m' apps/ferroschem-desktop/Cargo.toml
+          else
+            perl -0pi -e 's/^\[package\.metadata\.packager\.macos\]/resources = [{ src = "..\/..\/dist\/ngspice", target = "ngspice" }]\n\n$&/m' apps/ferroschem-desktop/Cargo.toml
+          fi
           grep -q '^resources = ' apps/ferroschem-desktop/Cargo.toml
           cargo packager --release --target ${{ matrix.target }} \
             -p ferroschem-desktop --formats ${{ matrix.formats }} --out-dir "$GITHUB_WORKSPACE/dist/packages"

@@ -110,8 +110,21 @@ fn build_entries(ui_state: &FerroSchemUi, target: CanvasMenuTarget) -> (Vec<Entr
             entries.push(Entry::ToggleTexts(idx, texts_hidden));
             entries.push(Entry::Separator);
 
-            if ui_state.connectivity.is_some() {
-                entries.push(Entry::ProbeCurrentOrPower(idx));
+            if ui_state.connectivity.is_some()
+                && let Document::Schematic(sch) = &ui_state.session.document
+                && let Some(inst) = sch.instances.get(idx)
+                && let Some(conn) = ui_state.connectivity.as_ref()
+            {
+                let resolver = ui_state.session.resolver();
+                if let Some(sym) = inst
+                    .embedded_symbol
+                    .as_ref()
+                    .or_else(|| resolver.resolve_symbol(&inst.symbol))
+                    && crate::canvas::probe::is_electrical_device(inst, sym, conn, idx)
+                    && !crate::canvas::probe::is_hierarchical_block(inst, &resolver)
+                {
+                    entries.push(Entry::ProbeCurrentOrPower(idx));
+                }
             }
             push_tool(&mut entries, "view.fit_selection");
             entries.push(Entry::Separator);
@@ -249,7 +262,7 @@ pub(crate) fn show_canvas_menu(
                     "canvas_menu.edit_symbol".to_owned(),
                 ),
                 Entry::DragWithWires => (
-                    "Drag with Wires (Rubberband)".into(),
+                    "Drag with Wires (Rubberband)  [Shift+M]".into(),
                     !ui_state.session.selection.is_empty(),
                     "canvas_menu.drag_rubberband".to_owned(),
                 ),
@@ -391,7 +404,7 @@ pub(crate) fn show_canvas_menu(
         ui_state.canvas_menu = None;
         match entries[index] {
             Entry::Separator => {}
-            Entry::Properties => ui_state.open_panel(PanelId::Inspector),
+            Entry::Properties => ui_state.open_properties_for_selection(),
             Entry::ConfigureSource(idx) => ui_state.open_source_dialog(idx),
             Entry::EditDirective(idx) => ui_state.open_directive_dialog(Some(idx)),
             Entry::AddDirective => ui_state.open_directive_dialog(None),

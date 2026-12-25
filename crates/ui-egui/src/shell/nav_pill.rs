@@ -168,13 +168,13 @@ pub(super) fn show_hint(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
     } else {
         match (bar.ui_state.active_tool, bar.ui_state.navigation.preset) {
             (ActiveTool::Select, NavigationPreset::PanFirstTrackpad) => {
-                "Drag Part: Move · Drag Bg: Pan · Right-Click: Menu"
+                "Drag Part: Move · Drag Bg: Pan · Shift+Drag: Box · Right-Click: Menu"
             }
             (ActiveTool::Select, NavigationPreset::PanFirstMouse) => {
                 "Drag Part: Move · Right-Drag: Pan · Right-Click: Menu"
             }
             (ActiveTool::Select, NavigationPreset::ClassicCad) => {
-                "Drag: Box · Drag Part: Move · Right-Click: Menu"
+                "Drag: Box · Drag Part: Move · Space+Drag: Pan · Right-Click: Menu"
             }
             (ActiveTool::BoxSelect, _) => "Drag: Box Select",
             (ActiveTool::Wire, _) => "Click: Wire · Pin/Wire auto-ends · Space: Elbow",
@@ -201,10 +201,18 @@ pub(super) fn show_hint(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
                 place_hint.as_str()
             }
             (ActiveTool::Paste, _) => {
-                "Click: Paste · Shift+Click: Stamp · Ctrl/Cmd+R/Space/X/Y · Esc: Cancel"
+                let mod_key = crate::app::types::primary_mod_label();
+                place_hint = format!(
+                    "Click: Paste · Shift+Click: Stamp · {mod_key}R/Space/X/Y · Esc: Cancel"
+                );
+                place_hint.as_str()
             }
             (ActiveTool::Move, _) => {
-                "Move Cursor & Click: Commit · Tab: Rubberband · Ctrl/Cmd+R/Space/X/Y · Esc: Cancel"
+                let mod_key = crate::app::types::primary_mod_label();
+                place_hint = format!(
+                    "Move Cursor & Click: Commit · Tab: Rubberband · {mod_key}R/Space/X/Y · Esc: Cancel"
+                );
+                place_hint.as_str()
             }
             (ActiveTool::Probe, _) => {
                 "Click Wire: V · Drag Net->Net: Vdiff · Click Part/Pin: I · Alt+Click: Power · Shift: New Pane"

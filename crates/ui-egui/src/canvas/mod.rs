@@ -38,8 +38,9 @@ use crate::canvas::paint::{
     item_layer, paint_grid, paint_item, should_skip_lod, to_color32, to_point, to_pos2,
 };
 use crate::canvas::probe::{
-    ProbeDiffDrag, ProbeRequest, ProbeTarget, is_hierarchical_block, paint_probe_diff_drag_overlay,
-    paint_probe_target_overlay, probe_target_to_request, resolve_hit_net, resolve_probe_target,
+    ProbeDiffDrag, ProbeRequest, ProbeTarget, is_hierarchical_block, paint_probe_cursor_icon,
+    paint_probe_diff_drag_overlay, paint_probe_target_overlay, probe_target_to_request,
+    resolve_hit_net, resolve_probe_target,
 };
 pub use crate::canvas::snap::{HitTarget, hit_test_canvas, hit_test_document, hit_test_indexed};
 use crate::canvas::snap::{SnapKind, resolve_wire_snap_indexed};
@@ -377,11 +378,14 @@ pub fn draw_canvas(
             || (response.dragged_by(PointerButton::Secondary)
                 && nav.secondary_drag == DragAction::Pan)
     } else if tool.active_tool == ActiveTool::Probe {
-        response.dragged_by(PointerButton::Middle) || response.dragged_by(PointerButton::Secondary)
+        response.dragged_by(PointerButton::Middle)
+            || response.dragged_by(PointerButton::Secondary)
+            || (response.dragged_by(PointerButton::Primary) && (alt_held || space_held))
     } else {
         response.dragged_by(PointerButton::Middle)
             || response.dragged_by(PointerButton::Secondary)
-            || (response.dragged_by(PointerButton::Primary) && (alt_held || touch_pan_tool))
+            || (response.dragged_by(PointerButton::Primary)
+                && (alt_held || space_held || touch_pan_tool))
     };
 
     if pan_drag {
@@ -448,10 +452,18 @@ pub fn draw_canvas(
             camera.zoom_at_screen_point(f64::from(pinch_zoom).clamp(0.5, 2.0), to_point(hover_pos));
             out.zoomed = true;
         } else if nav.scroll_zooms || cmd_held {
-            if scroll_delta.y.abs() > 0.01
+            if !cmd_held
+                && scroll_delta.x.abs() > 0.5
+                && scroll_delta.x.abs() >= scroll_delta.y.abs()
+            {
+                camera.pan_by_screen(Point::new(f64::from(scroll_delta.x), 0.0));
+                out.panned = true;
+            } else if scroll_delta.y.abs() > 0.01
                 && let Some(hover_pos) = response.hover_pos()
             {
-                let factor = (1.0 + f64::from(scroll_delta.y) * 0.002).clamp(0.5, 2.0);
+                let factor = (f64::from(scroll_delta.y.clamp(-240.0, 240.0)) * 0.002)
+                    .exp()
+                    .clamp(0.5, 2.0);
                 camera.zoom_at_screen_point(factor, to_point(hover_pos));
                 out.zoomed = true;
             }
@@ -740,6 +752,14 @@ pub fn draw_canvas(
         None
     };
 
+    let show_probe_cursor = response.hovered()
+        && tool.active_tool == ActiveTool::Probe
+        && !pan_drag
+        && !bg_panning
+        && !space_held
+        && tool.drag_move.is_none()
+        && tool.drag_label.is_none()
+        && !touch;
     if response.hovered()
         || pan_drag
         || bg_panning
@@ -749,6 +769,10 @@ pub fn draw_canvas(
         let cursor =
             if pan_drag || bg_panning || tool.drag_move.is_some() || tool.drag_label.is_some() {
                 CursorIcon::Grabbing
+            } else if space_held {
+                CursorIcon::Grab
+            } else if show_probe_cursor {
+                CursorIcon::None
             } else if matches!(
                 tool.active_tool,
                 ActiveTool::Wire
@@ -899,10 +923,19 @@ pub fn draw_canvas(
         let hit_b = hit_test_indexed(indexed, doc, resolver, dd.current_world, tol_world);
         let net_b = resolve_hit_net(hit_b, dd.current_world, doc, resolver, conn);
         paint_probe_diff_drag_overlay(&painter, doc, conn, dd, net_b.as_deref(), camera);
-    } else if let (Some(target), Some(conn), Some(hover_world)) =
-        (hovered_probe_target, tool.connectivity, out.hovered_world)
+    } else if let (Some(target), Some(conn), Some(hover_world)) = (
+        hovered_probe_target.as_ref(),
+        tool.connectivity,
+        out.hovered_world,
+    ) {
+        paint_probe_target_overlay(&painter, doc, resolver, conn, target, hover_world, camera);
+    }
+    if show_probe_cursor
+        && let Some(tip) = response
+            .hover_pos()
+            .or_else(|| response.interact_pointer_pos())
     {
-        paint_probe_target_overlay(&painter, doc, resolver, conn, &target, hover_world, camera);
+        paint_probe_cursor_icon(&painter, tip, hovered_probe_target.as_ref(), alt_held);
     }
 
     let preview_accent = tool.selection_color;

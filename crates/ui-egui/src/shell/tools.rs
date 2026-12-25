@@ -200,7 +200,7 @@ pub const TOOLS: &[Tool] = &[
     t("edit.mirror", "Mirror", Some(IconId::FlipH), "X", M::Edit, G::Modify, Any, None),
     t("edit.mirror_y", "Mirror Vertically", Some(IconId::FlipV), "Y", M::Edit, G::Modify, Any, None),
     t("edit.delete", "Delete", Some(IconId::Trash), "Del", M::Edit, G::Modify, Any, None),
-    t("edit.rubberband", "Rubberband", None, "", M::Edit, G::Modify, Schematic, Some("ribbon.edit.rubberband")),
+    t("edit.rubberband", "Rubberband", None, "U", M::Edit, G::Modify, Schematic, Some("ribbon.edit.rubberband")),
     t("edit.snap", "Snap to Grid", Some(IconId::Grid), "", M::Edit, G::Modify, Any, Some("ribbon.edit.snap")),
     // Inspect
     t("inspect.netlist", "Netlist", Some(IconId::Spice), "", M::Inspect, G::Inspect, Schematic, Some("ribbon.inspect.netlist")),

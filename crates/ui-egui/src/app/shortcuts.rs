@@ -210,7 +210,10 @@ impl FerroSchemUi {
             if keys.unshifted(Key::F) {
                 viewer.reset_all_zoom();
             }
-            if keys.any(Key::Backspace) {
+            if keys.any(Key::Backspace)
+                && viewer.cursor_a_trace.is_none()
+                && viewer.cursor_b_trace.is_none()
+            {
                 viewer.undo();
             }
         }
@@ -258,20 +261,34 @@ impl FerroSchemUi {
             }
             return;
         }
-        if self.model_import.is_open() {
+        if self.workspace_ui.trust_prompt.is_some() {
             let keys = take_keys(ctx);
             if keys.escape {
-                self.close_model_import();
+                self.answer_workspace_trust(false);
             } else {
                 self.dialog_enter = keys.enter;
+            }
+            return;
+        }
+        let modal_popup_open = || self.menu_open || popup_drawn(ctx);
+        if self.model_import.is_open() {
+            let keys = Presses::of(ctx);
+            if keys.any(Key::Escape) {
+                if !modal_popup_open() {
+                    self.close_model_import();
+                }
+            } else if keys.unshifted(Key::Enter) && !modal_popup_open() {
+                self.dialog_enter = true;
             }
             return;
         }
         if self.workspace_ui.dialog.is_some() {
             let keys = Presses::of(ctx);
             if keys.any(Key::Escape) {
-                self.workspace_ui.dialog = None;
-            } else if keys.unshifted(Key::Enter) {
+                if !modal_popup_open() {
+                    self.workspace_ui.dialog = None;
+                }
+            } else if keys.unshifted(Key::Enter) && !modal_popup_open() {
                 self.dialog_enter = true;
             }
             return;
@@ -279,8 +296,10 @@ impl FerroSchemUi {
         if self.source_dialog.is_some() {
             let keys = Presses::of(ctx);
             if keys.any(Key::Escape) {
-                self.source_dialog = None;
-            } else if keys.unshifted(Key::Enter) {
+                if !modal_popup_open() {
+                    self.source_dialog = None;
+                }
+            } else if keys.unshifted(Key::Enter) && !modal_popup_open() {
                 self.dialog_enter = true;
             }
             return;
@@ -288,22 +307,27 @@ impl FerroSchemUi {
         if self.subcircuit_dialog.is_some() {
             let keys = Presses::of(ctx);
             if keys.any(Key::Escape) {
-                self.subcircuit_dialog = None;
-            } else if keys.unshifted(Key::Enter) {
+                if !modal_popup_open() {
+                    self.subcircuit_dialog = None;
+                }
+            } else if keys.unshifted(Key::Enter) && !modal_popup_open() {
                 self.dialog_enter = true;
             }
             return;
         }
         if let Some(dialog) = &self.directive_dialog {
             let keys = Presses::of(ctx);
-            let free_tab = dialog.tab == crate::sim::analysis::DirectiveDialogTab::SpiceDirective;
+            let multiline = dialog.tab == crate::sim::analysis::DirectiveDialogTab::SpiceDirective
+                || dialog.multiline_focused;
             if keys.any(Key::Escape) {
-                self.directive_dialog = None;
-            } else if free_tab {
+                if !modal_popup_open() {
+                    self.directive_dialog = None;
+                }
+            } else if multiline {
                 if keys.command(Key::Enter) == Some(false) {
                     self.dialog_enter = true;
                 }
-            } else if keys.unshifted(Key::Enter) {
+            } else if keys.unshifted(Key::Enter) && !modal_popup_open() {
                 self.dialog_enter = true;
             }
             return;
@@ -311,12 +335,14 @@ impl FerroSchemUi {
         if let Some(dialog) = &self.component_dialog {
             let keys = Presses::of(ctx);
             if keys.any(Key::Escape) {
-                self.component_dialog = None;
+                if !modal_popup_open() {
+                    self.component_dialog = None;
+                }
             } else if dialog.multiline_focused {
                 if keys.command(Key::Enter) == Some(false) {
                     self.dialog_enter = true;
                 }
-            } else if keys.unshifted(Key::Enter) {
+            } else if keys.unshifted(Key::Enter) && !modal_popup_open() {
                 self.dialog_enter = true;
             }
             return;
@@ -428,15 +454,18 @@ impl FerroSchemUi {
             let pointer_over_waveform = self.last_layout.waveform_rect.is_some_and(|r| {
                 ctx.input(|i| i.pointer.hover_pos().is_some_and(|p| r.contains(p)))
             });
-            if (pointer_over_waveform || self.waveform_focused)
-                && let Some(redo) = consume_undo_redo(ctx, &keys)
-            {
-                if redo {
-                    self.waveform_ui.redo();
-                } else {
-                    self.waveform_ui.undo();
+            if pointer_over_waveform || self.waveform_focused {
+                if let Some(redo) = consume_undo_redo(ctx, &keys) {
+                    if redo {
+                        self.waveform_ui.redo();
+                    } else {
+                        self.waveform_ui.undo();
+                    }
+                    return;
                 }
-                return;
+                if keys.any(Key::Delete) || keys.any(Key::Backspace) {
+                    return;
+                }
             }
         }
         // The layout beside the schematic follows its own keys while the pointer is over it, as in
@@ -468,6 +497,7 @@ impl FerroSchemUi {
                 self.undo_layout(redo);
                 return;
             }
+            let wf_focused = self.waveform_focused;
             if tab == PanelId::Waveforms
                 && let Some(viewer) = self.viewer_mut(FloatingId::Main(tab))
             {
@@ -482,7 +512,7 @@ impl FerroSchemUi {
                 if keys.unshifted(Key::F) {
                     viewer.reset_all_zoom();
                 }
-                if keys.any(Key::Backspace) {
+                if keys.any(Key::Backspace) && !wf_focused {
                     viewer.undo();
                 }
             }
@@ -633,7 +663,13 @@ impl FerroSchemUi {
         let probe = keys.plain(Key::P) && !keys.shifted(Key::P);
         let draw_line = keys.shifted(Key::L) || (!is_schematic && keys.unshifted(Key::L));
         let draw_text = keys.plain(Key::T);
-        let modal_move = keys.plain(Key::M);
+        let modal_move = if is_schematic {
+            keys.unshifted(Key::M)
+        } else {
+            keys.plain(Key::M)
+        };
+        let modal_rubberband_move = is_schematic && keys.shifted(Key::M);
+        let cycle_rubberband = is_schematic && keys.unshifted(Key::U);
         let run_sim = keys.plain(Key::F5);
         let space = keys.plain(Key::Space);
         let rot_shift = keys.shifted(Key::R);
@@ -735,6 +771,14 @@ impl FerroSchemUi {
         }
         if modal_move {
             self.begin_modal_move();
+        }
+        if modal_rubberband_move {
+            self.begin_modal_move_with_rubberband(
+                crate::canvas::clipboard::UiRubberbandMode::Orthogonal,
+            );
+        }
+        if cycle_rubberband {
+            self.rubberband_mode = self.rubberband_mode.cycle();
         }
         if clear_highlights {
             self.clear_highlighted_nets();

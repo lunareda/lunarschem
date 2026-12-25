@@ -257,6 +257,9 @@ impl FerroSchemUi {
             "app.update.check" => {
                 self.check_for_updates();
             }
+            "ui.preferences" => {
+                crate::shell::preferences_panel::toggle_preferences(self);
+            }
             other => {
                 if let Some(found) = tool(other) {
                     run(self, ctx, found);

@@ -50,6 +50,10 @@ pub(crate) fn shortcut_categories() -> Vec<(&'static str, Vec<(String, &'static 
                     "Rotate while placing/moving, or flip wire Manhattan elbow",
                 ),
                 (
+                    "Shift+M".to_owned(),
+                    "Drag selected with connected wires (Rubberband)",
+                ),
+                (
                     "Tab (while moving)".to_owned(),
                     "Cycle wire rubberband (Off / Ortho / Straight)",
                 ),
@@ -87,12 +91,12 @@ pub(crate) fn shortcut_categories() -> Vec<(&'static str, Vec<(String, &'static 
                     "Pan canvas in Trackpad/Mouse presets (or move selected)",
                 ),
                 (
-                    "2-Finger / Middle / Shift+Drag".to_owned(),
+                    "Shift+Drag / Right / Middle".to_owned(),
                     "Marquee select (Trackpad default; configurable in Preferences)",
                 ),
                 (
-                    "Mid / Right / Alt+Drag".to_owned(),
-                    "Pan canvas while in Wire/Place (short Right-click cancels)",
+                    "Space / Mid / Right / Alt+Drag".to_owned(),
+                    "Pan canvas in any tool (short Right-click cancels)",
                 ),
             ],
         ),

@@ -12,6 +12,34 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **First-round usability fixes (2026-12-25), issues 33, 34, 35, 36 and 37:**
+  - *33:* added `Shift+M` (orthogonal rubberband move) and `U` (cycle persistent rubberband mode)
+    alongside `Tab` mid-drag cycling, and surfaced them in the context menu, ribbon, and shortcuts
+    help.
+  - *34 & 35:* reordered dialog footers so `"Save to Schematic"` is the primary (first / `Enter`)
+    action and `"Save & Run"` is secondary in the Simulation Command / SPICE Directive dialog;
+    showed the resolved step in the Print Step placeholder (`auto (20p)` for a `20n` stop time);
+    fixed `Cmd/Ctrl+Enter` on multiline directive and component fields.
+  - *37:* generated an Icon Composer `AppIcon.icon` bundle with explicit Light and Dark layers in
+    `xtask/src/icons.rs` compiled into `Assets.car` via `xcrun actool` (`Info.plist`
+    `CFBundleIconName = AppIcon`), and passed `IconData::default()` inside macOS `.app` bundles so
+    `eframe` preserves the native adaptive bundle icon instead of overwriting it at launch.
+  - *Additional UX fixes:* enabled `Space + drag` panning in every tool (`Alt + drag` in Probe)
+    with `Grab` cursor feedback and dominant-axis horizontal trackpad pan; made `ClassicCad` the
+    default canvas navigation preset; painted custom probe cursor icons (voltage stylus, current
+    clamp, and power probe) at the pointer tip in Probe mode; guarded canvas shortcuts
+    while the workspace trust prompt or modal dropdowns are open; kept Source dialog open when
+    picking a waveform preset so parameters can be edited before Apply; auto-focused file/folder/
+    rename inputs and component value fields; showed an info toast instead of a sticky red error for
+    queued probes (preserving `Shift`-click new pane); routed `Delete`/`Backspace` to the focused
+    waveform panel instead of deleting schematic selections; wired `Properties` in the canvas context menu
+    and guarded `ProbeCurrentOrPower` away from hierarchical blocks; added `Settings...` to the
+    macOS app menu; fixed `trtol` / timeout validation in Sim Setup. (Issue 36 waveform panning
+    lives in the `ferrosignal` repo, ready for the next tag bump.)
+  - *Checked:* `cargo fmt`, `cargo clippy --workspace --all-targets -D warnings`,
+    `cargo test -p ferroschem-ui-egui -p xtask`, `cargo xtask icons --no-window`, `cargo xtask layers`,
+    `cargo xtask brand-check`, `cargo xtask ui-components`, `wasm32-unknown-unknown` check, and
+    packaged macOS `.app`/`.dmg` verified on macOS 27 Dark Mode.
 - **macOS from scratch (2026-12-25):** every tool on the docs' macOS page was installed on a new macOS 27 (virtual Mac, Apple silicon) with the
   packaged app, and used on real designs. Fixed on the way:
   - The signature of the `.app` forbade the bundled ngspice to load its code models, so every run with a digital block or an A/D bridge
