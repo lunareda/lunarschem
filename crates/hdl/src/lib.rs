@@ -55,7 +55,7 @@ pub use rtl::{
 pub use run::{
     DEFAULT_MAX_DUMP_BYTES, DEFAULT_TIMEOUT_MS, DUMP_STEM, DumpFormat, HdlBackend, HdlFile,
     HdlOutput, HdlRequest, MAX_DUMP_BYTES, MAX_LOG_BYTES, MAX_RUN_BYTES, MAX_RUN_FILES,
-    MAX_TIMEOUT_MS, RUNNER_MODULE, TestCase, backend_for, check_relative_path,
+    MAX_TIMEOUT_MS, RUNNER_MODULE, TIME_LIMIT, TestCase, backend_for, check_relative_path,
     check_untrusted_code, glob_match, has_cocotb_test, is_python, tested_module,
 };
 pub use scan::{

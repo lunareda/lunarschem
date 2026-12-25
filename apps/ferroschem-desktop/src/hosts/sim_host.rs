@@ -10,12 +10,14 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
 use ferroschem_hdl::native::native_backends;
+use ferroschem_mcp::control_server::ControlRequest;
 use ferroschem_sim::{NativeNgspiceBackend, SimBackend, SimRequest};
 use ferroschem_ui_egui::{CosimPlan, FerroSchemUi, SimDelivery, build_cosim_deck};
 
 use super::hdl_host::DesktopHdlHost;
 use super::layout_flow_host::LayoutFlowHost;
 use super::layout_host::DesktopLayoutHost;
+use super::long_runs::LongRuns;
 use super::model_fetch_host::DesktopModelFetchHost;
 use super::pdk_pack_host::DesktopPdkPackHost;
 use super::stops::Stops;
@@ -32,6 +34,8 @@ pub(crate) struct DesktopSimHost {
     tx: mpsc::Sender<SimWorkerEvent>,
     rx: mpsc::Receiver<SimWorkerEvent>,
     stops: Stops,
+    /// Runs that clients of the control channel wait for, each with its document's tab.
+    pub(crate) outside: LongRuns<(u64, ControlRequest)>,
     wake: Arc<Mutex<Box<dyn Fn() + Send + Sync>>>,
     /// The Digital panel's checks and runs, woken the same way.
     pub(crate) hdl: DesktopHdlHost,
@@ -64,6 +68,7 @@ impl DesktopSimHost {
             tx,
             rx,
             stops: Stops::default(),
+            outside: LongRuns::default(),
             hdl: DesktopHdlHost::new(Arc::clone(&wake)),
             layout_flow: LayoutFlowHost::new(Arc::clone(&wake)),
             layout: DesktopLayoutHost::new(Arc::clone(&wake)),
@@ -132,7 +137,9 @@ impl DesktopSimHost {
 
     /// Stop `run_id`: its simulator is killed and its answer dropped.
     pub(crate) fn cancel(&self, run_id: u64) {
-        self.stops.stop(run_id);
+        if !self.outside.stop(run_id) {
+            self.stops.stop(run_id);
+        }
     }
 
     /// Deliver all completed worker events into `ui`, returning how many were applied.

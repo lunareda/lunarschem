@@ -211,7 +211,7 @@ pub(crate) struct DesktopAssistantHost {
     detect_rx: Receiver<LocalDetectionReply>,
     in_flight: Arc<AtomicUsize>,
     /// Programs that the assistant started, by the id of their request.
-    runs: LongRuns<u64>,
+    runs: LongRuns<()>,
     wake: Arc<dyn Fn() + Send + Sync>,
     /// The coding assistant the user started, if any; at most one at a time.
     agent: Option<AgentProcess>,
@@ -296,12 +296,12 @@ impl DesktopAssistantHost {
     /// [`Self::pump_responses`].
     pub(crate) fn start_run(&mut self, request_id: u64, run: LongRun) {
         let wake = Arc::clone(&self.wake);
-        self.runs.start(request_id, run, move || wake());
+        self.runs.start(request_id, (), run, move || wake());
     }
 
     /// End the programs of a turn that was stopped.
     pub(crate) fn stop_runs(&self) {
-        self.runs.stop();
+        self.runs.stop_all();
     }
 
     /// Look for local AI tools on a background thread; the result arrives through
@@ -352,7 +352,7 @@ impl DesktopAssistantHost {
             handled += 1;
             ui.handle_assistant_http_response(reply.request_id, reply.result);
         }
-        while let Some((request_id, done)) = self.runs.finished() {
+        while let Some((request_id, (), done)) = self.runs.finished() {
             handled += 1;
             ui.handle_assistant_run(request_id, done);
         }

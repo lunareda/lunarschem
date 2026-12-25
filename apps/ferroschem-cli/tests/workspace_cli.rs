@@ -157,6 +157,19 @@ fn test_command_checks_limits_at_each_corner() -> TestResult {
     assert!(half.status.success(), "{}", text(&half));
     assert!(text(&half).contains("[hot]"), "{}", text(&half));
 
+    // Issue 31: a run at its time limit says how to raise it, and `test` takes that flag.
+    fs::write(
+        tmp.0.join("long.spice"),
+        "* long\nV1 in 0 SIN(0 1 1meg)\nR1 in out 1k\nC1 out 0 1p\n.tran 1n 1 0.999999 1n\n.end\n",
+    )?;
+    fs::write(
+        tmp.0.join("ferroschem.toml"),
+        "[testbenches.long]\nfile = \"long.spice\"\nlimits = { \"v(out)\" = { max = 2 } }\n",
+    )?;
+    let long = cli(&tmp.0, &["test", "--timeout", "1"])?;
+    assert!(!long.status.success());
+    assert!(text(&long).contains("--timeout"), "{}", text(&long));
+
     // `sim --corner <name>` runs the workspace's corner of that name, not the nominal circuit.
     fs::write(
         tmp.0.join("sup.spice"),

@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use ferroschem_toolpaths::group::Group;
 
-use crate::HdlError;
+use crate::{HdlError, TIME_LIMIT};
 
 /// How often a running step is checked for its deadline, a cancel and the waveform size.
 const POLL: Duration = Duration::from_millis(25);
@@ -103,8 +103,8 @@ pub(crate) fn run_step(
         polls = polls.wrapping_add(1);
         if Instant::now() >= limits.deadline {
             stop = Some(format!(
-                "stopped at the time limit of {} s",
-                limits.timeout_ms / 1000
+                "{TIME_LIMIT} of {} s",
+                limits.timeout_ms as f64 / 1000.0
             ));
         } else if limits.cancel.load(Ordering::Relaxed) {
             stop = Some("cancelled".into());

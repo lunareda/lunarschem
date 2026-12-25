@@ -39,6 +39,11 @@ pub(crate) fn failure(error: &EngineError) -> String {
             "{tool} reached the time limit of {seconds} s and was stopped, so there is no result. \
              Raise the limit with --timeout <secs>"
         ),
+        EngineError::Verify(VerifyError::WhichPdk(names)) => format!(
+            "which PDK? more than one suits the layout; pass --pdk with one of: {}",
+            names.join(", ")
+        ),
+        EngineError::Sim(e) => crate::simulate::sim::failure(e),
         other => other.to_string(),
     }
 }

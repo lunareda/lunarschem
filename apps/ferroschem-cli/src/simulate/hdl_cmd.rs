@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use ferroschem_engine::Session;
-use ferroschem_hdl::native::native_backends;
+use ferroschem_hdl::{TIME_LIMIT, native::native_backends};
 use serde_json::{Map, Value, json};
 
 use crate::assets::write_file_with_dirs;
@@ -188,6 +188,7 @@ fn tests(args: &[String]) -> Result<bool, String> {
             println!("  {word} {}", text(case, "name"));
         }
         print_diagnostics(result);
+        print_stop(result);
         if let Some(error) = result["error"].as_str() {
             eprintln!("{error}");
         }
@@ -243,6 +244,7 @@ fn layout(args: &[String]) -> Result<bool, String> {
         return Ok(ok);
     }
     print_diagnostics(&report);
+    print_stop(&report);
     for problem in list(&report, "problems") {
         eprintln!("{}", problem.as_str().unwrap_or_default());
     }
@@ -338,6 +340,17 @@ fn print_diagnostics(result: &Value) {
     }
 }
 
+/// Why a run was stopped early, if it was.
+fn print_stop(result: &Value) {
+    match result["stop"].as_str() {
+        Some(stop) if stop.starts_with(TIME_LIMIT) => {
+            eprintln!("{stop}. Raise the limit with --timeout <secs>");
+        }
+        Some(stop) => eprintln!("{stop}"),
+        None => {}
+    }
+}
+
 /// The options of a run or check that `flags` give.
 fn run_params(flags: &Flags, params: &mut Map<String, Value>) -> Result<(), String> {
     flags.copy_text(
@@ -381,9 +394,7 @@ fn lint_or_sim(args: &[String], run: bool) -> Result<bool, String> {
         return Ok(ok);
     }
     print_diagnostics(&result);
-    if let Some(stop) = result["stop"].as_str() {
-        eprintln!("stopped: {stop}");
-    }
+    print_stop(&result);
     let what = if run { "run" } else { "check" };
     let verdict = if ok { "passed" } else { "failed" };
     println!(

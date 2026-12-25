@@ -127,6 +127,7 @@ fn failure(error: &EngineError) -> CheckFailure {
             "{e}. Nothing was checked to the end, so there is no result. Raise the time limit \
              and run again"
         )),
+        EngineError::Verify(VerifyError::WhichPdk(names)) => CheckFailure::WhichPdk(names.clone()),
         other => CheckFailure::Other(other.to_string()),
     }
 }

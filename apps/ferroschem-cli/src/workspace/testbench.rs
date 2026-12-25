@@ -66,7 +66,7 @@ pub(crate) fn run_list(args: &[String]) -> Result<(), String> {
 }
 
 pub(crate) fn run_test(args: &[String]) -> Result<ExitCode, String> {
-    let flags = Flags::parse(args, &["corner"], &["json"])?;
+    let flags = Flags::parse(args, &["corner", "timeout"], &["json"])?;
     let (_, ws) = open()?;
     let wanted = &flags.positional;
     let picked: Vec<(&String, &TestbenchConfig)> = ws
@@ -88,7 +88,7 @@ pub(crate) fn run_test(args: &[String]) -> Result<ExitCode, String> {
     let mut results = Vec::new();
     let mut failed = 0usize;
     for (name, tb) in picked {
-        let outcome = run_one(&ws, tb, flags.one("corner"));
+        let outcome = run_one(&ws, tb, flags.one("corner"), flags.one("timeout"));
         let (pass, value) = match outcome {
             Ok(checks) => {
                 let pass = checks.iter().all(|c| c["pass"] == true);
@@ -179,20 +179,22 @@ fn needs_device_currents(signal: &str) -> bool {
     signal.contains("i(") || signal.contains('@')
 }
 
-/// Simulate one testbench and check its limits; one entry per signal and corner.
+/// Simulate one testbench and check its limits; one entry per signal and corner. `timeout`, in seconds,
+/// goes before the testbench's own.
 fn run_one(
     ws: &LoadedWorkspace,
     tb: &TestbenchConfig,
     only_corner: Option<&str>,
+    timeout: Option<&str>,
 ) -> Result<Vec<Value>, String> {
     let file = Path::new(&ws.root).join(&tb.file);
     let mut argv: Vec<String> = vec![file.to_string_lossy().into_owned()];
     if let Some(analysis) = &tb.analysis {
         argv.extend(analysis_flags(analysis)?);
     }
-    if let Some(t) = &tb.timeout {
+    if let Some(t) = timeout.or(tb.timeout.as_deref()) {
         argv.push("--timeout".into());
-        argv.push(t.clone());
+        argv.push(t.to_owned());
     }
     for signal in tb.limits.keys() {
         argv.push("--measure".into());

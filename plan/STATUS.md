@@ -12,6 +12,20 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Five reported bugs (2026-12-25), issues 23, 24, 29, 30 and 31:**
+  - *24:* a simulation started over the control channel shows as running in its document, and Stop ends it
+    (`FerroSchemUi::begin_outside_run`). The freeze itself was fixed before.
+  - *31:* a run at its time limit says that `--timeout <secs>` raises it, in `sim`, `test`, `pex`, `hdl sim`, `hdl test` and `hdl layout`.
+    `test` takes `--timeout`, which goes before the testbench's own. `hdl test` and `hdl layout` did not say at all that they were stopped.
+  - *30:* when more than one PDK suits a layout, the Layout Checks panel offers them as buttons and runs again with the one clicked, also over
+    the Local Bridge. The command line names `--pdk`.
+  - *29:* in FerroLayout: a report of Netgen before 1.5.230 is understood. It is a match only when the pins of the top cells are the same.
+  - *FerroLayout is pinned to a commit for now*, `e96e92c`, not to a tag: the owner tags `v0.4.4` later. Then put the tag in the four lines of
+    `Cargo.toml` and run `cargo xtask third-party`.
+  - *23:* file dialogs open on the main thread on macOS (done earlier, in `platform_io.rs`).
+  - *Checked:* all tests; on screen in the macOS app (a run from outside with Stop, the PDK buttons) and in the web app with the Local Bridge.
+  - *Not checked:* clicking in a macOS file dialog with a real mouse (issue 23): the test driver cannot click there, not even in TextEdit.
+  - *Not checked:* a real Netgen 1.5.133; its report was made from its source code and from a 1.5.334 run. Linux and Windows.
 - **Fixes from the review of `934ed76` (2026-12-25):** nearly every claim was right, in whole or in part. Each is listed with what was
   done in [`review-0.1.0-fixes.md`](./review-0.1.0-fixes.md): lost work after a crash, wrong circuits from Dissolve Subcircuit and the flat
   netlist, what assistants and the files of others may do ([ADR 0043](./adr/0043-what-others-files-and-assistants-may-do.md)), and a window
@@ -26,8 +40,6 @@
     check block first, and Verilator takes over when that fails. OpenVAF is found under the name of its releases, `openvaf-r`. Stop, and
     closing the app, left ngspice running: `SimBackend::run_until` ends it. The window has the id of the menu entry, which Wayland
     needs for its icon, and the `.deb` names a maintainer.
-  - *Open, in FerroLayout:* Netgen 1.5.133, Ubuntu's own, reports a match in words that are not understood; the question "which PDK?"
-    names a command option, also in the Layout Checks panel.
   - *Not checked:* installing and removing the `.deb`, LibreLane, Yosys and Verible (not installed), mouse input on Wayland, ngspice inside the browser, arm64.
 - **Unsaved layouts are kept safely (2026-12-24, from the review of FerroLayout `v0.4.2`):** the last good copy of an
   unsaved layout stays until a newer one is written and recorded. If no copy can be kept, the app says so once and tries again.
@@ -373,6 +385,8 @@
   in a stand-in app.
 
 ## Immediate Next Slices
+0p. **Simulating with the layout's wires from Run** (issue 25): [`parasitics-plan.md`](./parasitics-plan.md) is a proposal that waits for the
+   owner's decisions. Its part 1 fixes two bugs: off-chip parts and digital blocks are lost when a layout is simulated.
 0d. **Digital design:** all targets of [`digital-plan.md`](./digital-plan.md) are built. Left: check it on Linux and
    Windows.
 0u. **Updater follow-ups:** look at the update notice and Preferences > Updates on desktop and a

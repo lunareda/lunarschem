@@ -8,10 +8,10 @@
 
 use std::io::BufRead;
 
-use ferroschem_engine::{Session, base64};
+use ferroschem_engine::{LongDone, Session, base64};
 use ferroschem_sim::RawLoadOptions;
 use ferrowave::resolve_trace_signal;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::app::notices::{PROBE_SLOT, RESULTS_READY};
 use crate::app::tabs::{PlatformRequest, TabSlot};
@@ -148,6 +148,57 @@ impl FerroSchemUi {
                 self.probe_after_run();
             }
         }
+    }
+
+    /// Show that another program, such as `ferroschem-cli connect`, started `command_id` in the document in
+    /// front, when that is a simulation. Returns the run's id, by which Stop names it.
+    pub fn begin_outside_run(&mut self, command_id: &str) -> u64 {
+        let run_id = self.take_sim_run_id();
+        let simulates = matches!(
+            command_id,
+            "sim.run" | "sim.corners.run" | "verify.pex.simulate"
+        );
+        // The user's own run keeps its place.
+        if simulates && self.sim_ui.active_run_id.is_none() {
+            self.sim_ui.active_run_id = Some(run_id);
+            self.sim_ui.status = SimRunStatus::Running {
+                run_id,
+                summary: "for another program".to_owned(),
+            };
+        }
+        run_id
+    }
+
+    /// Keep the results of run `run_id` in the document it was started for, and give the answer for the
+    /// program that asked.
+    ///
+    /// # Errors
+    /// The command failed, or its document was closed.
+    pub fn finish_outside_run(
+        &mut self,
+        tab_id: u64,
+        run_id: u64,
+        done: LongDone,
+    ) -> Result<Value, String> {
+        let session = self
+            .tab_session_mut(tab_id)
+            .ok_or("the document that the command ran for was closed")?;
+        let answer = done.finish(session).map_err(|e| e.to_string());
+        if let Some(tab) = self.sim_tab(tab_id)
+            && tab.sim_ui.active_run_id == Some(run_id)
+        {
+            tab.sim_ui.active_run_id = None;
+            tab.sim_ui.status = match &answer {
+                Ok(value) => SimRunStatus::Completed {
+                    summary: "Simulated for another program".to_owned(),
+                    duration_ms: value.get("duration_ms").and_then(Value::as_u64),
+                },
+                Err(message) => SimRunStatus::Failed {
+                    message: super::failure::failure_summary(message),
+                },
+            };
+        }
+        answer
     }
 
     /// Ready to click nets once a run with waveforms ends (issue #21), unless the user is in

@@ -7,6 +7,7 @@ use std::sync::Arc;
 use ferroschem_engine::{Session, base64};
 use serde_json::{Map, Value, json};
 
+use super::verify_cmd::failure;
 use crate::assets::{infer_render_format, write_file_with_dirs};
 use crate::flags::Flags;
 
@@ -54,7 +55,7 @@ pub(crate) fn run_layout(args: &[String]) -> Result<(), String> {
 }
 
 fn run(session: &mut Session, id: &str, params: &Value) -> Result<Value, String> {
-    session.execute(id, params).map_err(|e| e.to_string())
+    session.execute(id, params).map_err(|e| failure(&e))
 }
 
 fn render(session: &mut Session, flags: &Flags, out: &Path) -> Result<(), String> {

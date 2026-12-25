@@ -12,11 +12,18 @@ use ferroschem_engine::{LongDone, LongRun};
 
 use super::stops::CLOSE_WAIT;
 
-/// The runs under way. `T` says who asked for one. When the app closes, their programs are stopped.
+struct Running {
+    id: u64,
+    thread: JoinHandle<()>,
+    stop: Arc<AtomicBool>,
+}
+
+/// The runs under way, by their ids. `T` says who asked for one. When the app closes, their programs are
+/// stopped.
 pub(crate) struct LongRuns<T> {
-    tx: mpsc::Sender<(T, LongDone)>,
-    rx: mpsc::Receiver<(T, LongDone)>,
-    running: Vec<(JoinHandle<()>, Arc<AtomicBool>)>,
+    tx: mpsc::Sender<(u64, T, LongDone)>,
+    rx: mpsc::Receiver<(u64, T, LongDone)>,
+    running: Vec<Running>,
 }
 
 impl<T> Default for LongRuns<T> {
@@ -32,37 +39,53 @@ impl<T> Default for LongRuns<T> {
 
 impl<T: Send + 'static> LongRuns<T> {
     /// Run `run`, and call `wake` when [`Self::finished`] has its results.
-    pub(crate) fn start(&mut self, asked: T, run: LongRun, wake: impl FnOnce() + Send + 'static) {
+    pub(crate) fn start(
+        &mut self,
+        id: u64,
+        asked: T,
+        run: LongRun,
+        wake: impl FnOnce() + Send + 'static,
+    ) {
         let tx = self.tx.clone();
         let stop = run.stop_flag();
         let thread = thread::spawn(move || {
-            let _ = tx.send((asked, run.run()));
+            let _ = tx.send((id, asked, run.run()));
             wake();
         });
-        self.running.retain(|(thread, _)| !thread.is_finished());
-        self.running.push((thread, stop));
+        self.running.retain(|run| !run.thread.is_finished());
+        self.running.push(Running { id, thread, stop });
     }
 }
 
 impl<T> LongRuns<T> {
     /// A run that came to its end, and who asked for it.
-    pub(crate) fn finished(&self) -> Option<(T, LongDone)> {
+    pub(crate) fn finished(&self) -> Option<(u64, T, LongDone)> {
         self.rx.try_recv().ok()
     }
 
+    /// End the programs of run `id`. False when there is no such run.
+    pub(crate) fn stop(&self, id: u64) -> bool {
+        let run = self.running.iter().find(|run| run.id == id);
+        if let Some(run) = run {
+            run.stop.store(true, Ordering::SeqCst);
+        }
+        run.is_some()
+    }
+
     /// End the programs of all runs.
-    pub(crate) fn stop(&self) {
-        for (_, stop) in &self.running {
-            stop.store(true, Ordering::SeqCst);
+    pub(crate) fn stop_all(&self) {
+        for run in &self.running {
+            run.stop.store(true, Ordering::SeqCst);
         }
     }
 }
 
 impl<T> Drop for LongRuns<T> {
     fn drop(&mut self) {
-        self.stop();
+        self.stop_all();
         let deadline = Instant::now() + CLOSE_WAIT;
-        while self.running.iter().any(|(run, _)| !run.is_finished()) && Instant::now() < deadline {
+        while self.running.iter().any(|run| !run.thread.is_finished()) && Instant::now() < deadline
+        {
             thread::sleep(Duration::from_millis(5));
         }
     }

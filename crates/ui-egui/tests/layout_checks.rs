@@ -27,10 +27,11 @@ fn chip() -> Result<Vec<u8>, ferrolayout_engine::EditError> {
 }
 
 /// A PDK, a one-rectangle layout, a Magic that finds one violation and extracts one resistor.
-/// With `missing`, no program can be started.
-#[derive(Debug)]
+/// With `missing`, no program can be started. With `two_pdks`, sky130B is installed too.
+#[derive(Debug, Default)]
 struct FakeTools {
     missing: bool,
+    two_pdks: bool,
 }
 
 impl ToolHost for FakeTools {
@@ -54,13 +55,16 @@ impl ToolHost for FakeTools {
         (path.starts_with("/d/")
             || path == "/pdk"
             || path == "/pdk/sky130A/libs.tech"
+            || (self.two_pdks && path == "/pdk/sky130B/libs.tech")
             || path.ends_with("sky130A.magicrc")
             || path.ends_with("sky130A_setup.tcl"))
         .then(|| path.to_owned())
     }
     fn list_dir(&self, path: &str) -> Vec<String> {
         if path == "/pdk" {
-            vec!["sky130A".to_owned()]
+            let names = ["sky130A", "sky130B"];
+            let count = if self.two_pdks { 2 } else { 1 };
+            names.iter().take(count).map(|&n| n.to_owned()).collect()
         } else {
             Vec::new()
         }
@@ -100,9 +104,16 @@ impl ToolHost for FakeTools {
 }
 
 fn with_tools(missing: bool) -> Harness {
+    let tools = FakeTools {
+        missing,
+        ..FakeTools::default()
+    };
+    with_these(tools)
+}
+
+fn with_these(tools: FakeTools) -> Harness {
     let mut h = Harness::new();
-    h.app
-        .set_layout_tool_host(Some(Arc::new(FakeTools { missing })));
+    h.app.set_layout_tool_host(Some(Arc::new(tools)));
     LAYOUT.clone_into(&mut h.app.layout_checks.layout_path);
     h.open(PanelId::LayoutChecks, PanelPlacement::Floating);
     h
@@ -179,6 +190,29 @@ fn a_drc_run_lists_its_violations_and_a_marker_opens_the_layout() -> Result<(), 
     assert_eq!(h.app.layout_checks.view.active_marker, Some(0));
     let layout = h.app.session.loaded_layout().ok_or("no layout")?;
     assert_eq!(layout.marker_rows, [0]);
+    Ok(())
+}
+
+/// Issue 30: the panel asked for a parameter that only the command line has.
+#[test]
+fn with_two_fitting_pdks_the_panel_offers_both_and_runs_with_the_one_clicked() -> Result<(), String>
+{
+    let mut h = with_these(FakeTools {
+        two_pdks: true,
+        ..FakeTools::default()
+    });
+    "/d/chip.gds".clone_into(&mut h.app.layout_checks.layout_path);
+    h.app.run_layout_check(CheckPage::Drc);
+    h.idle(3);
+    assert!(h.has("layout_checks.pdk.sky130B"));
+    h.app.drain_platform_requests();
+    h.click("layout_checks.pdk.sky130A")?;
+    h.idle(2);
+    assert_eq!(h.app.layout_checks.pdk, "sky130A");
+    assert!(matches!(
+        h.app.layout_checks.status,
+        CheckStatus::Running { .. }
+    ));
     Ok(())
 }
 

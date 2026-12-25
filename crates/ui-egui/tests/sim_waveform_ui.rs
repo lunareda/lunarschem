@@ -8,7 +8,9 @@ use std::error::Error;
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
 use ferroschem_core::LayerRole;
-use ferroschem_sim::{AnalysisMode, NativeNgspiceBackend, SimBackend, SimRequest};
+use ferroschem_sim::{
+    AnalysisMode, NativeNgspiceBackend, SimBackend, SimError, SimOutput, SimRequest,
+};
 use ferroschem_ui_egui::{
     ActiveTool, AppView, BodeDisplayMode, FerroSchemUi, HomeSection, PlatformRequest, Severity,
     SimDelivery, SimRunStatus, WaveformThemeChoice, WaveformViewMode, WebBridgeHealth,
@@ -245,6 +247,63 @@ fn simulate_ribbon_drawer_and_f5_run_cancel_flow() -> Result<(), Box<dyn Error>>
         cancel_reqs.as_slice(),
         [PlatformRequest::CancelSimulation { run_id: rid }] if *rid == run_id
     ));
+    Ok(())
+}
+
+#[derive(Debug)]
+struct FakeSimulator;
+
+impl SimBackend for FakeSimulator {
+    fn name(&self) -> &'static str {
+        "fake"
+    }
+
+    fn run(&self, _: &SimRequest) -> Result<SimOutput, SimError> {
+        Ok(SimOutput {
+            raw_bytes: sample_tran_raw(),
+            log: String::new(),
+            exit_code: 0,
+            duration_ms: 7,
+            simulator_version: None,
+            digital_vcd: None,
+        })
+    }
+}
+
+/// Issue 24: a simulation that another program asked for shows as running, and Stop ends it.
+#[test]
+fn a_simulation_for_another_program_shows_in_the_window() -> Result<(), Box<dyn Error>> {
+    let mut app = FerroSchemUi::new();
+    app.session.set_sim_backend(Some(Box::new(FakeSimulator)));
+    let tab = app.active_tab_id();
+    let params = serde_json::json!({ "analysis": "op" });
+    let start = |app: &mut FerroSchemUi| -> Result<_, Box<dyn Error>> {
+        let run = app.session.prepare_long("sim.run", &params);
+        let run = run.ok_or("no long run")??;
+        Ok((app.begin_outside_run("sim.run"), run))
+    };
+
+    let (id, run) = start(&mut app)?;
+    assert!(matches!(app.sim_ui.status, SimRunStatus::Running { .. }));
+    app.finish_outside_run(tab, id, run.run())?;
+    assert!(matches!(
+        app.sim_ui.status,
+        SimRunStatus::Completed {
+            duration_ms: Some(7),
+            ..
+        }
+    ));
+    assert!(app.session.sim_dataset().is_some());
+
+    let (id, run) = start(&mut app)?;
+    app.cancel_running_sim();
+    assert!(
+        app.drain_platform_requests()
+            .iter()
+            .any(|r| matches!(r, PlatformRequest::CancelSimulation { run_id } if *run_id == id))
+    );
+    let _ = app.finish_outside_run(tab, id, run.run());
+    assert!(matches!(app.sim_ui.status, SimRunStatus::Idle));
     Ok(())
 }
 

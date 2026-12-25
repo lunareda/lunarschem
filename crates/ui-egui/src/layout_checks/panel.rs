@@ -47,6 +47,8 @@ pub(super) struct Pressed {
     pub(super) open_layout: bool,
     pub(super) view_layout: bool,
     pub(super) run: bool,
+    /// The PDK to run it again with.
+    pub(super) pdk: Option<String>,
     pub(super) stop: bool,
     pub(super) marker: Option<usize>,
     pub(super) difference: Option<(usize, ShowOn)>,
@@ -176,7 +178,11 @@ fn apply(ui_state: &mut FerroSchemUi, pressed: Pressed) {
     if pressed.view_layout {
         ui_state.show_checked_layout();
     }
-    if pressed.run {
+    let named = pressed.pdk.is_some();
+    if let Some(pdk) = pressed.pdk {
+        ui_state.layout_checks.pdk = pdk;
+    }
+    if pressed.run || named {
         let page = ui_state.layout_checks.page;
         ui_state.run_layout_check(page);
     }
@@ -455,6 +461,25 @@ fn run_row(
                 .layout
                 .register_rect("layout_checks.status", status.rect);
         }
+        if let CheckStatus::Failed {
+            page,
+            failure: CheckFailure::WhichPdk(names),
+        } = &state.status
+            && *page == state.page
+        {
+            for name in names {
+                let choice = UiButton::new()
+                    .label(name)
+                    .variant(ButtonVariant::Secondary)
+                    .show(ui, theme);
+                if choice.clicked() {
+                    pressed.pdk = Some(name.clone());
+                }
+                frame
+                    .layout
+                    .register_rect(format!("layout_checks.pdk.{name}"), choice.rect);
+            }
+        }
     });
     let ended = match &state.status {
         CheckStatus::Stopped { page } | CheckStatus::Failed { page, .. } => *page == state.page,
@@ -490,12 +515,15 @@ fn status_text(state: &LayoutChecksState, theme: &UiTheme) -> (String, Color32) 
         ),
         CheckStatus::Failed { page, failure } => {
             let color = match failure {
-                CheckFailure::ToolMissing(_) | CheckFailure::Timeout(_) => theme.warning,
+                CheckFailure::ToolMissing(_)
+                | CheckFailure::Timeout(_)
+                | CheckFailure::WhichPdk(_) => theme.warning,
                 CheckFailure::Other(_) => theme.danger,
             };
             let lead = match failure {
                 CheckFailure::ToolMissing(_) => "could not start",
                 CheckFailure::Timeout(_) => "did not finish",
+                CheckFailure::WhichPdk(_) => "needs to know the PDK",
                 CheckFailure::Other(_) => "failed",
             };
             (

@@ -23,6 +23,8 @@ pub use safety::check_untrusted_code;
 
 /// Time limit when a request gives none: one minute.
 pub const DEFAULT_TIMEOUT_MS: u64 = 60_000;
+/// How [`HdlOutput::stop`] begins when a run reached its time limit, for hosts that say how to raise it.
+pub const TIME_LIMIT: &str = "stopped at the time limit";
 /// Longest time limit accepted: thirty minutes.
 pub const MAX_TIMEOUT_MS: u64 = 30 * 60_000;
 /// Most files staged for one run.

@@ -11,7 +11,8 @@ use ferroschem_engine::{NativeLibraryProvider, Session, base64};
 use ferroschem_sim::measure::parse_meas_results;
 use ferroschem_sim::{
     AcConfig, AcSweepKind, AnalysisConfig, AnalysisMode, CornerSpec, DcConfig, MAX_DECK_BYTES,
-    NativeNgspiceBackend, RawLoadOptions, SimBackend, SimRequest, TranConfig, validate_corners,
+    NativeNgspiceBackend, RawLoadOptions, SimBackend, SimError, SimRequest, TranConfig,
+    validate_corners,
 };
 use serde_json::{Value, json};
 
@@ -361,6 +362,17 @@ pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
 
 /// Run the simulation `parsed` asks for and take its `--measure` measurements. Also used by
 /// `ferroschem-cli test`, which checks the measurements against a testbench's limits.
+/// What went wrong in a simulation. A long one can need more than the time it gets by default.
+pub(crate) fn failure(error: &SimError) -> String {
+    match error {
+        SimError::Timeout { timeout_ms } => format!(
+            "the simulation was stopped at the time limit of {} s. Raise the limit with --timeout <secs>",
+            *timeout_ms as f64 / 1000.0
+        ),
+        other => other.to_string(),
+    }
+}
+
 pub(crate) fn run_and_measure(
     parsed: &SimCliArgs,
 ) -> Result<(Session, Option<Value>, Vec<Value>), String> {
@@ -506,7 +518,7 @@ pub(crate) fn run_and_measure(
                 cosim,
                 spiceinit: explicit_spiceinit,
             };
-            let sim_out = backend.run(&req).map_err(|e| e.to_string())?;
+            let sim_out = backend.run(&req).map_err(|e| failure(&e))?;
 
             if let Some(raw_out) = &parsed.raw_out {
                 write_file_with_dirs(raw_out, &sim_out.raw_bytes)?;
@@ -946,7 +958,7 @@ fn run_corners_and_write_outputs(
             cosim,
             spiceinit: explicit_spiceinit,
         };
-        let sim_out = backend.run(&req).map_err(|e| e.to_string())?;
+        let sim_out = backend.run(&req).map_err(|e| failure(&e))?;
 
         let raw_written = if let Some(raw_base) = &parsed.raw_out {
             let out_path = resolve_corner_output_path(raw_base, corner_name, corner_count, "raw");

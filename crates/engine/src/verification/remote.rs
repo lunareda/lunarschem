@@ -71,6 +71,9 @@ struct Refusal {
     message: String,
     #[serde(default)]
     seconds: u64,
+    /// The PDKs to choose from.
+    #[serde(default)]
+    names: Vec<String>,
 }
 
 impl Refusal {
@@ -84,6 +87,10 @@ impl Refusal {
             kind: kind.to_owned(),
             message,
             seconds,
+            names: match error {
+                VerifyError::WhichPdk(names) => names.clone(),
+                _ => Vec::new(),
+            },
         }
     }
 
@@ -94,6 +101,7 @@ impl Refusal {
                 tool: self.message,
                 seconds: self.seconds,
             },
+            _ if !self.names.is_empty() => VerifyError::WhichPdk(self.names),
             _ => VerifyError::Failed(self.message),
         }
     }

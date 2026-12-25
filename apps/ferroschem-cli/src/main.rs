@@ -139,7 +139,7 @@ pub(crate) fn print_usage() {
          ferroschem-cli pdk use <name> [--corner <corner>] [--root <dir>] [--local]\n  \
          ferroschem-cli lib add <dir> [--local]\n  \
          ferroschem-cli list [--json]\n  \
-         ferroschem-cli test [<testbench>]... [--corner <name>] [--json]\n  \
+         ferroschem-cli test [<testbench>]... [--corner <name>] [--timeout <secs>] [--json]\n  \
          ferroschem-cli clean [--dry-run] [--hdl-cache]\n  \
          ferroschem-cli lock [--check]\n  \
          ferroschem-cli watch [check|test] [--interval <secs>]\n  \

@@ -119,6 +119,8 @@ pub enum CheckFailure {
     ToolMissing(String),
     /// The run was ended at its time limit.
     Timeout(String),
+    /// More than one PDK suits the layout; the panel offers these.
+    WhichPdk(Vec<String>),
     /// Anything else: no PDK, a layout that cannot be read, a wrong setting.
     Other(String),
 }
@@ -128,6 +130,7 @@ impl CheckFailure {
     pub fn message(&self) -> &str {
         match self {
             Self::ToolMissing(m) | Self::Timeout(m) | Self::Other(m) => m,
+            Self::WhichPdk(_) => "more than one suits the layout. Choose the one it is drawn for:",
         }
     }
 }

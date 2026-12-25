@@ -15,7 +15,7 @@
 //! `sheets`, and once the host has written them all they read as saved too.
 
 use ferroschem_core::Document;
-use ferroschem_engine::{FileStamp, LongDone, Session};
+use ferroschem_engine::{FileStamp, Session};
 use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
@@ -108,17 +108,6 @@ impl FerroSchemUi {
             TabSlot::Inactive(tab) if tab.id == tab_id => Some(&mut tab.session),
             _ => None,
         })
-    }
-
-    /// Keep the results of a command that ran aside in the document it was started for, and give its answer.
-    ///
-    /// # Errors
-    /// The command failed, or its document was closed.
-    pub fn finish_long_command(&mut self, tab_id: u64, done: LongDone) -> Result<Value, String> {
-        let session = self
-            .tab_session_mut(tab_id)
-            .ok_or("the document that the command ran for was closed")?;
-        done.finish(session).map_err(|e| e.to_string())
     }
 
     /// The subcircuit sheets of `tab_id` whose edits are in no file.
