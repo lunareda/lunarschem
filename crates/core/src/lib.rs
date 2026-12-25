@@ -45,7 +45,7 @@ pub use eval::{EvalContext, InlineEvaluator};
 pub use geometry::{Point, Rotation, inverse_symbol_delta, transform_symbol_point};
 pub use graphics::{Arc, Graphics, LayerRole, Line, Polygon, Rect, Text};
 pub use hash::sha256_hex;
-pub use props::{Properties, Property, parse_template_props};
+pub use props::{Properties, Property, file_list, file_list_entry, parse_template_props};
 pub use resolver::{
     DisplayResolver, EmptyResolver, InstanceDrillKind, MemoryLibrary, SubcircuitTarget,
     SymbolResolver, classify_instance_drill, expand_generator_ref, instance_schematic_ref,

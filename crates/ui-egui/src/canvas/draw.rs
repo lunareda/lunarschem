@@ -3,8 +3,8 @@
 //! crosshair, and click/multi-vertex drawing input handlers.
 
 use egui::{
-    Color32, CornerRadius, FontId, Key, PointerButton, Pos2, Rect, RichText, Shape, Stroke,
-    StrokeKind, TextEdit,
+    Color32, CornerRadius, FontId, PointerButton, Pos2, Rect, RichText, Shape, Stroke, StrokeKind,
+    TextEdit,
 };
 use ferroschem_core::{LayerRole, PinDirection, Point};
 use ferroschem_render::Camera2d;
@@ -63,9 +63,16 @@ pub(crate) fn paint_symbol_origin_crosshair(
     }
 }
 
-/// Process pointer clicks, double-clicks, and `Enter` for Symbol/Graphic drawing tools.
+/// Make a polygon of the points clicked so far, when they are enough.
+pub(crate) fn finish_polygon(draw_state: &mut SymbolDrawState, commits: &mut SymbolDrawCommits) {
+    if draw_state.polygon_points.len() >= 2 {
+        let pts = std::mem::take(&mut draw_state.polygon_points);
+        commits.polygon = Some((pts, draw_state.polygon_closed, draw_state.layer));
+    }
+}
+
+/// Process pointer clicks and double-clicks for Symbol/Graphic drawing tools.
 pub(crate) fn handle_symbol_draw_input(
-    ui: &egui::Ui,
     response: &egui::Response,
     camera: &Camera2d,
     active_tool: ActiveTool,
@@ -73,20 +80,9 @@ pub(crate) fn handle_symbol_draw_input(
     hover_world: Point,
     commits: &mut SymbolDrawCommits,
 ) {
-    let finish_poly_key =
-        active_tool == ActiveTool::DrawPolygon && ui.input(|i| i.key_pressed(Key::Enter));
-    if finish_poly_key && draw_state.polygon_points.len() >= 2 {
-        let pts = std::mem::take(&mut draw_state.polygon_points);
-        commits.polygon = Some((pts, draw_state.polygon_closed, draw_state.layer));
-        return;
-    }
-
     if response.double_clicked_by(PointerButton::Primary) && active_tool == ActiveTool::DrawPolygon
     {
-        if draw_state.polygon_points.len() >= 2 {
-            let pts = std::mem::take(&mut draw_state.polygon_points);
-            commits.polygon = Some((pts, draw_state.polygon_closed, draw_state.layer));
-        }
+        finish_polygon(draw_state, commits);
         return;
     }
 

@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 use crate::SimError;
 use crate::cosim::{deck_has_control, insert_before_end};
+use crate::safety::output_file;
 
 /// Most `.meas` results read from one log.
 const MAX_MEAS_RESULTS: usize = 4096;
@@ -52,13 +53,9 @@ pub fn with_measure_capture(deck: &str, raw_path: &str) -> Result<Option<String>
     if analyses != 1 {
         return Ok(None);
     }
-    if raw_path.contains(['\n', '\r', '\0', '"', ';', '`', '|', '>', '<', '$', ' ']) {
-        return Err(SimError::UnsafeDeck(
-            "run folder path has characters that break the waveform command".to_owned(),
-        ));
-    }
+    let (set_raw, raw) = output_file("ferroschem_raw", raw_path)?;
     // `quit` ends the run here: without it, batch mode runs the circuit a second time.
-    let control = format!(".control\nrun\nwrite {raw_path}\nquit\n.endc\n");
+    let control = format!(".control\n{set_raw}run\nwrite {raw}\nquit\n.endc\n");
     Ok(Some(insert_before_end(deck, &control)))
 }
 
@@ -189,7 +186,7 @@ Total analysis time (seconds) = 0.000904104
         assert!(
             with_measure_capture(
                 "* t\n.tran 1n 1u\n.meas tran x MAX v(a)\n.end\n",
-                "/run dir/out.raw"
+                "/run$dir/out.raw"
             )
             .is_err()
         );

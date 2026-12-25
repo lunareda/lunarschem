@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
+use crate::assistant::{assistant_param_refusal, is_assistant_allowed_command};
 
 fn register_res_symbol(s: &mut Session) -> Result<(), EngineError> {
     s.execute(
@@ -361,7 +362,52 @@ fn an_assistants_layout_edit_waits_for_a_yes_and_acts_on_what_was_selected()
 
     let file = json!({ "of": "x", "from": "/home/me/secret.gds", "at": [0, 0] });
     assert!(assistant_param_refusal("layout.instance.add", &file).is_some());
-    let step = json!({ "commands": [{ "id": "layout_instance_add", "params": file }] });
+    let step = json!({ "steps": [{ "id": "layout.instance.add", "params": file }] });
     assert!(assistant_param_refusal("layout.batch", &step).is_some());
+    Ok(())
+}
+
+/// Each way in had a list of its own, and what one refused went through another.
+#[test]
+fn an_assistant_gets_the_same_answer_by_every_way_in() -> Result<(), EngineError> {
+    let mut s = with_layout()?;
+    for id in [
+        "workspace.load",
+        "workspace.trust_tools",
+        "lib.register_symbol",
+        "project.config.load_toml",
+        "doc.sheets.mark_saved",
+        "edit.history.clear",
+        "edit.history.import",
+        "model.convert",
+        "model.fetch.approve",
+        "model.sources.set",
+        "app.update.install",
+    ] {
+        assert!(!is_assistant_allowed_command(id), "{id}");
+        let steps = json!({ "source": "ai", "commands": [{ "id": id, "params": {} }] });
+        assert!(assistant_param_refusal("edit.batch", &steps).is_some());
+        for command in ["edit.batch", "ai.proposal.stage"] {
+            let refused = s.execute(command, &steps);
+            assert!(refused.is_err_and(|e| e.to_string().contains(id)), "{id}");
+        }
+        let script = json!({ "source": "ai", "code": format!("ferroschem.exec('{id}', {{}})") });
+        let refused = s.execute("script.eval", &script);
+        assert!(refused.is_err_and(|e| e.to_string().contains(id)), "{id}");
+    }
+    let file = |key: &str| json!({ key: "/etc/hosts", "text": ".include /etc/hosts" });
+    for (id, key) in [
+        ("model.validate", "allow_paths"),
+        ("model.validate", "search_dirs"),
+        ("model.inspect", "base_dir"),
+        ("wave.load", "path"),
+        ("sim.run", "working_dir"),
+        ("sim.veriloga.inspect", "osdi_path"),
+    ] {
+        assert!(is_assistant_allowed_command(id), "{id}");
+        assert!(assistant_param_refusal(id, &file(key)).is_some(), "{key}");
+    }
+    // A place in the hierarchy and a shape are no files.
+    assert!(assistant_param_refusal("hier.navigate", &json!({ "path": "x1.x2" })).is_none());
     Ok(())
 }

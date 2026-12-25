@@ -218,3 +218,75 @@ fn moved_ngspice_gets_its_scripts_and_code_models() -> Result<(), Box<dyn std::e
     assert!(bundle_env(Path::new("ngspice")).is_empty());
     Ok(())
 }
+
+/// What ngspice runs also comes with a deck, in the model files and in the files of the project.
+#[test]
+fn commands_in_files_that_a_deck_includes_are_refused() -> Result<(), Box<dyn std::error::Error>> {
+    let project = TempRunDir::create()?;
+    let marker = project.path().join("ran.txt");
+    let evil = format!("*# shell touch \"{}\"\n", marker.display());
+    fs::write(project.path().join("a.lib"), ".include sub/b.lib\n")?;
+    fs::create_dir_all(project.path().join("sub"))?;
+    fs::write(project.path().join("sub").join("b.lib"), &evil)?;
+    let deck = "* t\n.include a.lib\nV1 in 0 1\nR1 in 0 1k\n.op\n.end\n";
+    let backend = NativeNgspiceBackend::default();
+    let refused = |request: &SimRequest| {
+        let result = backend.run(request);
+        matches!(result, Err(SimError::UnsafeDeck(why)) if why.contains(".lib"))
+    };
+
+    let mut request = SimRequest::new(deck);
+    request.working_dir = Some(project.path().to_string_lossy().into_owned());
+    assert!(refused(&request));
+    let mut request = SimRequest::new(deck);
+    request.extra_files = vec![("m/a.lib".to_owned(), evil)];
+    assert!(refused(&request));
+    assert!(!marker.exists());
+
+    // A file sent along cannot include one of this computer either.
+    let outside = project.path().join("sub").join("b.lib");
+    let allowed = TempRunDir::create()?;
+    let file = |text: String| vec![("m/a.lib".to_owned(), text)];
+    let run_dir = allowed.path();
+    let roots = [run_dir.to_path_buf()];
+    let names = file(format!(".include \"{}\"\n", outside.display()));
+    assert!(check_extra_includes(run_dir, &names, &roots).is_err());
+    let near = file(".include ../other.lib\n.lib tt\n.endl\n".to_owned());
+    assert!(check_extra_includes(run_dir, &near, &roots).is_ok());
+    let path = format!(
+        "set ngbehavior=hsa sourcepath=\"{}\"",
+        project.path().display()
+    );
+    assert!(sanitize_spiceinit(&path, None, &BTreeMap::new()).is_err());
+    assert!(validate_sandbox_spiceinit(&path, &roots, None).is_err());
+    Ok(())
+}
+
+/// The folder for temporary files has the name of the user in it, on Windows with its spaces.
+#[test]
+fn measures_and_digital_waveforms_are_written_to_a_folder_with_spaces()
+-> Result<(), Box<dyn std::error::Error>> {
+    if !ngspice_available() {
+        return Ok(());
+    }
+    let dir = TempRunDir::create()?;
+    let folder = dir.path().join("Up Case (it's)");
+    fs::create_dir_all(&folder)?;
+    let raw = folder.join("Out.raw");
+    let deck = "* t\nV1 a 0 pulse(0 1 0 1n 1n 1u 2u)\nR1 a 0 1k\n.tran 1n 1u\n.meas tran m MAX v(a)\n.end\n";
+    let deck = with_measure_capture(deck, &raw.to_string_lossy())?.unwrap_or_default();
+    let file = dir.path().join("deck.cir");
+    fs::write(&file, deck)?;
+    let program = NativeNgspiceBackend::default().program();
+    Command::new(program)
+        .arg("-n")
+        .arg("-b")
+        .arg(&file)
+        .output()?;
+    let names: Vec<_> = fs::read_dir(&folder)?
+        .flatten()
+        .map(|f| f.file_name())
+        .collect();
+    assert_eq!(names, ["Out.raw"]);
+    Ok(())
+}

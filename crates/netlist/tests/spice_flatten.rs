@@ -94,6 +94,7 @@ fn every_kind_of_element_gets_the_names_of_its_own_instance() -> Result<(), Netl
         ("K1 L1 L2 0.9", "K1_X1 L1_X1 L2_X1 0.9"),
         ("Q1 a b OUT qmod 2", "Q1_X1 X1_a X1_b OUT qmod 2"),
         ("Q2 a b OUT sub qmod", "Q2_X1 X1_a X1_b OUT X1_sub qmod"),
+        ("Q3 a b OUT sub 2N2222", "Q3_X1 X1_a X1_b OUT X1_sub 2N2222"),
         ("E1 a 0 b c 5", "E1_X1 X1_a 0 X1_b X1_c 5"),
         (
             "E2 a 0 and(2) b 0 c 0 1 2",
@@ -125,6 +126,43 @@ fn every_kind_of_element_gets_the_names_of_its_own_instance() -> Result<(), Netl
     for (_, expected) in inside {
         let expected = expected.replace("OUT", "Y");
         assert!(flat.lines().any(|l| l == expected), "{expected}\n{flat}");
+    }
+    Ok(())
+}
+
+/// Values in expressions, parameters called like a function, and names that other things have.
+#[test]
+fn parameters_and_names_of_an_instance_stay_its_own() -> Result<(), NetlistError> {
+    let text = "\
+**.subckt top
+X1 IN amp params: RVAL={2+1} v=1.8 G = 5
+R1 IN X1_mid 1k
+R2_X1 X1_mid 0 1k
+**.ends
+.subckt amp A params: RVAL=1 v=1 G=1
+.param half={RVAL/2}
+R1 A mid {RVAL*2}
+R2 mid 0 half
+B1 mid 0 v={v(mid)*v+i(R2)*G}
+E1 mid 0 VALUE = {v(A)*G}
+D1 mid 0 dio
+.model dio D(is=G)
+.ic v(mid)=0
+.ends
+.end
+";
+    let flat = flatten_spice_netlist(text, "top", false)?;
+    for line in [
+        "R1 IN X1_mid 1k",
+        "R1_X1 IN X1_mid_2 {(2+1)*2}",
+        "R2_X1_2 X1_mid_2 0 {(2+1)/2}",
+        "B1_X1 X1_mid_2 0 v={v(X1_mid_2)*1.8+i(R2_X1_2)*5}",
+        "E1_X1 X1_mid_2 0 VALUE = {v(IN)*5}",
+        "D1_X1 X1_mid_2 0 dio_X1",
+        ".model dio_X1 D(is=5)",
+        ".ic v(X1_mid_2)=0",
+    ] {
+        assert!(flat.lines().any(|l| l == line), "{line}\n{flat}");
     }
     Ok(())
 }

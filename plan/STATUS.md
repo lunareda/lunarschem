@@ -12,6 +12,14 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Fixes from the review of `934ed76` (2026-12-25):** nearly every claim was right, in whole or in part. Each is listed with what was
+  done in [`review-0.1.0-fixes.md`](./review-0.1.0-fixes.md): lost work after a crash, wrong circuits from Dissolve Subcircuit and the flat
+  netlist, what assistants and the files of others may do ([ADR 0043](./adr/0043-what-others-files-and-assistants-may-do.md)), and a window
+  that stood still during a run asked for over the control channel.
+  - *Checked:* all tests, the examples, and the main ones on screen in the web app and the macOS app.
+  - *Not checked:* GHDL and cocotb, Windows and Linux.
+  - *Found on the way:* a simulation that the built-in assistant started held the window. Its turn pauses now
+    (`StepState::NeedsRun`), the program runs on a thread of its own (`hosts/long_runs.rs`), and Stop or closing the app ends it.
 - **First full check on Linux (2026-12-24, Ubuntu 26.04):** all tests, the examples on the command line, the desktop app on X11 and
   Wayland, the web app with the Local Bridge, the `.deb` and the AppImage.
   - *Fixed with it:* Verilog blocks failed or gave 0 V with an Icarus Verilog that has no `libvvp`, as Ubuntu's: Icarus runs a small

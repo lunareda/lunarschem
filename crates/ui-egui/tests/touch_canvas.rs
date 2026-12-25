@@ -215,6 +215,24 @@ fn long_press_on_an_item_opens_the_canvas_menu_with_it_selected() -> Result<(), 
     Ok(())
 }
 
+/// The entries of the menu name parts by their place in the list, which an edit changes.
+#[test]
+fn an_edit_under_the_open_canvas_menu_closes_it() -> Result<(), String> {
+    let mut phone = Phone::new();
+    let r1 = phone.screen(Point::new(40.0, -40.0));
+    phone.frame(down(r1));
+    phone.hold(0.6);
+    phone.frame(up(r1));
+    phone.frame(Vec::new());
+    assert!(phone.app.canvas_menu.is_some());
+    let first = serde_json::json!({ "index": 0 });
+    let gone = phone.app.session.execute("sch.instance.delete", &first);
+    gone.map_err(|e| e.to_string())?;
+    phone.frame(Vec::new());
+    assert!(phone.app.canvas_menu.is_none());
+    Ok(())
+}
+
 #[test]
 fn long_press_then_drag_draws_a_selection_box() {
     let mut phone = Phone::new();

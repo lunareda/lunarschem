@@ -12,7 +12,7 @@ use ferroschem_render::{
 use serde_json::{Value, json};
 
 use crate::library::{SessionResolver, builtin_fundamentals};
-use crate::project::{SessionScriptHost, default_session_vfs};
+use crate::project::SessionScriptHost;
 use crate::{EngineError, Session, base64, parse_bool_param, parse_f64_param, parse_u32_param};
 
 impl Session {
@@ -201,7 +201,7 @@ impl Session {
         if let Some(sim) = simulator_override.as_deref() {
             self.script_runtime.set_spice_simulator(Some(sim));
         }
-        let vfs = default_session_vfs();
+        let vfs = self.sheet_vfs();
         let bus_replacement_char = self.project_config().netlist.bus_replacement_char.clone();
         let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_ref());
         let opts = SpiceOptions {
@@ -264,7 +264,7 @@ impl Session {
             external: &self.external_symbols,
             builtins: &builtin_fundamentals().memory,
         };
-        let vfs = default_session_vfs();
+        let vfs = self.sheet_vfs();
         let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_ref());
         let mut evaluator = self.script_runtime.evaluator(&vfs, &mut host);
 
@@ -311,7 +311,7 @@ impl Session {
             external: &self.external_symbols,
             builtins: &builtin_fundamentals().memory,
         };
-        let vfs = default_session_vfs();
+        let vfs = self.sheet_vfs();
         let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_ref());
         let mut evaluator = self.script_runtime.evaluator(&vfs, &mut host);
 
@@ -387,7 +387,7 @@ impl Session {
             })?;
 
         let palette = LayerPalette::from_preset(preset);
-        let vfs = default_session_vfs();
+        let vfs = self.sheet_vfs();
         let scene = self.build_scene_with_vfs(
             &palette,
             &SceneOptions {

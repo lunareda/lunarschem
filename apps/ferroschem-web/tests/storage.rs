@@ -928,3 +928,45 @@ fn fresh_web_boot_starts_on_home_with_blank_tab_and_honors_startup_view_pref() {
     assert_eq!(ui2.view, AppView::Workspace);
     assert!(ui2.is_active_blank());
 }
+
+/// A record above the limit for reading was removed at the next start, with all that was open.
+#[test]
+fn large_designs_survive_a_reload_and_what_has_no_room_is_named() -> Result<(), String> {
+    let backend = MemoryStorageBackend::new();
+    let (mut storage, mut ui) = booted_from(&backend);
+    // Each takes 15 MiB of the 62 there are.
+    let sheet = ferroschem_core::Schematic {
+        comment: "'\n".repeat(5 * 1024 * 1024),
+        ..Default::default()
+    };
+    let sheet = ferroschem_format::write_schematic(&sheet);
+    let names = ["a.sch", "b.sch", "c.sch", "d.sch", "e.sch"];
+    let edit = |ui: &mut FerroSchemUi| {
+        let params = json!({ "a": [0, 0], "b": [40, 0] });
+        let result = ui.session.execute("sch.wire.add", &params);
+        result.map(|_| ()).map_err(|e| e.to_string())
+    };
+    for name in names {
+        ui.open_document(name, &sheet, Some(name.to_owned()))?;
+    }
+    edit(&mut ui)?;
+    storage.flush_now(&mut ui, &WebFileIoHost::new(), &WebLibraryHost::new());
+    assert!(storage.left_out().is_empty(), "only unsaved work is named");
+
+    let (mut storage, mut ui) = booted_from(&backend);
+    assert_eq!(storage.recovered_corrupt_records(), 0);
+    let tabs = ui.tab_summaries();
+    let last = tabs.iter().find(|tab| tab.file_title == "e.sch");
+    assert!(last.is_some_and(|tab| tab.dirty), "{tabs:?}");
+
+    let missing = names.iter().find(|name| ui.find_open_path(name).is_none());
+    let missing = missing.ok_or("all fit")?;
+    ui.open_document(missing, &sheet, Some((*missing).to_owned()))?;
+    for index in 0..ui.tab_count() {
+        ui.switch_tab(index);
+        edit(&mut ui)?;
+    }
+    storage.flush_now(&mut ui, &WebFileIoHost::new(), &WebLibraryHost::new());
+    assert_eq!(storage.left_out().len(), 1);
+    Ok(())
+}

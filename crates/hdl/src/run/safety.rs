@@ -10,7 +10,9 @@
 //! simulator is started. It is a scan of the source text, not a compiler, so it errs on the
 //! side of refusing; marking the run as trusted skips it.
 
-use crate::{HdlError, HdlLanguage};
+use std::collections::BTreeMap;
+
+use crate::{HdlError, HdlFile, HdlLanguage, is_python};
 
 /// Verilog system tasks whose first string argument is a file name.
 const VERILOG_FILE_TASKS: &[&str] = &[
@@ -20,7 +22,48 @@ const VERILOG_FILE_TASKS: &[&str] = &[
     "$writememh",
     "$writememb",
     "$dumpfile",
+    "$sdf_annotate",
 ];
+
+/// Refuse a run whose files or macros reach outside of it. A file name that is not written where it is used
+/// can come from any text of any file, so then none of them may name one outside.
+///
+/// # Errors
+/// [`HdlError::Invalid`] naming the file, line and construct.
+pub(super) fn check_untrusted_run(
+    files: &[HdlFile],
+    defines: &BTreeMap<String, String>,
+) -> Result<(), HdlError> {
+    let mut verilog = Vec::new();
+    for file in files {
+        match HdlLanguage::from_path(&file.path) {
+            Some(HdlLanguage::Vhdl) => check_vhdl(&file.path, &file.text)?,
+            _ if is_python(&file.path) => {}
+            // Verilog can include a file whatever its name is.
+            _ => verilog.push(file),
+        }
+    }
+    let mut computed = false;
+    for file in &verilog {
+        computed |= check_verilog(&file.path, &file.text, false)?;
+    }
+    if computed {
+        // Not the data: what is in it is numbers for the simulator.
+        let is_code = |file: &&&HdlFile| {
+            let ending = file.path.rsplit_once('.').map(|(_, ending)| ending);
+            let headers = ["vh", "svh", "inc", "vinc", "h"];
+            HdlLanguage::from_path(&file.path).is_some()
+                || ending.is_some_and(|e| headers.iter().any(|h| h.eq_ignore_ascii_case(e)))
+        };
+        for file in verilog.iter().filter(is_code) {
+            check_verilog(&file.path, &file.text, true)?;
+        }
+    }
+    for (name, value) in defines {
+        check_verilog(&format!("the macro {name}"), value, computed)?;
+    }
+    Ok(())
+}
 
 /// Refuse `text` (the file at project-relative `path`) when it runs commands or names files
 /// outside the run folder. Files that are not Verilog or VHDL are not checked.
@@ -30,7 +73,10 @@ const VERILOG_FILE_TASKS: &[&str] = &[
 pub fn check_untrusted_code(path: &str, text: &str) -> Result<(), HdlError> {
     match HdlLanguage::from_path(path) {
         Some(HdlLanguage::Vhdl) => check_vhdl(path, text),
-        Some(_) => check_verilog(path, text),
+        Some(_) => {
+            let computed = check_verilog(path, text, false)?;
+            check_verilog(path, text, computed).map(|_| ())
+        }
         None => Ok(()),
     }
 }
@@ -44,6 +90,10 @@ fn refuse(path: &str, line: u32, what: &str) -> HdlError {
 /// A token of interest: a `$name` or a string literal, with its line.
 enum Token<'a> {
     Task(&'a str),
+    /// A Verilog `` `name ``.
+    Directive(&'a str),
+    /// The two backticks that join words in a macro.
+    Join,
     Str(&'a str),
     Semicolon,
     Word(&'a str),
@@ -96,7 +146,11 @@ fn scan<'a>(
                 visit(Token::Semicolon, line)?;
                 i += 1;
             }
-            b'$' | b'_' | b'a'..=b'z' | b'A'..=b'Z' => {
+            b'`' if !vhdl && next == Some(b'`') => {
+                visit(Token::Join, line)?;
+                i += 2;
+            }
+            b'$' | b'_' | b'`' | b'a'..=b'z' | b'A'..=b'Z' => {
                 let end = bytes
                     .get(i + 1..)
                     .unwrap_or_default()
@@ -105,10 +159,10 @@ fn scan<'a>(
                     .map_or(bytes.len(), |p| i + 1 + p);
                 let word = text.get(i..end).unwrap_or_default();
                 visit(
-                    if b == b'$' {
-                        Token::Task(word)
-                    } else {
-                        Token::Word(word)
+                    match b {
+                        b'$' => Token::Task(word),
+                        b'`' => Token::Directive(word.strip_prefix('`').unwrap_or(word)),
+                        _ => Token::Word(word),
                     },
                     line,
                 )?;
@@ -145,43 +199,117 @@ fn count_lines(bytes: &[u8]) -> u32 {
 fn leaves_run_folder(name: &str) -> bool {
     let name = name.trim();
     let drive = name.as_bytes().get(1) == Some(&b':');
-    name.starts_with(['/', '\\', '~'])
-        || drive
-        || name == ".."
-        || name.starts_with("../")
-        || name.starts_with("..\\")
-        || name.contains("/../")
-        || name.contains("\\..\\")
-        || name.ends_with("/..")
+    name.starts_with(['/', '\\', '~']) || drive || goes_up(name)
 }
 
-fn check_verilog(path: &str, text: &str) -> Result<(), HdlError> {
-    let mut file_task: Option<&str> = None;
+fn goes_up(name: &str) -> bool {
+    name.split(['/', '\\']).any(|part| part == "..")
+}
+
+/// The same for a text that may be no file name: `"A: %d"` and `"/////"` are none.
+fn could_leave_run_folder(text: &str) -> bool {
+    let text = text.trim();
+    let drive = matches!(text.as_bytes(), [d, b':', b'/' | b'\\', ..] if d.is_ascii_alphabetic());
+    let names = text.contains(|c: char| c.is_alphanumeric() || c == '.');
+    ((text.starts_with(['/', '\\', '~']) && names) || drive || goes_up(text))
+        && !text.starts_with("\\n")
+        && !text.starts_with("\\t")
+}
+
+/// Whether Verilator puts the text given to `task` into the C++ program that it builds.
+fn is_inline_cpp(task: &str) -> bool {
+    let known = [
+        "$cpure",
+        "$cbool",
+        "$cint",
+        "$clonglong",
+        "$cquad",
+        "$cwide",
+    ];
+    let digits = task.strip_prefix("$c");
+    digits.is_some_and(|rest| rest.bytes().all(|b| b.is_ascii_digit())) || known.contains(&task)
+}
+
+/// Check one file. True when it gives a file task a name that is not written there. With `all_texts`, no
+/// text at all may name a file outside.
+fn check_verilog(path: &str, text: &str, all_texts: bool) -> Result<bool, HdlError> {
+    let mut computed = false;
+    let mut task: Option<&str> = None;
+    let mut expects_file = false;
     scan(text, false, &mut |token, line| {
+        let first = std::mem::take(&mut expects_file);
         match token {
+            Token::Join if task.is_some() => {
+                return Err(refuse(
+                    path,
+                    line,
+                    "joins the name of a system task from parts",
+                ));
+            }
             Token::Task("$system") => {
                 return Err(refuse(path, line, "calls $system, which runs a command"));
             }
-            Token::Task(task) if VERILOG_FILE_TASKS.contains(&task) => file_task = Some(task),
+            Token::Task(name) if is_inline_cpp(name) => {
+                return Err(refuse(
+                    path,
+                    line,
+                    "has C++ code in it, which can do anything",
+                ));
+            }
+            Token::Directive(name) if name.starts_with("systemc_") => {
+                return Err(refuse(
+                    path,
+                    line,
+                    "has C++ code in it, which can do anything",
+                ));
+            }
             Token::Str(s) if s == "DPI-C" || s == "DPI" => {
                 return Err(refuse(path, line, "imports C functions through DPI"));
             }
             Token::Str(s) => {
-                if let Some(task) = file_task.take()
-                    && leaves_run_folder(s)
-                {
+                let named = task.filter(|_| first);
+                if named.is_some_and(|_| leaves_run_folder(s)) {
                     return Err(refuse(
                         path,
                         line,
-                        &format!("gives {task} the file {s:?} outside the project"),
+                        &format!(
+                            "gives {} the file {s:?} outside the project",
+                            named.unwrap_or_default()
+                        ),
+                    ));
+                }
+                if all_texts && could_leave_run_folder(s) {
+                    return Err(refuse(
+                        path,
+                        line,
+                        &format!("has {s:?}, which a file task of this design could open"),
                     ));
                 }
             }
-            Token::Semicolon => file_task = None,
-            Token::Task(_) | Token::Word(_) => {}
+            _ if first && task == Some("`include") => {
+                return Err(refuse(
+                    path,
+                    line,
+                    "includes a file whose name is not written there",
+                ));
+            }
+            Token::Semicolon => {}
+            _ => computed |= first,
         }
+        task = match token {
+            Token::Task(name) => {
+                expects_file = VERILOG_FILE_TASKS.contains(&name);
+                Some(name)
+            }
+            Token::Directive("include") => {
+                expects_file = true;
+                Some("`include")
+            }
+            _ => None,
+        };
         Ok(())
-    })
+    })?;
+    Ok(computed)
 }
 
 fn check_vhdl(path: &str, text: &str) -> Result<(), HdlError> {
@@ -210,7 +338,9 @@ fn check_vhdl(path: &str, text: &str) -> Result<(), HdlError> {
                     ));
                 }
             }
-            Token::Task(_) | Token::Semicolon => after_attribute = false,
+            Token::Task(_) | Token::Directive(_) | Token::Join | Token::Semicolon => {
+                after_attribute = false;
+            }
         }
         Ok(())
     })

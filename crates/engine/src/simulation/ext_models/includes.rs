@@ -15,7 +15,7 @@
 
 use ferroschem_sim::extmodel::{
     Found, IncludeLimits, IncludeResolver, IncludeState, IncludeStatus, clean_path, defined_names,
-    included_file_problem, inline_includes, inspect_model_text,
+    end_line, included_file_problem, inline_includes, inspect_model_text,
 };
 use serde_json::Value;
 
@@ -436,7 +436,7 @@ fn fill_definitions(
                 } else {
                     "added:".to_owned()
                 };
-                let (inner, more) = inline_includes(
+                let (mut inner, more) = inline_includes(
                     &candidate.text,
                     &candidate.name,
                     &dir,
@@ -451,6 +451,8 @@ fn fill_definitions(
                         text: candidate.text.clone(),
                     });
                 }
+                end_line(&mut inner);
+                end_line(text);
                 text.push_str(&format!(
                     "* begin included file {0}\n{inner}* end included file {0}\n",
                     candidate.name

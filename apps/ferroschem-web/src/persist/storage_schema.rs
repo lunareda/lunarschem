@@ -36,6 +36,8 @@ pub const MAX_STORAGE_RECORD_BYTES: usize = MAX_WEB_FILE_BYTES + 256 * 1024;
 /// [`MAX_WEB_LIBRARIES_BYTES`]; the rest is room for JSON escapes, so that a record that was
 /// saved is always read back.
 pub(crate) const MAX_LIBRARIES_RECORD_BYTES: usize = 4 * MAX_WEB_LIBRARIES_BYTES;
+/// Maximum byte size of a record with the texts of documents. What is stored is kept below it.
+pub(crate) const MAX_TEXTS_RECORD_BYTES: usize = 4 * MAX_WEB_FILE_BYTES;
 const MAX_PENDING_STORAGE_EVENTS: usize = 64;
 
 /// Storage key for versioned UI preferences.
@@ -616,15 +618,7 @@ impl WebStorageBackend for MemoryStorageBackend {
     }
 }
 
-/// Decode a bounded, schema-versioned JSON storage record.
-pub(crate) fn decode_record<T>(raw: &str, version_of: impl Fn(&T) -> u32) -> Result<T, String>
-where
-    T: for<'de> Deserialize<'de>,
-{
-    decode_record_up_to(raw, MAX_STORAGE_RECORD_BYTES, version_of)
-}
-
-/// [`decode_record`] with a size limit of its own.
+/// Decode a schema-versioned JSON storage record of up to `max_bytes`.
 pub(crate) fn decode_record_up_to<T>(
     raw: &str,
     max_bytes: usize,

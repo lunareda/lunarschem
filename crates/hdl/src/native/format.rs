@@ -11,7 +11,7 @@ use super::process::{Limits, run_step};
 use super::program;
 use super::stage::RunDir;
 use crate::diag::last_words;
-use crate::{HdlError, HdlSyntax, MAX_SOURCE_BYTES};
+use crate::{HdlError, HdlLanguage, MAX_SOURCE_BYTES};
 
 const SOURCE: &str = "source.sv";
 const TIMEOUT_MS: u64 = 20_000;
@@ -21,7 +21,8 @@ const TIMEOUT_MS: u64 = 20_000;
 /// # Errors
 /// Verible is not installed or cannot read the text, and a language it does not know.
 pub fn format_source(path: &str, text: &str) -> Result<String, HdlError> {
-    if HdlSyntax::for_path(path) != HdlSyntax::Verilog {
+    // Data files are read by the same rules, and hold no code.
+    if !HdlLanguage::from_path(path).is_some_and(HdlLanguage::is_verilog) {
         return Err(HdlError::NotSupported(
             "formatting other files than Verilog and SystemVerilog".to_owned(),
         ));
@@ -72,11 +73,68 @@ pub fn format_source(path: &str, text: &str) -> Result<String, HdlError> {
     }
     let new = std::fs::read_to_string(run.path().join(SOURCE))
         .map_err(|e| HdlError::Run(format!("cannot read what Verible wrote: {e}")))?;
-    let code = |text: &str| -> String { text.split_whitespace().collect() };
-    if code(&new) != code(text) {
+    if parts(&new) != parts(text) {
         return Err(HdlError::Run(
             "not formatted: Verible changed more than spaces and lines".to_owned(),
         ));
     }
     Ok(new)
+}
+
+/// The words, signs, texts and comments of Verilog source, without the space between them. A word or a
+/// comment that grew together with what followed it is another one.
+fn parts(text: &str) -> Vec<String> {
+    let is_word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+    let mut out = Vec::new();
+    let mut rest = text.trim_start();
+    while let Some(first) = rest.chars().next() {
+        let size = if rest.starts_with("//") {
+            rest.find('\n').unwrap_or(rest.len())
+        } else if rest.starts_with("/*") {
+            rest.find("*/").map_or(rest.len(), |end| end + 2)
+        } else if first == '"' {
+            let mut escaped = false;
+            let end = rest.char_indices().skip(1).find(|(_, c)| {
+                let ends = *c == '"' && !escaped;
+                escaped = *c == '\\' && !escaped;
+                ends
+            });
+            end.map_or(rest.len(), |(at, _)| at + 1)
+        } else if first == '\\' {
+            rest.find(char::is_whitespace).unwrap_or(rest.len())
+        } else if is_word(first) {
+            rest.find(|c| !is_word(c)).unwrap_or(rest.len())
+        } else {
+            first.len_utf8()
+        };
+        let (part, after) = rest.split_at(size);
+        // The lines of a comment can be moved.
+        out.push(if first == '/' {
+            part.split_whitespace().collect::<Vec<_>>().join(" ")
+        } else {
+            part.to_owned()
+        });
+        rest = after.trim_start();
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_space_between_words_can_change() {
+        let text = "assign a=b+c; // sum\nwire \\d+ ; initial $display(\"a  b\");";
+        let laid = "assign a = b + c;  // sum\n  wire \\d+ ;\n  initial $display(\"a  b\");\n";
+        assert_eq!(parts(text), parts(laid));
+        for other in [
+            laid.replace("wire \\d", "wire\\d")
+                .replace("assign a", "assigna"),
+            laid.replace("sum\n", "sum "),
+            laid.replace("a  b", "a b"),
+        ] {
+            assert_ne!(parts(text), parts(&other), "{other}");
+        }
+    }
 }

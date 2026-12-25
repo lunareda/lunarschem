@@ -218,6 +218,44 @@ pub fn merge_digital_waveform(
     Ok(count)
 }
 
+/// Whether a source can need `path` without naming it as a source: a header, or data.
+fn is_header(path: &str) -> bool {
+    let ending = path
+        .rsplit_once('.')
+        .map(|(_, ending)| ending.to_ascii_lowercase());
+    match ending.as_deref() {
+        Some("vh" | "svh") => true,
+        Some("py") => false,
+        _ => HdlLanguage::from_path(path).is_none(),
+    }
+}
+
+/// [`build_cosim_deck`], where programs can be started.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn build_blocks(
+    backends: &[std::sync::Arc<dyn ferroschem_hdl::HdlBackend>],
+    deck: &str,
+    jobs: &[CosimJob],
+    digital_nodes: &[String],
+    stop: &std::sync::atomic::AtomicBool,
+) -> Result<(String, CosimRun, Vec<CosimLibrary>), EngineError> {
+    build_cosim_deck(backends, deck, jobs, digital_nodes, stop)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn build_blocks(
+    _backends: &[std::sync::Arc<dyn ferroschem_hdl::HdlBackend>],
+    _deck: &str,
+    _jobs: &[CosimJob],
+    _digital_nodes: &[String],
+    _stop: &std::sync::atomic::AtomicBool,
+) -> Result<(String, CosimRun, Vec<CosimLibrary>), EngineError> {
+    Err(invalid(
+        "Verilog and VHDL blocks inside an analog run are built by the desktop app, the \
+         command line or the Local Bridge",
+    ))
+}
+
 impl Session {
     /// The logic families of `[digital]`, as converter levels. `default` is the family
     /// named so, else the first one defined, else the built-in 1.8 V family.
@@ -274,7 +312,8 @@ impl Session {
             )));
         }
         let given = match params.get("hdl_files") {
-            None | Some(Value::Null) => Vec::new(),
+            // The app's own, which can have changes that are in no file yet.
+            None | Some(Value::Null) => self.lent_sources().to_vec(),
             Some(v) => files_param(
                 v.as_array()
                     .ok_or_else(|| invalid("`hdl_files` must be an array"))?,
@@ -303,13 +342,23 @@ impl Session {
                 .filter(|s| !given.iter().any(|f| &&f.path == s))
                 .cloned()
                 .collect();
+            // With the headers, which `include` names and the block does not.
             let mut files: Vec<_> = given
                 .iter()
-                .filter(|f| block.sources.contains(&f.path))
+                .filter(|f| block.sources.contains(&f.path) || is_header(&f.path))
                 .cloned()
                 .collect();
-            if !missing.is_empty() {
-                files.extend(self.read_block_sources(params, &missing)?);
+            // The files of the project, for the sources that are not open and the headers beside those.
+            let on_disk = match self.read_block_sources(params, &block.sources) {
+                Ok(files) => files,
+                Err(_) if missing.is_empty() => Vec::new(),
+                Err(_) => self.read_block_sources(params, &missing)?,
+            };
+            for file in on_disk {
+                if !files.iter().any(|f| f.path == file.path) {
+                    let open = given.iter().find(|f| f.path == file.path);
+                    files.push(open.cloned().unwrap_or(file));
+                }
             }
             let language = match block.language.as_str() {
                 "vhdl" => HdlLanguage::Vhdl,
@@ -330,34 +379,6 @@ impl Session {
             });
         }
         Ok(jobs)
-    }
-
-    /// Build every job with the session's digital simulators and finish the deck.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn build_cosim(
-        &self,
-        deck: &str,
-        jobs: &[CosimJob],
-    ) -> Result<(String, CosimRun, Vec<CosimLibrary>), EngineError> {
-        build_cosim_deck(
-            &self.hdl_backends,
-            deck,
-            jobs,
-            &self.digital_node_names(),
-            &std::sync::atomic::AtomicBool::new(false),
-        )
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    pub(crate) fn build_cosim(
-        &self,
-        _deck: &str,
-        _jobs: &[CosimJob],
-    ) -> Result<(String, CosimRun, Vec<CosimLibrary>), EngineError> {
-        Err(invalid(
-            "Verilog and VHDL blocks inside an analog run are built by the desktop app, the \
-             command line or the Local Bridge",
-        ))
     }
 
     /// The digital nodes of the last prepared deck, as the simulator names them.

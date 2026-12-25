@@ -16,13 +16,13 @@ use crate::backend::{
     DEFAULT_TIMEOUT_MS, MAX_EXTRA_FILE_BYTES, MAX_EXTRA_FILES, MAX_LOG_BYTES, MAX_TIMEOUT_MS,
     SimBackend, SimOutput, SimRequest,
 };
-use crate::config::validate_deck_safety;
 use crate::cosim::{
     DIGITAL_VCD_FILE, MAX_DIGITAL_VCD_BYTES, validate_cosim_models, with_digital_capture,
 };
 use crate::measure::with_measure_capture;
 use crate::raw::MAX_RAW_BYTES;
 use crate::run::launch::retry_busy;
+use crate::safety::{validate_project_file, validate_run_deck, validate_run_file};
 use crate::spiceinit::sanitize_spiceinit;
 
 static RUN_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -125,8 +125,13 @@ impl SimBackend for NativeNgspiceBackend {
     }
 
     fn run_until(&self, request: &SimRequest, stop: &AtomicBool) -> Result<SimOutput, SimError> {
-        validate_deck_safety(&request.deck)?;
+        validate_run_deck(&request.deck)?;
         validate_cosim_models(&request.deck, &request.cosim.libraries)?;
+        for (name, text) in &request.extra_files {
+            let check = validate_run_file(text)
+                .and_then(|()| validate_cosim_models(text, &request.cosim.libraries));
+            check.map_err(|e| in_file(name, e))?;
+        }
         let timeout_ms = if request.timeout_ms == 0 {
             self.default_timeout_ms
         } else {
@@ -140,6 +145,10 @@ impl SimBackend for NativeNgspiceBackend {
             .map(PathBuf::from)
             .filter(|p| p.is_dir());
 
+        if let Some(dir) = &work_dir {
+            check_project_includes(&request.deck, dir)?;
+        }
+
         let run_dir = TempRunDir::create()?;
         stage_extra_files(run_dir.path(), &request.extra_files)?;
 
@@ -152,6 +161,7 @@ impl SimBackend for NativeNgspiceBackend {
                 work_dir.as_deref()
             };
             validate_sandbox_includes(&request.deck, &effective_allowed, effective_work_dir)?;
+            check_extra_includes(run_dir.path(), &request.extra_files, &effective_allowed)?;
         }
 
         let staged_init = match request
@@ -460,30 +470,141 @@ pub fn validate_sandbox_spiceinit(
                 check_sandbox_path(target_str, &base_dir, &canonical_roots, &first, line_no)?;
             }
             "set" | "setcs" => {
-                let Some(rhs) = rest
-                    .strip_prefix("sourcepath")
-                    .map(str::trim_start)
-                    .and_then(|s| s.strip_prefix('='))
-                    .map(str::trim)
-                else {
-                    continue;
-                };
-                let inner = rhs
-                    .strip_prefix('(')
-                    .and_then(|s| s.strip_suffix(')'))
-                    .unwrap_or(rhs);
-                for item in inner.split_ascii_whitespace() {
-                    let clean = item
-                        .strip_prefix('"')
-                        .and_then(|s| s.strip_suffix('"'))
-                        .unwrap_or(item);
-                    if clean == "$sourcepath" || clean.is_empty() {
+                // One line can set more than one variable.
+                for (at, name) in rest.match_indices("sourcepath") {
+                    let after = rest.get(at + name.len()..).unwrap_or("").trim_start();
+                    let Some(value) = after.strip_prefix('=').map(str::trim_start) else {
                         continue;
+                    };
+                    let items = match value.strip_prefix('(') {
+                        Some(list) => quoted_words(list.split(')').next().unwrap_or("")),
+                        None => quoted_words(value).into_iter().take(1).collect(),
+                    };
+                    for item in items {
+                        if item != "$sourcepath" && !item.is_empty() {
+                            check_sandbox_path(
+                                &item,
+                                &base_dir,
+                                &canonical_roots,
+                                "sourcepath",
+                                line_no,
+                            )?;
+                        }
                     }
-                    check_sandbox_path(clean, &base_dir, &canonical_roots, "sourcepath", line_no)?;
                 }
             }
             _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// The words of `text`, where quotes keep spaces in a word and are taken off.
+fn quoted_words(text: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut in_quotes = false;
+    for c in text.chars() {
+        if c == '"' {
+            in_quotes = !in_quotes;
+        } else if c.is_ascii_whitespace() && !in_quotes {
+            words.push(std::mem::take(&mut word));
+        } else {
+            word.push(c);
+        }
+    }
+    words.push(word);
+    words.retain(|word| !word.is_empty());
+    words
+}
+
+fn in_file(name: &str, error: SimError) -> SimError {
+    match error {
+        SimError::UnsafeDeck(why) => SimError::UnsafeDeck(format!("{name}: {why}")),
+        other => other,
+    }
+}
+
+/// The files that the `.include` and `.lib` lines of `text` name.
+fn included_files(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().filter_map(|line| {
+        let line = line.trim_start();
+        let word = line.split_ascii_whitespace().next()?;
+        let known = [".include", ".inc", ".lib"];
+        let is_include = known.iter().any(|known| word.eq_ignore_ascii_case(known));
+        extract_include_path(line.get(word.len()..)?).filter(|_| is_include)
+    })
+}
+
+/// The files sent with a deck include others as well. They may not name one outside of `allowed`. A file
+/// is staged in up to three places, and a name with `..` leads elsewhere from each.
+fn check_extra_includes(
+    run_dir: &Path,
+    extra_files: &[(String, String)],
+    allowed: &[PathBuf],
+) -> Result<(), SimError> {
+    let roots: Vec<PathBuf> = allowed
+        .iter()
+        .filter_map(|dir| ferroschem_files::real_path(dir).ok())
+        .collect();
+    for (name, text) in extra_files {
+        let parts = sanitize_extra_rel_path(name)?;
+        let folder: PathBuf = parts.iter().take(parts.len().saturating_sub(1)).collect();
+        let below: PathBuf = folder.iter().skip(1).collect();
+        let folders = [
+            run_dir.join(folder),
+            run_dir.join(below),
+            run_dir.to_path_buf(),
+        ];
+        for file in included_files(text) {
+            for from in &folders {
+                let Ok(real) = ferroschem_files::real_path(from.join(file)) else {
+                    continue;
+                };
+                if !roots.iter().any(|root| real.starts_with(root)) {
+                    return Err(SimError::UnsafeDeck(format!(
+                        "{name} includes `{file}`, which is outside --sandbox-includes"
+                    )));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Most files of a project looked at before a run, and the largest one.
+const MAX_CHECKED_FILES: usize = 256;
+const MAX_CHECKED_BYTES: usize = 8 * 1024 * 1024;
+
+/// ngspice also runs the commands in the files that a deck includes. Those in the folder of the project
+/// came with it, from anyone, so they are looked at like the deck.
+fn check_project_includes(deck: &str, project: &Path) -> Result<(), SimError> {
+    let Ok(project) = ferroschem_files::real_path(project) else {
+        return Ok(());
+    };
+    let mut seen: BTreeSet<PathBuf> = BTreeSet::new();
+    let mut texts = vec![(project.clone(), deck.to_owned())];
+    while let Some((folder, text)) = texts.pop() {
+        for file in included_files(&text) {
+            let found = [&folder, &project].map(|from| from.join(file));
+            let found = found
+                .iter()
+                .find_map(|p| ferroschem_files::real_path(p).ok());
+            let Some(path) = found.filter(|path| path.starts_with(&project)) else {
+                continue;
+            };
+            if seen.len() >= MAX_CHECKED_FILES || !seen.insert(path.clone()) {
+                continue;
+            }
+            let Ok(bytes) = read_bounded_file(&path, MAX_CHECKED_BYTES) else {
+                continue;
+            };
+            let text = String::from_utf8_lossy(&bytes).into_owned();
+            validate_project_file(&text).map_err(|e| in_file(file, e))?;
+            let folder = path
+                .parent()
+                .map_or_else(|| project.clone(), Path::to_path_buf);
+            texts.push((folder, text));
         }
     }
     Ok(())

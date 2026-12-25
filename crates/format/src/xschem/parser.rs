@@ -7,6 +7,8 @@
 //! (`read_xschem_file`, `load_sym_def`, `load_line`, `load_box`, `load_arc`,
 //! `load_polygon`, `load_text`, `load_wire`, `load_inst`), GPL-2.0-or-later.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use ferroschem_core::{
     Arc, Document, Graphics, Instance, LayerRole, Line, Pin, PinDirection, Point, Polygon,
     Properties, Rect, Rotation, Schematic, Symbol, Text, Wire,
@@ -197,11 +199,7 @@ fn is_written_by_xschem(header: &str) -> bool {
 /// Files of version 1.0, and files without a version, leave `.sym` off the symbol names. We save
 /// a newer version, where the name must be complete.
 fn complete_symbol_names(records: &mut RawRecordSet) {
-    let first = records.comment.lines().next().unwrap_or_default();
-    let version = first
-        .split_whitespace()
-        .find_map(|w| w.strip_prefix("file_version="));
-    if !matches!(version, None | Some("1.0")) {
+    if records.has_complete_names {
         return;
     }
     for inst in &mut records.instances {
@@ -225,6 +223,8 @@ struct RawRecordSet {
     graphics: Graphics,
     wires: Vec<Wire>,
     wire_labels_cached: bool,
+    /// The file has a version after 1.0.
+    has_complete_names: bool,
     instances: Vec<Instance>,
 }
 
@@ -309,6 +309,9 @@ fn parse_records(cursor: &mut Cursor<'_>, depth: usize) -> Result<RawRecordSet, 
                 let raw = cursor.read_braced()?;
                 out.comment = extract_version_comment(&raw);
                 out.wire_labels_cached = is_written_by_xschem(&raw);
+                let mut words = raw.lines().next().unwrap_or_default().split_whitespace();
+                let version = words.find_map(|w| w.strip_prefix("file_version="));
+                out.has_complete_names = !matches!(version, None | Some("1.0"));
                 has_header = true;
             }
             'K' => {
@@ -493,11 +496,13 @@ fn parse_records(cursor: &mut Cursor<'_>, depth: usize) -> Result<RawRecordSet, 
                 let rot = cursor.read_rotation()?;
                 let flip = cursor.read_flip()?;
                 let raw_props = cursor.read_braced()?;
-                let (props, raw_text) = if is_raw_instance_block(&symbol, &raw_props) {
+                let (mut props, raw_text) = if is_raw_instance_block(&symbol, &raw_props) {
                     (Properties::new(), Some(raw_props))
                 } else {
                     (parse_properties(&raw_props)?, None)
                 };
+                let labels = props.remove(LABELS_KEY).unwrap_or_default();
+                let (label_offsets, hidden_labels) = parse_labels(&labels);
                 out.instances.push(Instance {
                     symbol,
                     pos: Point::new(x, y),
@@ -506,8 +511,8 @@ fn parse_records(cursor: &mut Cursor<'_>, depth: usize) -> Result<RawRecordSet, 
                     props,
                     raw_text,
                     embedded_symbol: None,
-                    label_offsets: Default::default(),
-                    hidden_labels: Default::default(),
+                    label_offsets,
+                    hidden_labels,
                 });
             }
             '[' => {
@@ -559,17 +564,43 @@ fn parse_records(cursor: &mut Cursor<'_>, depth: usize) -> Result<RawRecordSet, 
     Ok(out)
 }
 
-fn is_raw_instance_block(symbol: &str, raw: &str) -> bool {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return false;
+/// Where a `.sch` file has the labels that were moved or hidden on an instance. xschem keeps
+/// properties that it does not know.
+pub(super) const LABELS_KEY: &str = "ferroschem_labels";
+
+/// Reads `0:10,-5 2:hidden`: the text 0 of the symbol is moved by (10, -5), and the text 2 is hidden.
+fn parse_labels(value: &str) -> (BTreeMap<usize, Point>, BTreeSet<usize>) {
+    let mut moved = BTreeMap::new();
+    let mut hidden = BTreeSet::new();
+    for word in value.split_whitespace() {
+        let Some((index, what)) = word.split_once(':') else {
+            continue;
+        };
+        let Ok(index) = index.parse::<usize>() else {
+            continue;
+        };
+        if what == "hidden" {
+            hidden.insert(index);
+        } else if let Some((x, y)) = what.split_once(',')
+            && let (Ok(x), Ok(y)) = (x.parse::<f64>(), y.parse::<f64>())
+            && x.is_finite()
+            && y.is_finite()
+        {
+            moved.insert(index, Point::new(x, y));
+        }
     }
+    (moved, hidden)
+}
+
+/// Whether an instance of `symbol` holds text for the netlist instead of properties.
+#[must_use]
+pub fn holds_text(symbol: &str) -> bool {
     let stem = symbol.rsplit(['/', '\\']).next().unwrap_or(symbol);
     let stem = stem
         .strip_suffix(".sym")
         .or_else(|| stem.strip_suffix(".fsym"))
         .unwrap_or(stem);
-    if matches!(
+    matches!(
         stem,
         "use"
             | "package"
@@ -577,10 +608,12 @@ fn is_raw_instance_block(symbol: &str, raw: &str) -> bool {
             | "arch_declarations"
             | "attributes"
             | "port_attributes"
-    ) {
-        return true;
-    }
-    matches!(parse_properties(raw), Ok(p) if p.is_empty())
+    )
+}
+
+fn is_raw_instance_block(symbol: &str, raw: &str) -> bool {
+    !raw.trim().is_empty()
+        && (holds_text(symbol) || matches!(parse_properties(raw), Ok(p) if p.is_empty()))
 }
 
 /// Parse an xschem `.sym` text buffer into a canonical [`Symbol`].
@@ -598,18 +631,46 @@ pub fn parse_schematic(input: &str) -> Result<Schematic, FormatError> {
     Ok(records.into_schematic())
 }
 
+/// [`parse_document`] of the file `name`. Its name says what it is, where the records only suggest it: a
+/// title block has no pins, and an empty sheet can have a type.
+pub fn parse_document_file(name: &str, input: &str) -> Result<Document, FormatError> {
+    let mut cursor = Cursor::new(input);
+    let mut records = parse_records(&mut cursor, 0)?;
+    complete_symbol_names(&mut records);
+    let ends = |ending: &str| {
+        let start = name.len().saturating_sub(ending.len());
+        name.get(start..)
+            .is_some_and(|end| end.eq_ignore_ascii_case(ending))
+    };
+    // A symbol has no place for parts.
+    let is_symbol = if ends(".sym") {
+        records.instances.is_empty()
+    } else {
+        !ends(".sch") && looks_like_symbol(&records)
+    };
+    Ok(into_document(records, is_symbol))
+}
+
+fn looks_like_symbol(records: &RawRecordSet) -> bool {
+    records.wires.is_empty()
+        && records.instances.is_empty()
+        && (!records.pins.is_empty() || records.props.get("type").is_some())
+}
+
+fn into_document(records: RawRecordSet, is_symbol: bool) -> Document {
+    if is_symbol {
+        Document::Symbol(records.into_symbol())
+    } else {
+        Document::Schematic(records.into_schematic())
+    }
+}
+
 /// Parse an xschem buffer into a [`Document`], automatically classifying it as a
 /// [`Document::Symbol`] or [`Document::Schematic`] based on its records.
 pub fn parse_document(input: &str) -> Result<Document, FormatError> {
     let mut cursor = Cursor::new(input);
     let mut records = parse_records(&mut cursor, 0)?;
     complete_symbol_names(&mut records);
-    let is_symbol = records.wires.is_empty()
-        && records.instances.is_empty()
-        && (!records.pins.is_empty() || records.props.get("type").is_some());
-    if is_symbol {
-        Ok(Document::Symbol(records.into_symbol()))
-    } else {
-        Ok(Document::Schematic(records.into_schematic()))
-    }
+    let is_symbol = looks_like_symbol(&records);
+    Ok(into_document(records, is_symbol))
 }

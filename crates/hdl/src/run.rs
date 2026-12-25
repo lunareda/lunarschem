@@ -259,9 +259,7 @@ impl HdlRequest {
             )));
         }
         if !self.trusted {
-            for source in &self.files {
-                check_untrusted_code(&source.path, &source.text)?;
-            }
+            safety::check_untrusted_run(&self.files, &self.defines)?;
         }
         Ok(())
     }

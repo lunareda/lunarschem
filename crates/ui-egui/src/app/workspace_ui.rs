@@ -7,6 +7,7 @@
 //! below.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use ferroschem_script::LoadedWorkspace;
 use serde::{Deserialize, Serialize};
@@ -509,32 +510,40 @@ impl FerroSchemUi {
 
     /// Update any open tab paths after a workspace file or directory rename.
     pub fn update_open_paths_after_rename(&mut self, old_prefix: &str, new_prefix: &str) {
+        // Compared as paths: Windows writes them with either separator.
         let remap = |path: &str| -> Option<String> {
-            if path == old_prefix {
-                Some(new_prefix.to_owned())
-            } else {
-                path.strip_prefix(&format!("{old_prefix}/"))
-                    .map(|rest| format!("{new_prefix}/{rest}"))
+            let rest = Path::new(path).strip_prefix(old_prefix).ok()?;
+            if rest.as_os_str().is_empty() {
+                return Some(new_prefix.to_owned());
             }
+            let path = Path::new(new_prefix).join(rest);
+            Some(path.to_string_lossy().into_owned())
         };
-        let remap_known = |session: &mut ferroschem_engine::Session| {
+        let remap_files = |session: &mut ferroschem_engine::Session| {
             session.known_files = std::mem::take(&mut session.known_files)
                 .into_iter()
                 .map(|(path, stamp)| (remap(&path).unwrap_or(path), stamp))
                 .collect();
+            for source in session.sheet_sources.values_mut() {
+                if let Some(updated) = remap(source) {
+                    *source = updated;
+                }
+            }
         };
-        remap_known(&mut self.session);
+        remap_files(&mut self.session);
         if let Some(current) = self.source_path.as_deref().and_then(remap) {
-            self.session.document_name = Some(file_name_from_path(&current).to_owned());
+            let name = file_name_from_path(&current).to_owned();
+            self.session.set_top_document_name(Some(name));
             self.source_path = Some(current);
         }
         for slot in &mut self.tabs {
             let TabSlot::Inactive(tab) = slot else {
                 continue;
             };
-            remap_known(&mut tab.session);
+            remap_files(&mut tab.session);
             if let Some(updated) = tab.source_path.as_deref().and_then(remap) {
-                tab.session.document_name = Some(file_name_from_path(&updated).to_owned());
+                let name = file_name_from_path(&updated).to_owned();
+                tab.session.set_top_document_name(Some(name));
                 tab.source_path = Some(updated);
             }
         }
@@ -555,10 +564,15 @@ impl FerroSchemUi {
             let updated = remap(&old);
             if let Some(updated) = &updated {
                 // The project's part of the path, or the name of a file outside of it.
+                let plain = |path: &str| match cfg!(windows) {
+                    true => path.replace('\\', "/"),
+                    false => path.to_owned(),
+                };
+                let (old, updated) = (plain(&old), plain(updated));
                 let base = old.strip_suffix(file.path.as_str());
                 let path = base.and_then(|base| updated.strip_prefix(base));
                 file.path = path
-                    .unwrap_or_else(|| file_name_from_path(updated))
+                    .unwrap_or_else(|| file_name_from_path(&updated))
                     .to_owned();
             }
             file.disk_path = Some(updated.unwrap_or(old));

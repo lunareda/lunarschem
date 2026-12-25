@@ -3,14 +3,13 @@
 //! [`ScriptHost`] bridge (`project.config.*`, `project.migrate_xschemrc`).
 
 use std::collections::BTreeMap;
-#[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 
+use ferroschem_script::{ConfinedVfs, MemoryVfs, ScriptError, ScriptHost};
 #[cfg(not(target_arch = "wasm32"))]
 use ferroschem_script::{
     DEFAULT_DISCOVERY_MAX_DEPTH, NativeVfs, ScriptVfs, discover_project_files,
 };
-use ferroschem_script::{MemoryVfs, ScriptError, ScriptHost};
 use ferrowave::WaveformDataset;
 use serde_json::{Value, json};
 
@@ -73,18 +72,37 @@ impl ScriptHost for SessionScriptHost<'_> {
     }
 }
 
-/// Platform-appropriate [`ScriptVfs`] (`NativeVfs` on Desktop/CLI, `MemoryVfs` on `wasm32`).
+/// The files of the computer. A browser has none.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn default_session_vfs() -> NativeVfs {
-    NativeVfs
-}
-
+type HostVfs = NativeVfs;
 #[cfg(target_arch = "wasm32")]
-pub(crate) fn default_session_vfs() -> MemoryVfs {
-    MemoryVfs::default()
-}
+type HostVfs = MemoryVfs;
 
 impl Session {
+    /// The files and variables that the Tcl in the open sheets may read: those of the project, its
+    /// libraries and the PDK.
+    pub(crate) fn sheet_vfs(&self) -> ConfinedVfs<HostVfs> {
+        let runtime = &self.script_runtime;
+        let config = &runtime.config;
+        let text = |path: &Path| path.to_string_lossy().into_owned();
+        let sources = runtime.loaded_sources.iter().map(Path::new);
+        let mut folders: Vec<String> = sources.filter_map(Path::parent).map(text).collect();
+        folders.extend(runtime.include_dirs.iter().map(|dir| text(dir)));
+        folders.extend(config.libraries.search_paths.iter().cloned());
+        folders.extend(config.pdk.root.iter().cloned());
+        let of_pdk = ["PDK_ROOT", "PDKPATH", "XSCHEM_SHAREDIR"];
+        folders.extend(
+            of_pdk
+                .iter()
+                .filter_map(|name| config.pdk.vars.get(*name))
+                .cloned(),
+        );
+        folders.extend(self.workspace.iter().map(|open| open.loaded.root.clone()));
+        folders.retain(|folder| !folder.trim().is_empty());
+        #[allow(clippy::default_constructed_unit_structs)]
+        ConfinedVfs::for_sheets(HostVfs::default(), folders)
+    }
+
     pub(crate) fn cmd_project_config_get(&self) -> Result<Value, EngineError> {
         let config = serde_json::to_value(&self.script_runtime.config).map_err(|e| {
             EngineError::InvalidParams(format!("failed to serialize project config: {e}"))

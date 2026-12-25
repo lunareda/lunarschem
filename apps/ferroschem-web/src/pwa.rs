@@ -55,6 +55,18 @@ pub fn derive_persistence_status(storage_host: &WebStorageHost, online: bool) ->
             ),
             offline,
         }
+    } else if let Some(first) = storage_host.left_out().first() {
+        let more = match storage_host.left_out().len() {
+            1 => String::new(),
+            n => format!(" and {} more", n - 1),
+        };
+        PersistenceStatus::Partly {
+            message: format!(
+                "Changes in {first}{more} are not kept in the browser: too much is open. Save them \
+                 before you close the page."
+            ),
+            offline,
+        }
     } else if storage_host.has_pending_save() || storage_host.layouts_pending() {
         PersistenceStatus::Saving { offline }
     } else {

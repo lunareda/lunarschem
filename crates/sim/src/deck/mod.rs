@@ -7,4 +7,5 @@ pub mod config;
 pub mod corners;
 pub mod cosim;
 pub mod measure;
+pub mod safety;
 pub mod spiceinit;

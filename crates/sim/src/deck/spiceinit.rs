@@ -461,6 +461,15 @@ fn sanitize_set_directive(
     }
 
     let tokens = split_set_tokens(trimmed, line_no)?;
+    let names_path = |token: &String| {
+        let name = token.split('=').next().unwrap_or("");
+        name.eq_ignore_ascii_case("sourcepath")
+    };
+    if tokens.iter().any(names_path) {
+        return Err(SimError::UnsafeDeck(format!(
+            "spiceinit line {line_no}: `sourcepath` must be set on a line of its own"
+        )));
+    }
     let mut i = 0usize;
     while let Some(tok) = tokens.get(i) {
         if let Some((lhs, rhs)) = tok.split_once('=') {

@@ -322,6 +322,8 @@ fn end_to_end_sans_io_tool_loop_stages_diff_card_approves_and_undoes_in_one_step
     })
     .to_string();
 
+    // The user went to another document meanwhile: the answer still goes to this one.
+    app.open_new_tab();
     app.handle_assistant_http_response(
         req_id_1,
         Ok(HttpResponse {
@@ -329,6 +331,8 @@ fn end_to_end_sans_io_tool_loop_stages_diff_card_approves_and_undoes_in_one_step
             body: tool_call_body,
         }),
     );
+    assert!(app.session.proposals().is_empty());
+    assert!(app.switch_tab(0));
 
     // Coalesced into 1 staged proposal; live schematic stays completely untouched!
     assert_eq!(app.session.proposals().len(), 1);

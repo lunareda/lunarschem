@@ -3,7 +3,7 @@
 use serde_json::json;
 
 use super::*;
-use crate::review::is_assistant_allowed_command;
+use crate::is_assistant_allowed_command;
 
 fn offer(version: &str) -> UpdateOffer {
     UpdateOffer {

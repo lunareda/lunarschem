@@ -2,12 +2,13 @@
 //! `xschemrc` loader, canonical [`ProjectConfig`] extraction, and `xschemrc -> ferroschem.toml` migration.
 
 use crate::ScriptError;
+use crate::confined::ConfinedVfs;
 use crate::host::{NoopHost, ScriptHost, ScriptVfs};
 use crate::project::ProjectConfig;
 
 use super::builtins::parse_tcl_list;
 use super::eval::TclInterp;
-use super::paths::library_folders;
+use crate::paths::{library_folders, path_dirname};
 
 const KNOWN_PDK_VARS: &[&str] = &[
     "PDK_ROOT",
@@ -29,6 +30,13 @@ pub fn load_xschemrc(
     vfs: &dyn ScriptVfs,
     host: &mut dyn ScriptHost,
 ) -> Result<ProjectConfig, ScriptError> {
+    let mut folders = vec![path_dirname(&rc_path.replace('\\', "/"))];
+    folders.extend(
+        ["PDK_ROOT", "XSCHEM_SHAREDIR"]
+            .iter()
+            .filter_map(|n| vfs.env_var(n)),
+    );
+    let vfs = &ConfinedVfs::for_config(vfs, folders);
     seed_xschem_defaults(interp, rc_path, vfs);
 
     let src = vfs.read_to_string(rc_path, interp.limits.max_script_bytes)?;
@@ -79,23 +87,25 @@ fn seed_xschem_defaults(interp: &mut TclInterp, rc_path: &str, vfs: &dyn ScriptV
     }
 
     // Seed PDK_ROOT / PDK from environment or infer from `<root>/<pdk>/libs.tech/xschem/xschemrc`.
+    let inferred = infer_pdk_from_rc_path(rc_path);
     if let Some(pdk_root) = vfs.env_var("PDK_ROOT")
         && !pdk_root.is_empty()
     {
         interp.set_global("PDK_ROOT", pdk_root.clone());
         interp.set_var("env", Some("PDK_ROOT"), pdk_root);
-    } else if let Some((inferred_root, inferred_pdk)) = infer_pdk_from_rc_path(rc_path) {
-        if interp.get_global("PDK_ROOT").is_none() {
-            interp.set_global("PDK_ROOT", inferred_root.clone());
-            interp.set_var("env", Some("PDK_ROOT"), inferred_root);
-        }
-        if interp.get_global("PDK").is_none() {
-            interp.set_global("PDK", inferred_pdk.clone());
-            interp.set_var("env", Some("PDK"), inferred_pdk);
-        }
+    } else if let Some((root, _)) = &inferred
+        && interp.get_global("PDK_ROOT").is_none()
+    {
+        interp.set_global("PDK_ROOT", root.clone());
+        interp.set_var("env", Some("PDK_ROOT"), root.clone());
     }
     if let Some(pdk) = vfs.env_var("PDK")
         && !pdk.is_empty()
+    {
+        interp.set_global("PDK", pdk.clone());
+        interp.set_var("env", Some("PDK"), pdk);
+    } else if let Some((_, pdk)) = inferred
+        && interp.get_global("PDK").is_none()
     {
         interp.set_global("PDK", pdk.clone());
         interp.set_var("env", Some("PDK"), pdk);

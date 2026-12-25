@@ -99,11 +99,30 @@ impl<'a> Paths<'a> {
         })
     }
 
+    /// Those of `signals`, as a waveform names them, that are `name` of `module`. Simulators put different
+    /// things around the design, and some write VHDL names in small letters.
+    #[must_use]
+    pub fn signals<'s>(&self, module: &str, name: &str, signals: &[&'s str]) -> Vec<&'s str> {
+        let Some(wanted) = self.find(Some(module), name) else {
+            return Vec::new();
+        };
+        let leaf = |path: &str| {
+            let last = path.rsplit(['.', '/']).next().map(plain);
+            last.is_some_and(|last| last.eq_ignore_ascii_case(name))
+        };
+        let mut found: Vec<&str> = signals.iter().copied().filter(|path| leaf(path)).collect();
+        found.retain(|path| self.find(None, path).as_ref() == Some(&wanted));
+        found
+    }
+
     /// What `name` of `module` is called in `top`: once for each instance of the module there. The name of
     /// `top` itself is not part of it.
     #[must_use]
     pub fn names(&self, top: &str, module: &str, name: &str) -> Vec<String> {
         let mut out = Vec::new();
+        // As they are declared: VHDL takes any case.
+        let module = self.module(module).unwrap_or(module);
+        let top = self.module(top).unwrap_or(top);
         let mut open = vec![(top.to_owned(), String::new(), Vec::<String>::new())];
         let mut looked_at = 0usize;
         while let Some((here, before, above)) = open.pop() {
@@ -188,6 +207,27 @@ mod tests {
         assert_eq!(paths.names("top", "sub", "state"), ["a.state", "b.state"]);
         assert_eq!(paths.names("tb", "top", "clk"), ["dut.clk"]);
         assert_eq!(paths.tops(), ["tb"]);
+
+        // As three simulators write them.
+        let waves = [
+            "tb.dut.b.state[3:0]",
+            "TOP.ferroschem_dump.tb.dut.a.state",
+            "tb.dut.clk",
+            "tb.clk",
+        ];
+        assert_eq!(paths.signals("sub", "state", &waves), waves[..2]);
+        assert_eq!(paths.signals("top", "clk", &waves), ["tb.dut.clk"]);
+        let vhdl = [source(
+            "c.vhd",
+            "entity Counter is port (Clk : in bit); end Counter;\n\
+             architecture rtl of counter is signal Count : bit; begin end rtl;\n",
+        )];
+        let vhdl = Paths::new(&vhdl);
+        assert_eq!(
+            vhdl.signals("Counter", "Count", &["counter.count"]),
+            ["counter.count"]
+        );
+        assert_eq!(vhdl.names("COUNTER", "counter", "Clk"), ["Clk"]);
         // A module inside itself is no design, but must not hang.
         let own = [source("a.v", "module a;\n  a b();\nendmodule\n")];
         assert!(!Paths::new(&own).names("a", "a", "x").is_empty());

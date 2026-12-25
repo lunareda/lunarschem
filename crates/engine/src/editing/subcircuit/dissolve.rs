@@ -56,7 +56,7 @@ impl Session {
         let id = |index: usize| (index != place).then_some(index);
         before.add(&sheet, &resolver, &outer, &id, &str::to_owned);
         let id = |index: usize| Some(FIRST_INSIDE + index);
-        before.add(&child, &resolver, &inner, &id, &|net| names.bit(net));
+        before.add(&child, &resolver, &inner, &id, &|net| names.before(net));
 
         rename_nets(&mut child, &resolver, &inner, &names);
         set_parameters(&mut child, &resolver, &inst, symbol);
@@ -218,13 +218,13 @@ fn check_can_dissolve(name: &str, inst: &Instance, child: &Schematic) -> Result<
 
 /// What the nets inside are called outside.
 struct Names {
-    instance: String,
     /// The single nets that lead out.
     at_pins: BTreeMap<String, String>,
     global: BTreeSet<String>,
     unnamed: BTreeSet<String>,
-    /// Names of the sheet outside, without the number of a bit and in lower case.
-    taken: BTreeSet<String>,
+    /// The new names of the nets and buses inside whose own names the sheet outside uses, all without
+    /// the number of a bit, and the old ones in lower case.
+    renamed: BTreeMap<String, String>,
 }
 
 fn base(net: &str) -> String {
@@ -263,13 +263,42 @@ impl Names {
             let nets = graph.nets.keys().filter(|n| nets::is_global(graph, n));
             nets.cloned().collect::<BTreeSet<_>>()
         };
+        let global = &global(inner) | &global(outer);
+        let outside = outer.nets.keys().flat_map(|net| nets::bits(net));
+        let outside: BTreeSet<String> = outside.map(|net| base(&net)).collect();
+        let inside: BTreeMap<String, String> = bits(false)
+            .filter(|net| !at_pins.contains_key(net) && !global.contains(net))
+            .map(|net| (base(&net), net.split('[').next().unwrap_or(&net).to_owned()))
+            .collect();
+        let mut taken: BTreeSet<String> = outside.iter().chain(inside.keys()).cloned().collect();
+        let mut renamed = BTreeMap::new();
+        for (key, net) in inside.iter().filter(|(key, _)| outside.contains(*key)) {
+            let mut free = (1..).map(|n| match n {
+                1 => format!("{name}_{net}"),
+                n => format!("{name}_{net}_{n}"),
+            });
+            if let Some(free) = free.find(|free| taken.insert(free.to_ascii_lowercase())) {
+                renamed.insert(key.clone(), free);
+            }
+        }
         Ok(Self {
-            instance: name.to_owned(),
             at_pins,
-            global: &global(inner) | &global(outer),
+            global,
             unnamed: bits(true).collect(),
-            taken: outer.nets.keys().map(|net| base(net)).collect(),
+            renamed,
         })
+    }
+
+    /// What tells the net apart from all others, to compare the circuit with. It does not use the new
+    /// names, or two nets that got the same one would go unseen.
+    fn before(&self, net: &str) -> String {
+        if let Some(outer) = self.at_pins.get(net) {
+            outer.clone()
+        } else if net == "0" || self.global.contains(net) {
+            net.to_owned()
+        } else {
+            format!("inside {net}")
+        }
     }
 
     /// The name outside of a single net inside.
@@ -281,8 +310,9 @@ impl Names {
         } else if self.unnamed.contains(net) {
             // It gets no label, so it needs no name that could be read.
             format!("inside {net}")
-        } else if self.taken.contains(&base(net)) {
-            format!("{}_{net}", self.instance)
+        } else if let Some(new) = self.renamed.get(&base(net)) {
+            let bit = net.find('[').and_then(|at| net.get(at..));
+            format!("{new}{}", bit.unwrap_or_default())
         } else {
             net.to_owned()
         }
@@ -419,11 +449,15 @@ fn set_parameters(
     }
     for part in &mut child.instances {
         if nets::role(part, resolver) == Some(SymbolRole::Device) {
+            let value_of = |word: &str| values.get(&word.to_ascii_lowercase()).cloned();
+            let model = part.props.get("model").map(str::to_owned);
             nets::change_values(&mut part.props, &mut |value| {
-                nets::rewrite_words(value, &|word| {
-                    values.get(&word.to_ascii_lowercase()).cloned()
-                })
+                nets::rewrite_words(value, &value_of)
             });
+            // A model called like the parameter is another thing, unless `@` says otherwise.
+            if let Some(model) = model.filter(|model| !model.contains('@')) {
+                part.props.set("model", model);
+            }
         }
     }
 }

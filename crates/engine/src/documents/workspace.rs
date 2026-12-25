@@ -77,7 +77,11 @@ pub(crate) fn catalog() -> Vec<CommandMeta> {
     ]
 }
 
+/// The value of a variable in a tool path. The paths are shown, so it does not give a likely secret.
 fn env_lookup(name: &str) -> Option<String> {
+    if ferroschem_script::is_private_env(name) {
+        return None;
+    }
     #[cfg(not(target_arch = "wasm32"))]
     {
         std::env::var(name).ok()

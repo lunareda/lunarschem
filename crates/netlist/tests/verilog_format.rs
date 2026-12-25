@@ -55,6 +55,44 @@ fn emits_verilog_1995_and_2001_module_headers() {
     assert!(v2001.contains("(\n  output reg [6:0] oseg,\n  input wire en\n);"));
 }
 
+/// Each of the two gates `x[1:0]` has a pin of four bits.
+#[test]
+fn a_row_of_primitives_keeps_all_bits_of_a_bus_pin() -> Result<(), NetlistError> {
+    let mut lib = MemoryLibrary::default();
+    let mut buf = Symbol::default();
+    buf.props.set("type", "primitive");
+    buf.props.set("verilog_format", "buf4 @name (@@A[3:0]);");
+    let pin = Pin::new("A[3:0]", PinDirection::In, Point::new(0.0, 0.0));
+    buf.pins.push(pin);
+    lib.insert_symbol("buf4.sym", buf);
+    let mut sch = Schematic::default();
+    let mut props = Properties::default();
+    props.set("name", "x[1:0]");
+    sch.instances.push(Instance {
+        symbol: "buf4.sym".into(),
+        pos: Point::new(0.0, 0.0),
+        rot: Rotation::default(),
+        flip: false,
+        props,
+        raw_text: None,
+        embedded_symbol: None,
+        label_offsets: Default::default(),
+        hidden_labels: Default::default(),
+    });
+    let mut props = Properties::default();
+    props.set("lab", "D[7:0]");
+    sch.wires.push(Wire {
+        a: Point::new(0.0, 0.0),
+        b: Point::new(-80.0, 0.0),
+        props,
+    });
+    let out = ferroschem_netlist::generate_verilog(&sch, &lib, &Default::default())?;
+    for want in ["D[7:4]", "D[3:0]"] {
+        assert!(out.text.contains(&format!("({want})")), "{}", out.text);
+    }
+    Ok(())
+}
+
 #[test]
 fn formats_verilog_primitive_with_symbolic_pin_bus_and_escaped_comma() -> Result<(), NetlistError> {
     let mut lib = MemoryLibrary::default();

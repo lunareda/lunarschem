@@ -25,7 +25,7 @@ use crate::app::types::{
 };
 use crate::canvas::clipboard::{PasteToolState, UiRubberbandMode};
 use crate::canvas::draw::{
-    SymbolDrawCommits, handle_symbol_draw_input, paint_symbol_origin_crosshair,
+    SymbolDrawCommits, finish_polygon, handle_symbol_draw_input, paint_symbol_origin_crosshair,
     paint_symbol_tool_preview,
 };
 use crate::canvas::overlay::{
@@ -640,6 +640,12 @@ pub fn draw_canvas(
         }
     }
 
+    // Set by the keys of the canvas: Enter in a field or a dialog is not for the polygon.
+    if std::mem::take(&mut tool.symbol_draw.finish_polygon)
+        && tool.active_tool == ActiveTool::DrawPolygon
+    {
+        finish_polygon(tool.symbol_draw, &mut out.draw_commits);
+    }
     if is_draw_tool(tool.active_tool) {
         let draw_world = out.hovered_world.or_else(|| {
             response.interact_pointer_pos().map(|p| {
@@ -652,7 +658,6 @@ pub fn draw_canvas(
         });
         if let Some(pt) = draw_world {
             handle_symbol_draw_input(
-                ui,
                 &response,
                 camera,
                 tool.active_tool,

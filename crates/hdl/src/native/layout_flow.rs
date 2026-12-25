@@ -271,14 +271,7 @@ impl Run<'_> {
         let states = steps.iter().map(|(_, path)| path.join("state_out.json"));
         states
             .filter_map(|path| read_text(&path).ok())
-            .find_map(|text| {
-                // Python writes these, which are not JSON.
-                let text = text
-                    .replace("-Infinity", "null")
-                    .replace("Infinity", "null")
-                    .replace("NaN", "null");
-                serde_json::from_str(&text).ok()
-            })
+            .find_map(|text| serde_json::from_str(&without_special_numbers(&text)).ok())
             .unwrap_or_default()
     }
 
@@ -508,6 +501,34 @@ pub fn layout_progress(out_dir: &str) -> Option<LayoutStep> {
 #[must_use]
 pub fn read_layout_report(out_dir: &Path) -> Option<LayoutReport> {
     serde_json::from_str(&read_text(&out_dir.join(REPORT)).ok()?).ok()
+}
+
+/// Python's JSON with `null` for `NaN` and `Infinity`, which are none. In a text they are a name.
+fn without_special_numbers(json: &str) -> String {
+    let mut out = String::with_capacity(json.len());
+    // The parts between quotes take turns; a quote after a `\` is part of the text.
+    let mut in_text = false;
+    let mut rest = json;
+    while !rest.is_empty() {
+        let mut escaped = false;
+        let end = rest.find(|c: char| {
+            let ends = c == '"' && !escaped;
+            escaped = in_text && c == '\\' && !escaped;
+            ends
+        });
+        let (part, after) = rest.split_at(end.map_or(rest.len(), |end| end + 1));
+        if in_text {
+            out.push_str(part);
+        } else {
+            let part = part
+                .replace("-Infinity", "null")
+                .replace("Infinity", "null");
+            out.push_str(&part.replace("NaN", "null"));
+        }
+        in_text = !in_text;
+        rest = after;
+    }
+    out
 }
 
 #[cfg(test)]

@@ -24,9 +24,9 @@ mod select;
 mod simulation;
 mod verification;
 
-use changes::history;
+use changes::{assistant, history};
 pub use changes::{diff, review};
-use commands::{host, registry};
+use commands::{host, long_run, registry};
 use documents::{project, sheet, workspace};
 use editing::{
     edit, edit_clipboard, edit_gfx, edit_instance, edit_sym, edit_transform, make_symbol,
@@ -46,6 +46,7 @@ use ferroschem_sim::{AnalysisConfig, CornerSpec, SimBackend};
 use ferrowave::WaveformDataset;
 use serde_json::Value;
 
+pub use assistant::{assistant_param_refusal, command_edits, is_assistant_allowed_command};
 pub use check_run::{STEPPED_CHECKS, VerifyDone, VerifyRun};
 pub use cross_probe::CrossProbe;
 pub use diff::{
@@ -81,15 +82,13 @@ pub use library::{
     builtin_pdk_packs, find_pdk_pack, is_builtin_path, starter_model_text, starter_symbol_id,
     unpack_pdk_pack_zip,
 };
+pub use long_run::{LongDone, LongRun};
 pub use make_symbol::{
     GeneratedSymbolResult, MakeSymbolOptions, PinLayoutMode, generate_symbol_from_schematic,
 };
 pub use registry::{CommandMeta, command_catalog, needs_sheets_below};
 pub use remote::{MAX_REMOTE_LAYOUT_BYTES, RemoteRun, answer_remote_check};
-pub use review::{
-    BatchStep, MAX_STAGED_PROPOSALS, StagedProposal, assistant_param_refusal, command_edits,
-    is_assistant_allowed_command,
-};
+pub use review::{BatchStep, MAX_STAGED_PROPOSALS, StagedProposal};
 pub use search::FindMatch;
 pub use selection::{SelectionMode, SelectionSet};
 pub use sim::{describe_connectivity, outside_include_warnings};
@@ -199,7 +198,7 @@ pub struct Session {
     sim_mark: Option<sheet::SimMark>,
     /// The loaded results are still arriving (`sim_live.rs`).
     sim_live: bool,
-    sim_backend: Option<Box<dyn SimBackend>>,
+    sim_backend: Option<Arc<dyn SimBackend>>,
     script_runtime: ferroschem_script::ScriptRuntime,
     /// The open workspace (`documents/workspace.rs`).
     workspace: Option<workspace::WorkspaceState>,
@@ -223,8 +222,6 @@ pub struct Session {
     app_updates: app_update::AppUpdates,
     /// The digital simulators `hdl.*` runs (`simulation/hdl_run.rs`).
     hdl_backends: Vec<Arc<dyn ferroschem_hdl::HdlBackend>>,
-    /// Set from another thread to stop the running `hdl.*` command.
-    hdl_cancel: Arc<std::sync::atomic::AtomicBool>,
     hdl_last_run: Option<Value>,
     /// The waveform of the last testbench run, which a one-way analog run replays.
     hdl_last_wave: Option<WaveformDataset>,
@@ -307,7 +304,6 @@ impl Default for Session {
             model_fetch: library::fetch::ModelFetchState::default(),
             app_updates: app_update::AppUpdates::default(),
             hdl_backends: Vec::new(),
-            hdl_cancel: Arc::default(),
             hdl_last_run: None,
             hdl_last_wave: None,
             hdl_last_log: None,
@@ -359,7 +355,7 @@ impl Session {
 
     /// Attach or clear the synchronous simulation backend used by `sim.run`.
     pub fn set_sim_backend(&mut self, backend: Option<Box<dyn SimBackend>>) {
-        self.sim_backend = backend;
+        self.sim_backend = backend.map(Arc::from);
     }
 
     /// Attach or clear an external component library provider (native PDKs or imported bundles).
@@ -629,7 +625,7 @@ impl Session {
                 continue;
             };
             invocations += 1;
-            let vfs = crate::project::default_session_vfs();
+            let vfs = self.sheet_vfs();
             let mut host = crate::project::SessionScriptHost::new(
                 hier_path.clone(),
                 self.sim_dataset.as_ref(),
@@ -936,14 +932,14 @@ impl Session {
             "sim.config.get" => self.cmd_sim_config_get(),
             "sim.config.set" => self.cmd_sim_config_set(params),
             "sim.prepare" => self.cmd_sim_prepare(params),
-            "sim.run" => self.cmd_sim_run(params),
+            "sim.run" => self.run_long(id, params),
             "sim.load_raw" => self.cmd_sim_load_raw(params),
             "wave.load" => self.cmd_wave_load(params),
             "sim.clear" => Ok(self.cmd_sim_clear()),
             "sim.corners.list" => self.cmd_sim_corners_list(),
             "sim.corners.set" => self.cmd_sim_corners_set(params),
             "sim.corners.prepare" => self.cmd_sim_corners_prepare(params),
-            "sim.corners.run" => self.cmd_sim_corners_run(params),
+            "sim.corners.run" => self.run_long(id, params),
             "sim.signals" => self.cmd_sim_signals(),
             "sim.sample" => self.cmd_sim_sample(params),
             "sim.measure" => self.cmd_sim_measure(params),
@@ -1070,6 +1066,16 @@ pub(crate) fn parse_point_param(params: &Value, key: &str) -> Result<Point, Engi
     Ok(pt)
 }
 
+/// A property that no file could hold would be lost, or change others, when the sheet is saved.
+pub(crate) fn check_prop_key(key: &str) -> Result<(), EngineError> {
+    if Properties::is_key(key) {
+        return Ok(());
+    }
+    Err(EngineError::InvalidParams(format!(
+        "`{key}` cannot be the name of a property: use one word without `=`, `;`, quotes, braces or backslashes"
+    )))
+}
+
 pub(crate) fn parse_props_object(
     params: &Value,
     key: &str,
@@ -1085,11 +1091,7 @@ pub(crate) fn parse_props_object(
         .ok_or_else(|| EngineError::InvalidParams(format!("`{key}` must be a JSON object")))?;
     let mut props = Properties::new();
     for (prop_key, val) in obj {
-        if prop_key.is_empty() {
-            return Err(EngineError::InvalidParams(format!(
-                "`{key}` cannot contain empty property keys"
-            )));
-        }
+        check_prop_key(prop_key)?;
         let s = val.as_str().ok_or_else(|| {
             EngineError::InvalidParams(format!("`{key}.{prop_key}` must be a string"))
         })?;

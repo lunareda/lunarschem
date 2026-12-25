@@ -383,6 +383,14 @@ fn escape_never_closes_or_collapses_them() -> Result<(), String> {
     assert!(!h.app.session.selection.is_empty());
     h.frame(vec![Event::Text("d".to_owned())]);
     assert_eq!(h.app.inspector_new_key, "abc", "focus was not dropped");
+    // Enter in the field adds the property.
+    h.click("inspector.prop.new_value")?;
+    h.frame(vec![Event::Text("5".to_owned())]);
+    h.key(Key::Enter, Modifiers::NONE);
+    h.idle(2);
+    let sheet = h.app.session.document.as_schematic();
+    let first = sheet.and_then(|sheet| sheet.instances.first());
+    assert!(first.is_some_and(|part| part.props.get("abc") == Some("5")));
     // The next press reaches the selection.
     escape(&mut h);
     assert!(h.app.session.selection.is_empty());

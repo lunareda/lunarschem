@@ -116,10 +116,15 @@ pub fn find_program(name: &str, extra: &[PathBuf]) -> Option<PathBuf> {
         // a program installed anywhere else comes first.
         dirs.sort_by_key(|dir| dir.ends_with("WindowsApps"));
     }
+    // Windows starts only what has an ending, and some tools have a script without one beside them.
+    let names = if cfg!(windows) {
+        [format!("{name}.exe"), name.to_owned()]
+    } else {
+        [name.to_owned(), format!("{name}.exe")]
+    };
     dirs.iter().find_map(|dir| {
-        [dir.join(name), dir.join(format!("{name}.exe"))]
-            .into_iter()
-            .find(|p| is_program(p))
+        let mut found = names.iter().map(|name| dir.join(name));
+        found.find(|p| is_program(p))
     })
 }
 

@@ -103,9 +103,10 @@ impl FerroSchemUi {
         self.ask_next_tab_close();
     }
 
-    /// Ask about the next tab waiting to be closed, once no question is open.
+    /// Ask about the next tab waiting to be closed, once no question is open and the save that the last
+    /// answer started has ended: its file dialog can still be open, and there is only one at a time.
     pub(crate) fn ask_next_tab_close(&mut self) {
-        while !self.question_open() && !self.tab_close_queue.is_empty() {
+        while !self.question_open() && !self.is_saving_any() && !self.tab_close_queue.is_empty() {
             let id = self.tab_close_queue.remove(0);
             if let Some(index) = self.find_tab_index_by_id(id) {
                 let _ = self.request_close_tab(index);
@@ -189,6 +190,36 @@ mod tests {
         assert!(ui.pending_tab_close.is_none());
         assert!(ui.tab_close_queue.is_empty());
         assert_eq!(titles(&ui), ["b.fsch"]);
+    }
+
+    /// Save on a tab without a file opens a dialog, and the next question waits for its end.
+    #[test]
+    fn the_next_question_waits_for_the_save_before_it() {
+        let mut ui = FerroSchemUi::new();
+        let tabs = ["a.fsch", "b.fsch"].map(|name| RestoredTabInput {
+            source_path: None,
+            ..restored(name, true)
+        });
+        ui.replace_workspace_tabs(tabs.into(), 0, &[]);
+        ui.close_tabs_in_scope(0, TabCloseScope::All);
+        let asked = ui.pending_tab_close.clone();
+        assert!(asked.is_some());
+        if let Some(asked) = asked {
+            crate::shell::close_prompt::save(&mut ui, &asked);
+        }
+        ui.ask_next_tab_close();
+        assert!(ui.is_saving_any() && ui.pending_tab_close.is_none());
+        let requests = ui.drain_platform_requests();
+        let asked = requests.iter().find_map(|request| match request {
+            crate::PlatformRequest::SaveFileAsDialog {
+                tab_id, save_id, ..
+            } => Some((*tab_id, *save_id)),
+            _ => None,
+        });
+        let (tab, save) = asked.unwrap_or_default();
+        ui.finish_save(tab, save, Some("/designs/a.fsch".to_owned()));
+        ui.ask_next_tab_close();
+        assert!(ui.pending_tab_close.is_some());
     }
 
     /// Files stand after the documents, and are closed with them.

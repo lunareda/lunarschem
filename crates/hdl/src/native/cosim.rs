@@ -356,6 +356,13 @@ fn verilator_ports(dir: &Path) -> Result<CosimPorts, HdlError> {
     })
 }
 
+/// Whether a shell takes `word` as it is. ngspice's scripts put their arguments into a command line as they
+/// are, so anything else could be a command of its own, or be split.
+fn is_plain_word(word: &str) -> bool {
+    let plain = |c: char| c.is_alphanumeric() || "_-./+=:,@".contains(c);
+    !word.is_empty() && word.chars().all(plain)
+}
+
 /// Build `request.top` with an ngspice script (`vlnggen`, `ghnggen`) and keep the library and
 /// its helpers.
 pub(crate) fn script_build(
@@ -370,6 +377,11 @@ pub(crate) fn script_build(
         .iter()
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
+    if let Some(bad) = arg_text.iter().find(|arg| !is_plain_word(arg)) {
+        return Err(HdlError::Invalid(format!(
+            "`{bad}` cannot be given to the script that builds blocks: use letters, digits and `_ - . / + = : , @`"
+        )));
+    }
     let key = stage::cache_key(request, build.versions, &[tool, &arg_text.join("\u{0}")]);
     let cache_dir = cosim_cache(build.cache);
     let name = library_name(&module);
@@ -463,6 +475,29 @@ pub(crate) fn script_build(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A trusted design as well: the scripts of ngspice give the words to a shell.
+    #[test]
+    fn nothing_a_shell_would_run_reaches_the_build_scripts() {
+        for good in ["-DWIDTH=8", "rtl/counter-v2.v", "+incdir+a", "--std=08"] {
+            assert!(is_plain_word(good), "{good}");
+        }
+        for bad in [
+            "",
+            "-DX=$(id)",
+            "a;id",
+            "a b.v",
+            "a\tb",
+            "`id`",
+            "a&b",
+            "a|b",
+            "$HOME",
+            "a\\b",
+            "x'",
+        ] {
+            assert!(!is_plain_word(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn a_block_needs_a_plain_module_name() {

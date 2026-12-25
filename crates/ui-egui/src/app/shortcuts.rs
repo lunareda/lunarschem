@@ -10,6 +10,7 @@ use egui::{Context, Event, Key, Modifiers};
 use crate::app::FerroSchemUi;
 use crate::app::escape::popup_drawn;
 use crate::app::file_tabs::FileTab;
+use crate::app::kept_history::RecoveryAnswer;
 use crate::app::types::{ActiveTool, AppView, WaveformViewMode};
 use crate::components::dialog::take_keys;
 use crate::components::panel::{FloatingId, PanelId};
@@ -216,8 +217,28 @@ impl FerroSchemUi {
         false
     }
 
+    /// Whether a list or page lies over the document.
+    const fn overlay_open(&self) -> bool {
+        self.command_palette_open
+            || self.component_picker.open
+            || self.workspace_ui.quick_open.open
+            || self.preferences_open
+    }
+
     pub(crate) fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
         self.dialog_enter = false;
+        if self
+            .recovery_offer()
+            .is_some_and(|offer| offer.answer.is_none())
+        {
+            let keys = take_keys(ctx);
+            if keys.escape {
+                self.answer_recovery(RecoveryAnswer::Later);
+            } else {
+                self.dialog_enter = keys.enter;
+            }
+            return;
+        }
         if self.question_open() {
             // Nothing behind a blocking dialog sees the keyboard.
             let keys = take_keys(ctx);
@@ -352,16 +373,20 @@ impl FerroSchemUi {
             return;
         }
 
+        if keys.command(Key::Comma).is_some() {
+            crate::shell::preferences_panel::toggle_preferences(self);
+            return;
+        }
+        // These would act on the document behind what lies over it.
+        if self.overlay_open() {
+            return;
+        }
         if keys.command(Key::N).is_some() {
             self.open_new_tab();
             return;
         }
         if keys.command(Key::O).is_some() {
             self.request_open_file();
-            return;
-        }
-        if keys.command(Key::Comma).is_some() {
-            crate::shell::preferences_panel::toggle_preferences(self);
             return;
         }
         if self.view == AppView::Workspace
@@ -424,13 +449,7 @@ impl FerroSchemUi {
             return;
         }
         // The schematic is hidden behind a panel tab or blocked by an open overlay: nothing below may edit it.
-        if !covered
-            && !self.command_palette_open
-            && !self.component_picker.open
-            && !self.workspace_ui.quick_open.open
-            && !self.preferences_open
-            && self.canvas_command_keys(ctx, &keys)
-        {
+        if !covered && self.canvas_command_keys(ctx, &keys) {
             return;
         }
 
@@ -623,6 +642,7 @@ impl FerroSchemUi {
         let cycle_rb_tab = self.drag_move.is_some() && keys.unshifted(Key::Tab);
         let backspace = keys.any(Key::Backspace);
         let del = keys.any(Key::Delete);
+        self.symbol_draw.finish_polygon = keys.plain(Key::Enter);
 
         if is_schematic {
             let quick_part = if keys.unshifted(Key::R) {

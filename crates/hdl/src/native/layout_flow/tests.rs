@@ -123,3 +123,10 @@ fn live_counter_becomes_a_clean_layout() -> Result<(), HdlError> {
     let _ = fs::remove_dir_all(&out);
     Ok(())
 }
+
+#[test]
+fn a_name_can_hold_what_is_no_number() {
+    let text = r#"{"path": "/x/NaN\"/Infinity", "wns": NaN, "slack": [-Infinity, Infinity]}"#;
+    let want = r#"{"path": "/x/NaN\"/Infinity", "wns": null, "slack": [null, null]}"#;
+    assert_eq!(without_special_numbers(text), want);
+}

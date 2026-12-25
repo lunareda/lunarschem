@@ -279,6 +279,10 @@ fn a_block_is_a_cell_for_lvs() -> Result<(), NetlistError> {
     if let Some(supply) = block.pins.last_mut() {
         supply.props.set("verilog_ignore", "true");
     }
+    // The order that the symbol gives its pins counts for the call and the cell.
+    for (pin, number) in block.pins.iter_mut().zip(["2", "1"]) {
+        pin.props.set("sim_pinnumber", number);
+    }
     lib.insert_symbol("adder.sym", block);
     let mut sheet = Schematic::default();
     sheet.instances.push(inst("adder.sym", 0.0, 0.0, "U1"));
@@ -295,12 +299,12 @@ fn a_block_is_a_cell_for_lvs() -> Result<(), NetlistError> {
     };
     let lvs = generate_spice(&sheet, &lib, &options)?;
     assert!(
-        lvs.text.contains("XU1 in[1] in[0] VDD adder"),
+        lvs.text.contains("XU1 VDD in[1] in[0] adder"),
         "{}",
         lvs.text
     );
     assert!(
-        lvs.text.contains(".subckt adder d[1] d[0] VPWR"),
+        lvs.text.contains(".subckt adder VPWR d[1] d[0]"),
         "{}",
         lvs.text
     );

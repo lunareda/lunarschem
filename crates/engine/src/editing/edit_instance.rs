@@ -32,15 +32,17 @@ fn split_designator_prefix(seed: &str) -> (&str, u64) {
     (&seed[..digit_start], num)
 }
 
+/// The next free name of the kind of `seed`. SPICE takes `r1` and `R1` for the same part.
 pub(crate) fn next_auto_designator(seed: &str, existing: &[Instance]) -> String {
-    let used: BTreeSet<&str> = existing
+    let used: BTreeSet<String> = existing
         .iter()
         .filter_map(Instance::instance_name)
+        .map(str::to_ascii_lowercase)
         .collect();
     let (prefix, start) = split_designator_prefix(seed);
     for offset in 0..100_000_u64 {
         let candidate = format!("{prefix}{}", start.saturating_add(offset));
-        if !used.contains(candidate.as_str()) {
+        if !used.contains(&candidate.to_ascii_lowercase()) {
             return candidate;
         }
     }

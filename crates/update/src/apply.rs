@@ -269,12 +269,21 @@ fn ps_quote(path: &Path) -> String {
     format!("'{}'", path.to_string_lossy().replace('\'', "''"))
 }
 
+/// A program of Windows itself. By its name alone, one of the same name in the folder of the app or in `PATH`
+/// would be found first.
+#[cfg(windows)]
+fn system32(name: &str) -> PathBuf {
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    PathBuf::from(root).join("System32").join(name)
+}
+
 #[cfg(windows)]
 fn powershell(script: &str) -> std::io::Result<()> {
     use std::os::windows::process::CommandExt as _;
     /// No console window for the helper.
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    Command::new("powershell.exe")
+    Command::new(system32("WindowsPowerShell\\v1.0\\powershell.exe"))
+        .creation_flags(CREATE_NO_WINDOW)
         .args([
             "-NoProfile",
             "-NonInteractive",
@@ -288,7 +297,6 @@ fn powershell(script: &str) -> std::io::Result<()> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .map(|_| ())
 }

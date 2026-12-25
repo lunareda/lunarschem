@@ -116,6 +116,7 @@ fn installation_is_detected_from_where_the_program_runs() {
     let env = |os: &str| DetectEnv {
         os: os.to_owned(),
         appimage: None,
+        appdir: None,
         program_dirs: vec![PathBuf::from("C:\\Program Files")],
     };
     let detect = |exe: &str, env: &DetectEnv| Installation::detect(Path::new(exe), env, is_file);
@@ -149,6 +150,7 @@ fn installation_is_detected_from_where_the_program_runs() {
     );
     let appimage = DetectEnv {
         appimage: Some(PathBuf::from("/home/a/Apps/FerroSchem.AppImage")),
+        appdir: Some(PathBuf::from("/tmp/.mount_Ferro")),
         ..env("linux")
     };
     assert_eq!(

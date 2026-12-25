@@ -24,7 +24,14 @@ fn control_io_enforces_token_and_recovers_from_oversized_frames()
 
     let mut reader = Cursor::new(payload.into_bytes());
     let mut out = Vec::new();
-    handle_control_io(&mut reader, &mut out, expected, 96, &tx, &wake);
+    let clients = Clients {
+        token: expected.to_owned(),
+        max_line_bytes: 96,
+        tx,
+        on_request: wake,
+        shutdown: Arc::new(AtomicBool::new(false)),
+    };
+    handle_control_io(&mut reader, &mut out, &clients, &AtomicBool::new(false));
 
     assert!(rx.try_recv().is_err());
     let text = String::from_utf8(out)?;

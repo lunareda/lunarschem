@@ -277,9 +277,12 @@ fn port_draft(port: &RtlPin, nets: &mut Nets) -> Draft {
     }
 }
 
+fn whole(value: f64) -> i64 {
+    ceil(value.abs()) * if value < 0.0 { -1 } else { 1 }
+}
+
 /// The outline of `symbol`, texts included, with its pins on `nets`.
 fn part_of(symbol: &Symbol, label: impl Fn(usize) -> Option<String>, nets: &mut Nets) -> Part {
-    let whole = |value: f64| ceil(value.abs()) * if value < 0.0 { -1 } else { 1 };
     let mut part = Part {
         left: -STUB,
         right: STUB,
@@ -364,7 +367,7 @@ fn module_draft(
         line: cell.place.as_ref().map_or(1, |(_, line)| *line),
         is_testbench_like: false,
     };
-    let fsym = generate_hdl_fsym(&module, source, &[])?;
+    let fsym = generate_hdl_fsym(&module, &[source], &[])?;
     let symbol = ferroschem_format::parse_symbol(&fsym)?;
     let label = |i: usize| {
         let name = symbol.pins.get(i)?.name.split('[').next()?.to_owned();
@@ -404,7 +407,12 @@ fn parameter(digits: &str) -> String {
 
 /// Clocks and resets go everywhere: they are named, and not wired.
 fn hide_clocks(part: &Part, cell: &RtlCell, symbol: &Symbol, nets: &mut Nets) {
-    for (pin, drawn) in part.pins.iter().zip(&symbol.pins) {
+    for pin in &part.pins {
+        // A pin without a net is not in `part`.
+        let mut drawn = symbol.pins.iter();
+        let Some(drawn) = drawn.find(|d| (whole(d.pos.x), whole(d.pos.y)) == pin.at) else {
+            continue;
+        };
         let name = drawn.name.to_ascii_lowercase();
         let clock = if cell.is_module() {
             ["clk", "clock", "rst", "reset"]
@@ -475,6 +483,11 @@ fn cell_draft(
 }
 
 /// A box with the operation in it, a row for each input and the constants written in their rows.
+/// `text` for between quotes: a name in Verilog can have any character in it.
+fn quoted(text: &str) -> String {
+    text.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
 fn boxed(cell: &RtlCell, look: &CellLook, pin_name: &dyn Fn(&RtlPin) -> String) -> String {
     let font = text_font_size(TEXT, TEXT);
     let width = |text: &str| text_width(text, TEXT);
@@ -537,7 +550,7 @@ fn boxed(cell: &RtlCell, look: &CellLook, pin_name: &dyn Fn(&RtlPin) -> String) 
             let _ = writeln!(
                 out,
                 "  (pin \"{}\" (dir {dir}) (at {x} {y}) (size 2.5 2.5))",
-                pin_name(pin)
+                quoted(&pin_name(pin))
             );
         }
     };
@@ -551,6 +564,7 @@ fn boxed(cell: &RtlCell, look: &CellLook, pin_name: &dyn Fn(&RtlPin) -> String) 
     }
     let mut text = |text: &str, x: i64, y: i64| {
         if !text.is_empty() {
+            let text = quoted(text);
             let _ = writeln!(
                 out,
                 "  (text \"{text}\" (layer text) (at {x} {}) (rot 0) (flip false) (scale {TEXT} {TEXT}))",

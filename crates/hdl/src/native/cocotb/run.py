@@ -35,7 +35,9 @@ def main() -> int:
         waves=job["simulator"] != "ghdl",
         always=True,
     )
-    wave = f"--wave={job['dump']}"
+    # `--wave` would write GHDL's own format, which only its own viewer reads.
+    kind = Path(job["dump"]).suffix.lstrip(".")
+    wave = f"--{kind}={here / job['dump']}"
     try:
         runner.test(
             hdl_toplevel=job["top"],
@@ -64,7 +66,7 @@ def main() -> int:
         })
     Path("ferroschem_results.json").write_text(json.dumps(cases), encoding="utf-8")
 
-    dumps = [p for ext in ("fst", "vcd", "ghw") for p in here.rglob(f"*.{ext}")]
+    dumps = [p for ext in ("fst", "vcd") for p in here.rglob(f"*.{ext}")]
     if dumps and not (here / job["dump"]).exists():
         shutil.move(dumps[0], here / job["dump"])
     return 0

@@ -337,12 +337,10 @@ fn a_turn_that_asks_for_a_download_waits_for_the_user() -> Result<(), Box<dyn st
         .to_string(),
     };
     let step = assistant.handle_http_response(&asks, &mut engine, &secrets)?;
-    assert_eq!(
+    assert!(matches!(
         step,
-        StepState::AwaitingDownloads {
-            download_ids: vec![1]
-        }
-    );
+        StepState::AwaitingDownloads { download_ids } if download_ids == [1]
+    ));
 
     // Nothing goes back to the model while the card is open or the file is on its way.
     assert!(

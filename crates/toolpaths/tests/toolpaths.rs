@@ -250,3 +250,14 @@ fn the_ngspice_beside_the_program_is_found() -> std::io::Result<()> {
     assert!(found.contains_key(&Tool::NgspiceScripts));
     Ok(())
 }
+
+/// A program that prints much waits until someone has read it.
+#[cfg(unix)]
+#[test]
+fn the_version_of_a_program_that_prints_much_is_found() {
+    let sh = Path::new("/bin/sh");
+    let script = "echo tool version 4; i=0; while [ $i -lt 9000 ]; do echo 0123456789abcdef; i=$((i+1)); done";
+    let limit = std::time::Duration::from_secs(20);
+    let version = ferroschem_toolpaths::probe::probe_version(sh, &["-c", script], limit);
+    assert_eq!(version.as_deref(), Some("tool version 4"));
+}

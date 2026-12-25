@@ -30,6 +30,8 @@ pub struct DetectEnv {
     pub os: String,
     /// `$APPIMAGE`, set by the AppImage runtime.
     pub appimage: Option<PathBuf>,
+    /// The folder an AppImage is mounted at (`APPDIR`).
+    pub appdir: Option<PathBuf>,
     /// The Windows program folders (`%ProgramFiles%` and the like).
     pub program_dirs: Vec<PathBuf>,
 }
@@ -46,6 +48,7 @@ impl DetectEnv {
         Self {
             os: std::env::consts::OS.to_owned(),
             appimage: std::env::var_os("APPIMAGE").map(PathBuf::from),
+            appdir: std::env::var_os("APPDIR").map(PathBuf::from),
             program_dirs,
         }
     }
@@ -100,6 +103,9 @@ impl Installation {
             return Self::MacApp { bundle };
         }
         if env.os == "linux"
+            // A program started by another AppImage gets the variables of that one.
+            && let Some(mounted) = env.appdir.as_ref()
+            && exe.starts_with(mounted)
             && let Some(file) = env.appimage.as_ref().filter(|f| is_file(f))
         {
             return Self::AppImage { file: file.clone() };

@@ -4,7 +4,8 @@
 //!
 //! Safety guarantees enforced here:
 //! 1. Read-only inspection commands execute immediately so the model can verify
-//!    instances, nets, SPICE netlists, and visuals.
+//!    instances, nets, SPICE netlists, and visuals. One that starts a program, such
+//!    as a simulation, pauses the turn for the host to run it aside.
 //! 2. Forbidden commands (`ai.config.set`, `ai.proposal.approve`,
 //!    `ai.proposal.reject`, `doc.load`, `edit.undo`/`redo`/`history.goto`) are
 //!    always rejected with an explicit tool error.
@@ -14,7 +15,7 @@
 //!    [`ferroschem_engine::StagedProposal`] with a unified diff; when disabled,
 //!    it applies as one grouped undo step.
 
-use ferroschem_engine::{Session, command_edits};
+use ferroschem_engine::{EngineError, LongDone, LongRun, Session, command_edits};
 use serde_json::{Value, json};
 
 use crate::AssistantError;
@@ -44,7 +45,7 @@ pub struct TurnOutcome {
 ///
 /// Desktop worker threads and `wasm32` `fetch` bridges can drive multi-round
 /// tool loops non-blockingly without holding a lock on `Session` across I/O.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum StepState {
     /// Tools were executed safely against `Session`; dispatch `request` next.
     NeedsHttpRequest {
@@ -58,6 +59,24 @@ pub enum StepState {
     /// the user's approval card or on the download itself. The turn is paused:
     /// call [`AssistantSession::resume_after_downloads`] until it returns a step.
     AwaitingDownloads { download_ids: Vec<u64> },
+    /// The model started a program that can take minutes, such as a simulation. The turn is paused: run
+    /// `run` away from the window and pass what comes of it to [`AssistantSession::resume_after_run`].
+    NeedsRun {
+        command_id: &'static str,
+        run: LongRun,
+    },
+}
+
+/// The tool calls of one reply, and how far they are.
+#[derive(Debug, Clone, Default)]
+struct ToolRound {
+    calls: Vec<ToolCall>,
+    results: Vec<Option<ToolResult>>,
+    /// The first call that was not looked at yet.
+    next: usize,
+    /// The call whose program runs now.
+    running: Option<usize>,
+    staged: Vec<u64>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -70,6 +89,7 @@ struct ActiveTurn {
     /// Tool results held back while the downloads are pending.
     held_results: Vec<ToolResult>,
     held_staged: Vec<u64>,
+    tools: ToolRound,
 }
 
 /// UI-independent conversation controller for FerroSchem's built-in assistant.
@@ -106,6 +126,14 @@ impl AssistantSession {
     #[must_use]
     pub const fn is_turn_in_flight(&self) -> bool {
         self.active_turn.is_some()
+    }
+
+    /// True while the turn is paused on a program that the model started.
+    #[must_use]
+    pub fn is_awaiting_run(&self) -> bool {
+        self.active_turn
+            .as_ref()
+            .is_some_and(|turn| turn.tools.running.is_some())
     }
 
     /// Cancel an in-flight turn (e.g. if transport failed or user clicked Stop).
@@ -207,7 +235,42 @@ impl AssistantSession {
         turn.tool_calls_executed = turn
             .tool_calls_executed
             .saturating_add(reply.tool_calls.len());
-        let (results, newly_staged) = execute_turn_tool_calls(session, &reply.tool_calls);
+        turn.tools = ToolRound::new(reply.tool_calls);
+        self.run_tools(turn, session, secrets)
+    }
+
+    /// Continue a turn paused by [`StepState::NeedsRun`], with what came of the run.
+    ///
+    /// # Errors
+    /// Fails like [`Self::handle_http_response`], or no run was waited for.
+    pub fn resume_after_run(
+        &mut self,
+        done: LongDone,
+        session: &mut Session,
+        secrets: &dyn SecretStore,
+    ) -> Result<StepState, AssistantError> {
+        let mut turn = self
+            .active_turn
+            .take_if(|turn| turn.tools.running.is_some())
+            .ok_or_else(|| {
+                AssistantError::Protocol("the assistant's turn waits for no program".into())
+            })?;
+        turn.tools.finish_run(done, session);
+        self.run_tools(turn, session, secrets)
+    }
+
+    /// Run the tool calls of the round that are left, up to one that starts a program.
+    fn run_tools(
+        &mut self,
+        mut turn: ActiveTurn,
+        session: &mut Session,
+        secrets: &dyn SecretStore,
+    ) -> Result<StepState, AssistantError> {
+        if let Some((command_id, run)) = turn.tools.run_until_program(session) {
+            self.active_turn = Some(turn);
+            return Ok(StepState::NeedsRun { command_id, run });
+        }
+        let (results, newly_staged) = std::mem::take(&mut turn.tools).finish(session);
         turn.staged_proposal_ids
             .extend(newly_staged.iter().copied());
 
@@ -319,26 +382,25 @@ impl AssistantSession {
                     return Err(err);
                 }
             };
-            match self.handle_http_response(&response, session, secrets)? {
-                StepState::Complete(outcome) => return Ok(outcome),
-                StepState::NeedsHttpRequest { request, .. } => {
-                    next_request = request;
-                }
-                // A blocking caller cannot wait for the approval card, so the
-                // model is told the downloads still wait on the user.
-                StepState::AwaitingDownloads { .. } => {
-                    match self.resume_after_downloads(session, secrets, true)? {
-                        Some(StepState::NeedsHttpRequest { request, .. }) => next_request = request,
-                        Some(StepState::Complete(outcome)) => return Ok(outcome),
-                        _ => {
-                            self.cancel_active_turn();
-                            return Err(AssistantError::Protocol(
-                                "the turn could not continue after a download request".into(),
-                            ));
-                        }
+            let mut step = self.handle_http_response(&response, session, secrets)?;
+            next_request = loop {
+                step = match step {
+                    StepState::Complete(outcome) => return Ok(outcome),
+                    StepState::NeedsHttpRequest { request, .. } => break request,
+                    StepState::NeedsRun { run, .. } => {
+                        self.resume_after_run(run.run(), session, secrets)?
                     }
-                }
-            }
+                    // A blocking caller cannot wait for the approval card, so the
+                    // model is told the downloads still wait on the user.
+                    StepState::AwaitingDownloads { .. } => self
+                        .resume_after_downloads(session, secrets, true)?
+                        .ok_or_else(|| {
+                            AssistantError::Protocol(
+                                "the turn could not continue after a download request".into(),
+                            )
+                        })?,
+                };
+            };
         }
     }
 }
@@ -359,92 +421,109 @@ fn fetch_request_id(result: &ToolResult) -> Option<u64> {
         .flatten()
 }
 
-/// Execute all tool calls from one assistant turn safely:
-/// - Forbidden/unknown tools produce structured `is_error: true` results.
-/// - Read-only commands execute immediately via `Session::execute`.
-/// - Mutating commands are coalesced into one `edit.batch` with `"source": "ai"`
-///   so they honor `ai.review_before_apply` and group into a single undo step.
-fn execute_turn_tool_calls(
-    session: &mut Session,
-    calls: &[ToolCall],
-) -> (Vec<ToolResult>, Vec<u64>) {
-    let mut results: Vec<Option<ToolResult>> = vec![None; calls.len()];
-    let mut staged_ids: Vec<u64> = Vec::new();
-
-    // Pending mutating calls to coalesce into one atomic AI batch: (slot_idx, cmd_id, call).
-    let mut mutating_group: Vec<(usize, &'static str, &ToolCall)> = Vec::new();
-
-    for (idx, call) in calls.iter().enumerate() {
-        let Some(cmd_id) = tool_name_to_command_id(&call.name) else {
-            set_slot(
-                &mut results,
-                idx,
-                error_result(call, format!("unknown tool `{}`", call.name)),
-            );
-            continue;
-        };
-        if !is_assistant_allowed_command(cmd_id) {
-            set_slot(
-                &mut results,
-                idx,
-                error_result(
-                    call,
-                    format!(
-                        "command `{cmd_id}` is restricted and cannot be executed by the assistant"
-                    ),
-                ),
-            );
-            continue;
+impl ToolRound {
+    fn new(calls: Vec<ToolCall>) -> Self {
+        Self {
+            results: vec![None; calls.len()],
+            calls,
+            ..Self::default()
         }
-        if let Some(why) = assistant_param_refusal(cmd_id, &call.arguments) {
-            set_slot(&mut results, idx, error_result(call, why));
-            continue;
-        }
+    }
 
-        if command_edits(cmd_id) {
-            mutating_group.push((idx, cmd_id, call));
-        } else {
-            let res = match session.execute(cmd_id, &call.arguments) {
-                Ok(val) => {
-                    if cmd_id == "ai.proposal.stage"
-                        && let Some(id) = val.pointer("/proposal/id").and_then(Value::as_u64)
-                    {
-                        staged_ids.push(id);
-                    }
-                    ok_result(call, sanitize_tool_output(val))
+    /// Run the calls that are left, in their order:
+    /// - Forbidden/unknown tools produce structured `is_error: true` results.
+    /// - Read-only commands execute immediately via `Session::execute`.
+    /// - Edits wait for [`Self::finish`].
+    ///
+    /// Stops at a command that starts a program, and returns it.
+    fn run_until_program(&mut self, session: &mut Session) -> Option<(&'static str, LongRun)> {
+        while let Some(call) = self.calls.get(self.next) {
+            let idx = self.next;
+            self.next = self.next.saturating_add(1);
+            let cmd_id = match allowed_command(call) {
+                Ok(cmd_id) if command_edits(cmd_id) => continue,
+                Ok(cmd_id) => cmd_id,
+                Err(why) => {
+                    let refused = error_result(call, why);
+                    set_slot(&mut self.results, idx, refused);
+                    continue;
                 }
-                Err(err) => error_result(call, err.to_string()),
             };
-            set_slot(&mut results, idx, res);
+            let answer = match session.prepare_long(cmd_id, &call.arguments) {
+                Some(Ok(run)) => {
+                    self.running = Some(idx);
+                    return Some((cmd_id, run));
+                }
+                Some(Err(err)) => Err(err),
+                None => session.execute(cmd_id, &call.arguments),
+            };
+            if cmd_id == "ai.proposal.stage"
+                && let Ok(val) = &answer
+                && let Some(id) = val.pointer("/proposal/id").and_then(Value::as_u64)
+            {
+                self.staged.push(id);
+            }
+            let result = tool_result(call, answer);
+            set_slot(&mut self.results, idx, result);
+        }
+        None
+    }
+
+    /// Keep what came of the program of the running call.
+    fn finish_run(&mut self, done: LongDone, session: &mut Session) {
+        let answer = done.finish(session);
+        if let Some(idx) = self.running.take()
+            && let Some(call) = self.calls.get(idx)
+        {
+            let result = tool_result(call, answer);
+            set_slot(&mut self.results, idx, result);
         }
     }
 
-    if !mutating_group.is_empty() {
-        run_coalesced_mutating_group(session, &mutating_group, &mut results, &mut staged_ids);
-    }
-
-    let final_results = results
-        .into_iter()
-        .enumerate()
-        .map(|(idx, slot)| {
-            slot.unwrap_or_else(|| {
-                let fallback_id = calls
-                    .get(idx)
-                    .map_or_else(|| format!("call_{idx}"), |c| c.id.clone());
-                let fallback_name = calls
-                    .get(idx)
-                    .map_or_else(|| "unknown".to_owned(), |c| c.name.clone());
-                ToolResult {
-                    tool_call_id: fallback_id,
-                    name: fallback_name,
-                    is_error: true,
-                    content: json!({ "error": "missing tool result" }),
-                }
+    /// Coalesce the edits into one `edit.batch` with `"source": "ai"`, so they honor
+    /// `ai.review_before_apply` and group into a single undo step. Returns the results of all calls and
+    /// the proposals staged.
+    fn finish(mut self, session: &mut Session) -> (Vec<ToolResult>, Vec<u64>) {
+        let edits: Vec<(usize, &'static str, &ToolCall)> = self
+            .calls
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, call)| Some((idx, allowed_command(call).ok()?, call)))
+            .filter(|(_, cmd_id, _)| command_edits(cmd_id))
+            .collect();
+        if !edits.is_empty() {
+            run_coalesced_mutating_group(session, &edits, &mut self.results, &mut self.staged);
+        }
+        let results = self
+            .calls
+            .iter()
+            .zip(self.results)
+            .map(|(call, slot)| {
+                slot.unwrap_or_else(|| error_result(call, "missing tool result".to_owned()))
             })
-        })
-        .collect();
+            .collect();
+        (results, self.staged)
+    }
+}
 
-    (final_results, staged_ids)
+/// The command that `call` names, or why the assistant may not run it.
+fn allowed_command(call: &ToolCall) -> Result<&'static str, String> {
+    let Some(cmd_id) = tool_name_to_command_id(&call.name) else {
+        return Err(format!("unknown tool `{}`", call.name));
+    };
+    if !is_assistant_allowed_command(cmd_id) {
+        return Err(format!(
+            "command `{cmd_id}` is restricted and cannot be executed by the assistant"
+        ));
+    }
+    assistant_param_refusal(cmd_id, &call.arguments).map_or(Ok(cmd_id), Err)
+}
+
+fn tool_result(call: &ToolCall, answer: Result<Value, EngineError>) -> ToolResult {
+    match answer {
+        Ok(val) => ok_result(call, sanitize_tool_output(val)),
+        Err(err) => error_result(call, err.to_string()),
+    }
 }
 
 fn run_coalesced_mutating_group(

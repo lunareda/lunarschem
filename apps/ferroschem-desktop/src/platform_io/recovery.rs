@@ -19,6 +19,7 @@ use ferroschem_engine::FileStamp;
 use ferroschem_files::write_file;
 use ferroschem_ui_egui::{
     FerroSchemUi, RecoveryAnswer, SheetFile, UnsavedLayout, UnsavedSource, infer_export_format,
+    recovered_name,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -615,14 +616,23 @@ fn open_recovered(
     for tab in tabs {
         let opened = match tab.source_path.as_deref() {
             Some(path) => {
-                // A clean copy opened from the file at start-up gives way.
-                if let Some(index) = super::find_open_file(ui, Path::new(path))
-                    && !ui.tab_summaries().get(index).is_some_and(|t| t.dirty)
-                {
-                    ui.close_tab(index);
-                }
                 let path = Path::new(path);
-                super::load_design_text(ui, path, &tab.text, tab.on_disk, lib_dirs, true)
+                let open = super::find_open_file(ui, path);
+                let open = open.and_then(|index| ui.tab_summaries().into_iter().nth(index));
+                match open {
+                    // It has other unsaved work, of now or of another app that stopped.
+                    Some(open) if open.dirty => {
+                        let title = recovered_name(&tab.title, 1);
+                        super::load_design_copy(ui, path, &title, &tab.text, lib_dirs)
+                    }
+                    open => {
+                        // A clean copy opened from the file at start-up gives way.
+                        if let Some(open) = open {
+                            ui.close_tab(open.index);
+                        }
+                        super::load_design_text(ui, path, &tab.text, tab.on_disk, lib_dirs, true)
+                    }
+                }
             }
             None => ui.open_document(&tab.title, &tab.text, None).map(|_| ()),
         };

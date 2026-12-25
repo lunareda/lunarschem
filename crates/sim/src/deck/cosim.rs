@@ -7,6 +7,7 @@
 //! means a block was not built, and the run stops with that message.
 
 use crate::SimError;
+use crate::safety::output_file;
 
 /// Prefix the netlister writes until the host swaps in the built library.
 pub const COSIM_PLACEHOLDER: &str = "ferro-cosim:";
@@ -34,54 +35,50 @@ fn logical_lines(deck: &str) -> Vec<String> {
     out
 }
 
-/// Reads the value after `key=` (case-insensitive), quoted or bare, from a model line.
-fn param_value(line: &str, key: &str) -> Option<String> {
+/// What follows each `key=` (case-insensitive) in a model line. ngspice takes the last of several.
+fn after_key<'a>(line: &'a str, key: &str) -> Vec<&'a str> {
     let lower = line.to_ascii_lowercase();
-    let mut search = 0;
-    while let Some(found) = lower.get(search..).and_then(|s| s.find(key)) {
-        let start = search + found;
-        search = start + key.len();
-        let before_ok = start == 0
-            || lower
-                .get(..start)
-                .and_then(|s| s.chars().last())
-                .is_some_and(|c| !(c.is_ascii_alphanumeric() || c == '_'));
-        if !before_ok {
+    let mut out = Vec::new();
+    for (start, _) in lower.match_indices(key) {
+        let before = lower.get(..start).and_then(|s| s.chars().last());
+        if before.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_') {
             continue;
         }
-        let after = line.get(start + key.len()..)?.trim_start();
-        let Some(after) = after.strip_prefix('=') else {
-            continue;
-        };
-        let after = after.trim_start();
-        if let Some(quoted) = after.strip_prefix('"') {
-            return Some(quoted.split('"').next().unwrap_or("").to_owned());
+        let after = line.get(start + key.len()..).unwrap_or_default();
+        if let Some(value) = after.trim_start().strip_prefix('=') {
+            out.push(value.trim_start());
         }
-        let end = after
-            .find(|c: char| c.is_whitespace() || c == ')')
-            .unwrap_or(after.len());
-        return Some(after.get(..end).unwrap_or("").to_owned());
     }
-    None
+    out
 }
 
-/// The items of a `key=[...]` vector parameter, quotes removed; a bare `key=value` gives one
+/// The value at the start of `text`, quoted or bare.
+fn value_at(text: &str) -> &str {
+    if let Some(quoted) = text.strip_prefix('"') {
+        return quoted.split('"').next().unwrap_or("");
+    }
+    let end = text.find(|c: char| c.is_whitespace() || c == ')');
+    text.get(..end.unwrap_or(text.len())).unwrap_or("")
+}
+
+/// The items of every `key=[...]` vector parameter, quotes removed; a bare `key=value` gives one
 /// item.
-fn list_param(line: &str, key: &str) -> Option<Vec<String>> {
-    let lower = line.to_ascii_lowercase();
-    let start = lower.find(key)?;
-    let after = line.get(start + key.len()..)?.trim_start();
-    let after = after.strip_prefix('=')?.trim_start();
-    let Some(inner) = after.strip_prefix('[') else {
-        return param_value(line, key).map(|v| vec![v]);
-    };
-    let body = inner.split(']').next().unwrap_or("");
-    Some(
-        body.split_whitespace()
-            .map(|w| w.trim_matches('"').to_owned())
-            .filter(|w| !w.is_empty())
-            .collect(),
-    )
+fn list_items(line: &str, key: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for text in after_key(line, key) {
+        match text.strip_prefix('[') {
+            Some(inner) => {
+                let body = inner.split(']').next().unwrap_or("");
+                out.extend(
+                    body.split_whitespace()
+                        .map(|w| w.trim_matches('"').to_owned()),
+                );
+            }
+            None => out.push(value_at(text).to_owned()),
+        }
+    }
+    out.retain(|item| !item.is_empty());
+    out
 }
 
 /// Refuses any `d_cosim` model whose library the host did not build for this run, and any
@@ -104,25 +101,28 @@ pub fn validate_cosim_models(deck: &str, allowed: &[String]) -> Result<(), SimEr
         if words.get(2).copied() != Some("d_cosim") {
             continue;
         }
-        let Some(library) = param_value(trimmed, "simulation") else {
+        let libraries = after_key(trimmed, "simulation");
+        if libraries.is_empty() {
             return Err(SimError::UnsafeDeck(format!(
                 "digital block model at line {} names no library",
                 idx + 1
             )));
-        };
-        if let Some(module) = library.strip_prefix(COSIM_PLACEHOLDER) {
-            return Err(SimError::UnsafeDeck(format!(
-                "digital block `{module}` was not built, so it cannot run"
-            )));
         }
-        if !allowed.iter().any(|a| a == &library) {
-            return Err(SimError::UnsafeDeck(format!(
-                "digital block library `{library}` at line {} was not built by FerroSchem \
-                 for this run, so it is refused",
-                idx + 1
-            )));
+        for library in libraries.into_iter().map(value_at) {
+            if let Some(module) = library.strip_prefix(COSIM_PLACEHOLDER) {
+                return Err(SimError::UnsafeDeck(format!(
+                    "digital block `{module}` was not built, so it cannot run"
+                )));
+            }
+            if !allowed.iter().any(|a| a == library) {
+                return Err(SimError::UnsafeDeck(format!(
+                    "digital block library `{library}` at line {} was not built by FerroSchem \
+                     for this run, so it is refused",
+                    idx + 1
+                )));
+            }
         }
-        for helper in list_param(trimmed, "lib_args").unwrap_or_default() {
+        for helper in list_items(trimmed, "lib_args") {
             if !allowed.iter().any(|a| a == &helper) {
                 return Err(SimError::UnsafeDeck(format!(
                     "digital block helper `{helper}` at line {} was not built by FerroSchem \
@@ -178,17 +178,12 @@ pub fn with_digital_capture(
             "digital node `{bad}` is not a plain name"
         )));
     }
-    let unsafe_path =
-        |p: &str| p.contains(['\n', '\r', '\0', '"', ';', '`', '|', '>', '<', '$', ' ']);
-    if unsafe_path(vcd_path) || unsafe_path(raw_path) {
-        return Err(SimError::UnsafeDeck(
-            "run folder path has characters that break the waveform command".to_owned(),
-        ));
-    }
+    let (set_raw, raw) = output_file("ferroschem_raw", raw_path)?;
+    let (set_vcd, vcd) = output_file("ferroschem_vcd", vcd_path)?;
     // The raw file is written here, not with `-r`, and `quit` ends the run: otherwise batch mode
     // runs the circuit a second time after the control block (always with `-r`, and for a deck
     // with `.meas`). A digital block cannot start twice, so the second run measures a dead one.
-    let mut control = format!(".control\nrun\nwrite {raw_path}\n");
+    let mut control = format!(".control\n{set_raw}{set_vcd}run\nwrite {raw}\n");
     let mut line = String::from("eprvcd");
     for node in nodes {
         if line.len() + node.len() > 200 {
@@ -200,7 +195,7 @@ pub fn with_digital_capture(
         line.push_str(node);
     }
     control.push_str(&line);
-    control.push_str(&format!(" > {vcd_path}\nquit\n.endc\n"));
+    control.push_str(&format!(" > {vcd}\nquit\n.endc\n"));
 
     Ok(Some(insert_before_end(deck, &control)))
 }
@@ -269,6 +264,13 @@ mod tests {
         assert!(validate_cosim_models(kept, &with_helper).is_ok());
         let bare = ".MODEL m D_COSIM(simulation=/evil.so)\n";
         assert!(validate_cosim_models(bare, &["/c/counter.so".to_owned()]).is_err());
+        // ngspice takes the last value, and a name can end like a key.
+        for hidden in [
+            ".model m d_cosim simulation=\"/c/counter.so\" simulation=\"/evil.so\"\n",
+            ".model my_lib_args d_cosim simulation=\"/c/counter.so\" lib_args=[\"/evil.vpi\"]\n",
+        ] {
+            assert!(validate_cosim_models(hidden, &allowed).is_err());
+        }
         let none = ".model m d_cosim delay=1n\n";
         assert!(validate_cosim_models(none, &[]).is_err());
         assert!(validate_cosim_models(".model n nmos level=1\n", &[]).is_ok());
@@ -292,7 +294,11 @@ mod tests {
         ));
         let bad = vec!["q[0]".to_owned()];
         assert!(with_digital_capture(deck, &bad, "/x", "/r").is_err());
-        assert!(with_digital_capture(deck, &nodes, "/x y/d.vcd", "/r").is_err());
-        assert!(with_digital_capture(deck, &nodes, "/x", "/r s/out.raw").is_err());
+        let spaces = with_digital_capture(deck, &nodes, "/A b/d.vcd", "/r/out.raw");
+        let spaces = spaces.ok().flatten().unwrap_or_default();
+        assert!(spaces.contains(
+            "setcs ferroschem_vcd = \"/A b/d.vcd\"\nrun\nwrite /r/out.raw\neprvcd q_0 clk > $ferroschem_vcd\n"
+        ));
+        assert!(with_digital_capture(deck, &nodes, "/x", "/$r/out.raw").is_err());
     }
 }

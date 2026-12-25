@@ -10,13 +10,15 @@ use std::collections::BTreeMap;
 
 use ferroschem_ui_egui::{
     AppView, FerroSchemUi, RecentDocEntry, RestoredTabInput, SavedModelImport, SheetFile,
-    builtin_samples, infer_export_format,
+    builtin_samples,
 };
 
 use serde_json::Value;
 
+mod record;
+
 use crate::chats_web::WebChatHost;
-use crate::file_io::{MAX_CACHED_SYMBOLS, MAX_WEB_FILE_BYTES, WebFileIoHost};
+use crate::file_io::{MAX_CACHED_SYMBOLS, WebFileIoHost};
 use crate::library_web::WebLibraryHost;
 use crate::persist::downloaded_models::{self, MODELS_DOC_ID};
 pub use crate::persist::layouts_web::MAX_KEPT_LAYOUT_BYTES;
@@ -28,7 +30,9 @@ pub use crate::storage_schema::{
     PersistedTab, PersistedWorkspace, STORAGE_SCHEMA_VERSION, WebStorageBackend, WebStorageChannel,
     WebStorageEvent, doc_storage_key,
 };
-use crate::storage_schema::{MAX_LIBRARIES_RECORD_BYTES, decode_record, decode_record_up_to};
+use crate::storage_schema::{
+    MAX_LIBRARIES_RECORD_BYTES, MAX_TEXTS_RECORD_BYTES, decode_record_up_to,
+};
 
 #[derive(Debug, Clone, PartialEq)]
 struct WorkspaceChangeKey {
@@ -64,11 +68,6 @@ impl WorkspaceChangeKey {
     }
 }
 
-/// Most text of tabs and edited subcircuit sheets together in the workspace
-/// record before further sheets are left out. Half the file limit leaves room
-/// for the record's escaping under [`MAX_STORAGE_RECORD_BYTES`].
-const MAX_SHEET_TEXT_BYTES: usize = MAX_WEB_FILE_BYTES / 2;
-
 /// Host controller orchestrating offline startup restore, debounced auto-save,
 /// corrupt-record recovery, and clickable `Recent` document loading.
 pub struct WebStorageHost {
@@ -82,6 +81,8 @@ pub struct WebStorageHost {
     saved_doc_ids: Vec<String>,
     recovered_corrupt_records: usize,
     last_storage_error: Option<String>,
+    /// Documents with unsaved changes that did not fit in the workspace record.
+    left_out: Vec<String>,
     chats: WebChatHost,
     pub(crate) layouts: WebLayoutStore,
     /// Each tab's exported history and its JSON size, by tab id, for the
@@ -129,6 +130,7 @@ impl WebStorageHost {
             history_cache: BTreeMap::new(),
             recovered_corrupt_records: 0,
             last_storage_error: None,
+            left_out: Vec::new(),
             chats: WebChatHost::default(),
             layouts: WebLayoutStore::new(new_page()),
         }
@@ -178,6 +180,12 @@ impl WebStorageHost {
     #[must_use]
     pub fn last_storage_error(&self) -> Option<&str> {
         self.last_storage_error.as_deref()
+    }
+
+    /// Documents with unsaved changes that a reload would lose, as browser storage has no room for them.
+    #[must_use]
+    pub fn left_out(&self) -> &[String] {
+        &self.left_out
     }
 
     /// Kick off the asynchronous startup load of preferences, symbols, and workspace tabs.
@@ -396,12 +404,14 @@ impl WebStorageHost {
             .as_ref()
             .is_none_or(|p| p.symbol_cache_version != current.symbol_cache_version);
         if symbols_changed {
+            let mut room = record::Room::default();
             let record = PersistedSymbols {
                 schema_version: STORAGE_SCHEMA_VERSION,
                 symbols: file_host
                     .symbol_cache()
                     .iter()
                     .take(MAX_CACHED_SYMBOLS)
+                    .filter(|(name, text)| room.take(&[name, text]))
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect(),
             };
@@ -438,155 +448,6 @@ impl WebStorageHost {
         self.last_observed_key = Some(current.clone());
         self.last_persisted_key = Some(current);
         self.pending_save_since = None;
-    }
-
-    /// `tab_id`'s history exported against `text`, with its JSON size; taken
-    /// from the cache while the tab's revision and text are unchanged.
-    fn tab_history(
-        &mut self,
-        ui: &mut FerroSchemUi,
-        tab_id: u64,
-        revision: u64,
-        text: &str,
-    ) -> Option<(Value, usize)> {
-        if !ui.keep_history {
-            return None;
-        }
-        let fingerprint = ferroschem_engine::text_fingerprint(text);
-        if let Some(cached) = self.history_cache.get(&tab_id)
-            && cached.revision == revision
-            && cached.fingerprint == fingerprint
-        {
-            return cached.history.clone();
-        }
-        let history = ui.tab_history_for_text(tab_id, text).and_then(|history| {
-            let len = serde_json::to_string(&history).ok()?.len();
-            Some((history, len))
-        });
-        self.history_cache.insert(
-            tab_id,
-            CachedHistory {
-                revision,
-                fingerprint,
-                history: history.clone(),
-            },
-        );
-        history
-    }
-
-    fn persist_workspace_and_docs(&mut self, ui: &mut FerroSchemUi) {
-        let summaries = ui.tab_summaries();
-        let mut persisted_tabs: Vec<PersistedTab> =
-            Vec::with_capacity(summaries.len().min(MAX_PERSISTED_TABS));
-
-        // Text kept in the workspace record so far. Edited subcircuit sheets
-        // are kept only while the record stays well under the size a record
-        // may have when read back, since an oversized record is dropped whole.
-        let mut stored_bytes = 0usize;
-
-        // A tab's file holds its top sheet, also while a subcircuit is shown:
-        // `export_tab_text` exports that sheet, and `file_title` names it.
-        // Subcircuit sheets with edits in no file go with the tab, so a
-        // reload keeps them (ADR 0015).
-        for summary in summaries.into_iter().take(MAX_PERSISTED_TABS) {
-            let format = summary
-                .source_path
-                .as_deref()
-                .map_or_else(
-                    || infer_export_format(&summary.file_title),
-                    infer_export_format,
-                )
-                .to_owned();
-            let Ok(text) = ui.export_tab_text(summary.id, &format) else {
-                continue;
-            };
-            if text.len() > MAX_WEB_FILE_BYTES {
-                continue;
-            }
-            let doc_id = summary
-                .source_path
-                .as_deref()
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or(&summary.file_title)
-                .to_owned();
-
-            // Persist individual document so clicking it later in `Recent` restores it even
-            // after its tab is closed and the browser reloads.
-            if !doc_id.trim().is_empty() {
-                let saved_doc = PersistedSavedDoc {
-                    schema_version: STORAGE_SCHEMA_VERSION,
-                    id: doc_id.clone(),
-                    name: summary.file_title.clone(),
-                    format: format.clone(),
-                    text: text.clone(),
-                };
-                if let Ok(json) = serde_json::to_string(&saved_doc) {
-                    self.record_saved_doc_id(&doc_id);
-                    self.backend
-                        .put_json(doc_storage_key(&doc_id), json, self.channel.clone());
-                }
-            }
-
-            stored_bytes = stored_bytes.saturating_add(text.len());
-            let mut unsaved_sheets = Vec::new();
-            for sheet in ui.unsaved_sheets(summary.id).unwrap_or_default() {
-                let after = stored_bytes.saturating_add(sheet.text.len());
-                if after > MAX_SHEET_TEXT_BYTES {
-                    continue;
-                }
-                stored_bytes = after;
-                unsaved_sheets.push(PersistedSheet {
-                    name: sheet.name,
-                    format: sheet.format,
-                    text: sheet.text,
-                });
-            }
-
-            // Histories go last, while the record stays in budget.
-            let history = self
-                .tab_history(ui, summary.id, summary.revision, &text)
-                .filter(|(_, len)| stored_bytes.saturating_add(*len) <= MAX_SHEET_TEXT_BYTES)
-                .map(|(history, len)| {
-                    stored_bytes = stored_bytes.saturating_add(len);
-                    history
-                });
-
-            persisted_tabs.push(PersistedTab {
-                title: summary.file_title,
-                source_path: summary.source_path,
-                format,
-                text,
-                dirty: summary.dirty,
-                unsaved_sheets,
-                history,
-            });
-        }
-        let open: Vec<u64> = ui.tab_summaries().iter().map(|t| t.id).collect();
-        self.history_cache.retain(|id, _| open.contains(id));
-
-        let mut sources = ui.unsaved_sources();
-        sources.retain(|source| {
-            let after = stored_bytes.saturating_add(source.text.len());
-            let fits = after <= MAX_SHEET_TEXT_BYTES;
-            if fits {
-                stored_bytes = after;
-            }
-            fits
-        });
-        let workspace = PersistedWorkspace {
-            schema_version: STORAGE_SCHEMA_VERSION,
-            active_tab: ui
-                .active_tab_index()
-                .min(persisted_tabs.len().saturating_sub(1)),
-            tabs: persisted_tabs,
-            recent: ui.recent_docs.clone(),
-            saved_doc_ids: self.saved_doc_ids.clone(),
-            sources,
-        };
-        if let Ok(json) = serde_json::to_string(&workspace) {
-            self.backend
-                .put_json(KEY_WORKSPACE.to_owned(), json, self.channel.clone());
-        }
     }
 
     fn record_saved_doc_id(&mut self, doc_id: &str) {
@@ -640,7 +501,9 @@ impl WebStorageHost {
         }
 
         if let Some(raw) = symbols_json {
-            match decode_record::<PersistedSymbols>(&raw, |s| s.schema_version) {
+            match decode_record_up_to::<PersistedSymbols>(&raw, MAX_TEXTS_RECORD_BYTES, |s| {
+                s.schema_version
+            }) {
                 Ok(sym_record) => file_host.hydrate_symbols(&sym_record.symbols),
                 Err(_) => self.recover_corrupt_key(KEY_SYMBOLS),
             }
@@ -658,7 +521,9 @@ impl WebStorageHost {
         }
 
         if let Some(raw) = workspace_json {
-            match decode_record::<PersistedWorkspace>(&raw, |w| w.schema_version) {
+            match decode_record_up_to::<PersistedWorkspace>(&raw, MAX_TEXTS_RECORD_BYTES, |w| {
+                w.schema_version
+            }) {
                 Ok(ws) => {
                     self.saved_doc_ids =
                         ws.saved_doc_ids.into_iter().take(MAX_SAVED_DOCS).collect();
@@ -738,7 +603,9 @@ impl WebStorageHost {
         json: Option<String>,
     ) {
         if let Some(raw) = json {
-            match decode_record::<PersistedSavedDoc>(&raw, |d| d.schema_version) {
+            match decode_record_up_to::<PersistedSavedDoc>(&raw, MAX_TEXTS_RECORD_BYTES, |d| {
+                d.schema_version
+            }) {
                 Ok(saved) => {
                     match ui.open_document(&saved.name, &saved.text, Some(saved.id.clone())) {
                         Ok(_) => {

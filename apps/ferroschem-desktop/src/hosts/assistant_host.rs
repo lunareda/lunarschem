@@ -19,9 +19,11 @@ use ferroschem_assistant::local::LocalDetection;
 use ferroschem_assistant::{
     AssistantError, ChatTransport, HttpRequest, HttpResponse, SecretStore, SecretString,
 };
+use ferroschem_engine::LongRun;
 use ferroschem_ui_egui::FerroSchemUi;
 
 use crate::hosts::agent_host::AgentProcess;
+use crate::hosts::long_runs::LongRuns;
 
 /// OS keychain service identifier under which FerroSchem stores BYOA API keys.
 pub(crate) const KEYRING_SERVICE_NAME: &str = "org.ferroeda.ferroschem.assistant";
@@ -208,6 +210,8 @@ pub(crate) struct DesktopAssistantHost {
     detect_tx: SyncSender<LocalDetectionReply>,
     detect_rx: Receiver<LocalDetectionReply>,
     in_flight: Arc<AtomicUsize>,
+    /// Programs that the assistant started, by the id of their request.
+    runs: LongRuns<u64>,
     wake: Arc<dyn Fn() + Send + Sync>,
     /// The coding assistant the user started, if any; at most one at a time.
     agent: Option<AgentProcess>,
@@ -233,6 +237,7 @@ impl DesktopAssistantHost {
             detect_tx,
             detect_rx,
             in_flight: Arc::new(AtomicUsize::new(0)),
+            runs: LongRuns::default(),
             wake: Arc::new(wake),
             agent: None,
         }
@@ -287,6 +292,18 @@ impl DesktopAssistantHost {
         Ok(())
     }
 
+    /// Run a program that the assistant started; what comes of it arrives through
+    /// [`Self::pump_responses`].
+    pub(crate) fn start_run(&mut self, request_id: u64, run: LongRun) {
+        let wake = Arc::clone(&self.wake);
+        self.runs.start(request_id, run, move || wake());
+    }
+
+    /// End the programs of a turn that was stopped.
+    pub(crate) fn stop_runs(&self) {
+        self.runs.stop();
+    }
+
     /// Look for local AI tools on a background thread; the result arrives through
     /// [`Self::pump_responses`]. The UI allows one look-up at a time.
     pub(crate) fn detect_local(&self, request_id: u64) -> Result<(), String> {
@@ -334,6 +351,10 @@ impl DesktopAssistantHost {
             };
             handled += 1;
             ui.handle_assistant_http_response(reply.request_id, reply.result);
+        }
+        while let Some((request_id, done)) = self.runs.finished() {
+            handled += 1;
+            ui.handle_assistant_run(request_id, done);
         }
         while let Ok(reply) = self.detect_rx.try_recv() {
             handled += 1;

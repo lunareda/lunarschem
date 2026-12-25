@@ -50,6 +50,8 @@ pub struct AssistantUiState {
     /// The key slot a prompt waits for; it goes out once the host has read the key.
     pub(crate) send_after_key: Option<String>,
     pub(crate) in_flight_request_id: Option<u64>,
+    /// The document the turn under way is about: the one that was open when it was asked.
+    pub(crate) turn_tab: Option<u64>,
     pub(crate) next_request_id: u64,
     /// Local model runners and coding assistants found on this computer.
     pub local: LocalToolsUiState,
@@ -90,6 +92,7 @@ impl Default for AssistantUiState {
             defer_secret: false,
             send_after_key: None,
             in_flight_request_id: None,
+            turn_tab: None,
             next_request_id: 1,
             local: LocalToolsUiState::default(),
             agent: AgentUiState::default(),
@@ -108,7 +111,7 @@ impl Default for AssistantUiState {
 }
 
 impl AssistantUiState {
-    /// True while an outgoing assistant HTTP request is awaiting a host response.
+    /// True while the assistant's turn waits for the model, or for a program that it started.
     #[must_use]
     pub const fn is_busy(&self) -> bool {
         self.in_flight_request_id.is_some() || self.session.is_turn_in_flight()
@@ -315,6 +318,7 @@ impl FerroSchemUi {
 
         let request_id = self.assistant.allocate_request_id();
         self.assistant.in_flight_request_id = Some(request_id);
+        self.assistant.turn_tab = Some(self.active_tab_id);
         self.assistant.last_prompt = Some(self.assistant.prompt_draft.trim().to_owned());
         self.assistant.prompt_draft.clear();
         self.assistant.last_error = None;
@@ -328,6 +332,7 @@ impl FerroSchemUi {
 
     /// Cancel any in-flight assistant turn so late HTTP replies are ignored safely.
     pub fn stop_assistant_turn(&mut self) {
+        self.stop_assistant_run();
         self.assistant.session.cancel_active_turn();
         self.assistant.send_after_key = None;
         self.assistant.in_flight_request_id = None;
@@ -341,6 +346,7 @@ impl FerroSchemUi {
     /// in the folder of the schematic open now, so the new chat shares nothing
     /// with the old one.
     pub fn clear_assistant_chat(&mut self) {
+        self.stop_assistant_run();
         self.assistant.session.clear();
         self.assistant.in_flight_request_id = None;
         self.assistant.last_error = None;
@@ -386,13 +392,44 @@ impl FerroSchemUi {
             }
         };
 
-        let step = self.assistant.session.handle_http_response(
-            &response,
-            &mut self.session,
-            &self.assistant.secrets,
-        );
-        self.sync_from_revision();
-        self.apply_assistant_step(step);
+        let step = self.on_turn_document(|ui| {
+            let step = ui.assistant.session.handle_http_response(
+                &response,
+                &mut ui.session,
+                &ui.assistant.secrets,
+            );
+            ui.sync_from_revision();
+            step
+        });
+        if let Some(step) = step {
+            self.apply_assistant_step(step);
+        }
+    }
+
+    /// Run `act`, a part of the turn under way, with the document it was asked about as the live one,
+    /// whichever is in front. Without that document the turn ends.
+    pub(super) fn on_turn_document<R>(&mut self, act: impl FnOnce(&mut Self) -> R) -> Option<R> {
+        let home = self.active_tab_index();
+        let place = match self.assistant.turn_tab {
+            Some(tab) => self.find_tab_index_by_id(tab),
+            None => Some(home),
+        };
+        let Some(place) = place else {
+            self.assistant.session.cancel_active_turn();
+            self.assistant.status_note = None;
+            self.assistant.last_error =
+                Some("The document this was about was closed, so the answer was dropped".into());
+            return None;
+        };
+        if !self.swap_tabs(place) {
+            return Some(act(self));
+        }
+        self.lend_sources();
+        let out = act(self);
+        let edited = self.session.take_source_edits();
+        self.swap_tabs(home);
+        self.put_source_edits(&edited);
+        Some(out)
     }
 
     /// Continue a chat turn paused on model downloads once the user has
@@ -404,18 +441,21 @@ impl FerroSchemUi {
         {
             return;
         }
-        match self.assistant.session.resume_after_downloads(
-            &mut self.session,
-            &self.assistant.secrets,
-            false,
-        ) {
-            Ok(None) => {}
-            Ok(Some(step)) => self.apply_assistant_step(Ok(step)),
-            Err(err) => self.apply_assistant_step(Err(err)),
+        let resumed = self.on_turn_document(|ui| {
+            ui.assistant.session.resume_after_downloads(
+                &mut ui.session,
+                &ui.assistant.secrets,
+                false,
+            )
+        });
+        match resumed {
+            None | Some(Ok(None)) => {}
+            Some(Ok(Some(step))) => self.apply_assistant_step(Ok(step)),
+            Some(Err(err)) => self.apply_assistant_step(Err(err)),
         }
     }
 
-    fn apply_assistant_step(
+    pub(super) fn apply_assistant_step(
         &mut self,
         step: Result<StepState, ferroschem_assistant::AssistantError>,
     ) {
@@ -431,6 +471,9 @@ impl FerroSchemUi {
                     )
                 });
             }
+            Ok(StepState::NeedsRun { command_id, run }) => {
+                self.start_assistant_run(command_id, run);
+            }
             Ok(StepState::NeedsHttpRequest { request, round, .. }) => {
                 let next_id = self.assistant.allocate_request_id();
                 self.assistant.in_flight_request_id = Some(next_id);
@@ -444,14 +487,13 @@ impl FerroSchemUi {
             }
             Ok(StepState::Complete(outcome)) => {
                 self.assistant.last_error = None;
-                self.assistant.status_note = if outcome.staged_proposal_ids.is_empty() {
-                    None
-                } else {
-                    Some(format!(
-                        "Staged {} proposal(s) for review",
-                        outcome.staged_proposal_ids.len()
-                    ))
-                };
+                let count = outcome.staged_proposal_ids.len();
+                let elsewhere = self.assistant.turn_tab.filter(|&t| t != self.active_tab_id);
+                let tabs = self.tab_summaries();
+                let of = elsewhere.and_then(|id| tabs.iter().find(|tab| tab.id == id));
+                let of = of.map_or_else(String::new, |tab| format!(" in {}", tab.title));
+                self.assistant.status_note =
+                    (count > 0).then(|| format!("Staged {count} proposal(s) for review{of}"));
             }
             Err(err) => {
                 self.assistant.session.cancel_active_turn();

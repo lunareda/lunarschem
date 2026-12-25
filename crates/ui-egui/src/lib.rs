@@ -62,6 +62,7 @@ pub use app::{
 };
 pub use assistant::downloads::MODEL_DOWNLOAD_NEEDS_DESKTOP;
 pub use assistant::panel::AssistantUiState;
+pub use assistant::runs::PreparedRun;
 pub use canvas::HitTarget;
 pub use canvas::clipboard::{PasteToolState, UiRubberbandMode};
 pub use canvas::probe::{ProbeDiffDrag, ProbeRequest, ProbeTarget};
@@ -73,7 +74,7 @@ pub use components::panel::{
 };
 pub use components::toast::{MAX_TOASTS, Severity, ToastStack};
 pub use digital::actions::OpenedHdlFile;
-pub use digital::sources::UnsavedSource;
+pub use digital::sources::{UnsavedSource, recovered_name};
 pub use digital::state::{DigitalFile, DigitalRunStatus, DigitalSimChoice, DigitalUiState};
 pub use ferrolayout_egui::CellAnswer;
 #[cfg(not(target_arch = "wasm32"))]

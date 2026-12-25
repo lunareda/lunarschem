@@ -23,9 +23,7 @@ pub(super) fn prepare(dir: &Path, exe_name: &str, archive: &Path) -> Result<Prep
     }
     fs::create_dir_all(&staging)
         .map_err(|e| format!("FerroSchem cannot write to {}: {e}", dir.display()))?;
-    let flags = if cfg!(windows) { "-xf" } else { "-xzf" };
-    let out = Command::new("tar")
-        .arg(flags)
+    let out = tar()
         .arg(archive)
         .arg("-C")
         .arg(&staging)
@@ -50,6 +48,24 @@ pub(super) fn prepare(dir: &Path, exe_name: &str, archive: &Path) -> Result<Prep
         staged: top,
         exe_name: exe_name.to_owned(),
     })
+}
+
+/// The system's `tar`, about to unpack.
+#[cfg(windows)]
+fn tar() -> Command {
+    use std::os::windows::process::CommandExt as _;
+    /// The app has no console, so one would open.
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let mut command = Command::new(super::system32("tar.exe"));
+    command.creation_flags(CREATE_NO_WINDOW).arg("-xf");
+    command
+}
+
+#[cfg(not(windows))]
+fn tar() -> Command {
+    let mut command = Command::new("tar");
+    command.arg("-xzf");
+    command
 }
 
 fn single_folder(staging: &Path) -> Option<PathBuf> {

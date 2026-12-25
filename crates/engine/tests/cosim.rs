@@ -96,6 +96,21 @@ fn the_netlist_adds_converters_and_prepare_lists_the_block() -> TestResult {
     let jobs = cosim["jobs"].as_array().map_or(0, Vec::len);
     assert_eq!(jobs, 1, "{cosim}");
     assert_eq!(cosim["jobs"][0]["module"], "counter");
+    // What the app has open counts, with the headers and without a file on the disk.
+    let edited = format!("// not saved\n{COUNTER_V}");
+    let open = |path: &str, text: &str| ferroschem_hdl::HdlFile {
+        path: path.into(),
+        text: text.into(),
+    };
+    s.lend_sources(vec![
+        open("rtl/counter.v", &edited),
+        open("rtl/defs.vh", "// x\n"),
+    ]);
+    let out = s.execute("sim.prepare", &json!({}))?;
+    let staged = &out["cosim"]["jobs"][0]["request"]["files"];
+    assert_eq!(staged[0]["text"], json!(edited));
+    assert_eq!(staged[1]["path"], "rtl/defs.vh");
+    s.lend_sources(Vec::new());
     // A schematic opened on its own finds the Verilog file beside it.
     let folder = std::env::temp_dir().join(format!("ferroschem-beside-{}", std::process::id()));
     std::fs::create_dir_all(folder.join("rtl"))?;

@@ -12,14 +12,14 @@ use ferroschem_core::{Document, MemoryLibrary, Schematic, Symbol};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::assistant::{assistant_refusal, is_no_step};
 use crate::diff::{DocumentDiff, compute_document_diff};
 use crate::edit::MAX_BATCH_COMMANDS;
 use crate::history::LibraryDelta;
-use crate::layout::edit::{LayoutMatch, LayoutProposal, edits_layout, replaces_layout};
+use crate::layout::edit::{LayoutBefore, LayoutMatch, LayoutProposal, edits_layout};
 use crate::registry::command_catalog;
-use crate::simulation::hdl_sources::{
-    SourceChange, assistant_may_use, assistant_refusal, edits_sources,
-};
+use crate::selection::SelectionSet;
+use crate::simulation::hdl_sources::{LentSources, SourceChange, edits_sources};
 use crate::{EngineError, Session, parse_bool_param};
 
 /// Maximum number of pending staged proposals retained in a [`Session`].
@@ -68,98 +68,6 @@ impl StagedProposal {
     }
 }
 
-/// Return `false` for engine commands that an AI model must never invoke on its own
-/// (such as disabling review-before-apply, self-approving staged edits, or overwriting
-/// the open document via `doc.load`). The built-in assistant and the MCP server's
-/// assistant mode both use this one list.
-#[must_use]
-pub fn is_assistant_allowed_command(command_id: &str) -> bool {
-    !matches!(
-        command_id,
-        "ai.config.set"
-            | "ai.proposal.approve"
-            | "ai.proposal.reject"
-            | "doc.load"
-            | "doc.new"
-            | "edit.undo"
-            | "edit.redo"
-            | "edit.history.goto"
-            | "edit.history.restore"
-            | "edit.history.restore_branch"
-            | "sim.veriloga.compile"
-            | "sim.xspice.compile"
-            | "model.import"
-            | "model.remove"
-            | "model.convert"
-            | "model.fetch.approve"
-            | "model.fetch.reject"
-            | "model.sources.set"
-            | "app.update.download"
-            | "app.update.cancel"
-            | "app.update.install"
-            | "app.update.skip"
-            | "app.update.auto_check"
-    ) && !command_id.starts_with("verify.")
-        && !replaces_layout(command_id)
-        && (!command_id.starts_with("hdl.") || assistant_may_use(command_id))
-}
-
-/// Whether command `command_id` edits the document or the open layout, so that an assistant's use of it is
-/// staged for review.
-#[must_use]
-pub fn command_edits(command_id: &str) -> bool {
-    let mut catalog = command_catalog().into_iter();
-    catalog.any(|m| m.id == command_id && m.edits())
-}
-
-/// Why an agent may not pass these parameters to a command it may call, if it
-/// may not. The `model.*` file commands read files on disk through `path` and
-/// `archive_path`, so an agent names a finished download (`download`) or gives
-/// text it wrote itself instead.
-#[must_use]
-pub fn assistant_param_refusal(command_id: &str, params: &serde_json::Value) -> Option<String> {
-    // A cell of a library is named by the library; anything with an ending is a file on this computer.
-    let from = params.get("from").and_then(Value::as_str);
-    if command_id == "layout.instance.add" && from.is_some_and(|from| from.contains(['.', '\\'])) {
-        return Some(
-            "an AI assistant can place cells of the layout and of the PDK's libraries, not of files on disk"
-                .to_owned(),
-        );
-    }
-    if let Some(why) = assistant_refusal(command_id, params) {
-        return Some(why);
-    }
-    let steps = params.get("commands").and_then(Value::as_array);
-    if matches!(
-        command_id,
-        "layout.batch" | "edit.batch" | "ai.proposal.stage"
-    ) {
-        return steps.into_iter().flatten().find_map(|step| {
-            let (id, params) = normalize_batch_item(0, step).ok()?;
-            assistant_param_refusal(&id, &params)
-        });
-    }
-    let reads_files = matches!(
-        command_id,
-        "model.inspect" | "model.validate" | "model.validate.judge"
-    );
-    let named = ["path", "archive_path"]
-        .into_iter()
-        .find(|key| params.get(*key).is_some_and(|v| !v.is_null()))?;
-    reads_files.then(|| {
-        format!(
-            "`{command_id}` cannot read files on disk for an AI assistant (`{named}`); \
-             ask for the file with model.fetch.request and pass `download`"
-        )
-    })
-}
-
-/// Return `true` if `source` identifies an AI / assistant / agent caller.
-#[must_use]
-pub(crate) fn is_ai_source(source: &str) -> bool {
-    matches!(source, "ai" | "assistant" | "agent")
-}
-
 /// Example shown in batch errors so a model can correct its next call.
 const BATCH_ITEM_EXAMPLE: &str =
     r#"{"id": "sch.instance.place", "params": {"symbol": "res.sym", "pos": "auto"}}"#;
@@ -177,7 +85,10 @@ const BATCH_PARAMS_KEYS: [&str; 4] = ["params", "arguments", "args", "input"];
 /// `name`, call the parameters `arguments`, or send the arguments as a JSON string.
 /// All of these mean the same thing, so we accept them instead of failing the whole
 /// batch; anything we still cannot read gets an error that shows the expected shape.
-fn normalize_batch_item(step_idx: usize, item: &Value) -> Result<(String, Value), EngineError> {
+pub(crate) fn normalize_batch_item(
+    step_idx: usize,
+    item: &Value,
+) -> Result<(String, Value), EngineError> {
     let Some(obj) = item.as_object() else {
         return Err(EngineError::InvalidParams(format!(
             "batch step {step_idx} must be an object like {BATCH_ITEM_EXAMPLE}"
@@ -233,10 +144,11 @@ fn canonical_command_id(raw: &str) -> Option<String> {
         .map(|meta| meta.id.to_owned())
 }
 
-/// Validate and parse the `commands` array shared by `edit.batch` and `ai.proposal.stage`.
+/// Validate and parse the `commands` array shared by `edit.batch` and `ai.proposal.stage`. `by_ai` is for
+/// steps that an assistant chose.
 pub(crate) fn parse_batch_steps(
     params: &Value,
-    allow_library: bool,
+    by_ai: bool,
 ) -> Result<Vec<BatchStep>, EngineError> {
     let commands = params
         .get("commands")
@@ -257,50 +169,17 @@ pub(crate) fn parse_batch_steps(
     for (step_idx, item) in commands.iter().enumerate() {
         let (cmd_id, step_params) = normalize_batch_item(step_idx, item)?;
         let cmd_id = cmd_id.as_str();
-        let forbidden = matches!(
-            cmd_id,
-            "edit.batch"
-                | "edit.undo"
-                | "edit.redo"
-                | "edit.history.goto"
-                | "edit.history.restore"
-                | "edit.history.restore_branch"
-                | "doc.load"
-                | "doc.new"
-                | "hier.descend"
-                | "hier.ascend"
-                | "hier.navigate"
-                | "ai.config.set"
-                | "ai.proposal.stage"
-                | "ai.proposal.approve"
-                | "ai.proposal.reject"
-                | "script.eval"
-                | "sim.veriloga.compile"
-                | "sim.xspice.compile"
-                | "model.validate"
-                | "model.import"
-                | "model.remove"
-        ) || cmd_id.starts_with("verify.")
-            || replaces_layout(cmd_id)
-            || (cmd_id.starts_with("hdl.") && cmd_id != "hdl.sim.status" && !edits_sources(cmd_id))
-            || (!allow_library
-                && matches!(
-                    cmd_id,
-                    "lib.register_symbol" | "lib.register_schematic" | "lib.register_generator"
-                ));
-        if forbidden {
-            return Err(EngineError::InvalidParams(format!(
+        let refused = if is_no_step(cmd_id) {
+            Some(format!(
                 "command `{cmd_id}` is not allowed inside a batch or staged proposal"
-            )));
-        }
-        if !allow_library
-            && cmd_id == "doc.replace"
-            && step_params.get("scope").and_then(Value::as_str) == Some("hierarchy")
-        {
-            return Err(EngineError::InvalidParams(
-                "`doc.replace` with `scope: \"hierarchy\"` is not allowed in staged AI proposals"
-                    .into(),
-            ));
+            ))
+        } else if by_ai {
+            assistant_refusal(cmd_id, &step_params)
+        } else {
+            None
+        };
+        if let Some(why) = refused {
+            return Err(EngineError::InvalidParams(why));
         }
         steps.push(BatchStep {
             id: cmd_id.to_owned(),
@@ -320,7 +199,54 @@ fn parse_optional_string(params: &Value, key: &str) -> Result<Option<String>, En
     }
 }
 
+/// Everything that the steps of a batch, a dry run or a script can change, as it was before them.
+pub(crate) struct Before {
+    pub(crate) document: Document,
+    document_name: Option<String>,
+    pub(crate) selection: SelectionSet,
+    pub(crate) library: MemoryLibrary,
+    pub(crate) unsaved_sheets: BTreeSet<String>,
+    grid_spacing: f64,
+    snap_to_grid: bool,
+    revision: u64,
+    document_revision: u64,
+    pub(crate) layout: Option<LayoutBefore>,
+    pub(crate) sources: LentSources,
+}
+
 impl Session {
+    /// The session as it is before the commands `ids`.
+    pub(crate) fn before<'a>(&self, ids: impl Iterator<Item = &'a str>) -> Before {
+        Before {
+            document: self.document.clone(),
+            document_name: self.document_name.clone(),
+            selection: self.selection.clone(),
+            library: self.library.clone(),
+            unsaved_sheets: self.unsaved_sheets.clone(),
+            grid_spacing: self.grid_spacing,
+            snap_to_grid: self.snap_to_grid,
+            revision: self.revision,
+            document_revision: self.document_revision,
+            layout: self.layout_before(ids),
+            sources: self.lent_sources.clone(),
+        }
+    }
+
+    /// Put everything back as it was.
+    pub(crate) fn go_back_to(&mut self, before: Before) {
+        self.document = before.document;
+        self.document_name = before.document_name;
+        self.selection = before.selection;
+        self.library = before.library;
+        self.unsaved_sheets = before.unsaved_sheets;
+        self.grid_spacing = before.grid_spacing;
+        self.snap_to_grid = before.snap_to_grid;
+        self.revision = before.revision;
+        self.document_revision = before.document_revision;
+        self.restore_layout(before.layout);
+        self.lent_sources = before.sources;
+    }
+
     /// Execute a validated slice of [`BatchStep`]s atomically, rolling back every
     /// field on mid-batch failure and recording one grouped undo step on success.
     pub(crate) fn execute_batch_steps(
@@ -335,17 +261,7 @@ impl Session {
             ));
         }
 
-        let prev_doc = self.document.clone();
-        let prev_name = self.document_name.clone();
-        let prev_sel = self.selection.clone();
-        let prev_library = self.library.clone();
-        let prev_unsaved_sheets = self.unsaved_sheets.clone();
-        let prev_grid = self.grid_spacing;
-        let prev_snap = self.snap_to_grid;
-        let prev_rev = self.revision;
-        let prev_doc_rev = self.document_revision;
-        let prev_layout = self.layout_before(steps.iter().map(|s| s.id.as_str()));
-        let prev_sources = self.lent_sources.clone();
+        let before = self.before(steps.iter().map(|s| s.id.as_str()));
 
         self.in_batch = true;
         let mut results = Vec::with_capacity(steps.len());
@@ -363,25 +279,15 @@ impl Session {
         self.in_batch = false;
 
         if let Some((step_idx, cmd_id, err)) = step_err {
-            self.document = prev_doc;
-            self.document_name = prev_name;
-            self.selection = prev_sel;
-            self.library = prev_library;
-            self.unsaved_sheets = prev_unsaved_sheets;
-            self.grid_spacing = prev_grid;
-            self.snap_to_grid = prev_snap;
-            self.revision = prev_rev;
-            self.document_revision = prev_doc_rev;
-            self.restore_layout(prev_layout);
-            self.lent_sources = prev_sources;
+            self.go_back_to(before);
             return Err(EngineError::InvalidParams(format!(
                 "batch aborted at step {step_idx} (`{cmd_id}`): {err}"
             )));
         }
 
         // A layout has a history of its own, so an edit of both is one step in each.
-        self.join_layout_steps(prev_layout.as_ref(), &label);
-        let diff = compute_document_diff(&prev_doc, &self.document);
+        self.join_layout_steps(before.layout.as_ref(), &label);
+        let diff = compute_document_diff(&before.document, &self.document);
         let catalog = command_catalog();
         let any_mutating = steps.iter().any(|step| {
             catalog
@@ -389,8 +295,8 @@ impl Session {
                 .find(|m| m.id == step.id)
                 .is_some_and(|m| m.mutates_document)
         });
-        let library_deltas = self.library_deltas_since(&prev_library, &prev_unsaved_sheets);
-        if self.document != prev_doc || !library_deltas.is_empty() || any_mutating {
+        let library_deltas = self.library_deltas_since(&before);
+        if self.document != before.document || !library_deltas.is_empty() || any_mutating {
             self.record_history_with_library_deltas(
                 label,
                 history_command_id,
@@ -398,28 +304,25 @@ impl Session {
                 steps.len(),
                 library_deltas,
             );
-        } else if self.selection != prev_sel {
+        } else if self.selection != before.selection {
             self.bump_revision();
         }
 
         Ok((results, diff))
     }
 
-    /// The sheets and symbols that changed, and those a step made: what a step only loaded from a
-    /// file is not an edit.
-    fn library_deltas_since(
-        &self,
-        library: &MemoryLibrary,
-        unsaved: &BTreeSet<String>,
-    ) -> BTreeMap<String, LibraryDelta> {
-        let old_sheets: BTreeMap<&str, &Schematic> = library.schematics().collect();
-        let old_symbols: BTreeMap<&str, &Symbol> = library.symbols().collect();
+    /// The sheets and symbols that changed, those a step made, and those it took away: what a step only
+    /// loaded from a file is not an edit.
+    pub(crate) fn library_deltas_since(&self, before: &Before) -> BTreeMap<String, LibraryDelta> {
+        let unsaved = &before.unsaved_sheets;
+        let old_sheets: BTreeMap<&str, &Schematic> = before.library.schematics().collect();
+        let old_symbols: BTreeMap<&str, &Symbol> = before.library.symbols().collect();
         let is_new = |key: &str| self.unsaved_sheets.contains(key) && !unsaved.contains(key);
         let mut deltas = BTreeMap::new();
-        let mut add = |key: &str, before: Option<Document>, after: Document| {
+        let mut add = |key: &str, before: Option<Document>, after: Option<Document>| {
             let delta = LibraryDelta {
                 before,
-                after: Some(after),
+                after,
                 was_unsaved: unsaved.contains(key),
             };
             deltas.insert(key.to_owned(), delta);
@@ -428,12 +331,27 @@ impl Session {
             let before = old_sheets.get(key).copied();
             if before.map_or_else(|| is_new(key), |before| before != sheet) {
                 let before = before.cloned().map(Document::Schematic);
-                add(key, before, Document::Schematic(sheet.clone()));
+                add(key, before, Some(Document::Schematic(sheet.clone())));
             }
         }
         for (key, symbol) in self.library.symbols() {
-            if !old_symbols.contains_key(key) && is_new(key) {
-                add(key, None, Document::Symbol(symbol.clone()));
+            let before = old_symbols.get(key).copied();
+            let edited = |old: &Symbol| old != symbol && self.unsaved_sheets.contains(key);
+            if before.map_or_else(|| is_new(key), edited) {
+                let before = before.cloned().map(Document::Symbol);
+                add(key, before, Some(Document::Symbol(symbol.clone())));
+            }
+        }
+        let sheets: BTreeSet<&str> = self.library.schematics().map(|(key, _)| key).collect();
+        for (key, sheet) in old_sheets {
+            if !sheets.contains(key) {
+                add(key, Some(Document::Schematic(sheet.clone())), None);
+            }
+        }
+        let symbols: BTreeSet<&str> = self.library.symbols().map(|(key, _)| key).collect();
+        for (key, symbol) in old_symbols {
+            if !symbols.contains(key) {
+                add(key, Some(Document::Symbol(symbol.clone())), None);
             }
         }
         deltas
@@ -451,18 +369,8 @@ impl Session {
             ));
         }
 
-        let prev_doc = self.document.clone();
-        let prev_name = self.document_name.clone();
-        let prev_sel = self.selection.clone();
-        let prev_library = self.library.clone();
-        let prev_unsaved_sheets = self.unsaved_sheets.clone();
-        let prev_grid = self.grid_spacing;
-        let prev_snap = self.snap_to_grid;
-        let prev_rev = self.revision;
-        let prev_doc_rev = self.document_revision;
         let edits_layout = steps.iter().any(|s| edits_layout(&s.id));
-        let prev_layout = self.layout_before(steps.iter().map(|s| s.id.as_str()));
-        let prev_sources = self.lent_sources.clone();
+        let before = self.before(steps.iter().map(|s| s.id.as_str()));
 
         self.in_batch = true;
         let mut step_err: Option<(usize, &str, EngineError)> = None;
@@ -474,24 +382,14 @@ impl Session {
         }
         self.in_batch = false;
 
-        let after_doc = self.document.clone();
+        let diff = compute_document_diff(&before.document, &self.document);
         let layout = self
-            .layout_proposal(prev_layout.as_ref())
+            .layout_proposal(before.layout.as_ref())
             .filter(|_| edits_layout);
-        let sources = self.lent_sources.changes_since(&prev_sources);
+        let sources = self.lent_sources.changes_since(&before.sources);
 
         // Always restore the session so staging never mutates the live schematic.
-        self.document = prev_doc.clone();
-        self.document_name = prev_name;
-        self.selection = prev_sel;
-        self.library = prev_library;
-        self.unsaved_sheets = prev_unsaved_sheets;
-        self.grid_spacing = prev_grid;
-        self.snap_to_grid = prev_snap;
-        self.revision = prev_rev;
-        self.document_revision = prev_doc_rev;
-        self.restore_layout(prev_layout);
-        self.lent_sources = prev_sources;
+        self.go_back_to(before);
 
         if let Some((step_idx, cmd_id, err)) = step_err {
             return Err(EngineError::InvalidParams(format!(
@@ -499,11 +397,7 @@ impl Session {
             )));
         }
 
-        Ok((
-            compute_document_diff(&prev_doc, &after_doc),
-            layout,
-            sources,
-        ))
+        Ok((diff, layout, sources))
     }
 
     /// Whether the sources a proposal changes are as they were when that was made.
@@ -624,7 +518,7 @@ impl Session {
             parse_optional_string(params, "label")?.unwrap_or_else(|| "AI proposal".to_owned());
         let summary = parse_optional_string(params, "summary")?;
         let source = parse_optional_string(params, "source")?.unwrap_or_else(|| "ai".to_owned());
-        let steps = parse_batch_steps(params, false)?;
+        let steps = parse_batch_steps(params, true)?;
         self.stage_proposal_from_steps(label, summary, source, steps)
     }
 

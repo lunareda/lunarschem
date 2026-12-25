@@ -7,8 +7,9 @@ use std::fmt::Write as _;
 use serde::{Deserialize, Serialize};
 
 use crate::SimError;
-use crate::backend::{DEFAULT_TIMEOUT_MS, MAX_DECK_BYTES, MAX_TIMEOUT_MS};
+use crate::backend::{DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS};
 use crate::behavioral::validate_deck_behavioral_safety_and_lines;
+use crate::safety::{HIDDEN_COMMAND, validate_deck_safety};
 
 const MAX_AC_POINTS: u32 = 100_000;
 const MAX_SAVE_SIGNALS: usize = 512;
@@ -277,141 +278,6 @@ pub struct PreparedDeck {
     pub diagnostics: Vec<PrepareDiagnostic>,
 }
 
-fn is_constant_truthy_condition(cond: &str) -> bool {
-    let mut inner = cond.trim();
-    while inner.starts_with('(') && inner.ends_with(')') && inner.len() >= 2 {
-        inner = inner[1..inner.len() - 1].trim();
-    }
-    let lower: String = inner
-        .chars()
-        .filter(|c| !c.is_ascii_whitespace())
-        .collect::<String>()
-        .to_ascii_lowercase();
-    if matches!(
-        lower.as_str(),
-        "" | "true" | "1" | "1=1" | "1==1" | "true=true" | "true==true"
-    ) {
-        return true;
-    }
-    lower.parse::<i64>().is_ok_and(|n| n != 0)
-}
-
-/// Hard security guard enforced before preparing or executing any SPICE deck.
-///
-/// Rejects NUL bytes, oversized decks, dangerous `.control` shell/OS commands
-/// (`shell`, `system`, `!`, `pipe`, `codeload`, `cshell`, backtick expansion),
-/// and unconditionally infinite `.control` loops/jumps (`while true`, `dowhile 1`, `goto`).
-pub fn validate_deck_safety(deck: &str) -> Result<(), SimError> {
-    validate_deck_safety_with_mode(deck, false)
-}
-
-/// Stricter safety guard for `sim-bridge` HTTP workers: rejects all `.control` loop/jump
-/// constructs (`while`, `dowhile`, `repeat`, `foreach`, `goto`) in addition to
-/// [`validate_deck_safety`] so single-slot bridge locks cannot be held across timeouts.
-pub fn validate_bridge_control_safety(deck: &str) -> Result<(), SimError> {
-    validate_deck_safety_with_mode(deck, true)
-}
-
-fn validate_deck_safety_with_mode(
-    deck: &str,
-    reject_all_control_loops: bool,
-) -> Result<(), SimError> {
-    if deck.len() > MAX_DECK_BYTES {
-        return Err(SimError::LimitExceeded("SPICE deck exceeds MAX_DECK_BYTES"));
-    }
-    if deck.contains('\0') {
-        return Err(SimError::UnsafeDeck(
-            "SPICE deck contains NUL byte".to_owned(),
-        ));
-    }
-
-    let mut in_control = false;
-    for (idx, raw_line) in deck.lines().enumerate() {
-        let line_no = idx + 1;
-        let trimmed = raw_line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('*') || trimmed.starts_with("//") {
-            continue;
-        }
-        let lower = trimmed.to_ascii_lowercase();
-        let first_word = lower.split_ascii_whitespace().next().unwrap_or("");
-        if first_word == ".control" {
-            in_control = true;
-            continue;
-        }
-        if first_word == ".endc" {
-            in_control = false;
-            continue;
-        }
-        if !in_control {
-            continue;
-        }
-
-        if trimmed.contains('`') {
-            return Err(SimError::UnsafeDeck(format!(
-                "backtick shell command rejected inside .control at line {line_no}"
-            )));
-        }
-        for stmt in trimmed.split(';') {
-            let s = stmt.trim();
-            if s.is_empty() {
-                continue;
-            }
-            if s.starts_with('!') {
-                return Err(SimError::UnsafeDeck(format!(
-                    "shell escape `!` rejected inside .control at line {line_no}"
-                )));
-            }
-            let cmd = s
-                .split_ascii_whitespace()
-                .next()
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            let rest = s.get(cmd.len()..).unwrap_or("").trim();
-            if matches!(
-                cmd.as_str(),
-                "shell" | "system" | "pipe" | "codeload" | "cshell"
-            ) {
-                return Err(SimError::UnsafeDeck(format!(
-                    "dangerous .control command `{cmd}` rejected at line {line_no}"
-                )));
-            }
-            match cmd.as_str() {
-                "goto" => {
-                    return Err(SimError::UnsafeDeck(format!(
-                        "unbounded .control loop/jump `{cmd}` rejected at line {line_no}"
-                    )));
-                }
-                "while" | "dowhile" => {
-                    if reject_all_control_loops || is_constant_truthy_condition(rest) {
-                        return Err(SimError::UnsafeDeck(format!(
-                            "unbounded .control loop `{s}` rejected at line {line_no}"
-                        )));
-                    }
-                }
-                "repeat" => {
-                    let count_bad = rest.is_empty()
-                        || rest
-                            .split_ascii_whitespace()
-                            .next()
-                            .is_some_and(|tok| tok.parse::<f64>().is_ok_and(|n| n <= 0.0));
-                    if reject_all_control_loops || count_bad {
-                        return Err(SimError::UnsafeDeck(format!(
-                            "unbounded .control loop `{s}` rejected at line {line_no}"
-                        )));
-                    }
-                }
-                "foreach" if reject_all_control_loops => {
-                    return Err(SimError::UnsafeDeck(format!(
-                        "unbounded .control loop `{s}` rejected at line {line_no}"
-                    )));
-                }
-                _ => {}
-            }
-        }
-    }
-    Ok(())
-}
-
 /// Sanitize `netlist_text` and apply `config` to produce a batch-safe SPICE deck.
 pub fn prepare_deck(netlist_text: &str, config: &AnalysisConfig) -> Result<PreparedDeck, SimError> {
     config.validate()?;
@@ -432,6 +298,14 @@ pub fn prepare_deck(netlist_text: &str, config: &AnalysisConfig) -> Result<Prepa
             .unwrap_or("")
             .to_ascii_lowercase();
 
+        if trimmed.starts_with(HIDDEN_COMMAND) {
+            diagnostics.push(PrepareDiagnostic {
+                severity: "warning".to_owned(),
+                line: Some(line_no),
+                message: format!("stripped the ngspice command `{trimmed}` in batch mode"),
+            });
+            continue;
+        }
         if first_word == ".control" {
             in_control = true;
             diagnostics.push(PrepareDiagnostic {
@@ -534,6 +408,11 @@ pub fn prepare_deck(netlist_text: &str, config: &AnalysisConfig) -> Result<Prepa
         });
     }
 
+    // Those of another mode are kept in the settings, and are no part of this run.
+    let custom_directives = config
+        .custom_directives
+        .as_deref()
+        .filter(|_| config.mode == AnalysisMode::Custom);
     let mut out = String::new();
     let needs_title = body_lines
         .first()
@@ -553,7 +432,7 @@ pub fn prepare_deck(netlist_text: &str, config: &AnalysisConfig) -> Result<Prepa
         .extra_options
         .iter()
         .any(|opt| opt.to_ascii_lowercase().contains("savecurrents"))
-        || config.custom_directives.as_deref().is_some_and(|c| {
+        || custom_directives.is_some_and(|c| {
             c.lines().any(|l| {
                 let t = l.trim();
                 !t.starts_with('*') && t.to_ascii_lowercase().contains("savecurrents")
@@ -652,7 +531,7 @@ pub fn prepare_deck(netlist_text: &str, config: &AnalysisConfig) -> Result<Prepa
             card
         }
         AnalysisMode::Custom => {
-            let custom = config.custom_directives.as_deref().unwrap_or("").trim();
+            let custom = custom_directives.unwrap_or("").trim();
             for line in custom.lines() {
                 let t = line.trim();
                 if !t.is_empty() && !t.eq_ignore_ascii_case(".end") {
@@ -666,7 +545,7 @@ pub fn prepare_deck(netlist_text: &str, config: &AnalysisConfig) -> Result<Prepa
     let defaults_added = append_builtin_generic_models(
         &body_lines,
         !needs_title,
-        config.custom_directives.as_deref(),
+        custom_directives,
         &mut out,
         &mut diagnostics,
     );
@@ -692,7 +571,8 @@ fn append_solver_options(
     diagnostics: &mut Vec<PrepareDiagnostic>,
 ) {
     let mut own = join_spice_continuations(body_lines, first_is_title);
-    if let Some(custom) = config.custom_directives.as_deref() {
+    let custom = config.custom_directives.as_deref();
+    if let Some(custom) = custom.filter(|_| config.mode == AnalysisMode::Custom) {
         let lines: Vec<String> = custom.lines().map(str::to_owned).collect();
         own.extend(join_spice_continuations(&lines, false));
     }

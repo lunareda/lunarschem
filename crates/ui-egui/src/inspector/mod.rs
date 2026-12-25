@@ -643,7 +643,9 @@ pub(crate) fn show_editable_properties(
 
     if let Some(add) = &shown.add {
         let can_add = !new_key.trim().is_empty();
-        let enter_add = can_add && (add.key.has_focus() || add.value.has_focus()) && enter;
+        // A field of one line gives the focus up when Enter is pressed in it.
+        let entered = |field: &egui::Response| field.has_focus() || field.lost_focus();
+        let enter_add = can_add && enter && (entered(&add.key) || entered(&add.value));
         if can_add && (add.clicked || enter_add) {
             commit_prop = Some((new_key.trim().to_owned(), new_value.clone()));
             new_key.clear();

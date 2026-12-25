@@ -2,18 +2,21 @@
 //! `verify.pex.extract` and `verify.pex.simulate`: the wires of the layout, and what they change.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::AtomicBool;
 
 use ferrolayout_verify::{
     PexOptions, PexReport, has_subckt, lvs::subckt_names, run_pex, splice_extracted,
 };
-use ferroschem_sim::{RawLoadOptions, SimError, SimRequest, parse_raw_bytes_with_options};
+use ferroschem_sim::{RawLoadOptions, SimBackend, SimRequest, parse_raw_bytes_with_options};
 use ferrowave::WaveformDataset;
 use serde_json::{Value, json};
 
 use crate::check_run::{CheckKind, Checked, VerifyRun};
 use crate::layout::optional_str;
+use crate::long_run::LongRun;
 use crate::registry::CommandMeta;
 use crate::sim::summarize_dataset;
+use crate::simulation::sim_run::{Simulated, SimulatedAt};
 use crate::verify::{Job, invalid, schema, tail};
 use crate::{EngineError, Session, parse_bool_param};
 
@@ -59,6 +62,45 @@ pub(crate) fn catalog() -> Vec<CommandMeta> {
     ]
 }
 
+/// Simulate `decks` one after the other, and overlay their results.
+fn both_runs(
+    backend: &dyn SimBackend,
+    request: &SimRequest,
+    decks: [(&str, String); 2],
+    at: SimulatedAt,
+    stop: &AtomicBool,
+) -> Result<(Simulated, Vec<Value>), EngineError> {
+    let mut dataset = WaveformDataset::new();
+    let mut log = String::new();
+    let mut runs = Vec::new();
+    let mut last = String::new();
+    for (label, deck) in decks {
+        last.clone_from(&deck);
+        let request = SimRequest {
+            deck,
+            ..request.clone()
+        };
+        let run = backend.run_until(&request, stop)?;
+        let options = RawLoadOptions {
+            corner_label: Some(label.to_owned()),
+            ..RawLoadOptions::in_memory()
+        };
+        for plot in parse_raw_bytes_with_options(&run.raw_bytes, &options)?.plots {
+            dataset.push_plot(plot)?;
+        }
+        log.push_str(&format!("=== {label} ===\n{}\n", run.log));
+        runs.push(json!({ "run": label, "duration_ms": run.duration_ms }));
+    }
+    let done = Simulated {
+        at,
+        dataset,
+        deck: last,
+        log: Some(log),
+        raw: None,
+    };
+    Ok((done, runs))
+}
+
 impl Session {
     pub(crate) fn prepare_pex(&mut self, params: &Value) -> Result<VerifyRun, EngineError> {
         let resistance = parse_bool_param(params, "resistance", false)?;
@@ -85,23 +127,6 @@ impl Session {
         Ok(out)
     }
 
-    fn extract_wires(&mut self, job: &Job, resistance: bool) -> Result<PexReport, EngineError> {
-        let report = run_pex(
-            job.host.as_ref(),
-            &job.source,
-            &job.pdk,
-            &job.cell,
-            PexOptions {
-                timeout_ms: job.timeout_ms,
-                resistance,
-            },
-        )?;
-        self.verify_log = Some(report.log.clone());
-        self.layout_netlist = Some(report.netlist.clone());
-        self.last_pex = Some(report.clone());
-        Ok(report)
-    }
-
     fn pex_result(&self, report: &PexReport, checked: &Checked) -> Result<Value, EngineError> {
         let mut out = serde_json::to_value(report).map_err(|e| invalid(e.to_string()))?;
         if let Some(obj) = out.as_object_mut() {
@@ -118,13 +143,8 @@ impl Session {
 
     /// Run the testbench twice, with the schematic's subcircuit and with the layout's, and keep both
     /// results as one overlay.
-    pub(crate) fn cmd_verify_pex_simulate(&mut self, params: &Value) -> Result<Value, EngineError> {
-        if self.sim_backend.is_none() {
-            return Err(SimError::BackendUnavailable(
-                "no simulator is attached to this session".to_owned(),
-            )
-            .into());
-        }
+    pub(crate) fn prepare_pex_simulate(&mut self, params: &Value) -> Result<LongRun, EngineError> {
+        let backend = self.attached_simulator("verify.pex.decks")?;
         let resistance = parse_bool_param(params, "resistance", false)?;
         let port_map = port_map(params)?;
         let working_dir = optional_str(params, "working_dir")?.map(str::to_owned);
@@ -153,55 +173,49 @@ impl Session {
         if !has_subckt(&prepared.deck, &job.cell) {
             return Err(invalid(no_testbench(&job.cell)));
         }
-        let pex = self.extract_wires(&job, resistance)?;
-        let mut out = self.pex_result(&pex, &Checked::of(&job))?;
-        if !pex.complete {
-            return Ok(out);
-        }
-        let after = splice_extracted(&prepared.deck, &pex, &port_map)?;
-
-        let spiceinit = spiceinit.map(|s| s.text).filter(|s| !s.trim().is_empty());
-        let mut merged = WaveformDataset::new();
-        let mut log = String::new();
-        let mut runs = Vec::new();
-        for (label, deck) in [(BEFORE, &prepared.deck), (AFTER, &after)] {
-            let backend = self.sim_backend.as_deref().ok_or_else(|| {
-                SimError::BackendUnavailable("simulation backend missing".to_owned())
-            })?;
-            let run = backend.run(&SimRequest {
-                deck: deck.clone(),
-                timeout_ms: cfg.effective_timeout_ms(),
-                working_dir: working_dir.clone(),
-                extra_files: Vec::new(),
-                cosim: Default::default(),
-                spiceinit: spiceinit.clone(),
-            })?;
-            let options = RawLoadOptions {
-                corner_label: Some(label.to_owned()),
-                ..RawLoadOptions::in_memory()
-            };
-            for plot in parse_raw_bytes_with_options(&run.raw_bytes, &options)?.plots {
-                merged.push_plot(plot)?;
-            }
-            log.push_str(&format!("=== {label} ===\n{}\n", run.log));
-            runs.push(json!({ "run": label, "duration_ms": run.duration_ms }));
-        }
-        let summary = summarize_dataset(&merged, false);
-        self.sim_dataset = Some(merged);
-        self.sim_last_deck = Some(after);
-        self.sim_last_log = Some(log);
-        self.sim_last_raw_bytes = None;
-        self.mark_sim_fresh();
-        self.bump_revision();
-        if let Some(obj) = out.as_object_mut() {
-            obj.insert("runs".to_owned(), json!(runs));
-            obj.insert(
-                "plots".to_owned(),
-                summary.get("plots").cloned().unwrap_or_default(),
-            );
-            obj.insert("diagnostics".to_owned(), json!(prepared.diagnostics));
-        }
-        Ok(out)
+        let at = self.simulated_now();
+        let request = SimRequest {
+            deck: String::new(),
+            timeout_ms: cfg.effective_timeout_ms(),
+            working_dir,
+            extra_files: Vec::new(),
+            cosim: Default::default(),
+            spiceinit: spiceinit.map(|s| s.text).filter(|s| !s.trim().is_empty()),
+        };
+        let diagnostics = json!(prepared.diagnostics);
+        Ok(LongRun::new(
+            move |stop| {
+                let options = PexOptions {
+                    timeout_ms: job.timeout_ms,
+                    resistance,
+                };
+                let host = job.host.as_ref();
+                let pex = run_pex(host, &job.source, &job.pdk, &job.cell, options)?;
+                let runs = if pex.complete {
+                    let after = splice_extracted(&prepared.deck, &pex, &port_map)?;
+                    let decks = [(BEFORE, prepared.deck), (AFTER, after)];
+                    Some(both_runs(backend.as_ref(), &request, decks, at, stop)?)
+                } else {
+                    None
+                };
+                Ok((Checked::of(&job), pex, runs))
+            },
+            move |session, (checked, pex, runs)| {
+                session.verify_log = Some(pex.log.clone());
+                session.layout_netlist = Some(pex.netlist.clone());
+                let mut out = session.pex_result(&pex, &checked)?;
+                session.last_pex = Some(pex);
+                if let (Some((done, runs)), Some(obj)) = (runs, out.as_object_mut()) {
+                    let summary = summarize_dataset(&done.dataset, false);
+                    session.keep_simulated(done);
+                    obj.insert("runs".to_owned(), json!(runs));
+                    let plots = summary.get("plots").cloned().unwrap_or_default();
+                    obj.insert("plots".to_owned(), plots);
+                    obj.insert("diagnostics".to_owned(), diagnostics);
+                }
+                Ok(out)
+            },
+        ))
     }
 }
 

@@ -566,7 +566,12 @@ fn read_cell(
         if bits.is_empty() {
             continue;
         }
-        let port = own.map(|module| &module["netnames"][pin]);
+        // Of a module that no file has, what is connected tells how wide the port is.
+        let unknown = Value::Null;
+        let port = match own {
+            Some(module) => Some(&module["netnames"][pin]),
+            None => (!kind.starts_with('$')).then_some(&unknown),
+        };
         let range = port.map(|net| Named {
             name: String::new(),
             width: i64::try_from(bits.len()).unwrap_or(i64::MAX),

@@ -10,7 +10,7 @@ use super::eng::{
     to_eng_with_vars,
 };
 use super::eval::{TclInterp, glob_match, split_var_spec};
-use super::paths::{is_absolute, join_paths, library_folders, normalize_path, path_dirname};
+use crate::paths::{is_absolute, join_paths, library_folders, normalize_path, path_dirname};
 
 pub(super) fn dispatch_builtin(
     interp: &mut TclInterp,
@@ -77,14 +77,14 @@ pub(super) fn dispatch_builtin(
         "lrange" => cmd_lrange(args),
         "lassign" => cmd_lassign(interp, args),
         "split" => cmd_split(args),
-        "join" => cmd_join(args),
+        "join" => cmd_join(args, interp.limits.max_var_bytes),
         "concat" => Ok(args
             .iter()
             .map(|s| s.trim())
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>()
             .join(" ")),
-        "string" => cmd_string(args),
+        "string" => cmd_string(args, interp.limits.max_var_bytes),
         "format" => cmd_format(args),
         "scan" => cmd_scan(interp, args),
         "regexp" => cmd_regexp(interp, args),
@@ -93,7 +93,7 @@ pub(super) fn dispatch_builtin(
         "abs_sym_path" => Ok(cmd_abs_sym_path(interp, args, vfs)),
         "read_data" | "read_data_nonewline" => {
             let path = args.first().map_or("", String::as_str);
-            let text = vfs.read_to_string(path, MAX_DATA_FILE_BYTES)?;
+            let text = vfs.read_data(path, MAX_DATA_FILE_BYTES)?;
             Ok(if name == "read_data" {
                 text
             } else {
@@ -461,7 +461,7 @@ fn cmd_split(args: &[String]) -> Result<String, ScriptError> {
     Ok(format_tcl_list(&parts))
 }
 
-fn cmd_join(args: &[String]) -> Result<String, ScriptError> {
+fn cmd_join(args: &[String], max_bytes: usize) -> Result<String, ScriptError> {
     if args.is_empty() || args.len() > 2 {
         return Err(ScriptError::Eval(
             "wrong # args: should be \"join list ?joinString?\"".into(),
@@ -469,10 +469,23 @@ fn cmd_join(args: &[String]) -> Result<String, ScriptError> {
     }
     let items = parse_tcl_list(&args[0])?;
     let sep = args.get(1).map_or(" ", String::as_str);
+    let between = sep.len().saturating_mul(items.len().saturating_sub(1));
+    let own: usize = items.iter().map(String::len).sum();
+    check_size(own.saturating_add(between), max_bytes)?;
     Ok(items.join(sep))
 }
 
-fn cmd_string(args: &[String]) -> Result<String, ScriptError> {
+/// Refuse a result that no variable could hold, before it is made.
+fn check_size(bytes: usize, max_bytes: usize) -> Result<(), ScriptError> {
+    if bytes > max_bytes {
+        return Err(ScriptError::LimitExceeded(
+            "tcl value exceeded max_var_bytes",
+        ));
+    }
+    Ok(())
+}
+
+fn cmd_string(args: &[String], max_bytes: usize) -> Result<String, ScriptError> {
     let Some(sub) = args.first().map(String::as_str) else {
         return Err(ScriptError::Eval("wrong # args: string subcommand".into()));
     };
@@ -595,6 +608,12 @@ fn cmd_string(args: &[String]) -> Result<String, ScriptError> {
             let mut out = args[args.len() - 1].clone();
             for chunk in pairs.as_chunks::<2>().0 {
                 if !chunk[0].is_empty() {
+                    let found = out.matches(chunk[0].as_str()).count();
+                    let added = found.saturating_mul(chunk[1].len());
+                    let kept = out
+                        .len()
+                        .saturating_sub(found.saturating_mul(chunk[0].len()));
+                    check_size(kept.saturating_add(added), max_bytes)?;
                     out = out.replace(&chunk[0], &chunk[1]);
                 }
             }
@@ -1166,11 +1185,29 @@ fn cmd_regsub(interp: &mut TclInterp, args: &[String]) -> Result<String, ScriptE
         .build()
         .map_err(|e| ScriptError::Eval(format!("invalid regsub `{pat}`: {e}")))?;
 
-    let replaced = if all {
-        re.replace_all(text, sub_spec.as_str()).into_owned()
-    } else {
-        re.replace(text, sub_spec.as_str()).into_owned()
-    };
+    let max_bytes = interp.limits.max_var_bytes;
+    let references = sub_spec.matches('$').count();
+    let mut replaced = String::new();
+    let mut kept_to = 0;
+    for caps in re
+        .captures_iter(text)
+        .take(if all { usize::MAX } else { 1 })
+    {
+        let Some(found) = caps.get(0) else {
+            continue;
+        };
+        // No group is longer than the whole match.
+        let most = references
+            .saturating_mul(found.len())
+            .saturating_add(sub_spec.len());
+        let before = text.get(kept_to..found.start()).unwrap_or_default();
+        let size = replaced.len().saturating_add(before.len());
+        check_size(size.saturating_add(most), max_bytes)?;
+        replaced.push_str(before);
+        caps.expand(sub_spec, &mut replaced);
+        kept_to = found.end();
+    }
+    replaced.push_str(text.get(kept_to..).unwrap_or_default());
     if let Some(var_spec) = args.get(i + 3) {
         let (name, arr_idx) = split_var_spec(var_spec);
         interp.try_set_var(name, arr_idx, replaced)?;

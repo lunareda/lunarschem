@@ -225,11 +225,11 @@ impl ScriptRuntime {
             Err(ScriptError::Eval(_)) if self.config.scripts.allow_tcl_fallback => {
                 if let Some(fb) = fallback {
                     let wrapped = format!(
-                        "set argv0 {{{}}}\nset argc {}\nset argv [list {}]\n{}",
-                        script_name.replace(['{', '}'], ""),
+                        "set argv0 {}\nset argc {}\nset argv [list {}]\n{}",
+                        tcl_word(script_name),
                         args.len(),
                         args.iter()
-                            .map(|a| format!("{{{}}}", a.replace(['{', '}'], "")))
+                            .map(|a| tcl_word(a))
                             .collect::<Vec<_>>()
                             .join(" "),
                         script_source
@@ -276,6 +276,21 @@ impl ScriptRuntime {
     }
 }
 
+/// `text` as one word of Tcl, whatever is in it.
+#[cfg(not(target_arch = "wasm32"))]
+fn tcl_word(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '\n' => out.push_str("\\n"),
+            '"' | '\\' | '$' | '[' | ']' | '{' | '}' => out.extend(['\\', c]),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 /// Borrowed adapter implementing [`ferroschem_core::InlineEvaluator`] over [`ScriptRuntime`].
 pub struct RuntimeEvaluator<'a> {
     runtime: &'a mut ScriptRuntime,
@@ -295,7 +310,7 @@ impl RuntimeEvaluator<'_> {
     /// folders and then the sheet's folder (`./` names in the sheet's folder
     /// first), and only then from the working folder.
     fn find_include(&self, path: &str) -> Option<String> {
-        let read = |p: &str| self.vfs.read_to_string(p, MAX_INCLUDE_BYTES).ok();
+        let read = |p: &str| self.vfs.read_include(p, MAX_INCLUDE_BYTES).ok();
         if std::path::Path::new(path).is_absolute() {
             return read(path);
         }

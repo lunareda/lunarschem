@@ -8,9 +8,10 @@ use std::collections::BTreeSet;
 use ferroschem_core::{Document, Graphics, Properties};
 use serde_json::{Value, json};
 
-use crate::review::{is_ai_source, parse_batch_steps};
+use crate::assistant::is_ai_source;
+use crate::review::parse_batch_steps;
 use crate::selection::SelectionSet;
-use crate::{EngineError, Session};
+use crate::{EngineError, Session, check_prop_key};
 
 /// Maximum number of sub-commands allowed in a single `edit.batch` invocation.
 pub const MAX_BATCH_COMMANDS: usize = 1_000;
@@ -245,6 +246,38 @@ impl Session {
         }
     }
 
+    /// Set the text of a part that holds text instead of properties, such as `use.sym`. Whether it was one.
+    fn set_text_block(
+        &mut self,
+        target: PropTarget,
+        key: &str,
+        value: &str,
+    ) -> Result<bool, EngineError> {
+        let (PropTarget::Instance(idx), Document::Schematic(sch)) = (target, &mut self.document)
+        else {
+            return Ok(false);
+        };
+        let Some(inst) = sch.instances.get_mut(idx) else {
+            return Ok(false);
+        };
+        if inst.raw_text.is_none() {
+            return Ok(false);
+        }
+        if key == "value" {
+            inst.raw_text = Some(value.to_owned());
+            return Ok(true);
+        }
+        if ferroschem_format::xschem::holds_text(&inst.symbol) {
+            return Err(EngineError::InvalidParams(format!(
+                "`{}` holds text and has no properties: set `value` to change the text",
+                inst.symbol
+            )));
+        }
+        // It had no `key=value`, which is all that the symbol can show.
+        inst.raw_text = None;
+        Ok(false)
+    }
+
     pub(crate) fn cmd_sch_prop_set(&mut self, params: &Value) -> Result<Value, EngineError> {
         let key = params
             .get("key")
@@ -261,8 +294,15 @@ impl Session {
             .to_owned();
         let target = self.resolve_prop_target(params)?;
 
+        let props = self.props_mut_for_target(target)?;
+        if props.get(&key).is_none() {
+            check_prop_key(&key)?;
+        }
+
         let label = self.prop_edit_label("Set", target, &key);
-        self.props_mut_for_target(target)?.set(&key, &value);
+        if !self.set_text_block(target, &key, &value)? {
+            self.props_mut_for_target(target)?.set(&key, &value);
+        }
         if let (PropTarget::Wire(idx), "lab", Document::Schematic(sch)) =
             (target, key.as_str(), &mut self.document)
         {
@@ -471,7 +511,7 @@ impl Session {
         };
 
         let ai_staged = is_ai_source(&source) && self.ai_review_before_apply;
-        let steps = parse_batch_steps(params, !ai_staged)?;
+        let steps = parse_batch_steps(params, ai_staged)?;
         if ai_staged {
             return self.stage_proposal_from_steps(label, summary, source, steps);
         }

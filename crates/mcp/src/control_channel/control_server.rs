@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ferroschem_engine::Session;
 use serde_json::{Value, json};
@@ -24,6 +24,10 @@ use crate::server::{LineRead, read_bounded_line, write_json_line};
 
 const CONTROL_QUEUE_CAP: usize = 64;
 const CONTROL_IO_TIMEOUT: Duration = Duration::from_secs(5);
+/// Most clients at once.
+const MAX_CLIENTS: usize = 32;
+/// How long a client may take to send a request with the token. One that never does would hold its place.
+const CONTROL_LOGIN_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a command may wait for the app to start on it. Once started, it takes as long as it needs.
 const CONTROL_START_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -104,14 +108,14 @@ impl ControlServer {
         let thread = thread::Builder::new()
             .name("ferroschem-control".to_owned())
             .spawn(move || {
-                accept_loop(
-                    listener,
-                    &token_worker,
+                let clients = Arc::new(Clients {
+                    token: token_worker,
                     max_line_bytes,
-                    &tx,
-                    &wake_cb,
-                    &shutdown_worker,
-                );
+                    tx,
+                    on_request: wake_cb,
+                    shutdown: shutdown_worker,
+                });
+                accept_loop(&listener, &clients);
             })
             .map_err(|e| format!("failed to spawn control thread: {e}"))?;
 
@@ -173,23 +177,29 @@ impl Drop for ControlServer {
     }
 }
 
-fn accept_loop(
-    listener: TcpListener,
-    expected_token: &str,
+/// What each client's thread needs.
+struct Clients {
+    token: String,
     max_line_bytes: usize,
-    tx: &mpsc::SyncSender<ControlRequest>,
-    on_request: &Arc<dyn Fn() + Send + Sync>,
-    shutdown: &AtomicBool,
-) {
-    while !shutdown.load(Ordering::Acquire) {
+    tx: mpsc::SyncSender<ControlRequest>,
+    on_request: Arc<dyn Fn() + Send + Sync>,
+    shutdown: Arc<AtomicBool>,
+}
+
+/// Each client gets a thread, so that one which waits for a long command, or says nothing, holds up no
+/// other. The threads are not waited for at the end: they stop with the app.
+fn accept_loop(listener: &TcpListener, clients: &Arc<Clients>) {
+    while !clients.shutdown.load(Ordering::Acquire) {
         match listener.accept() {
-            Ok((stream, _peer)) => {
-                if shutdown.load(Ordering::Acquire) {
-                    break;
-                }
+            // One of the counted is `clients` itself.
+            Ok((stream, _peer)) if Arc::strong_count(clients) <= MAX_CLIENTS => {
                 let _ = stream.set_nonblocking(false);
-                handle_connection(stream, expected_token, max_line_bytes, tx, on_request);
+                let clients = Arc::clone(clients);
+                let _ = thread::Builder::new()
+                    .name("ferroschem-control-client".to_owned())
+                    .spawn(move || handle_connection(stream, &clients));
             }
+            Ok(_) => {}
             Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
                 thread::sleep(Duration::from_millis(5));
             }
@@ -198,39 +208,49 @@ fn accept_loop(
     }
 }
 
-fn handle_connection(
-    mut stream: TcpStream,
-    expected_token: &str,
-    max_line_bytes: usize,
-    tx: &mpsc::SyncSender<ControlRequest>,
-    on_request: &Arc<dyn Fn() + Send + Sync>,
-) {
-    let _ = stream.set_read_timeout(Some(CONTROL_IO_TIMEOUT));
-    let _ = stream.set_write_timeout(Some(CONTROL_IO_TIMEOUT));
+/// The stream of a client, which ends at `until` while the client is not `known`, however slowly it sends.
+struct Incoming {
+    stream: TcpStream,
+    until: Instant,
+    known: Arc<AtomicBool>,
+}
 
+impl std::io::Read for Incoming {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let mut wait = CONTROL_IO_TIMEOUT;
+        if !self.known.load(Ordering::Acquire) {
+            wait = wait.min(self.until.saturating_duration_since(Instant::now()));
+            if wait.is_zero() {
+                return Err(std::io::ErrorKind::TimedOut.into());
+            }
+        }
+        self.stream.set_read_timeout(Some(wait))?;
+        self.stream.read(buf)
+    }
+}
+
+fn handle_connection(mut stream: TcpStream, clients: &Clients) {
+    let _ = stream.set_write_timeout(Some(CONTROL_IO_TIMEOUT));
     let Ok(read_stream) = stream.try_clone() else {
         return;
     };
-    let mut reader = BufReader::new(read_stream);
-    handle_control_io(
-        &mut reader,
-        &mut stream,
-        expected_token,
-        max_line_bytes,
-        tx,
-        on_request,
-    );
+    let known = Arc::new(AtomicBool::new(false));
+    let mut reader = BufReader::new(Incoming {
+        stream: read_stream,
+        until: Instant::now() + CONTROL_LOGIN_TIMEOUT,
+        known: Arc::clone(&known),
+    });
+    handle_control_io(&mut reader, &mut stream, clients, &known);
 }
 
 fn handle_control_io<R: BufRead, W: Write>(
     reader: &mut R,
     writer: &mut W,
-    expected_token: &str,
-    max_line_bytes: usize,
-    tx: &mpsc::SyncSender<ControlRequest>,
-    on_request: &Arc<dyn Fn() + Send + Sync>,
+    clients: &Clients,
+    known: &AtomicBool,
 ) {
-    loop {
+    let max_line_bytes = clients.max_line_bytes;
+    while !clients.shutdown.load(Ordering::Acquire) {
         match read_bounded_line(reader, max_line_bytes) {
             Ok(LineRead::Eof) | Err(_) => break,
             Ok(LineRead::TooLong) => {
@@ -259,7 +279,7 @@ fn handle_control_io<R: BufRead, W: Write>(
                 if line.trim().is_empty() {
                     continue;
                 }
-                let resp = handle_control_line(&line, expected_token, tx, on_request);
+                let resp = handle_control_line(&line, clients, known);
                 if write_json_line(writer, &resp).is_err() {
                     break;
                 }
@@ -268,12 +288,7 @@ fn handle_control_io<R: BufRead, W: Write>(
     }
 }
 
-fn handle_control_line(
-    line: &str,
-    expected_token: &str,
-    tx: &mpsc::SyncSender<ControlRequest>,
-    on_request: &Arc<dyn Fn() + Send + Sync>,
-) -> Value {
+fn handle_control_line(line: &str, clients: &Clients, known: &AtomicBool) -> Value {
     let val: Value = match serde_json::from_str(line) {
         Ok(v) => v,
         Err(err) => {
@@ -291,9 +306,10 @@ fn handle_control_line(
     let req_id = obj.get("id").cloned().unwrap_or(Value::Null);
 
     let provided_token = obj.get("token").and_then(Value::as_str).unwrap_or("");
-    if !constant_time_eq(provided_token.as_bytes(), expected_token.as_bytes()) {
+    if !constant_time_eq(provided_token.as_bytes(), clients.token.as_bytes()) {
         return jsonrpc_err(req_id, ERR_UNAUTHORIZED, "unauthorized", None);
     }
+    known.store(true, Ordering::Release);
 
     if obj.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
         return jsonrpc_err(
@@ -348,10 +364,10 @@ fn handle_control_line(
                 reply_tx,
                 started: Arc::clone(&started),
             };
-            if tx.try_send(req).is_err() {
+            if clients.tx.try_send(req).is_err() {
                 return jsonrpc_err(req_id, ERR_INTERNAL, "control queue is full", None);
             }
-            (on_request)();
+            (clients.on_request)();
 
             let mut reply = reply_rx.recv_timeout(CONTROL_START_TIMEOUT);
             while matches!(reply, Err(mpsc::RecvTimeoutError::Timeout))

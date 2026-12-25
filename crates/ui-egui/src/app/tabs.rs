@@ -79,6 +79,14 @@ pub enum PlatformRequest {
         request_id: u64,
         request: HttpRequest,
     },
+    /// Run a program that the built-in assistant started, such as a simulation, on a worker. The host
+    /// takes the run out of `run` and answers with [`FerroSchemUi::handle_assistant_run`].
+    AssistantRun {
+        request_id: u64,
+        run: crate::assistant::runs::PreparedRun,
+    },
+    /// End the program started with [`Self::AssistantRun`]: the user stopped the assistant.
+    AssistantRunStop,
     /// Load a stored assistant API key from the host's [`ferroschem_assistant::SecretStore`].
     AssistantSecretLoad { slot: String },
     /// Persist an assistant API key into the host's [`ferroschem_assistant::SecretStore`].

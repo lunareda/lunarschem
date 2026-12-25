@@ -48,7 +48,11 @@ impl Group {
         #[cfg(unix)]
         {
             // The child leads its group, so its id is the group's; `-id` addresses the whole group.
-            let _ = Command::new("kill")
+            let mut system = ["/bin/kill", "/usr/bin/kill"].into_iter();
+            let kill = system
+                .find(|kill| std::path::Path::new(kill).is_file())
+                .unwrap_or("kill");
+            let _ = Command::new(kill)
                 .args(["-KILL", "--", &format!("-{}", child.id())])
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())

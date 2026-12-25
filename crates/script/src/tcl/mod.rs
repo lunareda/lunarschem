@@ -8,7 +8,6 @@ pub mod eval;
 pub mod expr;
 mod expr_eval;
 pub mod parser;
-mod paths;
 pub mod xschemrc;
 
 pub use eng::{

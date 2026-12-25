@@ -448,6 +448,8 @@ pub struct SymbolDrawState {
     pub arc_center: Option<Point>,
     pub arc_sweep_deg: f64,
     pub polygon_points: Vec<Point>,
+    /// Enter was pressed on the canvas: the polygon has its last point.
+    pub finish_polygon: bool,
     pub polygon_closed: bool,
     pub text_draft: String,
     pub text_scale: f64,
@@ -464,6 +466,7 @@ impl Default for SymbolDrawState {
             arc_center: None,
             arc_sweep_deg: 360.0,
             polygon_points: Vec::new(),
+            finish_polygon: false,
             polygon_closed: true,
             text_draft: "@name".to_owned(),
             text_scale: 0.2,
@@ -478,6 +481,7 @@ impl SymbolDrawState {
         self.rect_start = None;
         self.arc_center = None;
         self.polygon_points.clear();
+        self.finish_polygon = false;
     }
 
     /// Return `true` when a multi-click shape (`Line`, `Rect`, `Arc`, `Polygon`) is mid-draw.

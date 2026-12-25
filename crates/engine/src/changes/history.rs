@@ -628,17 +628,9 @@ impl Session {
             });
         }
         self.history.cursor = self.history.entries.len().saturating_sub(1);
+        // Before the oldest entries go, which the parent can be among.
+        self.apply_library_deltas_between(parent_idx, self.history.cursor());
         self.history.enforce_caps();
-
-        let new_cursor = self.history.cursor();
-        if let Some(current_parent_idx) = self
-            .history
-            .entries
-            .iter()
-            .position(|e| e.id == branch.parent_entry_id)
-        {
-            self.apply_library_deltas_between(current_parent_idx, new_cursor);
-        }
 
         let snap = self
             .history

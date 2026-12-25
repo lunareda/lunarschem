@@ -11,7 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 /// Longest the app waits for its programs to end when it closes.
-const CLOSE_WAIT: Duration = Duration::from_secs(5);
+pub(super) const CLOSE_WAIT: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
 pub(crate) struct Stops(Mutex<BTreeMap<u64, Arc<AtomicBool>>>);

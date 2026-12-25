@@ -370,31 +370,29 @@ pub fn resolve_subcircuit_sheet<'a>(
     inst: &'a Instance,
     resolver: &'a dyn SymbolResolver,
 ) -> Option<SubcircuitTarget<'a>> {
+    // Under the sheet's own name: `Q1.sch` also finds a sheet stored as `Q1.fsch`, and edits made in
+    // it belong in that file.
+    let named = |name: String| {
+        let schematic = resolver.resolve_subcircuit(&name)?;
+        let name = resolver.subcircuit_key(&name).map_or(name, str::to_owned);
+        Some(SubcircuitTarget { name, schematic })
+    };
     if let Some(explicit) = instance_schematic_ref(&inst.symbol, &inst.props)
-        && let Some(schematic) = resolver.resolve_subcircuit(&explicit)
+        && let Some(target) = named(explicit)
     {
-        return Some(SubcircuitTarget {
-            name: explicit,
-            schematic,
-        });
+        return Some(target);
     }
 
     if let Some(sym) = resolve_instance_symbol(inst, resolver)
         && let Some(explicit) = sym.props.get("schematic")
     {
         if let Some(expanded) = expand_generator_ref(explicit, &inst.props)
-            && let Some(schematic) = resolver.resolve_subcircuit(&expanded)
+            && let Some(target) = named(expanded)
         {
-            return Some(SubcircuitTarget {
-                name: expanded,
-                schematic,
-            });
+            return Some(target);
         }
-        if let Some(schematic) = resolver.resolve_subcircuit(explicit) {
-            return Some(SubcircuitTarget {
-                name: explicit.to_owned(),
-                schematic,
-            });
+        if let Some(target) = named(explicit.to_owned()) {
+            return Some(target);
         }
     }
 
@@ -407,14 +405,8 @@ pub fn resolve_subcircuit_sheet<'a>(
         .unwrap_or(&norm);
 
     for ext in [".sch", ".fsch"] {
-        let candidate = format!("{stem}{ext}");
-        if let Some(schematic) = resolver.resolve_subcircuit(&candidate) {
-            // The sheet's own name: `Q1.sch` also finds a sheet stored as `Q1.fsch`,
-            // and edits made in it belong in that file.
-            let name = resolver
-                .subcircuit_key(&candidate)
-                .map_or(candidate, str::to_owned);
-            return Some(SubcircuitTarget { name, schematic });
+        if let Some(target) = named(format!("{stem}{ext}")) {
+            return Some(target);
         }
     }
 

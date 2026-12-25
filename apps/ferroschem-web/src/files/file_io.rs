@@ -178,9 +178,9 @@ pub struct WebFileIoHost {
     symbol_cache: BTreeMap<String, String>,
     schematic_cache: BTreeMap<String, String>,
     symbol_cache_version: u64,
-    /// Edited subcircuit sheets of a Save As whose dialog is still open, by
-    /// save id. They are written only once the dialog is confirmed.
-    save_as_sheets: BTreeMap<u64, Vec<SheetFile>>,
+    /// Edited subcircuit sheets of a save under way, by save id. They are
+    /// written only once the design is.
+    held_sheets: BTreeMap<u64, Vec<SheetFile>>,
     custom_dispatcher: Option<CustomFileDispatcher>,
 }
 
@@ -199,7 +199,7 @@ impl WebFileIoHost {
             symbol_cache: BTreeMap::new(),
             schematic_cache: BTreeMap::new(),
             symbol_cache_version: 0,
-            save_as_sheets: BTreeMap::new(),
+            held_sheets: BTreeMap::new(),
             custom_dispatcher: None,
         }
     }
@@ -213,7 +213,7 @@ impl WebFileIoHost {
             symbol_cache: BTreeMap::new(),
             schematic_cache: BTreeMap::new(),
             symbol_cache_version: 0,
-            save_as_sheets: BTreeMap::new(),
+            held_sheets: BTreeMap::new(),
             custom_dispatcher: Some(Box::new(dispatcher)),
         }
     }
@@ -349,11 +349,11 @@ impl WebFileIoHost {
         }
     }
 
-    /// Keep the edited subcircuit sheets of Save As `save_id` until its dialog
-    /// is answered: they are written if it is confirmed, dropped if not.
-    pub fn hold_sheets_for_save_as(&mut self, save_id: u64, sheets: Vec<SheetFile>) {
+    /// Keep the edited subcircuit sheets of the save `save_id` until it is done:
+    /// they are written then, and dropped when it was cancelled or failed.
+    pub fn hold_sheets(&mut self, save_id: u64, sheets: Vec<SheetFile>) {
         if !sheets.is_empty() {
-            self.save_as_sheets.insert(save_id, sheets);
+            self.held_sheets.insert(save_id, sheets);
         }
     }
 
@@ -521,10 +521,15 @@ impl WebFileIoHost {
                     saved_name,
                     handle_id,
                 } => {
-                    // Without a handle the file was only downloaded.
+                    let held = self.held_sheets.remove(&save_id);
+                    // Without a handle the file was only downloaded, and so are the sheets always.
                     let applied = match handle_id {
                         Some(hid) => {
-                            let applied = ui.finish_save(tab_id, save_id, Some(saved_name));
+                            let applied = if held.is_some() {
+                                ui.finish_download(tab_id, save_id, saved_name)
+                            } else {
+                                ui.finish_save(tab_id, save_id, Some(saved_name))
+                            };
                             // An outdated answer must not rebind the tab to its file.
                             if applied {
                                 self.tab_handles.insert(tab_id, hid);
@@ -533,7 +538,6 @@ impl WebFileIoHost {
                         }
                         None => ui.finish_download(tab_id, save_id, saved_name),
                     };
-                    let held = self.save_as_sheets.remove(&save_id);
                     if applied {
                         if let Some(sheets) = held {
                             self.save_sheet_files(sheets);
@@ -542,7 +546,7 @@ impl WebFileIoHost {
                     }
                 }
                 WebFileEvent::SaveCancelled { tab_id, save_id } => {
-                    self.save_as_sheets.remove(&save_id);
+                    self.held_sheets.remove(&save_id);
                     ui.abandon_save(tab_id, save_id);
                 }
                 WebFileEvent::SaveFailed {
@@ -550,7 +554,7 @@ impl WebFileIoHost {
                     save_id,
                     message,
                 } => {
-                    self.save_as_sheets.remove(&save_id);
+                    self.held_sheets.remove(&save_id);
                     ui.abandon_save(tab_id, save_id);
                     ui.report_error(message);
                 }

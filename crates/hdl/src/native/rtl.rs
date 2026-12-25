@@ -9,7 +9,7 @@ use ferroschem_toolpaths::Tool;
 
 use super::process::{Limits, run_step};
 use super::program;
-use super::stage::RunDir;
+use super::stage::{RunDir, include_dirs};
 use crate::diag::last_words;
 use crate::{HdlError, HdlLanguage, HdlRequest, RtlModule, read_rtl};
 
@@ -21,6 +21,11 @@ const SCRIPT: &str = "ferroschem_rtl.ys";
 /// Processes become registers and choices, and what does nothing is left out. The modules stay apart.
 const READ: &str = "proc\npmuxtree\nmemory -nomap\nopt_expr\nopt_dff\nwreduce\nopt_clean\n";
 
+fn is_word(text: &str) -> bool {
+    let splits = |c: char| c.is_whitespace() || c.is_control() || "\"\\;#".contains(c);
+    !text.contains(splits)
+}
+
 /// The module that `design` names as its top, with its parts.
 ///
 /// # Errors
@@ -30,30 +35,28 @@ pub fn read_design(design: &HdlRequest) -> Result<RtlModule, HdlError> {
     let top = design.top.as_deref();
     let top = top.ok_or_else(|| HdlError::Invalid("no module is named".to_owned()))?;
     let mut script = String::new();
+    let folders = include_dirs(design);
     for source in &design.sources {
         if !HdlLanguage::from_path(source).is_some_and(HdlLanguage::is_verilog) {
             return Err(HdlError::NotSupported(format!(
                 "a schematic from VHDL ({source})"
             )));
         }
-        if source.contains(['"', '\\', '\n'])
-            || design
-                .include_dirs
-                .iter()
-                .any(|d| d.contains(['"', ' ', '\n']))
-        {
+        // Yosys takes the words of a line apart at spaces and tabs, and has no way to keep one together
+        // but for the name of the file.
+        if source.contains(['"', '\\', '\n', '\r']) || !folders.iter().all(|dir| is_word(dir)) {
             return Err(HdlError::Invalid(format!(
                 "Yosys cannot read {source}: its name or that of an include folder has quotes or spaces in it"
             )));
         }
         script.push_str("read_verilog -sv");
-        for dir in &design.include_dirs {
+        for dir in &folders {
             let _ = write!(script, " -I{dir}");
         }
         for (name, value) in &design.defines {
-            if value.contains(['"', ' ', '\n', ';']) {
+            if !is_word(value) {
                 return Err(HdlError::Invalid(format!(
-                    "the value of {name} has spaces in it"
+                    "the value of {name} has spaces, quotes or `;` in it"
                 )));
             }
             let _ = write!(script, " -D{name}={value}");

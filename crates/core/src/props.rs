@@ -50,6 +50,13 @@ impl Properties {
         }
     }
 
+    /// Whether files can hold `key`: it is one word, without the signs that end a key.
+    #[must_use]
+    pub fn is_key(key: &str) -> bool {
+        let ends_key = |c: char| c.is_whitespace() || c.is_control() || "={}\"\\;".contains(c);
+        !key.is_empty() && !key.contains(ends_key)
+    }
+
     /// Insert a pair read from a file. Of a repeated key the first value counts, as in xschem.
     pub fn set_if_absent(&mut self, key: impl Into<String>, value: impl Into<String>) {
         let key = key.into();
@@ -133,6 +140,21 @@ pub fn parse_template_props(template: &str) -> Properties {
     }
 
     props
+}
+
+/// The files of a property such as `hdl_sources=a.v b.v`. A space in a name is written `%20`.
+#[must_use]
+pub fn file_list(text: &str) -> Vec<String> {
+    let names = text.split_whitespace();
+    names
+        .map(|name| name.replace("%20", " ").replace("%25", "%"))
+        .collect()
+}
+
+/// `path` as [`file_list`] reads it.
+#[must_use]
+pub fn file_list_entry(path: &str) -> String {
+    path.replace('%', "%25").replace(' ', "%20")
 }
 
 fn read_quoted_template_value(input: &str) -> (String, &str) {

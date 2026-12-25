@@ -240,6 +240,13 @@ fn desktop_workspace_crud_clean_lock_and_traversal_safety() -> Result<(), String
     // Path traversal outside workspace is rejected.
     assert!(ops::resolve_inside_root(&ws_dir, "../outside.fsch").is_err());
     assert!(ops::resolve_inside_root(&ws_dir, "/tmp/abs.fsch").is_err());
+    #[cfg(unix)]
+    {
+        let link = ws_dir.join("out");
+        std::os::unix::fs::symlink(&parent, &link).map_err(|e| e.to_string())?;
+        assert!(ops::resolve_inside_root(&ws_dir, "out/new/x.fsch").is_err());
+        fs::remove_file(&link).map_err(|e| e.to_string())?;
+    }
 
     // Create subfolder, create schematic, rename, delete, clean, lock.
     ops::create_workspace_dir(&mut ui, &root, "designs/blocks")?;
@@ -393,6 +400,20 @@ fn a_netlist_opens_as_text_and_open_files_follow_a_rename() -> Result<(), String
     ops::rename_workspace_entry(&mut ui, &root, "rtl/pwm.v", "rtl/timer.v")?;
     assert_eq!(ui.front_path(), Some(format!("{root}/rtl/timer.v")));
     ops::rename_workspace_entry(&mut ui, &root, "rtl", "hdl")?;
+
+    // So does a subcircuit sheet that is shown inside its design, which keeps its name.
+    let top = "v {xschem version=3.4.8 file_version=1.2}\nC {cell.sym} 0 0 0 0 {name=x1}\n";
+    fs::write(dir.join("chip.sch"), top).map_err(|e| e.to_string())?;
+    fs::write(dir.join("cell.sch"), "N 0 0 40 0 {lab=A}\n").map_err(|e| e.to_string())?;
+    super::super::load_file_into_ui(&mut ui, &dir.join("chip.sch"), &[], true)?;
+    ui.descend_hierarchy("x1")?;
+    ops::rename_workspace_entry(&mut ui, &root, "cell.sch", "part.sch")?;
+    ops::rename_workspace_entry(&mut ui, &root, "chip.sch", "soc.sch")?;
+    let source = ui.sheet_source(ui.active_tab_id(), "cell.sch");
+    assert!(source.is_some_and(|path| path.ends_with("/part.sch")));
+    let shown = ui.session.document_name.clone();
+    assert_ne!(shown.as_deref(), Some("soc.sch"), "the sheet is shown");
+    assert_eq!(ui.front_path(), Some(format!("{root}/soc.sch")));
     let _ = fs::remove_dir_all(&dir);
     let files = ui.digital.files.iter();
     let files: Vec<_> = files

@@ -8,7 +8,7 @@ use egui::{Event, Key, Modifiers, MouseWheelUnit, Vec2};
 use ferroschem_hdl::{Diagnostic, DumpFormat, HdlOutput, Severity};
 use ferroschem_ui_egui::digital::actions::RUNS_NEED_HOST;
 use ferroschem_ui_egui::{
-    DigitalRunStatus, OpenedHdlFile, PanelId, PanelPlacement, PlatformRequest,
+    DigitalRunStatus, MAX_FILE_TABS, OpenedHdlFile, PanelId, PanelPlacement, PlatformRequest,
 };
 use serde_json::json;
 
@@ -356,6 +356,30 @@ fn a_source_tab_completes_renames_and_checks_while_typing() -> Result<(), String
     Ok(())
 }
 
+/// With all the tabs open that there can be, a change from outside was dropped without a word.
+#[test]
+fn a_changed_source_gets_a_tab_when_the_user_can_open_no_more() {
+    let mut h = Harness::new();
+    let files = (0..=MAX_FILE_TABS).map(|n| OpenedHdlFile {
+        path: format!("m{n}.v"),
+        text: format!("module m{n}; endmodule\n"),
+        disk_path: None,
+    });
+    h.app.deliver_hdl_project(files.collect());
+    for n in 0..MAX_FILE_TABS {
+        h.app.open_source(n);
+    }
+    h.idle(2);
+    let last = format!("m{MAX_FILE_TABS}.v");
+    let edit = json!({ "path": last, "text": "// changed\n" });
+    let edited = h.app.session.execute("hdl.source.edit", &edit);
+    assert!(edited.is_ok(), "{edited:?}");
+    h.idle(2);
+    let unsaved = h.app.unsaved_sources();
+    let unsaved: Vec<_> = unsaved.iter().map(|s| (&*s.path, &*s.text)).collect();
+    assert_eq!(unsaved, [(&*last, "// changed\n")]);
+}
+
 /// The answer of a layout run shows its verdict, and mistakes in the sources can be gone to.
 #[test]
 fn a_layout_run_shows_its_steps_and_what_came_of_it() -> Result<(), String> {
@@ -490,6 +514,18 @@ fn two_sources_are_worked_on_side_by_side() -> Result<(), String> {
     h.idle(2);
     let dirty = |h: &Harness, tab| h.app.source_file(tab).is_some_and(|f| f.is_dirty());
     assert!(dirty(&h, first) && !dirty(&h, second));
+    // Undo takes the step of the side in use, though the other one is drawn first.
+    let path = h.app.source_file(second).map(|f| f.path.clone());
+    h.app.show_source_line(&path.unwrap_or_default(), 1);
+    h.idle(2);
+    h.key(Key::Slash, Modifiers::COMMAND);
+    h.idle(2);
+    assert!(dirty(&h, first) && dirty(&h, second));
+    h.click("source.text")?;
+    assert_eq!(h.app.front_source(), Some(first));
+    h.app.execute_palette_command("edit.undo");
+    h.idle(3);
+    assert!(!dirty(&h, first) && dirty(&h, second));
 
     h.app.show_file_tab(second);
     assert_eq!(h.app.front_source(), Some(second));

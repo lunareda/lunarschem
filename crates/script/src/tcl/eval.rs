@@ -10,6 +10,11 @@ use super::builtins::{dispatch_builtin, format_tcl_list, parse_tcl_list};
 use super::expr::eval_expr_with_vars;
 use super::parser::{Command, Script, VarRef, Word, WordPart, parse_script_with_limits};
 
+/// Most scripts inside one another. Each takes room on the stack of the program, which a web page has
+/// little of.
+const MAX_FLOW_DEPTH: usize = 256;
+const TOO_LARGE: ScriptError = ScriptError::LimitExceeded("tcl value exceeded max_var_bytes");
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Flow {
     Normal(String),
@@ -50,6 +55,8 @@ pub struct TclInterp {
     pub limits: ScriptLimits,
     pub steps: usize,
     eval_depth: usize,
+    /// Scripts, bodies and commands in brackets that run inside one another.
+    flow_depth: usize,
     var_bytes: usize,
     pub current_script: String,
     pub output: Vec<String>,
@@ -74,6 +81,7 @@ impl TclInterp {
             limits,
             steps: 0,
             eval_depth: 0,
+            flow_depth: 0,
             var_bytes: 0,
             current_script: String::new(),
             output: Vec::new(),
@@ -399,7 +407,23 @@ impl TclInterp {
         self.eval_script_flow(&script, vfs, host)
     }
 
+    /// Every way of running Tcl inside Tcl comes through here, so this is where its depth is limited.
     pub(super) fn eval_script_flow(
+        &mut self,
+        script: &Script,
+        vfs: &dyn ScriptVfs,
+        host: &mut dyn ScriptHost,
+    ) -> Result<Flow, ScriptError> {
+        if self.flow_depth >= MAX_FLOW_DEPTH {
+            return Err(ScriptError::LimitExceeded("Tcl script nesting is too deep"));
+        }
+        self.flow_depth += 1;
+        let flow = self.run_commands(script, vfs, host);
+        self.flow_depth = self.flow_depth.saturating_sub(1);
+        flow
+    }
+
+    fn run_commands(
         &mut self,
         script: &Script,
         vfs: &dyn ScriptVfs,
@@ -423,13 +447,20 @@ impl TclInterp {
     ) -> Result<Flow, ScriptError> {
         self.tick()?;
         let mut args = Vec::with_capacity(cmd.words.len());
+        let mut size = 0usize;
         for word in &cmd.words {
+            let known = args.len();
             match word {
                 Word::Expand(inner) => {
                     let raw = self.eval_word(inner, vfs, host)?;
                     args.extend(parse_tcl_list(&raw)?);
                 }
                 other => args.push(self.eval_word(other, vfs, host)?),
+            }
+            let added = args.iter().skip(known).map(String::len).sum();
+            size = size.saturating_add(added);
+            if size > self.limits.max_var_bytes.saturating_mul(2) {
+                return Err(TOO_LARGE);
             }
         }
         let Some(name) = args.first().map(String::as_str) else {
@@ -467,6 +498,9 @@ impl TclInterp {
                     let val = self.eval_top(sub, vfs, host)?;
                     out.push_str(&val);
                 }
+            }
+            if out.len() > self.limits.max_var_bytes {
+                return Err(TOO_LARGE);
             }
         }
         Ok(out)
@@ -571,6 +605,9 @@ impl TclInterp {
                     out.push(ch);
                 }
             }
+            if out.len() > self.limits.max_var_bytes {
+                return Err(TOO_LARGE);
+            }
         }
         Ok(out)
     }
@@ -630,6 +667,9 @@ impl TclInterp {
                     pos += ch.len_utf8();
                     out.push(ch);
                 }
+            }
+            if out.len() > self.limits.max_var_bytes {
+                return Err(TOO_LARGE);
             }
         }
         Ok(out)
@@ -812,6 +852,11 @@ impl TclInterp {
             let (_, local) = normalize_var_name(&pair[1]);
             let target = match target_frame {
                 None => UpvarTarget::Global(other.to_owned()),
+                Some(idx) if self.leads_to(idx, other, cur_idx, local) => {
+                    return Err(ScriptError::Eval(
+                        "can't upvar from variable to itself".into(),
+                    ));
+                }
                 Some(idx) => UpvarTarget::Frame {
                     frame_idx: idx,
                     name: other.to_owned(),
@@ -822,6 +867,23 @@ impl TclInterp {
             }
         }
         Ok(String::new())
+    }
+
+    /// Whether the variable `name` of `frame` is `to_name` of `to_frame`, itself or through other links.
+    fn leads_to(&self, frame: usize, name: &str, to_frame: usize, to_name: &str) -> bool {
+        let (mut frame, mut name) = (frame, name);
+        loop {
+            if (frame, name) == (to_frame, to_name) {
+                return true;
+            }
+            match self.frames.get(frame).and_then(|f| f.upvars.get(name)) {
+                Some(UpvarTarget::Frame {
+                    frame_idx,
+                    name: next,
+                }) => (frame, name) = (*frame_idx, next),
+                _ => return false,
+            }
+        }
     }
 
     fn cmd_uplevel(

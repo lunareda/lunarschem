@@ -726,6 +726,58 @@ fn unsaved_tabs_of_an_app_that_stopped_come_back_but_not_while_it_runs() -> Resu
     Ok(())
 }
 
+/// The second of two kept versions of a file, and its record, were thrown away.
+#[test]
+fn two_kept_versions_of_one_file_both_come_back() -> Result<(), String> {
+    use super::recovery::RecoveryJournal;
+    use ferroschem_ui_egui::RecoveryAnswer;
+
+    let dir = scratch_dir("recover_two")?;
+    let (design, source) = (dir.join("amp.sch"), dir.join("counter.v"));
+    fs::write(&design, "v {xschem version=3.4.8 file_version=1.2}\n").map_err(|e| e.to_string())?;
+    fs::write(&source, "module counter; endmodule\n").map_err(|e| e.to_string())?;
+    let start = || RecoveryJournal::start(&dir).ok_or("no journal");
+    // Two apps that ran at the same time, with one and with two wires.
+    let (one, two) = (start()?, start()?);
+    for (mut journal, wires) in [(one, 1), (two, 2)] {
+        let mut ui = FerroSchemUi::new();
+        open_files(&mut ui, std::slice::from_ref(&source), &[]);
+        let file = ui.digital.active_file_mut().ok_or("no source")?;
+        file.text.push_str(&format!("// {wires}\n"));
+        load_file_into_ui(&mut ui, &design, &[], true)?;
+        for n in 0..wires {
+            let wire = json!({ "a": [0, n * 40], "b": [40, n * 40] });
+            let added = ui.session.execute("sch.wire.add", &wire);
+            added.map_err(|e| e.to_string())?;
+        }
+        journal.finish(&mut ui);
+    }
+    let mut ui = FerroSchemUi::new();
+    let errors = start()?.settle_orphans(RecoveryAnswer::Recover, &mut ui, &[]);
+    assert_eq!(errors, Vec::<String>::new());
+    let tabs = ui.tab_summaries();
+    let tabs: Vec<_> = tabs.iter().filter(|t| t.dirty).collect();
+    let paths: Vec<bool> = tabs.iter().map(|t| t.source_path.is_some()).collect();
+    assert_eq!(paths, [true, false], "one goes with the file");
+    let mut wires = Vec::new();
+    for tab in tabs.iter().map(|t| t.index) {
+        ui.reveal_tab(tab);
+        wires.push(wire_count(&mut ui)?);
+    }
+    wires.sort_unstable();
+    assert_eq!(wires, [1, 2]);
+    let sources = ui.unsaved_sources();
+    let mut kept: Vec<_> = sources
+        .iter()
+        .filter_map(|s| s.text.lines().last())
+        .collect();
+    kept.sort_unstable();
+    assert_eq!(kept, ["// 1", "// 2"]);
+    assert_eq!(sources.iter().filter(|s| s.disk_path.is_some()).count(), 1);
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
 fn enter() -> egui::Event {
     egui::Event::Key {
         key: egui::Key::Enter,

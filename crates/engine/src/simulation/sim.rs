@@ -11,10 +11,9 @@ use std::io::BufRead;
 use ferroschem_netlist::{ConnectivityDiagnostic, SpiceOptions, generate_spice_with_evaluator};
 use ferroschem_sim::{
     AcConfig, AnalysisConfig, AnalysisMode, CornerSpec, DcConfig, MAX_RAW_BYTES, PrepareDiagnostic,
-    PreparedDeck, RawLoadOptions, SanitizedSpiceInit, SimError, SimRequest, TranConfig,
+    PreparedDeck, RawLoadOptions, SanitizedSpiceInit, SimError, TranConfig,
     build_spiceinit_with_models, corner_decks, default_pvt_corners, expand_pdk_model_vars,
-    parse_raw_bytes, parse_raw_bytes_with_options, parse_raw_reader, prepare_deck,
-    validate_corners,
+    parse_raw_bytes_with_options, parse_raw_reader, prepare_deck, validate_corners,
 };
 use ferroschem_sim::{DEFAULT_TRTOL, IntegrationMethod};
 #[cfg(not(target_arch = "wasm32"))]
@@ -23,7 +22,7 @@ use ferrowave::{MAX_PLOTS_PER_DATASET, Plot, WaveformDataset};
 use serde_json::{Value, json};
 
 use crate::library::{SessionResolver, builtin_fundamentals};
-use crate::project::{SessionScriptHost, default_session_vfs};
+use crate::project::SessionScriptHost;
 use crate::{EngineError, Session, base64, parse_bool_param};
 
 impl Session {
@@ -80,90 +79,6 @@ impl Session {
             "spiceinit_wasm": spiceinit_opt.as_ref().map(|s| s.wasm_text.as_str()).filter(|s| !s.trim().is_empty()),
             "osdi_libs": spiceinit_opt.as_ref().map(|s| &s.osdi_libs),
             "codemodels": spiceinit_opt.as_ref().map(|s| &s.codemodels),
-        }))
-    }
-
-    pub(crate) fn cmd_sim_run(&mut self, params: &Value) -> Result<Value, EngineError> {
-        let (prepared, cfg, spiceinit_opt) = self.prepare_sim_deck(params)?;
-        let working_dir = match params.get("working_dir") {
-            None | Some(Value::Null) => None,
-            Some(v) => Some(
-                v.as_str()
-                    .ok_or_else(|| {
-                        EngineError::InvalidParams("`working_dir` must be a string".into())
-                    })?
-                    .to_owned(),
-            ),
-        };
-        let jobs = self.cosim_jobs(params, &prepared.deck)?;
-        let (deck, cosim, libraries) = if jobs.is_empty() {
-            (
-                prepared.deck.clone(),
-                ferroschem_sim::CosimRun::default(),
-                Vec::new(),
-            )
-        } else {
-            self.build_cosim(&prepared.deck, &jobs)?
-        };
-        let req = SimRequest {
-            deck,
-            timeout_ms: cfg.effective_timeout_ms(),
-            working_dir,
-            extra_files: Vec::new(),
-            cosim,
-            spiceinit: spiceinit_opt
-                .map(|s| s.text)
-                .filter(|s| !s.trim().is_empty()),
-        };
-        let backend = self.sim_backend.as_deref().ok_or_else(|| {
-            SimError::BackendUnavailable(
-                "no synchronous simulation backend attached to Session (use sim.prepare + sim.load_raw in async hosts)".to_owned(),
-            )
-        })?;
-        let backend_name = backend.name().to_owned();
-        let output = backend.run(&req)?;
-        let dataset = parse_raw_bytes(&output.raw_bytes)?;
-
-        let summary = summarize_dataset(&dataset, false);
-        self.sim_dataset = Some(dataset);
-        self.sim_live = false;
-        self.sim_last_deck = Some(prepared.deck);
-        self.sim_last_log = Some(output.log.clone());
-        self.sim_last_raw_bytes = Some(output.raw_bytes);
-        let digital_traces = match &output.digital_vcd {
-            Some(vcd) => self.merge_digital_into_results(vcd)?,
-            None => 0,
-        };
-        let summary = if digital_traces > 0 {
-            summarize_dataset(self.require_sim_dataset()?, false)
-        } else {
-            summary
-        };
-        self.mark_sim_fresh();
-        self.bump_revision();
-        let blocks: Vec<Value> = libraries
-            .iter()
-            .map(|l| {
-                json!({
-                    "module": l.module,
-                    "simulator": l.simulator.id(),
-                    "cache_hit": l.cache_hit,
-                })
-            })
-            .collect();
-
-        Ok(json!({
-            "backend": backend_name,
-            "simulator_version": output.simulator_version,
-            "exit_code": output.exit_code,
-            "duration_ms": output.duration_ms,
-            "analysis_summary": prepared.analysis_summary,
-            "diagnostics": prepared.diagnostics,
-            "log": output.log,
-            "stale": false,
-            "plots": summary["plots"],
-            "digital_blocks": blocks,
-            "digital_traces": digital_traces,
         }))
     }
 
@@ -380,119 +295,6 @@ impl Session {
         }))
     }
 
-    pub(crate) fn cmd_sim_corners_run(&mut self, params: &Value) -> Result<Value, EngineError> {
-        let enabled: Vec<CornerSpec> = self
-            .sim_corners
-            .iter()
-            .filter(|c| c.enabled)
-            .cloned()
-            .collect();
-        if enabled.is_empty() {
-            return Err(EngineError::InvalidParams(
-                "no enabled corners configured (call `sim.corners.set` first)".into(),
-            ));
-        }
-        if self.sim_backend.is_none() {
-            return Err(SimError::BackendUnavailable(
-                "no synchronous simulation backend attached to Session (use sim.corners.prepare + sim.load_raw in async hosts)".to_owned(),
-            )
-            .into());
-        }
-        let (prepared, cfg, spiceinit_opt) = self.prepare_sim_deck(params)?;
-        let working_dir = match params.get("working_dir") {
-            None | Some(Value::Null) => None,
-            Some(v) => Some(
-                v.as_str()
-                    .ok_or_else(|| {
-                        EngineError::InvalidParams("`working_dir` must be a string".into())
-                    })?
-                    .to_owned(),
-            ),
-        };
-        let spiceinit_text = spiceinit_opt
-            .map(|s| s.text)
-            .filter(|s| !s.trim().is_empty());
-        let jobs = self.cosim_jobs(params, &prepared.deck)?;
-        let (base_deck, cosim) = if jobs.is_empty() {
-            (prepared.deck.clone(), ferroschem_sim::CosimRun::default())
-        } else {
-            let (deck, run, _) = self.build_cosim(&prepared.deck, &jobs)?;
-            (deck, run)
-        };
-
-        let mut merged = WaveformDataset::new();
-        let mut corner_reports = Vec::with_capacity(enabled.len());
-        let mut combined_log = String::new();
-        let mut single_raw: Option<Vec<u8>> = None;
-
-        let backend = self
-            .sim_backend
-            .as_deref()
-            .ok_or_else(|| SimError::BackendUnavailable("simulation backend missing".to_owned()))?;
-        let backend_name = backend.name().to_owned();
-
-        let decks = corner_decks(&base_deck, &enabled)?;
-        for (idx, (corner, corner_deck)) in enabled.iter().zip(decks).enumerate() {
-            let req = SimRequest {
-                deck: corner_deck,
-                timeout_ms: cfg.effective_timeout_ms(),
-                working_dir: working_dir.clone(),
-                extra_files: Vec::new(),
-                cosim: cosim.clone(),
-                spiceinit: spiceinit_text.clone(),
-            };
-            let output = backend.run(&req)?;
-            let opts = RawLoadOptions {
-                corner_label: Some(corner.name.clone()),
-                ..RawLoadOptions::in_memory()
-            };
-            let mut corner_ds = parse_raw_bytes_with_options(&output.raw_bytes, &opts)?;
-            if let Some(vcd) = &output.digital_vcd {
-                super::cosim::merge_digital_waveform(
-                    &mut corner_ds,
-                    vcd,
-                    &self.digital_node_nets(),
-                )?;
-            }
-            let plot_count = corner_ds.plots.len();
-            for plot in corner_ds.plots {
-                merged.push_plot(plot)?;
-            }
-            if enabled.len() == 1 && idx == 0 {
-                single_raw = Some(output.raw_bytes);
-            }
-            if !output.log.trim().is_empty() {
-                if !combined_log.is_empty() {
-                    combined_log.push('\n');
-                }
-                combined_log.push_str(&format!("=== Corner: {} ===\n{}", corner.name, output.log));
-            }
-            corner_reports.push(json!({
-                "corner": corner.name,
-                "duration_ms": output.duration_ms,
-                "plots": plot_count,
-                "simulator_version": output.simulator_version,
-            }));
-        }
-
-        let summary = summarize_dataset(&merged, false);
-        self.sim_dataset = Some(merged);
-        self.sim_last_deck = Some(prepared.deck);
-        self.sim_last_log = (!combined_log.is_empty()).then_some(combined_log);
-        self.sim_last_raw_bytes = single_raw;
-        self.mark_sim_fresh();
-        self.bump_revision();
-
-        Ok(json!({
-            "backend": backend_name,
-            "analysis_summary": prepared.analysis_summary,
-            "diagnostics": prepared.diagnostics,
-            "corners": corner_reports,
-            "stale": false,
-            "plots": summary["plots"],
-        }))
-    }
-
     /// Forget the results, log, deck and raw bytes of the last simulation.
     pub(crate) fn drop_sim_results(&mut self) {
         self.sim_dataset = None;
@@ -676,7 +478,7 @@ impl Session {
                     external: &self.external_symbols,
                     builtins: &builtin_fundamentals().memory,
                 };
-                let vfs = default_session_vfs();
+                let vfs = self.sheet_vfs();
                 let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_ref());
                 let bus_replacement_char =
                     self.project_config().netlist.bus_replacement_char.clone();

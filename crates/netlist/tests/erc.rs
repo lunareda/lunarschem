@@ -339,6 +339,8 @@ fn a_bus_is_judged_by_the_nets_it_is_made_of() -> Result<(), NetlistError> {
     assert_eq!(warnings("0,a,b,c")?, []);
     let undriven = warnings("0,a,b,nowhere")?;
     assert!(undriven.contains(&ErcRule::UndrivenInput), "{undriven:?}");
+    let alone = warnings("4*nowhere")?;
+    assert!(alone.contains(&ErcRule::FloatingNet), "{alone:?}");
     Ok(())
 }
 

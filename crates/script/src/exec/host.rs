@@ -8,11 +8,61 @@ use crate::ScriptError;
 /// Platform-agnostic virtual filesystem used by script engines (`source`, `file`, `info`).
 pub trait ScriptVfs {
     fn read_to_string(&self, path: &str, max_bytes: usize) -> Result<String, ScriptError>;
+    /// Read a file whose text a script gets, and does not run.
+    fn read_data(&self, path: &str, max_bytes: usize) -> Result<String, ScriptError> {
+        self.read_to_string(path, max_bytes)
+    }
+    /// Read a SPICE file that a cell of a sheet includes, to find the order of its pins.
+    fn read_include(&self, path: &str, max_bytes: usize) -> Result<String, ScriptError> {
+        self.read_to_string(path, max_bytes)
+    }
+    /// `path` from the root, without `..` and links.
+    fn real_path(&self, path: &str) -> String {
+        crate::paths::normalize_path(path, &self.current_dir())
+    }
     fn exists(&self, path: &str) -> bool;
     fn is_dir(&self, path: &str) -> bool;
     fn is_file(&self, path: &str) -> bool;
     fn current_dir(&self) -> String;
     fn env_var(&self, name: &str) -> Option<String>;
+}
+
+impl<T: ScriptVfs + ?Sized> ScriptVfs for &T {
+    fn read_to_string(&self, path: &str, max_bytes: usize) -> Result<String, ScriptError> {
+        (**self).read_to_string(path, max_bytes)
+    }
+
+    fn read_data(&self, path: &str, max_bytes: usize) -> Result<String, ScriptError> {
+        (**self).read_data(path, max_bytes)
+    }
+
+    fn read_include(&self, path: &str, max_bytes: usize) -> Result<String, ScriptError> {
+        (**self).read_include(path, max_bytes)
+    }
+
+    fn real_path(&self, path: &str) -> String {
+        (**self).real_path(path)
+    }
+
+    fn exists(&self, path: &str) -> bool {
+        (**self).exists(path)
+    }
+
+    fn is_dir(&self, path: &str) -> bool {
+        (**self).is_dir(path)
+    }
+
+    fn is_file(&self, path: &str) -> bool {
+        (**self).is_file(path)
+    }
+
+    fn current_dir(&self) -> String {
+        (**self).current_dir()
+    }
+
+    fn env_var(&self, name: &str) -> Option<String> {
+        (**self).env_var(name)
+    }
 }
 
 /// In-memory [`ScriptVfs`] for `wasm32`, web bundles, and hermetic unit tests.
@@ -113,6 +163,13 @@ impl ScriptVfs for NativeVfs {
         }
         String::from_utf8(buf)
             .map_err(|_| ScriptError::Eval(format!("file \"{path}\" is not valid UTF-8")))
+    }
+
+    fn real_path(&self, path: &str) -> String {
+        ferroschem_files::real_path(std::path::Path::new(path)).map_or_else(
+            |_| crate::paths::normalize_path(path, &self.current_dir()),
+            |real| real.to_string_lossy().into_owned(),
+        )
     }
 
     fn exists(&self, path: &str) -> bool {

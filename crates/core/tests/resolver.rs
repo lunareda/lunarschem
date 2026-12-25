@@ -85,6 +85,10 @@ fn resolves_subcircuit_sheet_from_sibling_or_explicit_property() {
     };
     let resolved_explicit = resolve_subcircuit_sheet(&inst_explicit, &lib);
     assert_eq!(
+        resolved_explicit.as_ref().map(|t| t.name.as_str()),
+        Some("alt/custom.fsch")
+    );
+    assert_eq!(
         resolved_explicit.and_then(|t| t.schematic.props.get("name")),
         Some("custom_sub")
     );

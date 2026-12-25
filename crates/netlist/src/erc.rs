@@ -533,7 +533,8 @@ fn check_single_sheet(
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
         {
-            if let Some(&first_idx) = seen_designators.get(name) {
+            // SPICE takes `r1` and `R1` for the same part.
+            if let Some(&first_idx) = seen_designators.get(&name.to_ascii_lowercase()) {
                 report.push(
                     ErcIssue {
                         severity: ErcSeverity::Error,
@@ -552,7 +553,7 @@ fn check_single_sheet(
                     max_issues,
                 );
             } else {
-                seen_designators.insert(name.to_owned(), idx);
+                seen_designators.insert(name.to_ascii_lowercase(), idx);
             }
         }
     }
@@ -622,6 +623,8 @@ fn check_single_sheet(
 #[derive(Default)]
 struct NetMembers {
     driven: HashSet<String>,
+    /// Those that lead to other sheets.
+    outside: HashSet<String>,
     device_pins: HashMap<String, usize>,
 }
 
@@ -630,23 +633,29 @@ impl NetMembers {
         let mut members = Self::default();
         for (name, net) in &graph.nets {
             let drives = |pin_ref: &crate::connectivity::PinRef| {
-                schematic
-                    .instances
-                    .get(pin_ref.instance_index)
-                    .and_then(|inst| resolve_inst_symbol(inst, resolver))
-                    .and_then(|sym| sym.pins.get(pin_ref.pin_index))
-                    .is_some_and(|pin| pin.dir != PinDirection::In)
+                let inst = schematic.instances.get(pin_ref.instance_index)?;
+                let sym = resolve_inst_symbol(inst, resolver)?;
+                let pin = sym.pins.get(pin_ref.pin_index)?;
+                let tmpl = sym.props.get("template").map(parse_template_props);
+                let ignored =
+                    is_pin_erc_ignored(pin) || is_erc_ignored(inst, sym, &tmpl.unwrap_or_default());
+                Some(pin.dir != PinDirection::In && !ignored)
             };
             let driven = net.is_global
                 || name == "0"
-                || net.device_pins.iter().any(drives)
+                || net.device_pins.iter().any(|pin| drives(pin) == Some(true))
                 || graph
                     .ports
                     .iter()
                     .any(|port| port.net == *name && port.direction != PinDirection::Out);
-            for member in member_names(name) {
+            // `2*a` is the same net twice, but no more pins are at it.
+            let names: BTreeSet<String> = member_names(name).into_iter().collect();
+            for member in names {
                 if driven {
                     members.driven.insert(member.clone());
+                }
+                if net.is_global || net.is_port {
+                    members.outside.insert(member.clone());
                 }
                 *members.device_pins.entry(member).or_default() += net.device_pins.len();
             }
@@ -658,11 +667,13 @@ impl NetMembers {
         member_names(net).iter().all(|m| self.driven.contains(m))
     }
 
-    /// Every member reaches more than one device pin, or is ground.
+    /// Every member reaches more than one device pin, another sheet, or ground.
     fn all_connected(&self, net: &str) -> bool {
-        member_names(net)
-            .iter()
-            .all(|m| m == "0" || self.device_pins.get(m).is_some_and(|pins| *pins > 1))
+        member_names(net).iter().all(|m| {
+            m == "0"
+                || self.outside.contains(m)
+                || self.device_pins.get(m).is_some_and(|pins| *pins > 1)
+        })
     }
 }
 

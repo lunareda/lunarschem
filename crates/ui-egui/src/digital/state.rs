@@ -270,6 +270,9 @@ pub(crate) struct PaneState {
     completion: Option<Completion>,
     rename: Option<RenameDraft>,
     editor_note: String,
+    find_focus: bool,
+    refocus: bool,
+    step: Option<bool>,
 }
 
 impl DigitalUiState {
@@ -285,6 +288,9 @@ impl DigitalUiState {
         swap(&mut self.completion, &mut other.completion);
         swap(&mut self.rename, &mut other.rename);
         swap(&mut self.editor_note, &mut other.editor_note);
+        swap(&mut self.find_focus, &mut other.find_focus);
+        swap(&mut self.refocus, &mut other.refocus);
+        swap(&mut self.step, &mut other.step);
     }
 
     #[must_use]

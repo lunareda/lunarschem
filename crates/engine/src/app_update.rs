@@ -11,7 +11,7 @@
 //!
 //! An AI assistant may check and read the status, but downloading,
 //! installing, skipping and the automatic check stay with the user
-//! (`review::is_assistant_allowed_command`).
+//! (`is_assistant_allowed_command`).
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 

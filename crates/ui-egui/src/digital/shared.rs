@@ -14,20 +14,23 @@ impl FerroSchemUi {
         let Some(index) = index else {
             return;
         };
-        self.open_source(index);
-        let shown = self
-            .front_source()
-            .and_then(|tab| self.source_file_mut(tab));
-        if let Some(file) = shown.filter(|f| f.path == path) {
+        if let Some(file) = self.digital.files.get_mut(index) {
             file.replace_text(text.to_owned());
         }
+        self.open_changed_source(index);
     }
 
     /// Take the edits that agents made to the sources (`hdl.source.edit`), and lend the open document's
     /// session the texts as they are now.
     pub(crate) fn share_sources(&mut self) {
         let edited = self.session.take_source_edits();
-        for file in &edited {
+        self.put_source_edits(&edited);
+        self.lend_sources();
+    }
+
+    /// Put `edited`, what agents made of the sources, into their tabs.
+    pub(crate) fn put_source_edits(&mut self, edited: &[HdlFile]) {
+        for file in edited {
             if !self.digital.files.iter().any(|f| f.path == file.path)
                 && let Err(e) = self.digital.add_file(&file.path, String::new(), None)
             {
@@ -36,7 +39,7 @@ impl FerroSchemUi {
             }
             self.put_source_text(&file.path, &file.text);
         }
-        if let [first, ..] = edited.as_slice() {
+        if let [first, ..] = edited {
             let more = match edited.len() {
                 1 => String::new(),
                 n => format!(" and {} more", n - 1),
@@ -44,6 +47,10 @@ impl FerroSchemUi {
             let text = format!("{}{more} changed. Save to keep it", first.path);
             self.toasts.push(Severity::Info, text);
         }
+    }
+
+    /// Lend the open document's session the texts of the sources as they are now.
+    pub(crate) fn lend_sources(&mut self) {
         let lent = self.session.lent_sources();
         let same =
             |(own, lent): (&DigitalFile, &HdlFile)| own.path == lent.path && own.text == lent.text;

@@ -35,7 +35,7 @@ fn includes_are_inlined_checked_and_reported() {
             "m/common.lib".to_owned(),
             ".include sub/deep.lib\n.model DCOM D(IS=1n)\n".to_owned(),
         ),
-        ("m/sub/deep.lib".to_owned(), ".model DDEEP D(IS=2n)\n".to_owned()),
+        ("m/sub/deep.lib".to_owned(), ".model DDEEP D(IS=2n)".to_owned()),
         (
             "m/sections.lib".to_owned(),
             ".lib fast\n.model DF D(IS=3n)\n.endl fast\n.lib slow\n.model DS D(IS=4n)\n.endl slow\n"
@@ -74,6 +74,9 @@ fn includes_are_inlined_checked_and_reported() {
             ("http://x/y.lib", IncludeState::Refused),
         ]
     );
+    // The last line of `deep.lib` has no end.
+    let whole = |line: &str| line == ".model DDEEP D(IS=2n)";
+    assert!(text.lines().any(whole), "{text}");
 }
 
 #[test]

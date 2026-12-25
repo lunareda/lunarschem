@@ -43,20 +43,15 @@ pub(crate) fn resolve_inside_root(root: &Path, rel: &str) -> Result<PathBuf, Str
         }
     }
     let target = canon_root.join(rel_path);
-    if target.exists() {
-        let canon_target = ferroschem_files::real_path(&target)
-            .map_err(|e| format!("{}: {e}", target.display()))?;
-        if !canon_target.starts_with(&canon_root) {
-            return Err(format!("path `{rel}` points outside workspace root"));
-        }
-    } else if let Some(parent) = target.parent()
-        && parent.exists()
-    {
-        let canon_parent = ferroschem_files::real_path(parent)
-            .map_err(|e| format!("{}: {e}", parent.display()))?;
-        if !canon_parent.starts_with(&canon_root) {
-            return Err(format!("path `{rel}` points outside workspace root"));
-        }
+    // The nearest part that is there says where the new folders and the file would be made.
+    let there = target
+        .ancestors()
+        .find(|path| path.symlink_metadata().is_ok());
+    let there = there.unwrap_or(&canon_root);
+    let canon =
+        ferroschem_files::real_path(there).map_err(|e| format!("{}: {e}", there.display()))?;
+    if !canon.starts_with(&canon_root) {
+        return Err(format!("path `{rel}` points outside workspace root"));
     }
     Ok(target)
 }

@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use ferroschem_toolpaths::group::Group;
+
 use crate::backend::MAX_TIMEOUT_MS;
 use crate::osdi_fsym::veriloga_cache_key;
 use crate::run::launch::retry_busy;
@@ -268,17 +270,26 @@ pub(crate) fn sanitize_filename_stem(hint: &str, fallback: &str) -> String {
     }
 }
 
+static COPY_SEQ: AtomicU64 = AtomicU64::new(0);
+
 pub(crate) fn install_cached_binary(src: &Path, dst: &Path) -> Result<(), SimError> {
     match fs::rename(src, dst) {
         Ok(()) => Ok(()),
+        // The cache is on another disk. Another run can look there at any time, so the file gets its
+        // name when it is whole.
         Err(_) => {
-            fs::copy(src, dst).map_err(|e| {
+            let count = COPY_SEQ.fetch_add(1, Ordering::Relaxed);
+            let mut partial = dst.as_os_str().to_owned();
+            partial.push(format!(".partial-{}-{count}", std::process::id()));
+            let partial = PathBuf::from(partial);
+            let copied = fs::copy(src, &partial).and_then(|_| fs::rename(&partial, dst));
+            copied.map_err(|e| {
+                let _ = fs::remove_file(&partial);
                 SimError::ExecutionFailed(format!(
                     "failed to copy compiled output to cache `{}`: {e}",
                     dst.display()
                 ))
-            })?;
-            Ok(())
+            })
         }
     }
 }
@@ -288,8 +299,11 @@ pub(crate) fn run_child_bounded(
     timeout_ms: u64,
     tool_label: &str,
 ) -> Result<(ExitStatus, String), SimError> {
+    // A compiler starts others, which must end with it.
+    Group::prepare(&mut cmd);
     let mut child = retry_busy(|| cmd.spawn())
         .map_err(|e| SimError::BackendUnavailable(format!("failed to spawn {tool_label}: {e}")))?;
+    let group = Group::of(&child);
 
     let stdout_thread = child
         .stdout
@@ -301,7 +315,7 @@ pub(crate) fn run_child_bounded(
         .map(|pipe| thread::spawn(move || read_bounded_pipe(pipe, MAX_LOG_BYTES)));
 
     let deadline = Instant::now() + Duration::from_millis(timeout_ms);
-    let status = wait_for_exit(&mut child, deadline, timeout_ms)?;
+    let status = wait_for_exit(&mut child, group, deadline, timeout_ms)?;
 
     let stdout_bytes = stdout_thread
         .and_then(|h| h.join().ok())
@@ -343,6 +357,7 @@ fn without_colours(log: &str) -> String {
 
 fn wait_for_exit(
     child: &mut Child,
+    group: Group,
     deadline: Instant,
     timeout_ms: u64,
 ) -> Result<ExitStatus, SimError> {
@@ -351,15 +366,13 @@ fn wait_for_exit(
             Ok(Some(status)) => return Ok(status),
             Ok(None) => {
                 if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    group.stop(child);
                     return Err(SimError::Timeout { timeout_ms });
                 }
                 thread::sleep(Duration::from_millis(15));
             }
             Err(e) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                group.stop(child);
                 return Err(SimError::ExecutionFailed(format!(
                     "failed polling compiler subprocess: {e}"
                 )));

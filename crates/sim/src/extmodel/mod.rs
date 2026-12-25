@@ -40,7 +40,7 @@ pub use convert::{
 };
 pub use includes::{
     Found, IncludeLimits, IncludeResolver, IncludeState, IncludeStatus, clean_path, defined_names,
-    include_refs, included_file_problem, includes_outside_folder, inline_includes,
+    end_line, include_refs, included_file_problem, includes_outside_folder, inline_includes,
 };
 pub use inspect::{EntryKind, ModelEntry, ModelSummary, PartKind, PinInfo, inspect_model_text};
 pub use license::{LicenseClass, classify_license};

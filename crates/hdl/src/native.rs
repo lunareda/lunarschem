@@ -15,7 +15,8 @@ use std::time::{Duration, Instant};
 
 use crate::diag::last_words;
 use crate::{
-    HdlBackend, HdlError, HdlOutput, HdlRequest, MAX_LOG_BYTES, Severity, parse_diagnostics,
+    CosimLibrary, HdlBackend, HdlError, HdlOutput, HdlRequest, MAX_LOG_BYTES, Severity, Simulator,
+    parse_diagnostics,
 };
 
 mod cocotb;
@@ -44,22 +45,65 @@ pub use verilator::VerilatorBackend;
 use process::{Limits, run_step};
 use stage::RunDir;
 
-/// One backend per simulator, each found on `PATH` or through its environment variable, all
-/// sharing the default compile cache.
+/// One backend per simulator, all sharing the default compile cache. Each looks its programs up when it is
+/// used, so that a path set in Preferences or by a workspace counts at once.
 #[must_use]
 pub fn native_backends() -> Vec<Arc<dyn HdlBackend>> {
-    let cache = Some(default_cache_dir());
-    vec![
-        Arc::new(IcarusBackend {
-            cache: cache.clone(),
-            ..IcarusBackend::default()
-        }),
-        Arc::new(VerilatorBackend {
-            cache: cache.clone(),
-            ..VerilatorBackend::default()
-        }),
-        Arc::new(GhdlBackend::default()),
-    ]
+    let all = [Simulator::Icarus, Simulator::Verilator, Simulator::Ghdl];
+    all.into_iter()
+        .map(|simulator| Arc::new(Installed(simulator)) as Arc<dyn HdlBackend>)
+        .collect()
+}
+
+/// The simulator as it is installed now.
+#[derive(Debug)]
+struct Installed(Simulator);
+
+impl Installed {
+    fn now(&self) -> Box<dyn HdlBackend> {
+        let cache = Some(default_cache_dir());
+        match self.0 {
+            Simulator::Icarus => Box::new(IcarusBackend {
+                cache,
+                ..IcarusBackend::default()
+            }),
+            Simulator::Verilator => Box::new(VerilatorBackend {
+                cache,
+                ..VerilatorBackend::default()
+            }),
+            Simulator::Ghdl => Box::new(GhdlBackend::default()),
+        }
+    }
+}
+
+impl HdlBackend for Installed {
+    fn simulator(&self) -> Simulator {
+        self.0
+    }
+
+    fn version(&self) -> Result<String, HdlError> {
+        self.now().version()
+    }
+
+    fn lint(&self, request: &HdlRequest, cancel: &AtomicBool) -> Result<HdlOutput, HdlError> {
+        self.now().lint(request, cancel)
+    }
+
+    fn run(&self, request: &HdlRequest, cancel: &AtomicBool) -> Result<HdlOutput, HdlError> {
+        self.now().run(request, cancel)
+    }
+
+    fn cosim_support(&self) -> Result<String, HdlError> {
+        self.now().cosim_support()
+    }
+
+    fn build_cosim(
+        &self,
+        request: &HdlRequest,
+        cancel: &AtomicBool,
+    ) -> Result<CosimLibrary, HdlError> {
+        self.now().build_cosim(request, cancel)
+    }
 }
 
 /// The environment variable that makes a live check fail when its tools are missing.

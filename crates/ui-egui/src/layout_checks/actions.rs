@@ -273,6 +273,8 @@ impl FerroSchemUi {
         }
         // What was changed while the tool ran stays.
         self.settle_layouts();
+        // The session gets the layout that was checked, and at the end the one it works on again.
+        self.forget_handed_layout();
         self.layout_checks.status = CheckStatus::Idle;
         let sheet = std::mem::take(&mut self.layout_checks.lvs_sheet);
         let owner = self.checked_layout();

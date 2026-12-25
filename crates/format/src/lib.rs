@@ -134,6 +134,15 @@ pub fn parse_document(text: &str) -> Result<Document, FormatError> {
     }
 }
 
+/// [`parse_document`] of the file `name`, which says whether an xschem file is a sheet or a symbol.
+pub fn parse_document_file(name: &str, text: &str) -> Result<Document, FormatError> {
+    if is_native_s_exp(text) {
+        native::parse_document(text)
+    } else {
+        xschem::parse_document_file(name, text)
+    }
+}
+
 /// Serialize a [`Schematic`] into xschem `.sch` text.
 #[must_use]
 pub fn write_schematic(sch: &Schematic) -> String {

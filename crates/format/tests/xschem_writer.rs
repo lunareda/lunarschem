@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Tests for `ferroschem_format::xschem::writer` through the public API.
 
-use ferroschem_format::FormatError;
+use ferroschem_core::{Document, Point};
 use ferroschem_format::xschem::writer::{write_document, write_schematic, write_symbol};
 use ferroschem_format::xschem::{parse_document, parse_schematic, parse_symbol};
+use ferroschem_format::{FormatError, parse_document_file};
 use std::path::Path;
 
 #[test]
@@ -112,5 +113,49 @@ fn round_trips_local_xschem_library_files_if_present() -> Result<(), Box<dyn std
         assert_eq!(written1, written2, "idempotent write failed for {rel}");
     }
 
+    Ok(())
+}
+
+/// Labels moved or hidden by hand, the text of a part that holds text, and symbol names without an
+/// ending, which only the first files of xschem left off.
+#[test]
+fn a_saved_sheet_reads_back_as_it_was() -> Result<(), FormatError> {
+    let text = "v {xschem version=3.4.5 file_version=1.2}\n\
+        C {my_generator} 0 0 0 0 {name=x1}\n\
+        C {use.sym} 100 0 0 0 {library ieee;}\n";
+    let mut sheet = parse_schematic(text)?;
+    assert_eq!(sheet.instances[0].symbol, "my_generator");
+    sheet.instances[0]
+        .label_offsets
+        .insert(1, Point::new(10.0, -2.5));
+    sheet.instances[0].hidden_labels.insert(3);
+    let again = parse_schematic(&write_schematic(&sheet))?;
+    assert_eq!(again, sheet);
+
+    // Placed from a library, the text is the value.
+    sheet.instances[1].raw_text = None;
+    sheet.instances[1].props.set("name", "u1");
+    sheet.instances[1].props.set("value", "library work;");
+    let again = parse_schematic(&write_schematic(&sheet))?;
+    let text = again.instances[1].raw_text.as_deref();
+    assert_eq!(text, Some("library work;"));
+    Ok(())
+}
+
+#[test]
+fn the_name_of_a_file_says_what_it_is() -> Result<(), FormatError> {
+    let head = "v {xschem version=3.4.5 file_version=1.2}\n";
+    let is_symbol = |name: &str, records: &str| {
+        let document = parse_document_file(name, &format!("{head}{records}"));
+        document.map(|document| matches!(document, Document::Symbol(_)))
+    };
+    let drawing = "L 4 0 0 10 0 {}\nN 0 0 10 0 {}\n";
+    assert!(is_symbol("title.SYM", drawing)?);
+    assert!(!is_symbol("title", drawing)?);
+    let typed = "K {type=subcircuit}\nB 5 0 0 5 5 {name=A dir=in}\n";
+    assert!(!is_symbol("empty.sch", typed)?);
+    assert!(is_symbol("", typed)?);
+    // A symbol has no place for parts, which must not be lost.
+    assert!(!is_symbol("odd.sym", "C {res.sym} 0 0 0 0 {name=R1}\n")?);
     Ok(())
 }

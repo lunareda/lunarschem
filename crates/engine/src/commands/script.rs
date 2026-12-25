@@ -5,11 +5,12 @@
 use ferroschem_script::{ScriptError, ScriptHost};
 use serde_json::{Value, json};
 
+use crate::assistant::{assistant_refusal, is_ai_source, is_no_step};
 use crate::diff::compute_document_diff;
-use crate::layout::edit::{replaces_layout, sets_up_layout};
+use crate::layout::edit::sets_up_layout;
 use crate::project::SessionScriptHost;
 use crate::registry::{CommandMeta, command_catalog};
-use crate::review::{BatchStep, assistant_param_refusal, is_ai_source};
+use crate::review::BatchStep;
 use crate::{EngineError, Session};
 
 struct SessionCommandHost<'a> {
@@ -23,27 +24,10 @@ struct SessionCommandHost<'a> {
 
 impl SessionCommandHost<'_> {
     fn is_forbidden_command(command_id: &str) -> bool {
+        // Beyond what no step can be: results and library cells are not taken back with the script.
         matches!(
             command_id,
-            "edit.batch"
-                | "edit.undo"
-                | "edit.redo"
-                | "edit.history.goto"
-                | "edit.history.restore"
-                | "edit.history.restore_branch"
-                | "doc.load"
-                | "doc.new"
-                | "hier.descend"
-                | "hier.ascend"
-                | "hier.navigate"
-                | "ai.config.set"
-                | "ai.proposal.stage"
-                | "ai.proposal.approve"
-                | "ai.proposal.reject"
-                | "script.eval"
-                | "project.config.load_toml"
-                | "project.config.load_xschemrc"
-                | "lib.register_symbol"
+            "lib.register_symbol"
                 | "lib.register_schematic"
                 | "lib.register_generator"
                 | "sim.config.set"
@@ -53,13 +37,8 @@ impl SessionCommandHost<'_> {
                 | "sim.clear"
                 | "sim.corners.set"
                 | "sim.corners.run"
-                | "sim.veriloga.compile"
-                | "sim.xspice.compile"
-                | "model.validate"
-                | "model.import"
-                | "model.remove"
-        ) || replaces_layout(command_id)
-            || command_id.starts_with("verify.")
+                | "sim.veriloga.inspect"
+        ) || is_no_step(command_id)
             || (command_id.starts_with("hdl.") && command_id != "hdl.sim.status")
     }
 
@@ -88,7 +67,7 @@ impl ScriptHost for SessionCommandHost<'_> {
         let mut catalog = self.catalog.iter();
         let mutates = catalog.any(|m| m.id == command_id && m.edits());
         if self.by_ai
-            && let Some(why) = assistant_param_refusal(command_id, params)
+            && let Some(why) = assistant_refusal(command_id, params)
         {
             return Err(ScriptError::Eval(why));
         }
@@ -157,15 +136,8 @@ impl Session {
         let pdk_vars = self.script_runtime.config.pdk.vars.clone();
         let limits = self.script_runtime.limits;
 
-        let prev_doc = self.document.clone();
-        let prev_name = self.document_name.clone();
-        let prev_sel = self.selection.clone();
-        let prev_grid = self.grid_spacing;
-        let prev_snap = self.snap_to_grid;
-        let prev_rev = self.revision;
-        let prev_doc_rev = self.document_revision;
+        let before = self.before(std::iter::once("layout.batch"));
         let outer_in_batch = self.in_batch;
-        let prev_layout = self.layout_before(std::iter::once("layout.batch"));
 
         self.in_batch = true;
         self.in_script = true;
@@ -188,30 +160,17 @@ impl Session {
         let out = match eval_res {
             Ok(out) => out,
             Err(err) => {
-                self.document = prev_doc;
-                self.document_name = prev_name;
-                self.selection = prev_sel;
-                self.grid_spacing = prev_grid;
-                self.snap_to_grid = prev_snap;
-                self.revision = prev_rev;
-                self.document_revision = prev_doc_rev;
-                self.restore_layout(prev_layout);
+                self.go_back_to(before);
                 return Err(EngineError::Script(err));
             }
         };
 
-        let diff = compute_document_diff(&prev_doc, &self.document);
-        let mutated = self.document != prev_doc || !recorded_steps.is_empty();
+        let diff = compute_document_diff(&before.document, &self.document);
+        let edited = self.document != before.document;
+        let mutated = edited || !recorded_steps.is_empty();
 
         if !outer_in_batch && is_ai_source(&source) && self.ai_review_before_apply && mutated {
-            self.document = prev_doc;
-            self.document_name = prev_name;
-            self.selection = prev_sel;
-            self.grid_spacing = prev_grid;
-            self.snap_to_grid = prev_snap;
-            self.revision = prev_rev;
-            self.document_revision = prev_doc_rev;
-            self.restore_layout(prev_layout);
+            self.go_back_to(before);
 
             if recorded_steps.len() > crate::edit::MAX_BATCH_COMMANDS {
                 return Err(EngineError::InvalidParams(format!(
@@ -234,13 +193,14 @@ impl Session {
         }
 
         // Setting up the layout or editing it is no edit of the schematic.
-        let edits_sheet = self.document != prev_doc
-            || recorded_steps.iter().any(|s| !s.id.starts_with("layout."));
+        let edits_sheet = edited || recorded_steps.iter().any(|s| !s.id.starts_with("layout."));
         if !outer_in_batch {
-            self.join_layout_steps(prev_layout.as_ref(), &label);
-            if edits_sheet {
-                self.record_history(label, "script.eval", true, recorded_steps.len().max(1));
-            } else if self.selection != prev_sel {
+            self.join_layout_steps(before.layout.as_ref(), &label);
+            let deltas = self.library_deltas_since(&before);
+            if edits_sheet || !deltas.is_empty() {
+                let steps = recorded_steps.len().max(1);
+                self.record_history_with_library_deltas(label, "script.eval", true, steps, deltas);
+            } else if self.selection != before.selection {
                 self.bump_revision();
             }
         }

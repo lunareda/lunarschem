@@ -115,9 +115,9 @@ impl Session {
     ) -> Result<Value, EngineError> {
         match id {
             "verify.drc.klayout" | "verify.drc.magic" | "verify.lvs.run" | "verify.pex.extract" => {
-                self.verify_in_steps(id, params)
+                self.run_long(id, params)
             }
-            "verify.pex.simulate" => self.cmd_verify_pex_simulate(params),
+            "verify.pex.simulate" => self.run_long(id, params),
             "verify.pex.decks" => self.cmd_verify_pex_decks(params),
             other => Err(EngineError::UnknownCommand(other.to_owned())),
         }

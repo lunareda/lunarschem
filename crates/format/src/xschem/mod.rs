@@ -9,7 +9,7 @@ pub mod writer;
 
 use ferroschem_core::LayerRole;
 
-pub use parser::{parse_document, parse_schematic, parse_symbol};
+pub use parser::{holds_text, parse_document, parse_document_file, parse_schematic, parse_symbol};
 pub use tokens::{format_properties, parse_properties, read_braced_string, write_braced_string};
 pub use writer::{write_document, write_schematic, write_symbol};
 

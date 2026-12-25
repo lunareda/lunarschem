@@ -6,11 +6,12 @@ use crate::platform_io::{FileDialogProvider, process_platform_requests};
 use crate::python_host::DesktopPythonHost;
 use crate::sim_host::DesktopSimHost;
 use ferroschem_assistant::{MemorySecretStore, ProviderKind};
+use ferroschem_sim::{SimBackend, SimError, SimOutput, SimRequest};
 use ferroschem_ui_egui::PlatformRequest;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::time::Instant;
 
 struct NoopDialogs;
@@ -401,5 +402,120 @@ fn desktop_assistant_surfaces_non_2xx_http_errors_without_leaking_key() -> Resul
     let err = ui.assistant.last_error.as_deref().unwrap_or("");
     assert!(err.contains("401"), "expected HTTP 401 error, got `{err}`");
     assert!(!err.contains("sk-top-secret-never-log"));
+    Ok(())
+}
+
+/// A simulator that runs until it is told to end, or stopped.
+#[derive(Debug, Clone, Default)]
+struct WaitingSimulator {
+    end: Arc<AtomicBool>,
+    was_stopped: Arc<AtomicBool>,
+}
+
+impl SimBackend for WaitingSimulator {
+    fn name(&self) -> &'static str {
+        "waiting"
+    }
+
+    fn run(&self, request: &SimRequest) -> Result<SimOutput, SimError> {
+        self.run_until(request, &AtomicBool::new(false))
+    }
+
+    fn run_until(&self, _: &SimRequest, stop: &AtomicBool) -> Result<SimOutput, SimError> {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !self.end.load(Ordering::SeqCst) && Instant::now() < deadline {
+            if stop.load(Ordering::SeqCst) {
+                self.was_stopped.store(true, Ordering::SeqCst);
+                return Err(SimError::Stopped);
+            }
+            thread::sleep(Duration::from_millis(2));
+        }
+        Ok(SimOutput {
+            raw_bytes: b"Title: t\nDate: d\nPlotname: Operating Point\nFlags: real\nNo. Variables: 1\nNo. Points: 1\nVariables:\n\t0\tv(out)\tvoltage\nValues:\n0\t1.5\n".to_vec(),
+            log: String::new(),
+            exit_code: 0,
+            duration_ms: 1,
+            simulator_version: None,
+            digital_vcd: None,
+        })
+    }
+}
+
+/// A simulation that the assistant starts holds up neither the window nor the calls after it, and Stop
+/// ends its program.
+#[test]
+fn an_assistants_simulation_runs_beside_the_window_and_can_be_stopped() -> Result<(), String> {
+    let call = |id: &str, name: &str, arguments: &str| json!({ "id": id, "type": "function", "function": { "name": name, "arguments": arguments } });
+    let calls = [
+        call("wire", "sch_wire_add", r#"{"a":[0,0],"b":[60,0]}"#),
+        call("sim", "sim_run", r#"{"analysis":"op"}"#),
+        call("count", "sch_wire_count", "{}"),
+    ];
+    let asks = HttpResponse {
+        status: 200,
+        body: json!({ "choices": [{ "message": { "role": "assistant", "content": "", "tool_calls": calls } }] })
+            .to_string(),
+    };
+    let simulator = WaitingSimulator::default();
+    let mut host =
+        DesktopAssistantHost::with_secret_store(Box::new(MemorySecretStore::new()), || {});
+    let mut ui = FerroSchemUi::new();
+    ui.new_schematic();
+    ui.session
+        .set_sim_backend(Some(Box::new(simulator.clone())));
+    ui.set_show_ai_features(true);
+    ui.assistant.session.config.provider = ProviderKind::OpenAiCompatible;
+    ui.assistant.session.config.endpoint_url = "http://127.0.0.1:9/v1".to_owned();
+    ui.assistant.session.config.model = "test".to_owned();
+    ui.save_assistant_api_key(SecretString::new("key"));
+
+    // Ask, and hand the program that the model wants to the host. This returns while it runs.
+    let ask = |ui: &mut FerroSchemUi, host: &mut DesktopAssistantHost| -> Result<(), String> {
+        ui.assistant.prompt_draft = "Simulate it".to_owned();
+        let request = ui.send_assistant_prompt()?;
+        ui.drain_platform_requests();
+        ui.handle_assistant_http_response(request, Ok(asks.clone()));
+        let requests = ui.drain_platform_requests();
+        let [PlatformRequest::AssistantRun { request_id, run }] = requests.as_slice() else {
+            return Err(format!(
+                "expected a run, got {requests:?}; {:?}",
+                ui.assistant.last_error
+            ));
+        };
+        host.start_run(*request_id, run.take().ok_or("no run")?);
+        Ok(())
+    };
+    ask(&mut ui, &mut host)?;
+    assert_eq!(host.pump_responses(&mut ui), 0);
+    assert!(ui.assistant.is_busy());
+
+    simulator.end.store(true, Ordering::SeqCst);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while host.pump_responses(&mut ui) == 0 && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(2));
+    }
+    // The model hears of all three calls, in their order, and the results are in the document.
+    let answered = ui.assistant.session.messages().last().ok_or("no message")?;
+    let names: Vec<(&str, bool)> = answered
+        .tool_results
+        .iter()
+        .map(|r| (r.tool_call_id.as_str(), r.is_error))
+        .collect();
+    assert_eq!(names, [("wire", false), ("sim", false), ("count", false)]);
+    assert!(ui.session.sim_dataset().is_some());
+    ui.stop_assistant_turn();
+    ui.drain_platform_requests();
+
+    simulator.end.store(false, Ordering::SeqCst);
+    ask(&mut ui, &mut host)?;
+    ui.stop_assistant_turn();
+    assert!(matches!(
+        ui.drain_platform_requests().as_slice(),
+        [PlatformRequest::AssistantRunStop]
+    ));
+    host.stop_runs();
+    drop(host);
+    assert!(simulator.was_stopped.load(Ordering::SeqCst));
+    assert!(!ui.assistant.is_busy());
     Ok(())
 }

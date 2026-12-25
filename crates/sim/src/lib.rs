@@ -23,7 +23,7 @@ mod models;
 pub mod raw;
 mod run;
 
-pub use deck::{behavioral, config, corners, cosim, measure, spiceinit};
+pub use deck::{behavioral, config, corners, cosim, measure, safety, spiceinit};
 #[cfg(not(target_arch = "wasm32"))]
 pub use models::{openvaf, xspice_cm};
 pub use models::{osdi_fsym, veriloga};
@@ -45,7 +45,7 @@ pub use behavioral::{
 pub use config::{
     AcConfig, AcSweepKind, AnalysisConfig, AnalysisMode, DEFAULT_TRTOL, DcConfig,
     IntegrationMethod, PrepareDiagnostic, PreparedDeck, TranConfig, expand_pdk_model_vars,
-    format_spice_eng, prepare_deck, validate_bridge_control_safety, validate_deck_safety,
+    format_spice_eng, prepare_deck,
 };
 pub use corners::{
     CornerSpec, MAX_CORNERS, apply_corner_to_deck, corner_decks, default_pvt_corners,
@@ -62,6 +62,9 @@ pub use raw::{
     DEFAULT_DOWNSAMPLE_MAX_POINTS, MAX_RAW_BYTES, MAX_STREAM_RAW_BYTES, MAX_STREAM_SOURCE_POINTS,
     RawError, RawLoadOptions, RawPlotHeaderSummary, inspect_raw_reader, parse_raw_bytes,
     parse_raw_bytes_with_options, parse_raw_reader,
+};
+pub use safety::{
+    validate_bridge_control_safety, validate_bridge_file, validate_deck_safety, validate_run_deck,
 };
 pub use spiceinit::{
     MAX_SPICEINIT_BYTES, MAX_SPICEINIT_LINES, SanitizedSpiceInit, build_spiceinit,

@@ -362,7 +362,7 @@ pub(crate) fn plan_sheet(
             let sources = sym
                 .props
                 .get("hdl_sources")
-                .map(|s| s.split_whitespace().map(ToOwned::to_owned).collect())
+                .map(ferroschem_core::file_list)
                 .unwrap_or_default();
             let rule = inst
                 .props

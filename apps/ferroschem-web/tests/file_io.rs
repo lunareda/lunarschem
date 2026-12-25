@@ -330,6 +330,13 @@ fn save_as_writes_the_edited_subcircuit_sheets_only_once_its_dialog_is_confirmed
             } else {
                 WebFileEvent::SaveCancelled { tab_id, save_id }
             }),
+            WebFileAction::SaveHandle {
+                tab_id, save_id, ..
+            } => channel.push_event(WebFileEvent::SaveFailed {
+                tab_id,
+                save_id,
+                message: "the disk is full".to_owned(),
+            }),
             WebFileAction::DownloadBytes { filename, .. } => {
                 if let Ok(mut names) = log.lock() {
                     names.push(filename);
@@ -366,6 +373,19 @@ fn save_as_writes_the_edited_subcircuit_sheets_only_once_its_dialog_is_confirmed
         let written = downloads.lock().map(|d| d.clone()).unwrap_or_default();
         if confirm {
             assert_eq!(written, vec!["subcell.sch".to_owned()], "confirmed");
+            // So does a save into the file it has now, whose sheets come after it as well.
+            ui.descend_hierarchy("x1")?;
+            ui.session
+                .execute("sch.wire.add", &json!({ "a": [0, 300], "b": [40, 300] }))
+                .map_err(|e| e.to_string())?;
+            ui.ascend_hierarchy()?;
+            ui.request_save();
+            handle_web_platform_requests(&mut ui, &mut hosts);
+            let names = || downloads.lock().map(|d| d.clone()).unwrap_or_default();
+            assert_eq!(names().len(), 1, "the design is not written yet");
+            assert_eq!(hosts.file.pump_events(&mut ui), 1);
+            assert_eq!(names(), ["subcell.sch"], "it could not be written");
+            assert!(ui.is_active_dirty());
         } else {
             assert!(written.is_empty(), "cancelled: {written:?}");
             assert!(ui.is_active_dirty());

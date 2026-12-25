@@ -3,11 +3,11 @@
 
 #![cfg(feature = "compat-xschem")]
 
-use ferroschem_script::host::{ExprEvaluator, MemoryVfs, NoopHost, ScriptHost};
+use ferroschem_script::host::{ExprEvaluator, MemoryVfs, NoopHost, ScriptHost, ScriptVfs};
 use ferroschem_script::project::ProjectConfig;
 use ferroschem_script::tcl::eval::TclInterp;
 use ferroschem_script::tcl::xschemrc::{load_xschemrc, migrate_xschemrc_to_toml};
-use ferroschem_script::{ScriptError, ScriptLimits};
+use ferroschem_script::{ConfinedVfs, ScriptError, ScriptLimits};
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -271,4 +271,86 @@ fn a_drive_letter_is_part_of_its_folder() -> Result<(), ferroschem_script::Scrip
     )?;
     assert_eq!(cfg.libraries.search_paths, ["D:/pdks/sky130A", "E:/mine"]);
     Ok(())
+}
+
+/// A sheet runs its Tcl as soon as it is drawn, whoever wrote it.
+#[test]
+fn a_sheet_sees_the_files_and_variables_of_its_project_only() {
+    let mut files = MemoryVfs::new("/home/me/chip");
+    for (path, text) in [
+        ("/home/me/chip/notes.txt", "of the project"),
+        ("/home/me/chip/.git/config", "secret"),
+        ("/home/me/.ssh/id", "secret"),
+        ("/pdk/models/r.txt", "of the pdk"),
+    ] {
+        files.insert_file(path, text);
+    }
+    for (name, value) in [
+        ("PDK_ROOT", "/pdk"),
+        ("API_KEY", "secret"),
+        ("LAB", "secret"),
+    ] {
+        files.env.insert(name.to_owned(), value.to_owned());
+    }
+    let folders = vec!["/home/me/chip".to_owned(), "/pdk".to_owned()];
+    let sheet = ConfinedVfs::for_sheets(&files, folders.clone());
+    let read = |vfs: &dyn ScriptVfs, text: &str| {
+        TclInterp::default().eval_tcleval(&format!("tcleval({text})"), vfs, &mut NoopHost)
+    };
+    let value = |text: &str| read(&sheet, text).unwrap_or_default();
+    assert_eq!(
+        value("[read_data /home/me/chip/notes.txt]"),
+        "of the project"
+    );
+    assert_eq!(
+        value("[read_data $env(PDK_ROOT)/models/r.txt]"),
+        "of the pdk"
+    );
+    for refused in [
+        "[read_data /home/me/.ssh/id]",
+        "[read_data ../.ssh/id]",
+        "[read_data .git/config]",
+        "[source /home/me/.ssh/id]",
+        "$env(API_KEY)",
+        "$env(LAB)",
+    ] {
+        let answer = read(&sheet, refused);
+        let why = answer.map_or_else(|e| e.to_string(), |value| format!("gave {value}"));
+        assert!(!why.contains("secret"), "{why}");
+    }
+    // A start-up file also has the variables that a team sets, but no keys.
+    let config = ConfinedVfs::for_config(&files, folders);
+    assert!(read(&config, "$env(LAB)").is_ok());
+    assert!(read(&config, "$env(API_KEY)").is_err());
+    assert!(read(&config, "[read_data ../.ssh/id]").is_err());
+}
+
+/// Each of these ended the program, from a sheet that was only opened.
+#[test]
+fn scripts_without_an_end_stop_with_an_error() {
+    let many = "x".repeat(3000);
+    let nested = format!("{}set x 1{}", "if 1 {".repeat(30), "}".repeat(30));
+    for script in [
+        "proc p {} { upvar 0 x x; set x 1 }; p".to_owned(),
+        "proc p {} { upvar 0 a b; upvar 0 b a; set a 1 }; p".to_owned(),
+        "set s {eval $s}; eval $s".to_owned(),
+        "set s {catch $s}; eval $s".to_owned(),
+        "set s {uplevel 0 $s}; eval $s".to_owned(),
+        format!(
+            "proc p {{}} {{ {nested}; {} p {} }}; p",
+            "if 1 {".repeat(30),
+            "}".repeat(30)
+        ),
+        format!("set a {many}; string map [list x $a] [string map [list x $a] $a]"),
+        format!("set a {many}; regsub -all x [regsub -all x $a $a] $a"),
+        format!(
+            "set a {many}; set b [string map [list x $a] x$a]; set c \"{}\"",
+            "$b".repeat(99)
+        ),
+        format!("set a {many}; join [split $a {{}}] [string map [list x $a] xxx]"),
+    ] {
+        let mut tcl = TclInterp::default();
+        let result = tcl.eval(&script, &MemoryVfs::default(), &mut NoopHost);
+        assert!(result.is_err(), "{}", script.get(..60).unwrap_or(&script));
+    }
 }

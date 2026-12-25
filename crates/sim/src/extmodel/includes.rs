@@ -176,6 +176,13 @@ struct Ctx<'r> {
     report: Vec<IncludeStatus>,
 }
 
+/// The last line of a file can be without its end, and what is written next is no part of it.
+pub fn end_line(text: &mut String) {
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+}
+
 impl Ctx<'_> {
     fn inline(&mut self, text: &str, shown: &str, dir: &str, depth: usize) -> String {
         let refs = include_refs(text);
@@ -274,8 +281,9 @@ impl Ctx<'_> {
         };
         self.status(r, in_file, IncludeState::Included).found_at = Some(shown.clone());
         self.stack.push(key);
-        let inner = self.inline(&body, &shown, &sub_dir, depth + 1);
+        let mut inner = self.inline(&body, &shown, &sub_dir, depth + 1);
         self.stack.pop();
+        end_line(&mut inner);
         Some(format!(
             "* begin included file {shown}\n{}* end included file {shown}",
             inner

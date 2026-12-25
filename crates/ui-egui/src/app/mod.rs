@@ -281,6 +281,8 @@ pub struct FerroSchemUi {
     pub input_mode: crate::style::layout::InputMode,
     /// The canvas menu a long press opened, if it is still open.
     pub canvas_menu: Option<crate::canvas::CanvasMenuRequest>,
+    /// What the menu was opened on. Its entries name parts by their place there.
+    pub(crate) canvas_menu_of: Option<(u64, u64, u64)>,
     /// True after floating Inspector was opened/expanded as a popup so Esc collapses it.
     pub(crate) inspector_dismiss_on_escape: bool,
     /// The Tools sheet is open on a phone.
@@ -495,6 +497,7 @@ impl FerroSchemUi {
             last_narrow_viewport: false,
             input_mode: crate::style::layout::InputMode::Pointer,
             canvas_menu: None,
+            canvas_menu_of: None,
             phone_tools_open: false,
             phone_tools_query: String::new(),
             phone_side_sheet: None,

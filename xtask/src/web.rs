@@ -213,7 +213,10 @@ fn run_wasm_bindgen(release: bool, pkg_dir: &Path) -> Result<(), String> {
         .map_err(|err| format!("failed to create `{}`: {err}", pkg_dir.display()))?;
 
     let profile = if release { "release" } else { "debug" };
-    let wasm_path = PathBuf::from("target/wasm32-unknown-unknown")
+    // Where Cargo has just built it: an older one can wait in `target`.
+    let target = std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| "target".into());
+    let wasm_path = PathBuf::from(target)
+        .join("wasm32-unknown-unknown")
         .join(profile)
         .join("ferroschem_web.wasm");
     if !wasm_path.is_file() {

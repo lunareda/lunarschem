@@ -251,14 +251,4 @@ impl Session {
             Outcome::Pex { report } => self.finish_pex(&checked, &report?),
         }
     }
-
-    /// All three steps, one after the other.
-    pub(crate) fn verify_in_steps(
-        &mut self,
-        id: &str,
-        params: &Value,
-    ) -> Result<Value, EngineError> {
-        let run = self.verify_prepare(id, params)?;
-        self.verify_finish(run.run())
-    }
 }

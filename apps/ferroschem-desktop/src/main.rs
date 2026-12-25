@@ -32,11 +32,13 @@ use std::time::Duration;
 use assistant_host::DesktopAssistantHost;
 use eframe::egui;
 use env_probe::{DesktopEnvProbeHost, DesktopProbeConfig};
+use ferroschem_mcp::control_server::ControlRequest;
 use ferroschem_mcp::{ControlServer, default_session_file};
 use ferroschem_sim::NativeNgspiceBackend;
 use ferroschem_ui_egui::app::quitting::{QuitAnswer, QuitReason};
 use ferroschem_ui_egui::workspace::WorkspaceFileKind;
 use ferroschem_ui_egui::{AppView, FerroSchemUi, NativeLibraryProvider, RecoveryAnswer};
+use hosts::long_runs::LongRuns;
 use platform_io::deferred_dialogs::DeferredDialogs;
 use platform_io::recovery::RecoveryJournal;
 use platform_io::{
@@ -146,6 +148,8 @@ struct DesktopApp {
     prefs_path: Option<PathBuf>,
     prefs_saver: PrefsSaver,
     control_server: Option<ControlServer>,
+    /// Runs that clients of the control channel wait for, each with its document's tab.
+    control_runs: LongRuns<(u64, ControlRequest)>,
     assistant_host: DesktopAssistantHost,
     env_probe: DesktopEnvProbeHost,
     sim_host: DesktopSimHost,
@@ -255,6 +259,7 @@ impl DesktopApp {
             prefs_path,
             prefs_saver,
             control_server: None,
+            control_runs: LongRuns::default(),
             assistant_host: DesktopAssistantHost::new_with_keychain(|| {}),
             env_probe: DesktopEnvProbeHost::new(|| {}),
             sim_host: DesktopSimHost::new(|| {}),
@@ -388,6 +393,10 @@ impl DesktopApp {
 
     fn pump_control_requests(&mut self, ctx: &egui::Context) {
         let mut handled = 0_usize;
+        while let Some(((tab, request), done)) = self.control_runs.finished() {
+            request.reply(self.ui.finish_long_command(tab, done));
+            handled += 1;
+        }
         for _ in 0..16 {
             let Some(req) = self
                 .control_server
@@ -398,15 +407,20 @@ impl DesktopApp {
             };
             handled += 1;
             let cmd_id = req.command_id.clone();
-            // A testbench can take a minute, in which the window must not stand still.
-            let is_digital_check = matches!(cmd_id.as_str(), "hdl.lint" | "hdl.test.run");
-            if is_digital_check && req.params.get("schematic").is_none() {
-                let mut session = self.ui.session.for_digital_checks();
-                std::thread::spawn(move || {
-                    let outcome = session.execute(&req.command_id, &req.params);
-                    req.reply(outcome.map_err(|e| e.to_string()));
-                });
-                continue;
+            // A simulation can take minutes, in which the window must not stand still.
+            match self.ui.session.prepare_long(&cmd_id, &req.params) {
+                Some(Ok(run)) => {
+                    let tab = self.ui.active_tab_id();
+                    let ctx = ctx.clone();
+                    let wake = move || ctx.request_repaint();
+                    self.control_runs.start((tab, req), run, wake);
+                    continue;
+                }
+                Some(Err(e)) => {
+                    req.reply(Err(e.to_string()));
+                    continue;
+                }
+                None => {}
             }
             let outcome = self
                 .ui

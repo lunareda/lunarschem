@@ -53,6 +53,22 @@ fn a_netlist_is_read_with_the_names_of_the_source() -> TestResult {
     Ok(())
 }
 
+/// As Yosys writes a design that uses a block of someone else, without its source.
+#[test]
+fn a_module_without_a_source_keeps_the_width_of_its_buses() -> TestResult {
+    let text = r#"{"modules": {"top": {"ports": {}, "netnames": {}, "cells": {"u2": {
+        "type": "other", "parameters": {}, "attributes": {},
+        "connections": {"a": [3, 4, 5, 6], "c": [2]}}}}}}"#;
+    let module = read_rtl(text, "top")?;
+    let block = module.cells.iter().find(|c| c.kind == "other");
+    let range = |pin: &str| {
+        let range = block.and_then(|b| b.pin(pin)).and_then(|p| p.range);
+        range.map(|r| (r.left, r.right))
+    };
+    assert_eq!((range("a"), range("c")), (Some((3, 0)), None));
+    Ok(())
+}
+
 #[test]
 fn a_file_that_is_no_netlist_is_refused() {
     for text in ["", "{}", "[1]", r#"{"modules":{"parts":7}}"#] {

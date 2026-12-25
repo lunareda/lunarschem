@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 
 use super::hdl::{Sources, invalid, optional_string};
 use super::hdl_design::Design;
+use crate::long_run::LongRun;
 use crate::{EngineError, Session, parse_bool_param};
 
 /// The clock a layout is made for when nothing says otherwise, in nanoseconds.
@@ -246,11 +247,14 @@ impl Session {
         out
     }
 
-    pub(super) fn cmd_hdl_layout_run(&mut self, params: &Value) -> Result<Value, EngineError> {
+    pub(crate) fn prepare_hdl_layout_run(
+        &mut self,
+        params: &Value,
+    ) -> Result<LongRun, EngineError> {
         let request = self.hdl_layout_prepare(params)?;
-        self.hdl_cancel
-            .store(false, std::sync::atomic::Ordering::SeqCst);
-        let report = run(&request, &self.hdl_cancel)?;
-        Ok(with_folder(&report, &request.out_dir))
+        Ok(LongRun::new(
+            move |stop| Ok(with_folder(&run(&request, stop)?, &request.out_dir)),
+            |_, answer| Ok(answer),
+        ))
     }
 }

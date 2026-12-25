@@ -27,7 +27,10 @@ pub struct SubcircuitDialog {
 impl FerroSchemUi {
     pub fn open_subcircuit_dialog(&mut self) {
         let resolver = self.session.resolver();
-        let free = |name: &String| resolver.resolve_symbol(&format!("{name}.sym")).is_none();
+        let free = |name: &String| {
+            let mut files = ["sym", "fsym"].iter().map(|kind| format!("{name}.{kind}"));
+            files.all(|file| resolver.resolve_symbol(&file).is_none())
+        };
         let names = (1..1000).map(|n| format!("block{n}"));
         self.subcircuit_dialog = Some(SubcircuitDialog {
             name: names.into_iter().find(free).unwrap_or_default(),
@@ -128,6 +131,11 @@ pub(crate) fn show_subcircuit_dialog(
                 dialog.focused = false;
                 ui_state.subcircuit_dialog = Some(dialog);
             }
+        }
+        Some(DialogOutcome::Primary) => {
+            dialog.error = Some("Give the subcircuit a name".to_owned());
+            dialog.focused = false;
+            ui_state.subcircuit_dialog = Some(dialog);
         }
         Some(DialogOutcome::Cancel) => {}
         _ => ui_state.subcircuit_dialog = Some(dialog),

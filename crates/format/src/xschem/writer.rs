@@ -9,8 +9,11 @@
 
 use std::fmt::Write;
 
-use ferroschem_core::{Document, Graphics, LayerRole, Pin, Properties, Schematic, Symbol};
+use ferroschem_core::{
+    Document, Graphics, Instance, LayerRole, Pin, Properties, Schematic, Symbol,
+};
 
+use crate::xschem::parser::{LABELS_KEY, holds_text};
 use crate::xschem::{format_properties, layer_to_xschem, write_braced_string};
 
 /// The header of files whose wire labels name nets. xschem itself writes `file_version=1.3`.
@@ -188,6 +191,21 @@ pub fn write_symbol(sym: &Symbol) -> String {
     out
 }
 
+/// The properties of `inst`, and the labels moved or hidden on it.
+fn instance_properties(inst: &Instance) -> String {
+    let moved = inst.label_offsets.iter();
+    let moved = moved.map(|(index, by)| format!("{index}:{},{}", norm(by.x), norm(by.y)));
+    let hidden = inst.hidden_labels.iter();
+    let hidden = hidden.map(|index| format!("{index}:hidden"));
+    let labels: Vec<String> = moved.chain(hidden).collect();
+    if labels.is_empty() {
+        return format_properties(&inst.props);
+    }
+    let mut props = inst.props.clone();
+    props.set(LABELS_KEY, labels.join(" "));
+    format_properties(&props)
+}
+
 /// Serialize a canonical [`Schematic`] into xschem `.sch` ASCII format.
 #[must_use]
 pub fn write_schematic(sch: &Schematic) -> String {
@@ -219,9 +237,10 @@ pub fn write_schematic(sch: &Schematic) -> String {
     }
 
     for inst in &sch.instances {
-        let prop_str = match &inst.raw_text {
+        let text = inst.props.get("value").filter(|_| holds_text(&inst.symbol));
+        let prop_str = match inst.raw_text.as_deref().or(text) {
             Some(raw) => write_braced_string(raw),
-            None => write_braced_string(&format_properties(&inst.props)),
+            None => write_braced_string(&instance_properties(inst)),
         };
         let _ = writeln!(
             out,

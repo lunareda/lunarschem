@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::HdlError;
-use crate::outline::{Outline, Symbol, SymbolKind, outline, word_at, words};
+use crate::outline::{Outline, Symbol, SymbolKind, WordSpan, outline, word_at, words};
 use crate::scan::{HdlSyntax, VERILOG_KEYWORDS, VHDL_KEYWORDS, VHDL_TYPES};
 
 /// One source, by its path in the project.
@@ -50,6 +50,35 @@ impl Read<'_> {
             .last()
     }
 
+    /// Whether the word at `start` is a member of what stands before it, as `clk` of `bus.clk`. What
+    /// that is does not show in the outline, so such a word is no name of the module here.
+    fn is_member(&self, start: usize) -> bool {
+        let before = self.source.text.get(..start).unwrap_or_default();
+        before.trim_end().ends_with('.')
+    }
+
+    /// Whether `word`, the name of a module, stands for it here, and for no signal or instance that is
+    /// called the same.
+    fn names_module(&self, word: &WordSpan<'_>, words: &[WordSpan<'_>]) -> bool {
+        let is = |name: &str| same(self.syntax, name, word.text);
+        let here = self.module_at(word.start);
+        let mut local = self.outline.symbols.iter().filter(|s| {
+            !matches!(s.kind, SymbolKind::Module | SymbolKind::Architecture)
+                && here.is_some_and(|here| same(self.syntax, &s.scope, here))
+        });
+        if !local.any(|s| is(&s.name)) {
+            // In VHDL a dot also comes before a module, as in `work.counter`.
+            return self.syntax == HdlSyntax::Vhdl || !self.is_member(word.start);
+        }
+        // The type of an instance comes before its connections.
+        self.outline.symbols.iter().any(|instance| {
+            let (from, to) = instance.span;
+            let mut inside = words.iter().filter(|w| (from..=to).contains(&w.start));
+            let first = inside.find(|w| is(w.text) && w.start != instance.start);
+            instance.of.as_deref().is_some_and(is) && first.is_some_and(|w| w.start == word.start)
+        })
+    }
+
     fn scopes(&self) -> impl Iterator<Item = &Symbol> {
         self.outline
             .symbols
@@ -62,7 +91,13 @@ impl Read<'_> {
     fn connection_at(&self, start: usize, length: usize) -> Option<&Symbol> {
         let text = self.source.text;
         let named = match self.syntax {
-            HdlSyntax::Verilog => text.get(..start)?.trim_end().ends_with('.'),
+            // `.clk(..)` is a connection, and `bus.clk` in one a member.
+            HdlSyntax::Verilog => {
+                let dot = text.get(..start)?.trim_end().strip_suffix('.');
+                dot.is_some_and(|before| {
+                    !before.ends_with(|c: char| c.is_alphanumeric() || "_$])".contains(c))
+                })
+            }
             HdlSyntax::Vhdl => text
                 .get(start.saturating_add(length)..)?
                 .trim_start()
@@ -134,6 +169,15 @@ fn declaration<'r, 'a>(
             same(here.syntax, &s.scope, module)
                 && matches!(s.kind, SymbolKind::Port | SymbolKind::Parameter)
         });
+    }
+    if here.syntax == HdlSyntax::Verilog && here.is_member(start) {
+        return None;
+    }
+    let word = WordSpan { text: name, start };
+    if here.names_module(&word, &words(here.syntax, here.source.text))
+        && let Some(found) = find(&|s| s.kind == SymbolKind::Module)
+    {
+        return Some(found);
     }
     let module = here.module_at(start);
     find(&|s| !s.scope.is_empty() && module.is_some_and(|m| same(here.syntax, &s.scope, m)))
@@ -213,16 +257,19 @@ pub fn rename(
     let connected = matches!(symbol.kind, SymbolKind::Port | SymbolKind::Parameter);
     let mut edits = Vec::new();
     for read in &all {
-        for word in words(read.syntax, read.source.text) {
+        let words = words(read.syntax, read.source.text);
+        for word in &words {
             let connection = read.connection_at(word.start, word.text.len());
             // Whether a word called this here would be the one that is renamed.
             let meant = match connection.and_then(|instance| instance.of.as_deref()) {
                 Some(of) => connected && same(read.syntax, of, &symbol.scope),
+                None if is_module => {
+                    !same(read.syntax, word.text, old) || read.names_module(word, &words)
+                }
                 None => {
-                    is_module
-                        || read
-                            .module_at(word.start)
-                            .is_some_and(|module| same(read.syntax, module, &symbol.scope))
+                    let module = read.module_at(word.start);
+                    module.is_some_and(|module| same(read.syntax, module, &symbol.scope))
+                        && !read.is_member(word.start)
                 }
             };
             if !meant {
@@ -306,6 +353,27 @@ mod tests {
 
         let [counter, top] = renamed(at(TOP, "counter", 0), "count", "counter")?;
         assert!(counter.starts_with("module count #") && top.contains("  count #(.W(8)) u"));
+
+        // A signal and an instance can be called like a module, and a member like a signal.
+        let text = "module top;\n  bus_t bus; wire counter; wire clk;\n  counter counter (.clk(bus.clk), .q(counter));\nendmodule\n";
+        let two = [
+            SOURCES[0],
+            NamedSource {
+                path: "top.v",
+                text,
+            },
+        ];
+        let starts = |part: &str, new: &str| -> Result<Vec<usize>, HdlError> {
+            let edits = rename(&two, "top.v", at(text, part, 0), new)?;
+            let here = edits.iter().filter(|e| e.path == "top.v");
+            Ok(here.map(|e| e.start).collect())
+        };
+        assert_eq!(
+            starts("counter counter", "count")?,
+            [at(text, "counter counter", 0)]
+        );
+        assert_eq!(starts("clk;", "clock")?, [at(text, "clk;", 0)]);
+        assert!(starts("clk),", "clock").is_err(), "a member");
 
         for bad in ["q", "8x", "wire", "a b", ""] {
             assert!(renamed(at(TOP, "reg clk", 5), bad, "clk").is_err(), "{bad}");

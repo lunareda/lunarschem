@@ -304,7 +304,6 @@ fn format_verilog_primitive<'e>(
             schematic_name,
             scalar_name,
             elem_idx,
-            elem_count,
             pin_signals: &pin_signals,
             declared_widths,
             cfg,
@@ -653,7 +652,6 @@ struct VerilogFormatContext<'a> {
     schematic_name: &'a str,
     scalar_name: &'a str,
     elem_idx: usize,
-    elem_count: usize,
     pin_signals: &'a [Option<Vec<Vec<String>>>],
     declared_widths: &'a BTreeMap<String, usize>,
     cfg: VerilogFormatConfig<'a>,
@@ -898,7 +896,7 @@ fn resolve_verilog_hash_pin(pin_expr: &str, ctx: &VerilogFormatContext<'_>, out:
 fn format_pin_bits(pin_idx: usize, ctx: &VerilogFormatContext<'_>) -> Option<String> {
     let per_elem = ctx.pin_signals.get(pin_idx)?.as_ref()?;
     let bits = per_elem.get(ctx.elem_idx)?;
-    if ctx.elem_count == 1 && bits.len() > 1 {
+    if bits.len() > 1 {
         Some(collapse_verilog_bus(
             bits,
             ctx.declared_widths,

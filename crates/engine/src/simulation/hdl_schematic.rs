@@ -3,7 +3,6 @@
 //! entity header, and a run with `schematic: true` compiles the active schematic's
 //! structural netlist together with the sources of the blocks placed on it.
 
-use ferroschem_core::SymbolResolver;
 use ferroschem_hdl::{HdlFile, HdlLanguage, Simulator, generate_hdl_fsym, hdl_symbol_file_name};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -129,7 +128,7 @@ impl Session {
         sch.instances
             .iter()
             .filter_map(|inst| {
-                let sym = resolver.resolve_symbol(&inst.symbol)?;
+                let sym = ferroschem_core::resolve_instance_symbol(inst, &resolver)?;
                 let module = sym.props.get("hdl_module")?.trim().to_owned();
                 let language = match sym.props.get("hdl_language").map(str::trim) {
                     Some("vhdl") => HdlLanguage::Vhdl,
@@ -139,7 +138,7 @@ impl Session {
                 let sources = sym
                     .props
                     .get("hdl_sources")
-                    .map(|s| s.split_whitespace().map(ToOwned::to_owned).collect())
+                    .map(ferroschem_core::file_list)
                     .unwrap_or_default();
                 let line = sym
                     .props
@@ -177,7 +176,7 @@ impl Session {
             && sch
                 .instances
                 .iter()
-                .filter_map(|inst| resolver.resolve_symbol(&inst.symbol))
+                .filter_map(|inst| ferroschem_core::resolve_instance_symbol(inst, &resolver))
                 .all(|sym| {
                     ferroschem_netlist::SymbolRole::classify(sym)
                         != ferroschem_netlist::SymbolRole::Device
@@ -390,7 +389,8 @@ impl Session {
         let module: ferroschem_hdl::HdlModule = serde_json::from_value(inspected["module"].clone())
             .map_err(|e| invalid(format!("cannot read the module: {e}")))?;
         let sources = self.block_sources(params, &path)?;
-        let fsym = generate_hdl_fsym(&module, &sources.join(" "), &self.supply_pins(&module))?;
+        let files: Vec<&str> = sources.iter().map(|path| path.as_ref()).collect();
+        let fsym = generate_hdl_fsym(&module, &files, &self.supply_pins(&module))?;
         let file_name = hdl_symbol_file_name(&module.name);
         let symbol = ferroschem_format::parse_symbol(&fsym)?;
         let pins: Vec<Value> = symbol

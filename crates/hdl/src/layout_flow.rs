@@ -128,6 +128,16 @@ impl LayoutRequest {
                 return invalid(format!("{} is no {what}", name.map_or("", |n| n)));
             }
         }
+        // The tools of the flow take their files apart at spaces.
+        let mut paths = [&self.pdk_root, &self.out_dir]
+            .into_iter()
+            .chain(&self.design.sources)
+            .chain(&self.design.include_dirs);
+        if let Some(path) = paths.find(|path| path.contains(char::is_whitespace)) {
+            return invalid(format!(
+                "the tools that make a layout cannot use a path with spaces: {path}"
+            ));
+        }
         let within = |value: f64, low: f64, high: f64| (low..=high).contains(&value);
         if !within(self.clock.period_ns, 0.01, 1e6) {
             return invalid("the clock period must be 0.01 to 1000000 ns".to_owned());

@@ -24,16 +24,18 @@ pub mod eng;
 mod exec;
 #[cfg(feature = "lua")]
 pub mod lua;
+mod paths;
 #[cfg(feature = "compat-xschem")]
 pub mod tcl;
 
 pub use config::{digital, discover, edit, project, sections, starter, validate, workspace};
+pub use confined::{ConfinedVfs, is_private_env};
 pub use digital::{ConnectRuleConfig, DigitalConfig, LogicFamilyConfig};
 pub use discover::{
     DEFAULT_DISCOVERY_MAX_DEPTH, DiscoveredProjectFiles, discover_project_files, normalize_dir,
 };
 pub use edit::{SettingLayer, SettingRow};
-pub use exec::{host, runtime};
+pub use exec::{confined, host, runtime};
 pub use host::{ExprEvaluator, MemoryVfs, NoopHost, ScriptHost, ScriptVfs};
 #[cfg(not(target_arch = "wasm32"))]
 pub use host::{NativeTclFallbackHost, NativeVfs, TclFallbackHost};

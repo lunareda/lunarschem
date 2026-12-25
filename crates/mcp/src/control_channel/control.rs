@@ -72,6 +72,11 @@ pub fn default_runtime_dir() -> PathBuf {
             .join("ferroschem")
             .join("run");
     }
+    shared_runtime_dir()
+}
+
+/// For a user without a home. Everyone can make this folder.
+fn shared_runtime_dir() -> PathBuf {
     std::env::temp_dir().join("ferroschem-run")
 }
 
@@ -91,15 +96,26 @@ pub fn write_discovery_file(path: &Path, info: &SessionDiscovery) -> Result<(), 
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
+            // Only its owner can do this. In a folder of someone else the token would be theirs to replace.
+            let closed = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
+            if let Err(e) = closed
+                && parent == shared_runtime_dir()
+            {
+                return Err(format!(
+                    "{} is not a folder of yours: {e}",
+                    parent.display()
+                ));
+            }
         }
     }
 
     let json = serde_json::to_string_pretty(info)
         .map_err(|e| format!("failed to serialize discovery info: {e}"))?;
 
+    // A new file, and not where a link that waits under this name leads.
+    let _ = fs::remove_file(path);
     let mut opts = OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
+    opts.write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;

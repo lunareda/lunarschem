@@ -3,7 +3,7 @@
 //! drive, as in `C:/pdk`, whose colon does not separate two folders of a list.
 
 /// Whether `path` starts at the root of the files, or of a drive.
-pub(super) fn is_absolute(path: &str) -> bool {
+pub(crate) fn is_absolute(path: &str) -> bool {
     path.starts_with('/') || (cfg!(windows) && has_drive(path))
 }
 
@@ -12,7 +12,7 @@ fn has_drive(path: &str) -> bool {
 }
 
 /// The folders of `XSCHEM_LIBRARY_PATH`, which `:` separates, and on Windows also `;`.
-pub(super) fn library_folders(list: &str) -> Vec<&str> {
+pub(crate) fn library_folders(list: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut start = 0;
     for (at, c) in list.char_indices() {
@@ -31,7 +31,7 @@ pub(super) fn library_folders(list: &str) -> Vec<&str> {
     out
 }
 
-pub(super) fn join_paths(parts: &[String]) -> String {
+pub(crate) fn join_paths(parts: &[String]) -> String {
     let mut acc = String::new();
     for part in parts {
         if part.is_empty() {
@@ -49,7 +49,7 @@ pub(super) fn join_paths(parts: &[String]) -> String {
     acc
 }
 
-pub(super) fn path_dirname(p: &str) -> String {
+pub(crate) fn path_dirname(p: &str) -> String {
     let trimmed = p.trim_end_matches('/');
     match trimmed.rsplit_once('/') {
         Some(("", _)) => "/".to_owned(),
@@ -58,7 +58,7 @@ pub(super) fn path_dirname(p: &str) -> String {
     }
 }
 
-pub(super) fn normalize_path(p: &str, cwd: &str) -> String {
+pub(crate) fn normalize_path(p: &str, cwd: &str) -> String {
     let slashes = |path: &str| {
         if cfg!(windows) {
             path.replace('\\', "/")
@@ -73,12 +73,18 @@ pub(super) fn normalize_path(p: &str, cwd: &str) -> String {
         join_paths(&[cwd, p])
     };
     let leading_slash = abs.starts_with('/');
+    // `..` does not go above the drive.
+    let root = usize::from(cfg!(windows) && has_drive(&abs));
     let mut stack: Vec<&str> = Vec::new();
     for seg in abs.split('/') {
         match seg {
             "" | "." => {}
             ".." => {
-                stack.pop();
+                if stack.len() > root && stack.last() != Some(&"..") {
+                    stack.pop();
+                } else if !leading_slash && root == 0 {
+                    stack.push("..");
+                }
             }
             other => stack.push(other),
         }

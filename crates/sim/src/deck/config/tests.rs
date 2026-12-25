@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
+use crate::safety::validate_bridge_control_safety;
 
 #[test]
 fn auto_mode_promotes_xschem_control_analysis_and_strips_interactive_plot() -> Result<(), SimError>
@@ -30,6 +31,27 @@ quit
     assert!(!prepared.deck.contains("write rc.raw"));
     assert!(prepared.deck.ends_with(".end\n"));
     assert!(!prepared.diagnostics.is_empty());
+    Ok(())
+}
+
+/// The text of the Custom mode stays in the settings when another mode is chosen.
+#[test]
+fn directives_of_another_mode_have_no_say() -> Result<(), SimError> {
+    let mut config = AnalysisConfig {
+        mode: AnalysisMode::Op,
+        custom_directives: Some(".options method=gear trtol=3 savecurrents".to_owned()),
+        method: Some(IntegrationMethod::Trapezoidal),
+        trtol: Some("5".to_owned()),
+        save_currents: true,
+        ..AnalysisConfig::default()
+    };
+    let netlist = "* t\nV1 a 0 1\nR1 a 0 1k\n.end\n";
+    let deck = prepare_deck(netlist, &config)?.deck;
+    for want in ["method=trap", "trtol=5", ".option savecurrents"] {
+        assert!(deck.contains(want), "{want}: {deck}");
+    }
+    config.mode = AnalysisMode::Custom;
+    assert!(!prepare_deck(netlist, &config)?.deck.contains("trtol=5"));
     Ok(())
 }
 

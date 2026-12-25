@@ -585,6 +585,7 @@ impl FerroSchemUi {
         }
         if let Some(menu) = canvas_out.canvas_menu {
             self.canvas_menu = Some(menu);
+            self.canvas_menu_of = None;
         }
         if canvas_out.show_properties {
             self.open_properties_for_selection();

@@ -190,9 +190,15 @@ pub(crate) fn show_canvas_menu(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
+    let shown = ui_state.document_shown();
     let Some(request) = ui_state.canvas_menu else {
+        ui_state.canvas_menu_of = None;
         return;
     };
+    if *ui_state.canvas_menu_of.get_or_insert(shown) != shown {
+        ui_state.canvas_menu = None;
+        return;
+    }
     let (entries, title) = build_entries(ui_state, request.target);
 
     let mut chosen: Option<usize> = None;

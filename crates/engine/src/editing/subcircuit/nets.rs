@@ -177,7 +177,8 @@ pub(super) fn named_parts(inst: &Instance, symbol: &Symbol) -> BTreeSet<String> 
     found
 }
 
-/// `text` with every word that `new` knows replaced. `@word` is the same word.
+/// `text` with every word that `new` knows replaced. `@word` is the same word. The names of functions
+/// stay, and so do the nets and parts that `v(...)` and `i(...)` name.
 pub(super) fn rewrite_words(text: &str, new: &dyn Fn(&str) -> Option<String>) -> String {
     let is_word = |c: char| c.is_ascii_alphanumeric() || c == '_';
     let mut out = String::with_capacity(text.len());
@@ -186,6 +187,16 @@ pub(super) fn rewrite_words(text: &str, new: &dyn Fn(&str) -> Option<String>) ->
         let (head, tail) = rest.split_at(start);
         let end = tail.find(|c| !is_word(c)).unwrap_or(tail.len());
         let (word, after) = tail.split_at(end);
+        if after.starts_with('(') {
+            let is_probe = word.eq_ignore_ascii_case("v") || word.eq_ignore_ascii_case("i");
+            let close = after.find(')').filter(|_| is_probe).map_or(0, |at| at + 1);
+            let (names, after) = after.split_at(close);
+            out.push_str(head);
+            out.push_str(word);
+            out.push_str(names);
+            rest = after;
+            continue;
+        }
         match new(word) {
             // `W=2` in a value names a parameter of another part, `x.W` one inside it.
             Some(value) if !after.starts_with('=') && !head.ends_with('.') => {
@@ -397,9 +408,23 @@ impl Naming<'_> {
             pieces.push((net, &island.wire_indices, pins));
         }
         let mut new = Vec::new();
+        // A label alone does not say that a net is the same in every sheet; a supply symbol does.
+        let has_supply = |net: &String, supply: &Instance| {
+            let mut here = pieces.iter().filter(|(of, ..)| of == net);
+            here.any(|(_, _, pins)| {
+                let mut parts = pins.iter().filter_map(|(i, _)| sheet.instances.get(*i));
+                parts.any(|part| part.symbol == supply.symbol)
+            })
+        };
+        let globals = self.globals.iter();
+        let bare = globals.filter(|(net, supply)| !has_supply(net, supply));
+        let mut bare: BTreeSet<String> = bare.map(|(net, _)| net.clone()).collect();
         for (net, wires, pins) in pieces {
             let in_pieces = count.get(&net).is_some_and(|n| *n > 1);
-            if !(in_pieces || self.named.contains(&net)) || self.has_name(sheet, wires, &pins) {
+            let bare = bare.remove(&net);
+            if !(in_pieces || self.named.contains(&net))
+                || (!bare && self.has_name(sheet, wires, &pins))
+            {
                 continue;
             }
             if let Some((at, away)) = self.spot(sheet, wires, &pins) {

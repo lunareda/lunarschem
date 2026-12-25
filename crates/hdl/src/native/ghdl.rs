@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 
 use super::{Job, Limits, RunDir, cocotb, cosim, probe_version, program, run_step};
 use crate::{
-    CosimLibrary, DUMP_STEM, DumpFormat, HdlBackend, HdlError, HdlOutput, HdlRequest, Simulator,
+    CosimLibrary, DUMP_STEM, DumpFormat, HdlBackend, HdlError, HdlFile, HdlOutput, HdlRequest,
+    Simulator,
 };
 
 /// The work library's folder inside the run folder.
@@ -169,12 +170,18 @@ impl HdlBackend for GhdlBackend {
             name: "ghdl",
             program: &program,
         };
+        let standard = request.vhdl_standard.as_deref().unwrap_or("08");
+        let mut request = request.clone();
+        request.files.push(HdlFile {
+            path: "ghnggen".to_owned(),
+            text: script_for(&script, standard)?,
+        });
         let mut library = cosim::script_build(
-            request,
+            &request,
             cancel,
             cosim::ScriptBuild {
                 tool: "GHDL (ghnggen)",
-                script: &script,
+                script: Path::new("ghnggen"),
                 args,
                 versions: &versions,
                 cache: None,
@@ -206,6 +213,22 @@ fn ghnggen() -> Result<PathBuf, HdlError> {
             "VHDL blocks need ngspice's ghnggen script (ngspice 44 or later)".into(),
         )
     })
+}
+
+/// ngspice's script, compiling for the VHDL standard that a testbench of the same source is compiled for.
+/// The script has no way to say it.
+fn script_for(script: &Path, standard: &str) -> Result<String, HdlError> {
+    let text = std::fs::read_to_string(script)
+        .map_err(|e| HdlError::Run(format!("cannot read {}: {e}", script.display())))?;
+    let steps = ["shell ghdl -a ", "shell ghdl -e "];
+    if !steps.iter().all(|step| text.contains(step)) {
+        return Err(HdlError::NotSupported(
+            "this ngspice's ghnggen script is not one FerroSchem knows".into(),
+        ));
+    }
+    Ok(steps.iter().fold(text, |text, step| {
+        text.replace(step, &format!("{step}--std={standard} "))
+    }))
 }
 
 /// The code generator line of `ghdl --version`, such as `llvm 18.1.8 code generator`.

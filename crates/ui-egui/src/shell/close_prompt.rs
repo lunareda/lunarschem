@@ -205,7 +205,7 @@ pub(crate) fn show_replace_prompt(
 
 /// Ask the host to save the document. Its tab closes when the host reports that
 /// the file was written, so a save that fails or is cancelled loses nothing.
-fn save(ui_state: &mut FerroSchemUi, pending: &PendingTabClose) {
+pub(crate) fn save(ui_state: &mut FerroSchemUi, pending: &PendingTabClose) {
     // Dismiss first: cancelling a question withdraws the intent to close.
     ui_state.cancel_pending_tab_close();
     ui_state.save_tab(pending.tab_id, true);

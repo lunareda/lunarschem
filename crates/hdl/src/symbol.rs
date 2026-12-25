@@ -9,6 +9,8 @@
 
 use std::fmt::Write as _;
 
+use ferroschem_core::file_list_entry;
+
 use crate::{HdlError, HdlLanguage, HdlModule, PortDir};
 
 /// Grid step between pins.
@@ -16,7 +18,7 @@ const STEP: i64 = 20;
 /// Length of a pin's stub outside the body.
 const STUB: i64 = 20;
 
-/// The symbol for `module`, read from `source` (a project-relative path). `supplies` are pins that its layout
+/// The symbol for `module`, read from `sources` (project-relative paths). `supplies` are pins that its layout
 /// has and its code has not: they are no part of what is simulated.
 ///
 /// Fails for a port that cannot be a pin: a bus whose width depends on something
@@ -24,7 +26,7 @@ const STUB: i64 = 20;
 /// logic type.
 pub fn generate_hdl_fsym(
     module: &HdlModule,
-    source: &str,
+    sources: &[&str],
     supplies: &[String],
 ) -> Result<String, HdlError> {
     let mut left = Vec::new();
@@ -94,7 +96,9 @@ pub fn generate_hdl_fsym(
         HdlLanguage::Vhdl => "vhdl",
     };
     prop(&mut out, "hdl_language", language);
-    prop(&mut out, "hdl_sources", source);
+    let sources = sources.iter().map(|path| file_list_entry(path));
+    let sources: Vec<String> = sources.collect();
+    prop(&mut out, "hdl_sources", &sources.join(" "));
     prop(&mut out, "hdl_line", &module.line.to_string());
     let kind = if module.language == HdlLanguage::Vhdl {
         "VHDL entity"

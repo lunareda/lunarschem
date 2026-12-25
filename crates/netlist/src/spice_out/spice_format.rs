@@ -317,7 +317,8 @@ fn pin_at(sym: &Symbol, number: usize) -> Option<usize> {
         .copied()
 }
 
-fn append_all_symbol_pins(sym: &Symbol, out: &mut Vec<String>) {
+/// The pins as a call of the symbol lists them, bit by bit.
+pub(super) fn append_all_symbol_pins(sym: &Symbol, out: &mut Vec<String>) {
     let mut seen_pins = BTreeSet::new();
     for index in sim_pin_order(sym.pins.iter().map(|p| &p.props)) {
         let Some(pin) = sym.pins.get(index) else {

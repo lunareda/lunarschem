@@ -700,7 +700,11 @@ fn handle_http_connection(mut stream: TcpStream, state: &BridgeState) -> io::Res
             }
         };
 
-        if let Err(err) = ferroschem_sim::validate_bridge_control_safety(deck) {
+        let mut files = extra_files.iter();
+        let safe = ferroschem_sim::validate_bridge_control_safety(deck).and_then(|()| {
+            files.try_for_each(|(_, text)| ferroschem_sim::validate_bridge_file(text))
+        });
+        if let Err(err) = safe {
             return write_json_response(
                 &mut stream,
                 400,

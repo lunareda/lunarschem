@@ -64,6 +64,10 @@ pub fn status(tool: Tool, with_version: bool) -> ToolStatus {
     }
 }
 
+/// The most read of what a program says about itself.
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_VERSION_BYTES: u64 = 64 * 1024;
+
 /// Run `program args` and return the first line it prints, or `None` when it cannot start,
 /// fails, or takes longer than `limit`.
 #[cfg(not(target_arch = "wasm32"))]
@@ -79,6 +83,21 @@ pub fn probe_version(program: &Path, args: &[&str], limit: Duration) -> Option<S
         .stderr(Stdio::piped())
         .spawn()
         .ok()?;
+    // Read while it runs: a program waits when nobody takes what it writes.
+    let read = |pipe: Option<Box<dyn Read + Send>>| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut text = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.by_ref().take(MAX_VERSION_BYTES).read_to_end(&mut text);
+                let _ = tx.send(String::from_utf8_lossy(&text).into_owned());
+                let _ = std::io::copy(&mut pipe, &mut std::io::sink());
+            }
+        });
+        rx
+    };
+    let out = read(child.stdout.take().map(|pipe| Box::new(pipe) as _));
+    let err = read(child.stderr.take().map(|pipe| Box::new(pipe) as _));
     let start = std::time::Instant::now();
     loop {
         match child.try_wait() {
@@ -93,14 +112,11 @@ pub fn probe_version(program: &Path, args: &[&str], limit: Duration) -> Option<S
             }
         }
     }
-    let mut text = String::new();
-    if let Some(mut out) = child.stdout.take() {
-        let _ = out.read_to_string(&mut text);
-    }
-    if text.trim().is_empty()
-        && let Some(mut err) = child.stderr.take()
-    {
-        let _ = err.read_to_string(&mut text);
+    // Something that the program started can hold a pipe open after its end.
+    let rest = Duration::from_secs(1);
+    let text = out.recv_timeout(rest).unwrap_or_default();
+    if text.trim().is_empty() {
+        return first_version_line(&err.recv_timeout(rest).unwrap_or_default());
     }
     first_version_line(&text)
 }

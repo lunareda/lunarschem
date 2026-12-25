@@ -561,7 +561,24 @@ pub(crate) fn load_design_text(
     ui.session.sheet_sources.clear();
     ui.session.known_files.clear();
     ui.note_file(ui.active_tab_id(), &source_path, on_disk);
+    load_around(ui, path, lib_dirs)
+}
 
+/// Open `text`, unsaved work on the design at `path`, as a design of its own called `title`: the file
+/// is open already, with other changes.
+fn load_design_copy(
+    ui: &mut FerroSchemUi,
+    path: &Path,
+    title: &str,
+    text: &str,
+    lib_dirs: &[PathBuf],
+) -> Result<(), String> {
+    let _ = ui.open_document(title, text, None)?;
+    load_around(ui, path, lib_dirs)
+}
+
+/// Load what the design in front refers to from around `path`.
+fn load_around(ui: &mut FerroSchemUi, path: &Path, lib_dirs: &[PathBuf]) -> Result<(), String> {
     let start_dir = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -809,6 +826,16 @@ pub(crate) fn process_platform_requests_with_env(
                 if let Err(err) = assistant_host.dispatch_http(request_id, request) {
                     ui.handle_assistant_http_response(request_id, Err(err));
                 }
+                Ok(())
+            }
+            PlatformRequest::AssistantRun { request_id, run } => {
+                if let Some(run) = run.take() {
+                    assistant_host.start_run(request_id, run);
+                }
+                Ok(())
+            }
+            PlatformRequest::AssistantRunStop => {
+                assistant_host.stop_runs();
                 Ok(())
             }
             PlatformRequest::AssistantDetectLocal { request_id } => {

@@ -15,7 +15,7 @@
 //! `sheets`, and once the host has written them all they read as saved too.
 
 use ferroschem_core::Document;
-use ferroschem_engine::{FileStamp, Session};
+use ferroschem_engine::{FileStamp, LongDone, Session};
 use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
@@ -89,6 +89,16 @@ impl FerroSchemUi {
         })
     }
 
+    /// The document in front and its state: it changes with every edit, another sheet and another tab.
+    pub(crate) const fn document_shown(&self) -> (u64, u64, u64) {
+        let session = &self.session;
+        (
+            self.active_tab_id,
+            session.document_generation(),
+            session.document_revision(),
+        )
+    }
+
     /// Session of `tab_id`, active or not, to change.
     pub(crate) fn tab_session_mut(&mut self, tab_id: u64) -> Option<&mut Session> {
         if self.active_tab_id == tab_id {
@@ -98,6 +108,17 @@ impl FerroSchemUi {
             TabSlot::Inactive(tab) if tab.id == tab_id => Some(&mut tab.session),
             _ => None,
         })
+    }
+
+    /// Keep the results of a command that ran aside in the document it was started for, and give its answer.
+    ///
+    /// # Errors
+    /// The command failed, or its document was closed.
+    pub fn finish_long_command(&mut self, tab_id: u64, done: LongDone) -> Result<Value, String> {
+        let session = self
+            .tab_session_mut(tab_id)
+            .ok_or("the document that the command ran for was closed")?;
+        done.finish(session).map_err(|e| e.to_string())
     }
 
     /// The subcircuit sheets of `tab_id` whose edits are in no file.

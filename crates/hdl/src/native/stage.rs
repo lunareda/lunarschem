@@ -134,7 +134,9 @@ pub(crate) fn cache_get(cache: Option<&Path>, key: &str, name: &str) -> Option<P
 pub(crate) fn cache_put(cache: Option<&Path>, key: &str, file: &Path, name: &str) {
     let Some(cache) = cache else { return };
     let dir = cache.join(key);
-    let partial = dir.join(format!("{name}.partial-{}", std::process::id()));
+    // Two runs of one app can end at the same time.
+    let count = RUN_SEQ.fetch_add(1, Ordering::Relaxed);
+    let partial = dir.join(format!("{name}.partial-{}-{count}", std::process::id()));
     let done = fs::create_dir_all(&dir).is_ok()
         && fs::copy(file, &partial).is_ok()
         && fs::rename(&partial, dir.join(name)).is_ok();

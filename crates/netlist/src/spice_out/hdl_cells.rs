@@ -11,8 +11,7 @@ use std::fmt::Write as _;
 use ferroschem_core::{Instance, Symbol};
 
 use crate::cosim::{block_module, is_cosim_block};
-use crate::spice_out::spice::expand_signal_list;
-use crate::spice_out::spice_format::is_pin_spice_ignored;
+use crate::spice_out::spice_format::append_all_symbol_pins;
 
 /// The blocks used so far: each module with its pins, bit by bit.
 #[derive(Debug, Default)]
@@ -35,9 +34,11 @@ impl HdlCells {
         let mut cell = sym.clone();
         cell.props
             .set("format", format!("{letter}@name @pinlist {module}"));
-        let pins = sym.pins.iter().filter(|pin| !is_pin_spice_ignored(pin));
-        let pins = pins.flat_map(|pin| expand_signal_list(&pin.name));
-        self.0.entry(module).or_insert_with(|| pins.collect());
+        self.0.entry(module).or_insert_with(|| {
+            let mut pins = Vec::new();
+            append_all_symbol_pins(sym, &mut pins);
+            pins
+        });
         Some(cell)
     }
 

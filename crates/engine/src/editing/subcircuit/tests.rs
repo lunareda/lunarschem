@@ -266,7 +266,7 @@ fn with_parameter() -> Result<Session, EngineError> {
     let sheet = "v {xschem version=3.4.5 file_version=1.2}\nG {}\nK {}\nV {}\nS {}\nE {}\n\
         C {devices/ipin.sym} 0 -30 0 0 {name=p1 lab=A}\n\
         C {devices/iopin.sym} 0 30 0 0 {name=p2 lab=B}\n\
-        C {devices/res.sym} 0 0 0 0 {name=R1 value='2*RV' m=1}\n";
+        C {devices/res.sym} 0 0 0 0 {name=R1 value='2*RV' m=1 model=rv t='v(rv)*rv'}\n";
     let symbol = "v {xschem version=3.4.5 file_version=1.2}\nG {}\nK {type=subcircuit\n\
         format=\"@name @pinlist @symname RV=@RV\"\ntemplate=\"name=x1 RV=1k\"}\n\
         V {}\nS {}\nE {}\nB 5 -2.5 -32.5 2.5 -27.5 {name=A dir=in}\n\
@@ -292,6 +292,9 @@ fn parameters_keep_their_values() -> TestResult {
     let sheet = s.document.as_schematic().cloned().unwrap_or_default();
     let value = sheet.instances.iter().find_map(|i| i.props.get("value"));
     assert_eq!(value, Some("'2*4k'"));
+    let of = |key: &str| sheet.instances.iter().find_map(|i| i.props.get(key));
+    assert_eq!(of("model"), Some("rv"), "the name of a model");
+    assert_eq!(of("t"), Some("'v(rv)*4k'"), "the name of a net");
 
     // A part that goes one sheet deeper still gets the parameter of its old sheet.
     let mut s = with_parameter()?;
@@ -374,5 +377,105 @@ fn the_bulk_of_a_transistor_with_three_pins_stays_connected() -> TestResult {
         text.contains(" SUB lib__n") && text.contains(" 0 lib__n"),
         "{text}"
     );
+    Ok(())
+}
+
+/// Nets inside whose new names were those of other nets joined them, and the check did not see it.
+#[test]
+fn nets_that_have_the_name_of_another_one_stay_apart_when_dissolved() -> TestResult {
+    let mut s = Session::new();
+    let res = |name: &str, value: &str, x: i32, a: &str, b: &str| {
+        format!(
+            "C {{devices/res.sym}} {x} 0 0 0 {{name={name} value={value}}}\n\
+             C {{devices/lab_pin.sym}} {x} -30 0 0 {{name=l1 lab={a}}}\n\
+             C {{devices/lab_pin.sym}} {x} 30 0 0 {{name=l2 lab={b}}}\n"
+        )
+    };
+    let head = "v {xschem version=3.4.5 file_version=1.2}\n";
+    let inside = [
+        "C {devices/ipin.sym} 0 -90 0 0 {name=p1 lab=A}\n".to_owned(),
+        res("R1", "1k", 0, "A", "mid"),
+        res("R2", "2k", 100, "mid", "x1_mid_2"),
+        res("R3", "3k", 200, "x1_mid_2", "w"),
+        res("R4", "4k", 300, "w", "0"),
+    ];
+    let symbol = "v {xschem version=3.4.5 file_version=1.2}\nK {type=subcircuit\n\
+        format=\"@name @pinlist @symname\"\ntemplate=\"name=x1\"}\n\
+        B 5 -2.5 -32.5 2.5 -27.5 {name=A dir=in}\n";
+    let outside = [
+        "C {part.sym} 600 0 0 0 {name=x1}\n".to_owned(),
+        "C {devices/lab_pin.sym} 600 -30 0 0 {name=l1 lab=IN}\n".to_owned(),
+        "N 900 0 960 0 {lab=q,w}\n".to_owned(),
+        res("R1", "11k", 0, "IN", "mid"),
+        res("R2", "12k", 100, "mid", "x1_mid"),
+        res("R3", "13k", 200, "x1_mid", "w"),
+    ];
+    let put = |name: &str, text: String| json!({ "name": name, "text": text });
+    let sheet = put("part.sch", head.to_owned() + &inside.concat());
+    s.execute("lib.register_schematic", &sheet)?;
+    s.execute("lib.register_symbol", &put("part.sym", symbol.to_owned()))?;
+    let sheet = put("top.sch", head.to_owned() + &outside.concat());
+    s.execute("doc.load", &sheet)?;
+    let before = circuit(&mut s)?;
+    assert_eq!(before.len(), 7);
+    s.execute("sch.subcircuit.dissolve", &json!({ "instance": "x1" }))?;
+    assert_eq!(circuit(&mut s)?, before);
+    Ok(())
+}
+
+/// Only the sheet itself was put back, not the cell that a step had made or taken away.
+#[test]
+fn scripts_and_batches_take_back_the_cells_they_made_or_took_away() -> TestResult {
+    let mut s = ladder()?;
+    let unsaved = |s: &mut Session| s.execute("doc.sheets.unsaved", &json!({}));
+    let count = |list: &Value| list.as_array().map(Vec::len);
+    let make = "ferroschem.exec('sch.subcircuit.make', { name = 'part', indices = {1, 3} })";
+    let failing = json!({ "code": format!("{make}\nerror('stop')") });
+    assert!(s.execute("script.eval", &failing).is_err());
+    assert_eq!(unsaved(&mut s)?, json!([]));
+
+    let before = s.document.clone();
+    s.execute("script.eval", &json!({ "code": make }))?;
+    assert_eq!(count(&unsaved(&mut s)?), Some(2));
+    s.execute("edit.undo", &json!({}))?;
+    assert_eq!(s.document, before);
+    assert_eq!(unsaved(&mut s)?, json!([]));
+    s.execute("edit.redo", &json!({}))?;
+
+    let step = json!({ "id": "sch.subcircuit.dissolve", "params": { "instance": "x1" } });
+    s.execute("edit.batch", &json!({ "commands": [step] }))?;
+    assert_eq!(unsaved(&mut s)?, json!([]));
+    s.execute("edit.undo", &json!({}))?;
+    assert_eq!(count(&unsaved(&mut s)?), Some(2), "the cell is back");
+    let text = s.execute("netlist.spice", &json!({}))?["spice"].to_string();
+    assert!(text.contains(".subckt part "), "{text}");
+
+    // A cell cannot have the name of a sheet above it either.
+    s.execute("hier.descend", &json!({ "instance": "x1" }))?;
+    let name = json!({ "name": "ladder", "indices": select(&mut s, &["R2"])? });
+    assert!(s.execute("sch.subcircuit.make", &name).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_supply_that_only_a_label_names_is_one_in_the_new_sheet_too() -> TestResult {
+    let mut s = Session::new();
+    s.document_name = Some("top.sch".to_owned());
+    place(&mut s, "devices/vsource.sym", "V1", "1.8", [0, 0])?;
+    label(&mut s, "devices/vdd.sym", "VDD", [0, -30])?;
+    label(&mut s, "devices/gnd.sym", "0", [0, 30])?;
+    place(&mut s, "devices/res.sym", "R1", "1k", [200, 0])?;
+    label(&mut s, "devices/lab_pin.sym", "VDD", [200, -30])?;
+    label(&mut s, "devices/lab_pin.sym", "OUT", [200, 30])?;
+    place(&mut s, "devices/res.sym", "R2", "2k", [300, 0])?;
+    label(&mut s, "devices/lab_pin.sym", "OUT", [300, -30])?;
+    label(&mut s, "devices/gnd.sym", "0", [300, 30])?;
+    let before = circuit(&mut s)?;
+    let made = make(&mut s, &["R1"])?;
+    assert_eq!(circuit(&mut s)?, before);
+    s.execute("hier.descend", &json!({ "instance": made["name"] }))?;
+    let sheet = s.document.as_schematic().cloned().unwrap_or_default();
+    let supplies = |i: &&ferroschem_core::Instance| i.symbol.contains("vdd");
+    assert_eq!(sheet.instances.iter().filter(supplies).count(), 1);
     Ok(())
 }

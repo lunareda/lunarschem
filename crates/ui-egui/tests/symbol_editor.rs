@@ -134,6 +134,12 @@ fn new_blank_symbol_opens_edit_ribbon_and_draws_pins_and_all_primitives() -> Res
     ui.set_tool(ActiveTool::DrawPolygon);
     click_world(&mut ui, &ctx, Point::new(-20.0, 10.0));
     click_world(&mut ui, &ctx, Point::new(20.0, 10.0));
+    // Enter in a dialog is not for the polygon behind it.
+    ui.preferences_open = true;
+    press_key(&mut ui, &ctx, Key::Enter);
+    ui.preferences_open = false;
+    run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
+    assert_eq!(ui.symbol_draw.polygon_points.len(), 2);
     click_world(&mut ui, &ctx, Point::new(0.0, 40.0));
     press_key(&mut ui, &ctx, Key::Enter);
 

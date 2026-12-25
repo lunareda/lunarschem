@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::test_fixtures::{MockSimBackend, sample_ascii_multiplot};
 use super::*;
+use ferroschem_sim::SimRequest;
 
 #[test]
 fn sim_run_tracks_stale_without_mutating_history_and_reports_config()

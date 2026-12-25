@@ -21,13 +21,14 @@ pub(crate) struct NamedInLayout {
 }
 
 impl FerroSchemUi {
-    /// What the name at the character `index` of the source `tab` is called in `top`, and the module it is in.
-    fn paths_of(&mut self, tab: u64, index: usize, top: Option<&str>) -> Result<Value, String> {
+    /// What the name at the character `index` of the source `tab` is called, and the module it is in. `of`
+    /// says where: in a `top`, or which of the `signals` of a waveform.
+    fn paths_of(&mut self, tab: u64, index: usize, of: &Value) -> Result<Value, String> {
         let file = self.source_file(tab).ok_or("the source is closed")?;
         let place = line_column(&file.text, index);
         let mut params = self.name_params(tab, place).ok_or("the source is closed")?;
-        if let Some(top) = top {
-            params["top"] = json!(top);
+        for (key, value) in of.as_object().into_iter().flatten() {
+            params[key.as_str()] = value.clone();
         }
         let found = self.session.execute("hdl.path.list", &params);
         found.map_err(|e| {
@@ -37,8 +38,8 @@ impl FerroSchemUi {
         })
     }
 
-    fn names_of(found: &Value) -> Vec<String> {
-        let names = found["names"].as_array().into_iter().flatten();
+    fn texts_of(found: &Value) -> Vec<String> {
+        let names = found.as_array().into_iter().flatten();
         names
             .filter_map(|name| name.as_str().map(str::to_owned))
             .collect()
@@ -56,9 +57,9 @@ impl FerroSchemUi {
         self.recall_layout_report();
         let made = self.made_layout();
         let (top, file) = made.ok_or("There is no layout yet: make one in the Digital panel")?;
-        let paths = self.paths_of(tab, index, Some(&top))?;
+        let paths = self.paths_of(tab, index, &json!({ "top": top }))?;
         let name = paths["name"].as_str().unwrap_or_default().to_owned();
-        let names = Self::names_of(&paths);
+        let names = Self::texts_of(&paths["names"]);
         if names.is_empty() {
             return Err(format!("`{name}` is not part of the layout of {top}"));
         }
@@ -92,25 +93,17 @@ impl FerroSchemUi {
             .map(FileTab::id);
         let wave = wave.collect::<Vec<_>>().first().copied();
         let wave = wave.ok_or("There are no waveforms yet: run a testbench")?;
-        // The first part of a signal's name is the testbench that was run.
         let signals: Vec<String> = self
             .with_wave_file(wave, |ui| ui.digital_signals())
             .unwrap_or_default();
-        let top = signals.first().and_then(|name| name.split('.').next());
-        let top = top.ok_or("These waveforms have no digital signals")?;
-        let paths = self.paths_of(tab, index, Some(top))?;
-        let names = Self::names_of(&paths);
-        let wanted: Vec<&String> = signals
-            .iter()
-            .filter(|signal| {
-                let inside = signal.strip_prefix(top).and_then(|s| s.strip_prefix('.'));
-                let plain = inside.map(|s| s.split('[').next().unwrap_or(s));
-                plain.is_some_and(|plain| names.iter().any(|name| name == plain))
-            })
-            .collect();
+        if signals.is_empty() {
+            return Err("These waveforms have no digital signals".to_owned());
+        }
+        let found = self.paths_of(tab, index, &json!({ "signals": signals }))?;
+        let wanted = Self::texts_of(&found["signals"]);
         if wanted.is_empty() {
-            let name = paths["name"].as_str().unwrap_or_default();
-            return Err(format!("`{name}` is not in the waveforms of {top}"));
+            let name = found["name"].as_str().unwrap_or_default();
+            return Err(format!("`{name}` is not in the waveforms opened last"));
         }
         let _ = self.with_wave_file(wave, |ui| {
             for signal in &wanted {

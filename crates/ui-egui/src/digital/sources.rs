@@ -36,6 +36,23 @@ pub struct UnsavedSource {
     pub text: String,
 }
 
+/// What number `n` of the recovered copies of the file `path` is called, while the file itself is open
+/// with other changes: `rtl/top (recovered).v`.
+#[must_use]
+pub fn recovered_name(path: &str, n: usize) -> String {
+    let name = file_name_from_path(path);
+    let (stem, ending) = match name.rfind('.').filter(|&dot| dot > 0) {
+        Some(dot) => path.split_at(path.len() - name.len() + dot),
+        None => (path, ""),
+    };
+    let n = if n > 1 {
+        format!(" {n}")
+    } else {
+        String::new()
+    };
+    format!("{stem} (recovered{n}){ending}")
+}
+
 impl FerroSchemUi {
     /// The source tab in use: the one in front, or the one beside it.
     #[must_use]
@@ -128,11 +145,25 @@ impl FerroSchemUi {
         let Some(file) = self.digital.files.get(index) else {
             return;
         };
+        if self.has_source_tab(file.id) || self.room_for_file_tab() {
+            self.open_changed_source(index);
+        }
+    }
+
+    fn has_source_tab(&self, file: u64) -> bool {
+        self.file_tabs.iter().any(|tab| tab.source() == Some(file))
+    }
+
+    /// Show the source at `index` in a tab, also when no more tabs could be opened by hand: its text was
+    /// changed, and changes without a tab could not be saved.
+    pub(crate) fn open_changed_source(&mut self, index: usize) {
+        let Some(file) = self.digital.files.get(index) else {
+            return;
+        };
         let (id, name, path) = (file.id, file.file_name().to_owned(), file.disk_path.clone());
         let open = self.file_tabs.iter().find(|tab| tab.source() == Some(id));
         let tab = match open.map(FileTab::id) {
             Some(tab) => tab,
-            None if !self.room_for_file_tab() => return,
             None => self.add_file_tab(name, path, FileTabKind::Source(id)),
         };
         self.show_file_tab(tab);
@@ -148,11 +179,12 @@ impl FerroSchemUi {
 
     /// Show `line` (from 1) of the source `path` names. `false` when it is not among the sources.
     pub fn show_source_line(&mut self, path: &str, line: u32) -> bool {
-        let shown = self.digital.reveal_line(path, line);
-        if shown {
-            self.open_source(self.digital.active);
-        }
-        shown
+        let Some(index) = self.digital.find_file(path) else {
+            return false;
+        };
+        // First, as the place in the text belongs to the side that is in use then.
+        self.open_source(index);
+        self.digital.reveal_line(path, line)
     }
 
     /// The file at `disk_path` changed on disk. `false` when it is not among the sources.
@@ -337,7 +369,8 @@ impl FerroSchemUi {
             .collect()
     }
 
-    /// Open what was kept of an unsaved source, as unsaved, over `saved`, what its file holds now.
+    /// Open what was kept of an unsaved source, as unsaved, over `saved`, what its file holds now. When the
+    /// file is open with other changes, it opens beside it as a file of its own.
     ///
     /// # Errors
     /// When it cannot be among the sources.
@@ -346,16 +379,34 @@ impl FerroSchemUi {
         kept: UnsavedSource,
         saved: Option<String>,
     ) -> Result<(), String> {
-        let saved = saved.unwrap_or_default();
-        let index = self
-            .digital
-            .add_file(&kept.path, saved, kept.disk_path.clone())?;
+        let files = &self.digital.files;
+        let open = files
+            .iter()
+            .find(|f| match (&f.disk_path, &kept.disk_path) {
+                (Some(open), Some(kept)) => open == kept,
+                _ => f.path == kept.path,
+            });
+        if open.is_some_and(|f| f.is_dirty() && f.text == kept.text) {
+            return Ok(());
+        }
+        let copy = open.is_some_and(DigitalFile::is_dirty).then(|| {
+            let mut names = (1..).map(|n| recovered_name(&kept.path, n));
+            names.find(|name| files.iter().all(|f| f.path != *name))
+        });
+        let index = match copy.flatten() {
+            Some(name) => self.digital.add_file(&name, String::new(), None)?,
+            None => {
+                let saved = saved.unwrap_or_default();
+                let disk_path = kept.disk_path.clone();
+                self.digital.add_file(&kept.path, saved, disk_path)?
+            }
+        };
         if let Some(file) = self.digital.files.get_mut(index) {
             file.text = kept.text;
             // What the file was when the work on it began: saving asks if it changed since.
-            file.on_disk = kept.on_disk;
+            file.on_disk = kept.on_disk.filter(|_| file.disk_path.is_some());
         }
-        self.open_source(index);
+        self.open_changed_source(index);
         Ok(())
     }
 

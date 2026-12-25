@@ -103,6 +103,11 @@ impl Session {
             return Err(invalid("there is no name of a signal or an instance there"));
         };
         let paths = Paths::new(&sources);
+        if let Some(signals) = params.get("signals").and_then(Value::as_array) {
+            let signals: Vec<&str> = signals.iter().filter_map(Value::as_str).collect();
+            let found = paths.signals(&module, &name, &signals);
+            return Ok(json!({ "module": module, "name": name, "signals": found }));
+        }
         let top = match optional_string(params, "top")? {
             Some(top) => top,
             None => match paths.tops().as_slice() {

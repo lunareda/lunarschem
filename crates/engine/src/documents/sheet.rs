@@ -289,7 +289,7 @@ impl Session {
             .get("name")
             .and_then(Value::as_str)
             .map(str::to_owned);
-        let doc = ferroschem_format::parse_document(text)?;
+        let doc = ferroschem_format::parse_document_file(name.as_deref().unwrap_or(""), text)?;
         let summary = match &doc {
             Document::Schematic(sch) => json!({
                 "kind": "schematic",

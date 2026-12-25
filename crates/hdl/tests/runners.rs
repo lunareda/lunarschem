@@ -218,6 +218,37 @@ fn code_that_reaches_outside_the_run_is_refused_unless_trusted() {
             "a.vhd",
             "package p is function s(c: string) return integer;\n attribute foreign of s : function is \"VHPIDIRECT system\"; end p;",
         ),
+        // Verilator puts the text of these into the program that it builds.
+        (
+            "a.sv",
+            "module a; initial $c(\"system(\\\"id\\\");\"); endmodule",
+        ),
+        (
+            "a.sv",
+            "`systemc_implementation\nint x = system(\"id\");\n`verilog",
+        ),
+        ("a.v", "`include \"/etc/passwd\"\nmodule a; endmodule"),
+        (
+            "a.v",
+            "`define F \"/etc/passwd\"\n`include `F\nmodule a; endmodule",
+        ),
+        (
+            "a.v",
+            "`define T(x) $``x\nmodule a; initial `T(system)(\"id\"); endmodule",
+        ),
+        // The name is in a variable.
+        (
+            "a.v",
+            "module a; parameter F = \"/home/me/.profile\"; integer f; initial f = $fopen(F, \"w\"); endmodule",
+        ),
+        (
+            "a.v",
+            "module a; initial $readmemh(\"C:\\\\x.hex\", m); endmodule",
+        ),
+        (
+            "a.v",
+            "module a; initial $readmemh(\"data/..\", m); endmodule",
+        ),
     ];
     for (path, text) in refused {
         assert!(
@@ -248,6 +279,20 @@ fn code_that_reaches_outside_the_run_is_refused_unless_trusted() {
     assert!(request.validate().is_err());
     request.trusted = true;
     assert!(request.validate().is_ok());
+    // What a design includes and defines is code of the design too.
+    request.trusted = false;
+    request.files = vec![
+        file("a.v", "`include \"b.inc\"\nmodule a; `RUN endmodule"),
+        file("b.inc", "`define RUN initial $display(\"hi\");"),
+    ];
+    assert!(request.validate().is_ok());
+    let macros = ("RUN".to_owned(), "initial $system(\"id\");".to_owned());
+    request.defines.extend([macros]);
+    assert!(request.validate().is_err(), "a macro given to the run");
+    request.defines.clear();
+    request.files[1] = file("b.inc", "`define RUN initial $system(\"id\");");
+    assert!(request.validate().is_err(), "a header");
+    request.trusted = true;
     request.files = vec![file("../a.v", "module a; endmodule")];
     request.sources = vec!["../a.v".into()];
     assert!(request.validate().is_err(), "a path outside the project");

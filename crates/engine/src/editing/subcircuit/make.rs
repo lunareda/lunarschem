@@ -177,11 +177,17 @@ impl Session {
         } else {
             (format!("{name}.fsch"), format!("{name}.fsym"))
         };
-        let stem = own.rsplit(['/', '\\']).next().unwrap_or_default();
-        let stem = stem.rsplit_once('.').map_or(stem, |(stem, _)| stem);
-        let taken = stem.eq_ignore_ascii_case(name)
-            || self.ensure_symbol_loaded(&symbol)
-            || self.ensure_schematic_loaded(&sheet);
+        // The sheets above the one shown are cells too, and not in the library.
+        let above = self.hierarchy_stack.iter();
+        let above = above.filter_map(|level| level.document_name.as_deref());
+        let mut shown = std::iter::once(own.as_str()).chain(above);
+        let is_shown = shown.any(|sheet| {
+            let stem = sheet.rsplit(['/', '\\']).next().unwrap_or_default();
+            let stem = stem.rsplit_once('.').map_or(stem, |(stem, _)| stem);
+            stem.eq_ignore_ascii_case(name)
+        });
+        let taken =
+            is_shown || self.ensure_symbol_loaded(&symbol) || self.ensure_schematic_loaded(&sheet);
         if taken {
             return Err(refused(format!(
                 "there is a cell `{name}` already; choose another name"

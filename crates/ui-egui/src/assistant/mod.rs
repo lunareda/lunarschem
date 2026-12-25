@@ -12,3 +12,4 @@ pub(crate) mod markdown;
 pub mod panel;
 pub(crate) mod proposal_diff;
 pub mod providers;
+pub mod runs;

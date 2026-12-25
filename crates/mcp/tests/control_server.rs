@@ -192,3 +192,37 @@ fn client_refuses_non_loopback_address() {
     let err = client.ping();
     assert!(err.is_err());
 }
+
+/// Anyone on this computer can connect, and a command can take minutes. Neither may hold up the others,
+/// or the end of the app.
+#[test]
+fn a_silent_client_and_a_long_command_hold_up_nobody() -> Result<(), Box<dyn std::error::Error>> {
+    let tmp = TempDirGuard::new("busy")?;
+    let disc_path = tmp.path.join("session.json");
+    let server = ControlServer::start(Some(disc_path.clone()), || {})?;
+    let mut silent = TcpStream::connect(server.addr())?;
+    silent.write_all(b"\n")?;
+
+    let client = ControlClient::from_discovery_file(&disc_path)?;
+    let waiting = thread::spawn(move || client.execute("sim.run", &Value::Null));
+    let began = Instant::now();
+    let long = loop {
+        if let Some(request) = server.try_recv() {
+            break request;
+        }
+        assert!(began.elapsed() < Duration::from_secs(5), "the command came");
+        thread::sleep(Duration::from_millis(5));
+    };
+    let other = ControlClient::from_discovery_file(&disc_path)?;
+    assert_eq!(other.ping()?["ok"], json!(true));
+    let began = Instant::now();
+    drop(server);
+    assert!(
+        began.elapsed() < Duration::from_secs(2),
+        "the app can close"
+    );
+    drop(long);
+    let answer = waiting.join().map_err(|_| "the client panicked")?;
+    assert!(answer.is_err());
+    Ok(())
+}

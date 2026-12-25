@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::SimError;
 use crate::backend::MAX_DECK_BYTES;
-use crate::config::validate_deck_safety;
+use crate::safety::validate_deck_safety;
 
 /// Maximum number of corners allowed in a single sweep configuration.
 pub const MAX_CORNERS: usize = 32;
