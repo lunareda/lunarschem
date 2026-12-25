@@ -9,8 +9,8 @@ inputs:
   pdks:
     description: PDK families to install, separated by spaces (sky130, gf180mcu, ihp-sg13)
     required: true
-  ferrowave-token:
-    description: Read-only token for FerroWave and FerroLayout, needed only while one is private
+  ferrosignal-token:
+    description: Read-only token for FerroSignal and FerroLayout, needed only while one is private
     required: false
     default: ""
 
@@ -154,7 +154,7 @@ runs:
     - name: Build ferroschem-cli
       shell: bash
       env:
-        TOKEN: ${{ inputs.ferrowave-token }}
+        TOKEN: ${{ inputs.ferrosignal-token }}
         CARGO_TERM_COLOR: always
         CARGO_INCREMENTAL: "0"
       run: |

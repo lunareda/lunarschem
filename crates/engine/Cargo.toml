@@ -9,9 +9,9 @@ rust-version.workspace = true
 [dependencies]
 ferroschem-toolpaths.workspace = true
 ferroschem-core.workspace = true
-ferrowave.workspace = true
-ferrowave-vcd.workspace = true
-ferrowave-fst.workspace = true
+ferrosignal.workspace = true
+ferrosignal-vcd.workspace = true
+ferrosignal-fst.workspace = true
 ferrolayout.workspace = true
 ferrolayout-engine.workspace = true
 ferroschem-format.workspace = true

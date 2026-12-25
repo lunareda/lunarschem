@@ -112,7 +112,7 @@ pub enum ActiveTool {
     DrawText,
 }
 
-/// Display layout mode for the interactive FerroWave Waveform Viewer.
+/// Display layout mode for the interactive FerroSignal Waveform Viewer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WaveformViewMode {
     #[default]

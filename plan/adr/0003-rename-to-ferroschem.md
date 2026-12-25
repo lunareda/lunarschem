@@ -8,7 +8,7 @@ The original name **SchemCraft** collided with an established Minecraft schemati
 
 ## Decision
 1. **Name:** Renamed from **SchemCraft** to **FerroSchem**.
-2. **Organization:** Hosted under the **FerroEDA** umbrella organization on GitHub: [`https://github.com/ferro-eda/ferroschem`](https://github.com/ferro-eda/ferroschem).
+2. **Organization:** Hosted under the **FerroEDA** umbrella organization on GitHub: [`https://github.com/ferromicro/ferroschem`](https://github.com/ferromicro/ferroschem).
 3. **Rust Heritage & Identity:** The prefix *Ferro-* (Latin *ferrum* / iron) is a recognized motif in the Rust ecosystem (symbolizing memory safety, reliability, and extreme performance), while *Schem* directly signals schematic capture and xschem compatibility.
 4. **Crate Namespace:**
    - `ferroschem-core` (L0)

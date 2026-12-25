@@ -16,10 +16,10 @@ the owner's decisions and hand checks.
    - **Phase 2 (Implemented — Fundamentals, Starter Analog Models, & Tiered Examples):** Expanded `fundamentals` (55 symbols including JFETs, Zeners/Schottky/LEDs, pot/transformer/tline/vswitch, and XSPICE digital gates/bridges), expanded clean-room `starter.lib` (30 board/analog parts, surfaced in `Home -> Libraries`), and shipped a curated 17-example gallery (`Basic` / `Intermediate` / `Advanced` across `Analog` / `IC` / `Digital` / `Mixed-Signal` / `Symbol`) with automated `erc.run` + `ngspice` verification.
    - **Phase 3 (Implemented — Desktop Bundled `ngspice 47` & Lazy-Loaded SKY130 Core Pack):** Added `Source::Bundled` fallback in `ferroschem-toolpaths`, `register_bundled_tools()` in `ferroschem-desktop`, `scripts/build-ngspice-native.sh`, optional `linux-arm64`/`windows-arm64` dispatch targets + normalized `FerroSchem_${version}_...` filenames in `.github/workflows/release.yml`, and opt-in lazy-loaded SkyWater 130A Core Pack (`scripts/build-sky130-pack.py`, `pdk_pack.rs`, Desktop + Web/IndexedDB cache, `Home -> Libraries` card, Component Picker prompt, pre-open confirmation dialog).
    - **Phase 4 (Implemented — Item D, Item F, & Public Repo Docs):** Rewrote `README.md` for `0.1.0`, added `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, and `.github/ISSUE_TEMPLATE/`, and implemented Item D netlist warnings. Moving `books/` into its own repository and consolidating/dropping `docs/` remain separate follow-ups before public cut.
-2. **Multi-platform hardware & toolchain pass (starting 2026-12-19):** Local end-to-end setup and verification across **macOS ARM (Apple silicon)**, **Windows ARM64 (VM)**, **Windows x86_64**, **Ubuntu x86_64**, and **Ubuntu ARM64 (Raspberry Pi)**, recording step-by-step setup instructions for the separate `ferro-eda/docs.ferroeda.org` repository.
+2. **Multi-platform hardware & toolchain pass (starting 2026-12-19):** Local end-to-end setup and verification across **macOS ARM (Apple silicon)**, **Windows ARM64 (VM)**, **Windows x86_64**, **Ubuntu x86_64**, and **Ubuntu ARM64 (Raspberry Pi)**, recording step-by-step setup instructions for the separate `ferromicro/docs.ferromicro.org` repository.
 3. **GitHub Actions is blocked on the private repo.** The organisation is on the Free plan for private repositories,
    its monthly Actions allowance is used up and there is no payment method, so every job is refused
-   ("recent account payments have failed or your spending limit needs to be increased"). Plan: rehearse the full release workflow on the **fresh single-commit public repository** (alongside `FerroWave`) 1–2 days before the 29 Dec release (2026-12-26/27) — never flip the existing full-history private repo to public.
+   ("recent account payments have failed or your spending limit needs to be increased"). Plan: rehearse the full release workflow on the **fresh single-commit public repository** (alongside `FerroSignal`) 1–2 days before the 29 Dec release (2026-12-26/27) — never flip the existing full-history private repo to public.
 
 ## What is left
 
@@ -34,7 +34,7 @@ the owner's decisions and hand checks.
 | G | Hand checks and QA pass, see below | Owner and agent | 2, plus fixes | Multi-platform pass 2026-12-19+ |
 | H | Going public, see below | Owner decides, agent prepares | 1 to 2 | On the owner's word |
 | I | In-app updates ([ADR 0036](./adr/0036-in-app-updates.md)): signed `latest.json`, update notice, Preferences > Updates, every installer kind; lab repo `lokesh31415/update-lab` | Agent, owner hand checks | 4 | Done (`b0b3ce2`); tried on every platform and installer kind |
-| J | Layout editing in FerroLayout and inside FerroSchem ([plan](https://github.com/ferro-eda/ferrolayout/blob/main/plan/editor-plan.md)) | Agent | - | Done 2026-12-23, on `main` of both repositories; the gates in that plan pass. FerroLayout is tagged `v0.4.0`, and `Cargo.toml` names that tag. Not tried on Windows, Linux or a real phone (item G) |
+| J | Layout editing in FerroLayout and inside FerroSchem ([plan](https://github.com/ferromicro/ferrolayout/blob/main/plan/editor-plan.md)) | Agent | - | Done 2026-12-23, on `main` of both repositories; the gates in that plan pass. FerroLayout is tagged `v0.4.0`, and `Cargo.toml` names that tag. Not tried on Windows, Linux or a real phone (item G) |
 
 Housekeeping, any time, each on the owner's word: close issue #2 after the owner's hand check (the
 feature is on `main`); delete the merged remote branches `feat/workspace`, `fix/ai-model-discovery`
@@ -42,7 +42,7 @@ and `plan/digital-sim`.
 
 ### B. Docs site (issue #5)
 
-In `ferro-eda/docs.ferroeda.org` (cloned beside this repository). The handbook under `docs/` was
+In `ferromicro/docs.ferromicro.org` (cloned beside this repository). The handbook under `docs/` was
 removed on 2026-12-20; `HISTORY.md` summarises what it covered.
 
 - Layout checks: change the docs site's rule that leaves them out; a guide (tools to install, how to
@@ -94,9 +94,9 @@ On the owner's word that the product is ready, not before:
 
 - **FerroSchem goes public 1–2 days before launch (Dec 26–27)** as a fresh public repository from `main` with one first public commit;
   the full history stays private (decision 2). Never flip the existing private repo to public.
-- FerroWave is made public the same day (decision 4); then one commit drops the private dependency
+- FerroSignal is made public the same day (decision 4); then one commit drops the private dependency
   token (`FERROWAVE_READ_TOKEN`) and the `.cargo/config.toml` note.
-- **FerroLayout is made public the same day too.** Both it and FerroWave are git dependencies: while
+- **FerroLayout is made public the same day too.** Both it and FerroSignal are git dependencies: while
   either is private, nobody else can build FerroSchem from source.
 - GitHub Pages turned on for the web app (including `/pdks/` for the lazy SKY130 core pack).
 - The SKY130 pack needs no upload by hand: the release workflow builds it from the public PDK
@@ -104,9 +104,9 @@ On the owner's word that the product is ready, not before:
   accept, puts it in the web app and attaches it to the draft release. The desktop app downloads
   it from the newest release, so every release must have it.
 - Custom domains, set in each repository's Settings > Pages (with "Enforce HTTPS") and a DNS
-  record at the domain registrar: `ferroschem` → `schem.ferroeda.org` (CNAME to
-  `ferro-eda.github.io`), `docs.ferroeda.org` → `docs.ferroeda.org` (CNAME), `ferroeda.org` →
-  `ferroeda.org` (apex A/AAAA records to GitHub Pages). Verify the domain for the organisation
+  record at the domain registrar: `ferroschem` → `schem.ferromicro.org` (CNAME to
+  `ferromicro.github.io`), `docs.ferromicro.org` → `docs.ferromicro.org` (CNAME), `ferromicro.org` →
+  `ferromicro.org` (apex A/AAAA records to GitHub Pages). Verify the domain for the organisation
   in its settings first, so no one else can claim it. The two site repositories deploy on every
   push to `main`; the web app deploys with each release.
 - Run CI `check`, `pdk-smoke`, and draft `release` rehearsal across `macos-arm64`, `macos-x64`, `windows-x64`, `linux-x64` (plus optional `linux-arm64` / `windows-arm64` bonus targets).
@@ -120,7 +120,7 @@ On the owner's word that the product is ready, not before:
 | # | Item | Where on `main` |
 |---|---|---|
 | 1 | Verilog and mixed-signal simulation, phases 0 to 7, HDL in the browser included | `98ad623` |
-| 2 | Three FerroWave bugs (AC copy as CSV, run labels, bus bit order); FerroWave v0.3.1, now v0.4.0 | `26d424c`, `026b2dc` |
+| 2 | Three FerroSignal bugs (AC copy as CSV, run labels, bus bit order); FerroSignal v0.3.1, now v0.4.0 | `26d424c`, `026b2dc` |
 | 3 | Flaky XSPICE compiler cache test: a start retried while the file is busy | `9cc0963` in `44baa8b` |
 | 4 | IHP LVS property errors: `mm_ok` left out; the PDK suite does not show them | before 14 December |
 | 6 | Opening VCD and FST files, with app tests | `a794196`, `11cd628` |
@@ -143,13 +143,13 @@ Settled with the owner on 14 December:
    stays private. Done only on the owner's word that the product is ready.
 3. The assistant's provider kinds keep their names in the code, accepted on purpose. Docs and plans
    are still reworded.
-4. FerroWave goes public on the same day as FerroSchem.
+4. FerroSignal goes public on the same day as FerroSchem.
 
 Settled on 15 December:
 
 5. Version 0.1.0. Installers unsigned for now: macOS `.dmg`, Windows `.msi` and a portable zip,
    Linux AppImage, `.deb` and tar.gz. The web app on GitHub Pages. The brand icons from the website
-   repository for FerroSchem and FerroWave ([ADR 0032](./adr/0032-release-builds-installers-and-icons.md)).
+   repository for FerroSchem and FerroSignal ([ADR 0032](./adr/0032-release-builds-installers-and-icons.md)).
 6. Keep `AGENTS.md` only; the second agent instruction file goes in the name cleanup.
 7. The handbook under `docs/` is not updated; it is dropped before the public repository.
 8. CI: `check` and `pdk-smoke` on pushes to `main`, pull requests and by hand; `pdk-full` weekly and

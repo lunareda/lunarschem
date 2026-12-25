@@ -3,12 +3,12 @@ use super::*;
 
 #[test]
 fn cors_allowlist_blocks_wildcard_and_evil_origins() {
-    let extra = vec!["https://preview.ferroeda.org".to_owned()];
+    let extra = vec!["https://preview.ferromicro.org".to_owned()];
     assert!(is_allowed_origin("http://localhost:8080", &extra));
     assert!(is_allowed_origin("http://localhost", &extra));
     assert!(is_allowed_origin("http://127.0.0.1:5173", &extra));
-    assert!(is_allowed_origin("https://schem.ferroeda.org", &extra));
-    assert!(is_allowed_origin("https://preview.ferroeda.org", &extra));
+    assert!(is_allowed_origin("https://schem.ferromicro.org", &extra));
+    assert!(is_allowed_origin("https://preview.ferromicro.org", &extra));
 
     assert!(!is_allowed_origin("*", &extra));
     assert!(!is_allowed_origin("null", &extra));

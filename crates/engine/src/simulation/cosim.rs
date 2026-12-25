@@ -18,8 +18,8 @@ use ferroschem_netlist::{
 use ferroschem_script::LogicFamilyConfig;
 use ferroschem_script::eng::{format_sig_figs, from_eng};
 use ferroschem_sim::{CosimRun, RawLoadOptions};
-use ferrowave::model::digital::DigitalGroup;
-use ferrowave::{SignalKind, WaveformDataset};
+use ferrosignal::model::digital::DigitalGroup;
+use ferrosignal::{SignalKind, WaveformDataset};
 use serde_json::{Value, json};
 
 use super::hdl::{Sources, files_param};
@@ -200,12 +200,12 @@ pub fn merge_digital_waveform(
     match target {
         Some(plot) => plot.digital.push(group),
         None => {
-            let plot = ferrowave::Plot {
+            let plot = ferrosignal::Plot {
                 title: "Digital blocks".to_owned(),
                 plot_name: "digital".to_owned(),
                 date: String::new(),
                 x_index: 0,
-                default_x_scale: ferrowave::ScaleMode::default(),
+                default_x_scale: ferrosignal::ScaleMode::default(),
                 signals: Vec::new(),
                 corner: None,
                 source_points: None,

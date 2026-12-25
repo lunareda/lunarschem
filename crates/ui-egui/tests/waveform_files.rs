@@ -6,7 +6,7 @@ use std::error::Error;
 
 use egui::{Pos2, RawInput, Rect};
 use ferroschem_ui_egui::{FerroSchemUi, PanelId, SimRunStatus};
-use ferrowave::PaneMode;
+use ferrosignal::PaneMode;
 
 const FIXTURES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),

@@ -544,8 +544,8 @@ fn show_home_start_content(
             4,
         ),
         (
-            IconId::FerroWave,
-            "FerroWave",
+            IconId::FerroSignal,
+            "FerroSignal",
             "Open .raw, .vcd or .fst results files",
             "home.open_waveforms",
             5,

@@ -2,9 +2,9 @@
 //! Modal foreground dialog for manual X/Y axis limits, tick steps, and trace expressions.
 
 use egui::{Id, Key, LayerId, Order, Pos2, Rect, RichText, Vec2};
-use ferrowave::{Plot, ScaleMode};
-use ferrowave_egui::state::dialog::apply_axis_dialog;
-pub use ferrowave_egui::state::dialog::{AxisDialogKind, AxisEditDialog};
+use ferrosignal::{Plot, ScaleMode};
+use ferrosignal_egui::state::dialog::apply_axis_dialog;
+pub use ferrosignal_egui::state::dialog::{AxisDialogKind, AxisEditDialog};
 
 use crate::app::FerroSchemUi;
 use crate::app::types::ShellLayoutSnapshot;

@@ -8,7 +8,7 @@
 //! no `.control`, the model text inline so it runs in an empty folder) and
 //! [`judge`] reads the waveforms back and explains each check.
 
-use ferrowave::{Plot, WaveformDataset};
+use ferrosignal::{Plot, WaveformDataset};
 use serde::{Deserialize, Serialize};
 
 use super::ModelError;

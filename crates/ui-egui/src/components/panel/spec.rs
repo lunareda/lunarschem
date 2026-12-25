@@ -196,10 +196,10 @@ pub const NETLIST: PanelSpec = PanelSpec {
 
 pub const WAVEFORMS: PanelSpec = PanelSpec {
     id: PanelId::Waveforms,
-    window_title: "FerroWave — Waveform Viewer",
-    header_title: "FerroWave",
+    window_title: "FerroSignal — Waveform Viewer",
+    header_title: "FerroSignal",
     short_title: "Waveforms",
-    icon: IconId::FerroWave,
+    icon: IconId::FerroSignal,
     id_prefix: "waveform",
     window_id: "waveform_floating_window",
     collapsed_window_id: "waveform_floating_window_collapsed",

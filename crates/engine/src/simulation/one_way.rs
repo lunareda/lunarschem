@@ -12,8 +12,8 @@ use std::collections::BTreeMap;
 
 use ferroschem_netlist::cosim_block_lines;
 use ferroschem_script::eng::{format_sig_figs, from_eng};
-use ferrowave::model::digital::{DigitalTrace, LogicWord};
-use ferrowave::{DigitalLevel, WaveformDataset};
+use ferrosignal::model::digital::{DigitalTrace, LogicWord};
+use ferrosignal::{DigitalLevel, WaveformDataset};
 
 use crate::EngineError;
 

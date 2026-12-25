@@ -95,8 +95,8 @@ jobs:
           rustup toolchain install stable --profile minimal -t ${{ matrix.target }}
           rustup default stable
 
-      # FerroWave and FerroLayout are public; the token is used only while one is still private.
-      - name: Access to FerroWave and FerroLayout
+      # FerroSignal and FerroLayout are public; the token is used only while one is still private.
+      - name: Access to FerroSignal and FerroLayout
         env:
           TOKEN: ${{ secrets.FERROWAVE_READ_TOKEN }}
         run: bash .github/scripts/git-dependency-access.sh
@@ -229,7 +229,7 @@ jobs:
           rustup toolchain install stable --profile minimal -t wasm32-unknown-unknown
           rustup default stable
 
-      - name: Access to FerroWave and FerroLayout
+      - name: Access to FerroSignal and FerroLayout
         env:
           TOKEN: ${{ secrets.FERROWAVE_READ_TOKEN }}
         run: bash .github/scripts/git-dependency-access.sh
@@ -290,8 +290,8 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      # xtask is in the workspace, which names the FerroWave and FerroLayout git dependencies.
-      - name: Access to FerroWave and FerroLayout
+      # xtask is in the workspace, which names the FerroSignal and FerroLayout git dependencies.
+      - name: Access to FerroSignal and FerroLayout
         env:
           TOKEN: ${{ secrets.FERROWAVE_READ_TOKEN }}
         run: bash .github/scripts/git-dependency-access.sh

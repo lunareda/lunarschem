@@ -142,7 +142,7 @@ pub(crate) fn render_recent_card_grid(
                     RecentKind::Symbol => IconId::EditSymbol,
                     RecentKind::Schematic => IconId::Net,
                     RecentKind::Layout => IconId::FerroLayout,
-                    RecentKind::Waveform => IconId::FerroWave,
+                    RecentKind::Waveform => IconId::FerroSignal,
                 },
                 scene,
                 hover_text: (entry.id != entry.name).then_some(entry.id.as_str()),

@@ -2,7 +2,7 @@
 //! The waveform viewer's icon toolbar: view, cursors, analysis tools and output, in groups.
 
 use egui::Color32;
-use ferrowave::{ScaleMode, WaveformDataset};
+use ferrosignal::{ScaleMode, WaveformDataset};
 
 use crate::app::FerroSchemUi;
 use crate::app::types::ShellLayoutSnapshot;

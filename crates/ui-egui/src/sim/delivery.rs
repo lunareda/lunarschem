@@ -10,7 +10,7 @@ use std::io::BufRead;
 
 use ferroschem_engine::{LongDone, Session, base64};
 use ferroschem_sim::RawLoadOptions;
-use ferrowave::resolve_trace_signal;
+use ferrosignal::resolve_trace_signal;
 use serde_json::{Value, json};
 
 use crate::app::notices::{PROBE_SLOT, RESULTS_READY};

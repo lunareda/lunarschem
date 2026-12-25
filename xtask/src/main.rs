@@ -14,7 +14,7 @@ mod update_release;
 mod web;
 
 /// (crate dir, layer). A crate may only depend on ferroschem crates of a lower layer.
-/// The FerroWave and FerroLayout crates come from their own repositories and keep their own rules
+/// The FerroSignal and FerroLayout crates come from their own repositories and keep their own rules
 /// there.
 const LAYERS: &[(&str, u8)] = &[
     ("core", 0),
@@ -32,8 +32,8 @@ const LAYERS: &[(&str, u8)] = &[
     ("assistant", 3),
     ("ui-egui", 4),
 ];
-/// UI crates only the app layer may use. The FerroWave and FerroLayout widgets draw with egui, so
-/// they count as ones; the FerroWave dataset and reader crates and `ferrolayout` may be used
+/// UI crates only the app layer may use. The FerroSignal and FerroLayout widgets draw with egui, so
+/// they count as ones; the FerroSignal dataset and reader crates and `ferrolayout` may be used
 /// anywhere.
 const UI_DEPS: &[&str] = &[
     "egui",
@@ -41,7 +41,7 @@ const UI_DEPS: &[&str] = &[
     "winit",
     "wgpu",
     "rfd",
-    "ferrowave-egui",
+    "ferrosignal-egui",
     "ferrolayout-egui",
 ];
 

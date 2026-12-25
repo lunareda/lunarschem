@@ -5,7 +5,7 @@ L0 core      canonical domain model (Document, Schematic, Symbol, Pin, LayerRole
 L1 format    pluggable codecs: format::xschem (.sch/.sym), format::native (.fsch/.fsym S-expr)
 L1 netlist   connectivity, SPICE/Verilog/VHDL netlisters operating on L0 core
 L1 render    Camera2d, LayerPalette, symbol expansion, Scene2d, SVG/PNG offscreen rasterizer
-L1 sim       deck prep & sanitization, SimBackend trait (+ native runner, OSDI/OpenVAF); re-exports ferrowave-raw with SimError
+L1 sim       deck prep & sanitization, SimBackend trait (+ native runner, OSDI/OpenVAF); re-exports ferrosignal-raw with SimError
 L1 script    pure-Rust sandboxed Tcl (xschemrc/tcleval) & Lua (piccolo, lua(...) + ferroschem.*) + VFS/host traits
 L1 verify    DRC, LVS and extraction through Magic, KLayout and Netgen behind the ToolHost trait (ADR 0020)
 L1 hdl       Verilog/VHDL header readers, simulator diagnostics; later the Icarus/Verilator/GHDL runners (ADR 0024)
@@ -17,23 +17,23 @@ L4 ui-egui   egui/eframe/wgpu shell (Home, floating Browser/Inspector/Assistant,
 apps         ferroschem (desktop), ferroschem-cli (headless + MCP), ferroschem-web (wasm)
 python       ferroschem pure-Python 3.9+ SDK (connect() over control channel, headless() over ferroschem-cli rpc)
 
-from FerroWave (ferro-eda/ferrowave, git dependency pinned to a tag):
-ferrowave       format-agnostic waveform dataset, measurements, plot layout, SVG/PNG renderer
-ferrowave-raw   bounded Binary+ASCII SPICE .raw reader with streaming and min-max downsampling
-ferrowave-egui  the waveform viewer widget: state, plot specs, painting, interaction, saved views (only L4 uses it)
+from FerroSignal (ferromicro/ferrosignal, git dependency pinned to a tag):
+ferrosignal       format-agnostic waveform dataset, measurements, plot layout, SVG/PNG renderer
+ferrosignal-raw   bounded Binary+ASCII SPICE .raw reader with streaming and min-max downsampling
+ferrosignal-egui  the waveform viewer widget: state, plot specs, painting, interaction, saved views (only L4 uses it)
 
-from FerroLayout (ferro-eda/ferrolayout, git dependency pinned to a tag):
+from FerroLayout (ferromicro/ferrolayout, git dependency pinned to a tag):
 ferrolayout      GDSII / Magic / .lyp / .lyrdb readers, GDSII writer, bounded display list, technology profiles, net/gates/section (engine, verify, ui-egui)
 ferrolayout-engine the layout editor: `layout.*` commands, selection, undo (engine, ui-egui; ADR 0039)
 ferrolayout-egui the layout widget: viewing and drawing tools, canvas, display modes, tools, layer list, cell tree (only L4 uses it)
 ```
 
-The two FerroLayout crates moved to `ferro-eda/ferrolayout` the same way (ADR 0034); `cargo xtask
+The two FerroLayout crates moved to `ferromicro/ferrolayout` the same way (ADR 0034); `cargo xtask
 layers` treats `ferrolayout-egui` as a UI crate.
 
-The three FerroWave crates live in their own repository, `ferro-eda/ferrowave` (ADR 0023), and FerroSchem depends on them through git dependencies
-pinned to a release tag; `Cargo.lock` records the exact commit. FerroWave keeps its own layer and
-brand checks. Here, `cargo xtask layers` treats `ferrowave-egui` as a UI crate, so only L4 may use
+The three FerroSignal crates live in their own repository, `ferromicro/ferrosignal` (ADR 0023), and FerroSchem depends on them through git dependencies
+pinned to a release tag; `Cargo.lock` records the exact commit. FerroSignal keeps its own layer and
+brand checks. Here, `cargo xtask layers` treats `ferrosignal-egui` as a UI crate, so only L4 may use
 it. FerroSchem's `ui-egui` hosts the widget: it maps its theme and canvas
 palette to plot colours, its view modes to the widget's `Placement`, and registers the widget's
 controls in its layout snapshot through `ControlSink`.

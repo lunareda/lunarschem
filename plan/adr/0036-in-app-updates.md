@@ -14,7 +14,7 @@ a file comes from the project. The web app already updates itself through its se
    version, date, notes from `CHANGELOG.md`, release page, and every installer with platform,
    kind, address, size and SHA-256) and signs it with minisign (Ed25519) into
    `latest.json.minisig` (`cargo xtask update-manifest`). Both are release assets. The app reads
-   `https://github.com/ferro-eda/ferroschem/releases/latest/download/latest.json`, which GitHub
+   `https://github.com/ferromicro/ferroschem/releases/latest/download/latest.json`, which GitHub
    serves only for a published, non-pre-release release: publishing the draft is what releases
    the update.
 2. **Trust.** The app accepts a list only with a valid signature by a key in

@@ -3,7 +3,7 @@
 //! `ngspice` Binary/ASCII `.raw` parser, and native subprocess runner.
 //!
 //! Layer `L1` (`wasm32`-clean except for [`native`]). Depends only on `L0`
-//! [`ferrowave`] so `L2 ferroschem-engine` can wire netlisting and
+//! [`ferrosignal`] so `L2 ferroschem-engine` can wire netlisting and
 //! simulation cleanly without any `L1 -> L1` dependency.
 #![deny(
     clippy::unwrap_used,
@@ -103,5 +103,5 @@ pub enum SimError {
     #[error("simulation stopped")]
     Stopped,
     #[error("waveform error: {0}")]
-    Waveform(#[from] ferrowave::WaveformError),
+    Waveform(#[from] ferrosignal::WaveformError),
 }

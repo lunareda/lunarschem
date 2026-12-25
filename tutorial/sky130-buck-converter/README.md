@@ -6,7 +6,7 @@ A complete, from-scratch mixed-signal PMIC design built in **FerroSchem** using 
 
 Designed as both:
 1. A **pro-level end-to-end verification** of FerroSchem (PDK loading, hierarchy, DC/AC/tran
-   sweeps, corners, FerroWave probing, and mixed-signal co-simulation).
+   sweeps, corners, FerroSignal probing, and mixed-signal co-simulation).
 2. A structured **YouTube tutorial series** — from bare transistor characterization to a
    closed-loop Peak Current-Mode Control (PCMC) buck converter.
 
@@ -96,7 +96,7 @@ flowchart LR
 - **Transistor-level `sky130A`:** Power FETs, gate drivers, `1.8 V → 5.0 V` up level shifter (+ matched dummy), UVLO, error amp/comparator (and an optional transistor-level `1.8 V` INV/NAND/NOR reference check).
 - **XSPICE / Icarus Verilog digital blocks:** SR latch, dead-time state machine, configurable delay counter, and enable/UVLO gating logic — exercising `iverilog`, `vvp`, `ivlng`, and XSPICE bridges (`adc_bridge` / `dac_bridge`) inside FerroSchem!
 
-*(Note: verify `iverilog` + `vvp` installation when we reach Phase 4 (see the toolchain pages at https://docs.ferroeda.org/toolchains/).)*
+*(Note: verify `iverilog` + `vvp` installation when we reach Phase 4 (see the toolchain pages at https://docs.ferromicro.org/toolchains/).)*
 
 ---
 
@@ -104,7 +104,7 @@ flowchart LR
 
 | Phase | Guide | Goal | Digital / Analog Split | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **Phase 0** | [Install and toolchains](https://docs.ferroeda.org/install/) | Fresh FerroSchem + `ngspice` + `sky130A` (`ciel`) | Tool setup | **Done** |
+| **Phase 0** | [Install and toolchains](https://docs.ferromicro.org/install/) | Fresh FerroSchem + `ngspice` + `sky130A` (`ciel`) | Tool setup | **Done** |
 | **Phase 1** | [docs/phase-01-characterization.md](./docs/phase-01-characterization.md) | Characterize `01v8` & `g5v0d10v5` FETs (`V_th`, `I_D`, `R_on`, `Q_g`) across `tt`/`ss`/`ff` | Analog PDK | **In progress** |
 | **Phase 2** | *phase-02-power-stage.md (to create)* | Ideal buck → real PMOS/NMOS `sky130A` power stage, `L`/`C` + ESR, efficiency | Analog PDK | Pending |
 | **Phase 3** | *phase-03-gate-drivers.md (to create)* | Tapered/skewed `5 V` gate drivers sized from Phase 1 `Q_g` & `t_r`/`t_f` | Analog PDK | Pending |

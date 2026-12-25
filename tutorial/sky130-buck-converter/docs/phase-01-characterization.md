@@ -130,8 +130,8 @@ Schematic: `char/char_qg.fsch`
 
 - [ ] Setting `PDK root folder` in **Preferences → Tools** and browsing `sky130_fd_pr` in Component Picker
 - [ ] Placing `nfet_g5v0d10v5`, `pfet_g5v0d10v5`, `corner.sym`, and independent sources
-- [ ] Running `.dc` sweeps and plotting `I_D` vs `V_GS` / `V_DS` in **FerroWave**
-- [ ] Measuring slope/value directly with FerroWave **A/B cursors** and trace math (e.g. `v(vd)/abs(i(Vds))` for `R_on`!)
+- [ ] Running `.dc` sweeps and plotting `I_D` vs `V_GS` / `V_DS` in **FerroSignal**
+- [ ] Measuring slope/value directly with FerroSignal **A/B cursors** and trace math (e.g. `v(vd)/abs(i(Vds))` for `R_on`!)
 - [ ] Switching corners (`tt` → `ss` → `ff`) and comparing curves (multi-corner overlay if testing)
 - [ ] Running `.tran` gate-charge sweep and checking `Q_g` Miller plateau
 
@@ -140,5 +140,5 @@ Schematic: `char/char_qg.fsch`
 ## 5. YouTube Shot List (Ep 2)
 
 - [ ] Side-by-side `I_D`-`V_GS` curve showing `nfet_g5v0d10v5` vs `pfet_g5v0d10v5` (`tt`/`ss`/`ff`)
-- [ ] FerroWave trace math plot computing `R_on` live from `V_DS / I_D`
+- [ ] FerroSignal trace math plot computing `R_on` live from `V_DS / I_D`
 - [ ] `Q_g` Miller plateau waveform explaining why power FET sizing balances conduction vs. switching loss

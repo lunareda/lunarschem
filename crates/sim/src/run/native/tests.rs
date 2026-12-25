@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
 use crate::raw::parse_raw_bytes;
-use ferrowave::{SignalData, TraceProjection, analyze_bode};
+use ferrosignal::{SignalData, TraceProjection, analyze_bode};
 
 fn ngspice_available() -> bool {
     NativeNgspiceBackend::default().probe_version().is_ok()

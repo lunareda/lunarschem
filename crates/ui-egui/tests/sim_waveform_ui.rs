@@ -16,7 +16,7 @@ use ferroschem_ui_egui::{
     SimDelivery, SimRunStatus, WaveformThemeChoice, WaveformViewMode, WebBridgeHealth,
     WebSimBackendMode, builtin_samples,
 };
-use ferrowave::{PlotTheme, render_plot_png, render_plot_svg};
+use ferrosignal::{PlotTheme, render_plot_png, render_plot_svg};
 
 fn default_input(width: f32, height: f32) -> RawInput {
     RawInput {
@@ -765,7 +765,7 @@ fn empty_pane_ribbon_bounds_and_auto_fit_on_simulate() -> Result<(), Box<dyn Err
     assert_eq!(app.waveform_ui.panes[1].traces[0].expr, "v(vout)");
 
     // 2. Floating Simulate ribbon stays strictly inside schematic canvas in SplitRight (no overlap),
-    // and FerroWave toolbar renders cleanly even at narrower widths.
+    // and FerroSignal toolbar renders cleanly even at narrower widths.
     let canvas_rect = app.last_layout.canvas_rect.ok_or("missing canvas rect")?;
     let ribbon_rect = app.last_layout.ribbon_rect.ok_or("missing ribbon rect")?;
     assert!(
@@ -941,7 +941,7 @@ fn probe_tool_current_clamp_differential_drag_and_alt_power_live_ngspice()
         .flat_map(|p| p.traces.iter())
         .find(|t| t.label.as_deref() == Some("P(R1)"))
         .ok_or("missing P(R1) trace")?;
-    let eval_sig = ferrowave::resolve_trace_signal(&ds.plots[0], &pwr_trace.expr)?;
+    let eval_sig = ferrosignal::resolve_trace_signal(&ds.plots[0], &pwr_trace.expr)?;
     assert_eq!(eval_sig.unit, "W");
     Ok(())
 }
@@ -1114,7 +1114,7 @@ fn split_right_divider_drag_resizes_panel_without_panning_schematic() -> Result<
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     let initial_offset_x = app.camera.offset.x;
 
-    // Drag leftward right at the SplitRight left divider edge to widen FerroWave.
+    // Drag leftward right at the SplitRight left divider edge to widen FerroSignal.
     drag_between(
         &mut app,
         &ctx,

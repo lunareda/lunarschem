@@ -8,10 +8,14 @@
 - **Current milestone:** v0.1.0 release preparation (target 2026-12-29), tracked in
   [`plan/release-readiness.md`](./release-readiness.md).
 - **Public start (2026-12-26 to 27):** a fresh public repository with one first commit from
-  `main` (the private repository is never made public), with FerroWave; then CI `check`,
+  `main` (the private repository is never made public), with FerroSignal; then CI `check`,
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **New names (2026-12-25):** FerroEDA is FerroMicro and FerroWave is FerroSignal,
+  [ADR 0045](./adr/0045-ferromicro-and-ferrosignal.md). FerroSignal is pinned to tag `v0.5.0`.
+  - *Before the release:* `ferromicro.org` has to be registered. The Local Bridge trusts `https://schem.ferromicro.org`, so a build
+    must not go out while someone else could take that domain.
 - **A top bar with room for the open files (2026-12-25):** at a width of 1024 the tabs get about 540 points in place of 150.
   - Home, Console, Theme and the assistant are icons with their name as tooltip. The assistant still counts the edits that wait. The
     workspace button is an icon until a workspace is open, and then shows its name.
@@ -84,7 +88,7 @@
   - *Checked:* each on screen in the macOS app. *Not checked:* Linux, Windows, and these changes in the web app by hand.
 - **Digital design finished for 0.1.0 (2026-12-24):** the rest of target 11 of
   [`digital-plan.md`](./digital-plan.md). Assistants in the desktop app can check and test sources: `hdl.lint` and `hdl.test.run` asked over
-  the control channel run beside the window, not in it. The guide (`docs.ferroeda.org`) and the worked
+  the control channel run beside the window, not in it. The guide (`docs.ferromicro.org`) and the worked
   example `pwm-led-driver` (`ferroschem-examples`) are written.
   - *Fixed with it:* Undo after a change from outside the text (an approved edit, Format, Rename, Replace All) in a tab that was never
     clicked; ERC judged `d[2]` and `0,VDD` apart from the nets they are made of and warned about driven ones; `ferroschem-cli test`
@@ -178,7 +182,7 @@
   `sim-bridge`, files always).
 - **Windows, tested and fixed on Windows 11 (2026-12-23):** every tool was installed from official builds or
   built from source, and used from the CLI, the desktop app and the web app with `sim-bridge`. Steps for users:
-  `toolchains/windows.md` in `docs.ferroeda.org`. FerroLayout's own fixes are in its `v0.4.1`.
+  `toolchains/windows.md` in `docs.ferromicro.org`. FerroLayout's own fixes are in its `v0.4.1`.
   - *Paths:* `ferroschem_files::real_path` replaces `canonicalize`, whose `\\?\C:\` form broke library folders,
     layout checks, C code models and VHDL blocks.
   - *Tools:* `ngspice_con.exe` before `ngspice.exe` (whose window made `sim-bridge` hang), `openvaf-r.exe`,
@@ -305,7 +309,7 @@
     of an earlier layout go when another is opened, and each result names its file.
   - The trace expression dialog takes the keys when it opens (they used to reach the canvas);
     "+N more in Cursors" is a link; probing ground says that it is 0 V.
-  - FerroWave `v0.4.3` holds its fixes of the same day; the pin in `Cargo.toml` is on it.
+  - FerroSignal `v0.4.3` holds its fixes of the same day; the pin in `Cargo.toml` is on it.
   - *The downloaded pack did not simulate on the desktop:* it was listed as a plain library, so
     `$PDK_ROOT` was not known. A library folder that holds PDKs now stands in for a `$PDK_ROOT`
     that is not set (`native_pdk.rs`). Importing a library no longer drops the pack. With a
@@ -419,9 +423,9 @@
    in the public rehearsal run. `rust-version` is 1.88 (let chains).
 0a. **History persistence follow-up:** histories spanning several sheet files (ADR 0035
    consequences).
-00. **FerroLayout follow-ups** (in `ferro-eda/ferrolayout`, then a tag bump here): stippled
+00. **FerroLayout follow-ups** (in `ferromicro/ferrolayout`, then a tag bump here): stippled
     SVG/PNG export, `.lyp` `transparent`/`width`/`marked`; 2.5D and 3D (G1, G2) after the release.
-    Move the FerroLayout mark to `ferroeda.org/public/brand/` and update the site wording.
+    Move the FerroLayout mark to `ferromicro.org/public/brand/` and update the site wording.
     **Fixed 2026-12-20, blocks vanishing on zoom:** a full display list (80k items) dropped whole
     blocks a depth-first walk had not reached. `build_display` now opens the biggest cell copies
     first and outlines what a limit left out (`CellBox`, up to `max_items/4`), and the widget lists
@@ -430,9 +434,9 @@
     tool's background clicks do not reach macOS's file dialogs (the same in TextEdit); a real mouse
     works. Dialogs are now also *started* on the main thread, as AppKit asks (`PickAndWait`).
 0. **Close the fixed issues** (#8, #9-#15, #17-#22) once `feat/compact-helper-symbols` is merged.
-1. **Dec 19–20 — 5-Machine Hardware & Toolchain Setup Pass:** Run local end-to-end builds, `ngspice`/PDK detection, and desktop QA across macOS ARM, Windows ARM64 (VM), Windows x86_64, Ubuntu x86_64, and Ubuntu ARM64 (Raspberry Pi), capturing setup guides for `ferro-eda/docs.ferroeda.org`.
+1. **Dec 19–20 — 5-Machine Hardware & Toolchain Setup Pass:** Run local end-to-end builds, `ngspice`/PDK detection, and desktop QA across macOS ARM, Windows ARM64 (VM), Windows x86_64, Ubuntu x86_64, and Ubuntu ARM64 (Raspberry Pi), capturing setup guides for `ferromicro/docs.ferromicro.org`.
 2. **`books/`:** extract it into its own repository in the organisation.
-3. **Before the cut:** publish `docs.ferroeda.org` (Item B) and settle the FerroLayout wording
+3. **Before the cut:** publish `docs.ferromicro.org` (Item B) and settle the FerroLayout wording
    (Item C).
 4. **Dec 26–27 — Fresh-Repo Public CI Rehearsal & `v0.1.0` Release:** Publish the fresh single-commit public repo, upload `sky130-core-v1.zip` + `sky130-core-v1.json` release asset (and lock `sha256`), verify CI `check`/`pdk-smoke`/`release` installers + GitHub Pages live tests, and tag `v0.1.0` (target Dec 29).
 

@@ -9,7 +9,7 @@ Milestones M0–M7 established FerroSchem's canonical domain model (`L0 core`), 
 
 Milestone M8 closes the **edit → simulate → inspect → fix** engineering loop across both Desktop/CLI and the offline-capable Web IDE, while simultaneously establishing two foundational pieces of the broader FerroEDA suite:
 
-1. An extract-ready waveform dataset, measurement, and plotting library (**`crates/waveform`**) designed from day one to graduate into the sibling repository [`ferro-eda/ferrowave`](https://github.com/ferro-eda) (analog SPICE `.raw` now; digital VCD/FST later).
+1. An extract-ready waveform dataset, measurement, and plotting library (**`crates/waveform`**) designed from day one to graduate into the sibling repository [`ferro-eda/ferrowave`](https://github.com/ferromicro) (analog SPICE `.raw` now; digital VCD/FST later).
 2. Real `ngspice` simulation in **both** environments — native `ngspice` subprocesses on Desktop/CLI, a reproducible WebAssembly build of official BSD-licensed `ngspice` running inside a browser Web Worker for detached offline Web usage, and an opt-in localhost HTTP bridge (`ferroschem-cli sim-bridge`) for Web "Local Power Mode".
 3. A complete built-in **Fundamental Component Library**, **open-source PDK discovery** (Sky130, GF180MCU, IHP SG13G2), and a **searchable Component Picker** with live symbol preview so users and agents can build, import, and simulate real-world circuits end-to-end.
 

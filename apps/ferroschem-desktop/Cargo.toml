@@ -51,12 +51,12 @@ workspace = true
 # runner's target. The CLI ships in the same installer as the desktop app.
 [package.metadata.packager]
 product-name = "FerroSchem"
-identifier = "org.ferroeda.ferroschem"
+identifier = "org.ferromicro.ferroschem"
 description = "Schematic capture and netlisting, compatible with xschem"
-homepage = "https://ferroeda.org"
-publisher = "FerroEDA"
+homepage = "https://ferromicro.org"
+publisher = "FerroMicro"
 # The Maintainer of the .deb.
-authors = ["FerroEDA"]
+authors = ["FerroMicro"]
 category = "DeveloperTool"
 icons = [
   "../../target/icons/icon.icns",

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Searchable, grouped DC Operating Point (`.op`) table view for FerroWave.
+//! Searchable, grouped DC Operating Point (`.op`) table view for FerroSignal.
 
 use egui::{Align, Layout, RichText};
-use ferrowave::{Plot, Signal, SignalData, format_si};
+use ferrosignal::{Plot, Signal, SignalData, format_si};
 
 use crate::app::FerroSchemUi;
 use crate::app::types::ShellLayoutSnapshot;

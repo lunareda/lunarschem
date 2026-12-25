@@ -8,7 +8,7 @@
 //! expression dialog opens as a sheet too.
 
 use egui::{Color32, CornerRadius, Id, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
-use ferrowave::{Plot, PlotTheme, ScaleMode, WaveformDataset};
+use ferrosignal::{Plot, PlotTheme, ScaleMode, WaveformDataset};
 
 use crate::app::FerroSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
@@ -29,7 +29,7 @@ use crate::waveform::viewer::{export_active_plot_png, export_active_plot_svg};
 const ROW: f32 = 44.0;
 /// Height of the row of sheet buttons.
 const BAR: f32 = 52.0;
-pub use ferrowave_egui::state::phone::{CURSOR_GRAB, PhoneWaveSheet, WaveformPhone};
+pub use ferrosignal_egui::state::phone::{CURSOR_GRAB, PhoneWaveSheet, WaveformPhone};
 
 /// Bottom edge sheets keep clear of: the screen less the on-screen keyboard.
 fn sheet_bounds(ui_state: &FerroSchemUi, ui: &Ui) -> Rect {

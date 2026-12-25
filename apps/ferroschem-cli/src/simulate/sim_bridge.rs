@@ -391,13 +391,13 @@ fn auto_stage_bridge_spiceinit(
 }
 
 /// Strict CORS origin check: never permits `*`, permits loopback `localhost`/`127.0.0.1`
-/// (with optional port), `https://schem.ferroeda.org`, and explicit `--allow-origin` entries.
+/// (with optional port), `https://schem.ferromicro.org`, and explicit `--allow-origin` entries.
 pub(crate) fn is_allowed_origin(origin: &str, extra_allowed: &[String]) -> bool {
     let trimmed = origin.trim();
     if trimmed.is_empty() || trimmed == "*" || trimmed.eq_ignore_ascii_case("null") {
         return false;
     }
-    if trimmed == "https://schem.ferroeda.org" {
+    if trimmed == "https://schem.ferromicro.org" {
         return true;
     }
     if extra_allowed.iter().any(|allowed| allowed == trimmed) {

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Auto-height cursor HUD strip and collapsible `Signals | Stats` side drawer for FerroWave.
+//! Auto-height cursor HUD strip and collapsible `Signals | Stats` side drawer for FerroSignal.
 
 use egui::RichText;
-use ferrowave::{
+use ferrosignal::{
     SignalData, WaveformDataset, analyze_bode, compute_stats, format_si, resolve_trace_signal,
 };
 
@@ -163,7 +163,7 @@ pub(crate) fn show_drawer_tab(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
     dataset: &WaveformDataset,
-    plot: &ferrowave::Plot,
+    plot: &ferrosignal::Plot,
     tab: WaveformSideTab,
     drawer_w: f32,
     drawer_h: f32,
@@ -377,7 +377,7 @@ fn signal_row(
     wf: &mut WaveformUiState,
     ui: &mut egui::Ui,
     layout: &mut ShellLayoutSnapshot,
-    plot: &ferrowave::Plot,
+    plot: &ferrosignal::Plot,
     name: &str,
     highlighted: bool,
 ) {

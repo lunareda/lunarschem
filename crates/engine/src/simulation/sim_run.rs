@@ -10,7 +10,7 @@ use ferroschem_sim::{
     CornerSpec, CosimRun, PreparedDeck, RawLoadOptions, SimBackend, SimError, SimRequest,
     corner_decks, parse_raw_bytes_with_options,
 };
-use ferrowave::WaveformDataset;
+use ferrosignal::WaveformDataset;
 use serde_json::{Value, json};
 
 use ferroschem_netlist::cosim_placeholder_modules;

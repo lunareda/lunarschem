@@ -45,7 +45,7 @@ use semver::Version;
 /// The manifest of the newest published release. GitHub sends `latest` to
 /// the newest release that is neither a draft nor a pre-release.
 pub const DEFAULT_ENDPOINT: &str =
-    "https://github.com/ferro-eda/ferroschem/releases/latest/download/latest.json";
+    "https://github.com/ferromicro/ferroschem/releases/latest/download/latest.json";
 
 /// The product named in the manifests this app accepts.
 pub const PRODUCT: &str = "ferroschem";

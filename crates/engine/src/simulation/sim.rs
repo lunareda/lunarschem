@@ -19,7 +19,7 @@ use ferroschem_sim::{
 use ferroschem_sim::{DEFAULT_TRTOL, IntegrationMethod};
 #[cfg(not(target_arch = "wasm32"))]
 use ferroschem_sim::{MAX_SPICEINIT_BYTES, discover_pdk_spiceinit_checked, model_dirs_of_deck};
-use ferrowave::{MAX_PLOTS_PER_DATASET, Plot, WaveformDataset};
+use ferrosignal::{MAX_PLOTS_PER_DATASET, Plot, WaveformDataset};
 use serde_json::{Value, json};
 
 use crate::library::{SessionResolver, builtin_fundamentals};

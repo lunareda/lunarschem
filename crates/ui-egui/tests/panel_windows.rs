@@ -16,7 +16,7 @@ use ferroschem_ui_egui::{
 const SHEET: &str = "(ferroschem_sch (version 1))\n";
 /// Windows of the sample that the harness starts with.
 const NETLIST: &str = "Netlist Preview - rc_lowpass.sch - FerroSchem";
-const WAVES: &str = "FerroWave - rc_lowpass.sch - FerroSchem";
+const WAVES: &str = "FerroSignal - rc_lowpass.sch - FerroSchem";
 const CONSOLE: &str = "Script Console - FerroSchem";
 
 fn copy_key(w: &Windows) -> Result<u64, String> {
@@ -534,7 +534,7 @@ fn results_are_announced_unless_the_waveform_window_has_focus() -> Result<(), St
     Ok(())
 }
 
-const B_WAVES: &str = "FerroWave - b.fsch - FerroSchem";
+const B_WAVES: &str = "FerroSignal - b.fsch - FerroSchem";
 
 /// Run the active document's simulation and deliver `RAW` to it.
 fn simulate(w: &mut Windows) -> Result<(), String> {

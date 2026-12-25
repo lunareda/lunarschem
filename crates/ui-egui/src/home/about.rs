@@ -24,9 +24,9 @@ const LICENSE: &str = include_str!("../../../../LICENSE");
 const PRIVACY: &str = include_str!("../../../../PRIVACY.md");
 const THIRD_PARTY: &str = include_str!("../../assets/licenses/THIRD-PARTY.txt");
 
-const WEBSITE: &str = "https://ferroeda.org";
-const SOURCE: &str = "https://github.com/ferro-eda/ferroschem";
-const ISSUES: &str = "https://github.com/ferro-eda/ferroschem/issues";
+const WEBSITE: &str = "https://ferromicro.org";
+const SOURCE: &str = "https://github.com/ferromicro/ferroschem";
+const ISSUES: &str = "https://github.com/ferromicro/ferroschem/issues";
 
 /// One entry of the third-party file: a heading and the text under it.
 struct Entry {
@@ -71,14 +71,14 @@ pub(crate) fn show_home_about(ui_state: &mut FerroSchemUi, ui: &mut Ui, theme: &
             egui::Label::new(
                 "Draws schematics and symbols, opens and saves xschem files, writes SPICE, \
                  Verilog and VHDL netlists, runs ngspice and digital simulations, shows \
-                 waveforms in FerroWave, views layouts in FerroLayout and runs DRC, LVS and \
+                 waveforms in FerroSignal, views layouts in FerroLayout and runs DRC, LVS and \
                  extraction on them, and can be driven by scripts and AI agents.",
             )
             .wrap(),
         );
         ui.add_space(6.0);
         ui.label(muted_caption(
-            "Copyright (C) 2026 FerroEDA Contributors",
+            "Copyright (C) 2026 FerroMicro Contributors",
             theme,
         ));
         ui.add(

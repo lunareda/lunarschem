@@ -43,7 +43,7 @@ use ferroschem_core::{Document, Point, Properties, Schematic};
 use ferroschem_render::MemoryLibrary;
 pub use ferroschem_sim::MAX_EXTRA_FILE_BYTES;
 use ferroschem_sim::{AnalysisConfig, CornerSpec, SimBackend};
-use ferrowave::WaveformDataset;
+use ferrosignal::WaveformDataset;
 use serde_json::Value;
 
 pub use assistant::{assistant_param_refusal, command_edits, is_assistant_allowed_command};
@@ -132,7 +132,7 @@ pub enum EngineError {
     #[error("layout error: {0}")]
     LayoutEdit(#[from] ferrolayout_engine::EditError),
     #[error("waveform error: {0}")]
-    Waveform(#[from] ferrowave::WaveformError),
+    Waveform(#[from] ferrosignal::WaveformError),
     #[error("HDL: {0}")]
     Hdl(#[from] ferroschem_hdl::HdlError),
     #[error("cannot read the waveform file: {0}")]

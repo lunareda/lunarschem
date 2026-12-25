@@ -34,7 +34,7 @@ Work in cohesive end-to-end phases while keeping strict code quality, tests and 
   `writer.rs`). Avoid both extremes: do not combine distinct concerns into 1,000+ line files that
   are hard for humans and agents to navigate, and do not scatter a single concept across many tiny
   files.
-- User documentation lives on the docs site (`ferro-eda/docs.ferroeda.org`). Links in Markdown
+- User documentation lives on the docs site (`ferromicro/docs.ferromicro.org`). Links in Markdown
   files here use relative paths (`../../Cargo.toml`), never `file:///` links.
 
 ## Reference material (`reference/`, gitignored, never committed)
@@ -162,9 +162,9 @@ overrides any brief that asks for more.
   rfd.
 - Apps: `apps/ferroschem-desktop` (native, `rfd` file dialogs, `platform_io.rs`),
   `apps/ferroschem-web` (wasm32, browser storage and downloads), `apps/ferroschem-cli`.
-- FerroWave (`ferro-eda/ferrowave`) provides the waveform dataset (`ferrowave`), the SPICE `.raw`
-  reader (`ferrowave-raw`) and the viewer widget (`ferrowave-egui`); FerroLayout
-  (`ferro-eda/ferrolayout`) provides the layout readers (`ferrolayout`) and the viewer widget
+- FerroSignal (`ferromicro/ferrosignal`) provides the waveform dataset (`ferrosignal`), the SPICE `.raw`
+  reader (`ferrosignal-raw`) and the viewer widget (`ferrosignal-egui`); FerroLayout
+  (`ferromicro/ferrolayout`) provides the layout readers (`ferrolayout`) and the viewer widget
   (`ferrolayout-egui`). Both are git dependencies pinned to a tag; any layer may use the
   non-widget crates, only L4 the widgets.
 - `xtask/`: `layers`, `brand-check`, `ui-components`, `third-party`, `web`, `ngspice-wasm`,

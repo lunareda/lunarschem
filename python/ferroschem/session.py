@@ -328,7 +328,7 @@ class Session:
         params.update(opts)
         return dict(self.execute("project.config.load_xschemrc", params))
 
-    # ---- Simulation & FerroWave ----
+    # ---- Simulation & FerroSignal ----
 
     def configure_sim(self, **opts: Any) -> Dict[str, Any]:
         return dict(self.execute("sim.config.set", opts))

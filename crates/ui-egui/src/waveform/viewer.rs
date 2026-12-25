@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Content of the FerroWave Waveforms panel, with auto-sized cursor HUD, collapsible `Signals | Stats`
+//! Content of the FerroSignal Waveforms panel, with auto-sized cursor HUD, collapsible `Signals | Stats`
 //! drawer, DC `.op` table, theme/export menus, and `.raw` / SVG / PNG export.
 
 use egui::{Align, Layout, RichText, Vec2};
 use ferroschem_engine::Circuit;
-use ferrowave::{WaveformDataset, render_multi_plot_png, render_multi_plot_svg};
+use ferrosignal::{WaveformDataset, render_multi_plot_png, render_multi_plot_svg};
 
 use crate::app::FerroSchemUi;
 use crate::app::tabs::suggested_netlist_name;
@@ -306,7 +306,7 @@ fn show_corner_overlay_strip(
     layout: &mut ShellLayoutSnapshot,
     dataset: &WaveformDataset,
     active_idx: usize,
-    active_plot: &ferrowave::Plot,
+    active_plot: &ferrosignal::Plot,
 ) {
     let compatible = dataset.compatible_plot_indices(active_idx);
     if compatible.len() <= 1 && !active_plot.downsampled {
@@ -579,7 +579,7 @@ pub(crate) fn export_active_plot_png(ui_state: &mut FerroSchemUi) {
 }
 
 /// The previous-run reference lives outside the dataset, so exports leave it out.
-fn drop_reference_traces(spec: &mut ferrowave::PlotSpec, plot_count: usize) {
+fn drop_reference_traces(spec: &mut ferrosignal::PlotSpec, plot_count: usize) {
     for pane in &mut spec.panes {
         pane.traces
             .retain(|t| t.plot_index.is_none_or(|idx| idx < plot_count));

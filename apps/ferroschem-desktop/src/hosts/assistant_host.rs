@@ -26,7 +26,7 @@ use crate::hosts::agent_host::AgentProcess;
 use crate::hosts::long_runs::LongRuns;
 
 /// OS keychain service identifier under which FerroSchem stores BYOA API keys.
-pub(crate) const KEYRING_SERVICE_NAME: &str = "org.ferroeda.ferroschem.assistant";
+pub(crate) const KEYRING_SERVICE_NAME: &str = "org.ferromicro.ferroschem.assistant";
 /// Hard cap (4 MiB) on a single LLM HTTP response body to prevent OOM on hostile replies.
 pub(crate) const MAX_ASSISTANT_RESPONSE_BYTES: u64 = 4 * 1024 * 1024;
 const HTTP_CONNECT_TIMEOUT_SECS: u64 = 15;

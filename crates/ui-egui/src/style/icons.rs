@@ -101,7 +101,7 @@ pub enum IconId {
     FilePlus,
     ExternalLink,
     // Product marks, in their own colours (`brand.rs`)
-    FerroWave,
+    FerroSignal,
     FerroLayout,
 }
 
@@ -198,7 +198,7 @@ impl IconId {
             Self::FolderPlus,
             Self::FilePlus,
             Self::ExternalLink,
-            Self::FerroWave,
+            Self::FerroSignal,
             Self::FerroLayout,
         ]
     }
@@ -728,7 +728,7 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: IconId, color: Colo
             ]);
         }
         // Drawn by `icons_parts` and `brand` above.
-        IconId::FerroWave
+        IconId::FerroSignal
         | IconId::FerroLayout
         | IconId::Resistor
         | IconId::Capacitor

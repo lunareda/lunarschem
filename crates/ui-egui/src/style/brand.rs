@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The FerroWave and FerroLayout marks, from the FerroEDA brand files (`ferrowave.svg`,
+//! The FerroSignal and FerroLayout marks, from the FerroMicro brand files (`ferrosignal.svg`,
 //! `ferrolayout.svg` and its small `ferrolayout-favicon.svg`), drawn as shapes on their 64x64 grid
 //! so they stay sharp at any size and need no image decoder. Colours are the marks' own Gruvbox
 //! values, not theme colours: a mark looks the same in every theme.
@@ -29,7 +29,7 @@ pub(super) fn paint(painter: &Painter, rect: Rect, icon: IconId) -> bool {
         scale: side / 64.0,
     };
     match icon {
-        IconId::FerroWave => ferrowave(painter, &grid, side),
+        IconId::FerroSignal => ferrosignal(painter, &grid, side),
         IconId::FerroLayout => ferrolayout(painter, &grid, side),
         _ => return false,
     }
@@ -86,7 +86,7 @@ fn clamp_u8(v: f32) -> u8 {
 }
 
 /// A yellow tile with a dark F whose top bar is a sine wave and whose middle bar is an arrow.
-fn ferrowave(painter: &Painter, g: &Grid, side: f32) {
+fn ferrosignal(painter: &Painter, g: &Grid, side: f32) {
     g.tile(painter, WAVE_TILE, None);
     if side >= DETAIL_PX {
         let faint = g.pen(1.0, INK.gamma_multiply(0.22));

@@ -267,7 +267,7 @@ fn edit_history_list_cursor_is_still_the_position() -> TestResult {
 fn noop_goto_keeps_revision_and_exact_entry_restores_sim_freshness() -> TestResult {
     let mut s = loaded()?;
     add_wire(&mut s, "W1");
-    let ds = ferrowave::WaveformDataset::default();
+    let ds = ferrosignal::WaveformDataset::default();
     s.sim_dataset = Some(ds);
     s.mark_sim_fresh();
     assert!(!s.is_sim_stale());

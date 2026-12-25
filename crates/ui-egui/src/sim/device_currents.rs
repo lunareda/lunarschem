@@ -8,8 +8,8 @@
 //! [`map_device_currents`] rewrites each `i(...)` in a probe expression that the plot cannot
 //! resolve to the saved signal of the device inside that instance.
 
-use ferrowave::Plot;
-use ferrowave::expr::resolve_trace_signal;
+use ferrosignal::Plot;
+use ferrosignal::expr::resolve_trace_signal;
 
 /// Longest probe expression rewritten; longer ones are left alone.
 const MAX_EXPR_LEN: usize = 4096;
@@ -116,7 +116,7 @@ fn split_device_signal(name: &str) -> Option<(&str, &str)> {
 
 #[cfg(test)]
 mod tests {
-    use ferrowave::{Plot, ScaleMode, Signal, SignalKind};
+    use ferrosignal::{Plot, ScaleMode, Signal, SignalKind};
 
     use super::*;
 

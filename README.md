@@ -2,7 +2,7 @@
 
 An open-source, pure-Rust schematic capture, netlisting, and circuit simulation application for **Desktop**, **Web/WASM**, and **Mobile PWA**—combining a clean native S-expression format (`.fsch` / `.fsym`), lossless `xschem` `.sch` / `.sym` compatibility, integrated `ngspice` analog + XSPICE digital/mixed-signal simulation, and a unified JSON command engine shared by the UI, CLI, scripts, MCP server, and bring-your-own AI assistants.
 
-Part of the [**FerroEDA**](https://ferroeda.org) open-source hardware design suite · Licensed **GPL-3.0-or-later**.
+Part of the [**FerroMicro**](https://ferromicro.org) open-source hardware design suite · Licensed **GPL-3.0-or-later**.
 
 ---
 
@@ -17,7 +17,7 @@ Part of the [**FerroEDA**](https://ferroeda.org) open-source hardware design sui
 - **Opt-In Foundry PDK Packs & Local PDKs:** Auto-discovers `$PDK_ROOT` (`sky130A`, `gf180mcuD`, `ihp-sg13g2`) and `$XSCHEM_LIBRARY_PATH` on Desktop, or installs the opt-in lazy-loaded **SkyWater 130A Analog Core Pack** (`Apache-2.0`) on demand in Desktop or browser storage.
 - **Integrated SPICE, Digital & Layout Workflows:**
   - Hierarchical & flat **SPICE**, **Verilog**, and **VHDL** netlisting, **ERC**, and corner sweeps (`TT` / `FF` / `SS`).
-  - Integrated **`ngspice` 47** (`BSD-3-Clause`) for Desktop (bundled fallback when no system install is present) and WebAssembly (with XSPICE event-driven digital simulation), paired with **FerroWave** interactive waveform plots (`.raw`, `.vcd`, `.fst`, cursors, Bode views, math expressions).
+  - Integrated **`ngspice` 47** (`BSD-3-Clause`) for Desktop (bundled fallback when no system install is present) and WebAssembly (with XSPICE event-driven digital simulation), paired with **FerroSignal** interactive waveform plots (`.raw`, `.vcd`, `.fst`, cursors, Bode views, math expressions).
   - External Verilog/VHDL co-simulation (`GHDL`, `Icarus Verilog`, `Verilator`) and layout editing with checks (`Magic`, `KLayout`, `Netgen` DRC/LVS/extraction) on Desktop or via `ferroschem-cli sim-bridge`.
 - **AI-First Architecture & Safety:** Master **Show AI features** switch (disabled starts nothing), API keys kept in OS keychain / ephemeral web storage, every agent edit grouped into a single undo step, and optional review-before-apply diff approval.
 - **Automation & Tooling:** `ferroschem-cli`, headless MCP server (`ferroschem-mcp`), Lua/Tcl script console, and Timeline **History** scrubber (`Ctrl/Cmd+Shift+H`) with diffs, bookmarks, and branch recovery.
@@ -26,7 +26,7 @@ Part of the [**FerroEDA**](https://ferroeda.org) open-source hardware design sui
 
 ## Installing Release Binaries (`v0.1.0`)
 
-Prebuilt packages attach to each [GitHub Release](https://github.com/ferro-eda/ferroschem/releases):
+Prebuilt packages attach to each [GitHub Release](https://github.com/ferromicro/ferroschem/releases):
 
 | Platform | Formats | Notes |
 |---|---|---|

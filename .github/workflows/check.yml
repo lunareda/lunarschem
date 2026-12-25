@@ -53,10 +53,10 @@ jobs:
           rustup toolchain install stable --profile minimal -c clippy,rustfmt -t wasm32-unknown-unknown
           rustup default stable
 
-      # FerroWave and FerroLayout are public, so Cargo fetches them with no sign-in. While either
+      # FerroSignal and FerroLayout are public, so Cargo fetches them with no sign-in. While either
       # is still private, a read-only token for both in the FERROWAVE_READ_TOKEN secret is used.
       # Pull requests from forks never get secrets, so the step does not fail without it.
-      - name: Access to FerroWave and FerroLayout
+      - name: Access to FerroSignal and FerroLayout
         env:
           TOKEN: ${{ secrets.FERROWAVE_READ_TOKEN }}
         run: bash .github/scripts/git-dependency-access.sh
@@ -134,7 +134,7 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
 
-      - name: Access to FerroWave and FerroLayout
+      - name: Access to FerroSignal and FerroLayout
         env:
           TOKEN: ${{ secrets.FERROWAVE_READ_TOKEN }}
         run: bash .github/scripts/git-dependency-access.sh

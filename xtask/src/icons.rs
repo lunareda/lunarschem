@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! App icons, all drawn from one brand SVG (`apps/ferroschem-web/icons/icon.svg`, the
-//! FerroSchem mark from the FerroEDA site's brand folder):
+//! FerroSchem mark from the FerroMicro site's brand folder):
 //!
 //! - the web app's PNG icons, staged by `cargo xtask web`;
 //! - the desktop window icon (`apps/ferroschem-desktop/assets/icon-256.png`, and

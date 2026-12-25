@@ -1220,7 +1220,7 @@ dependencies = [
 [[package]]
 name = "ferrolayout"
 version = "0.4.4"
-source = "git+https://github.com/ferro-eda/ferrolayout.git?tag=v0.4.4#42dce942f7ad086661e81a8ebaf134a08a261697"
+source = "git+https://github.com/ferromicro/ferrolayout.git?tag=v0.4.4#42dce942f7ad086661e81a8ebaf134a08a261697"
 dependencies = [
  "i_overlay",
  "miniz_oxide 0.8.9",
@@ -1232,7 +1232,7 @@ dependencies = [
 [[package]]
 name = "ferrolayout-egui"
 version = "0.4.4"
-source = "git+https://github.com/ferro-eda/ferrolayout.git?tag=v0.4.4#42dce942f7ad086661e81a8ebaf134a08a261697"
+source = "git+https://github.com/ferromicro/ferrolayout.git?tag=v0.4.4#42dce942f7ad086661e81a8ebaf134a08a261697"
 dependencies = [
  "egui",
  "ferrolayout",
@@ -1243,7 +1243,7 @@ dependencies = [
 [[package]]
 name = "ferrolayout-engine"
 version = "0.4.4"
-source = "git+https://github.com/ferro-eda/ferrolayout.git?tag=v0.4.4#42dce942f7ad086661e81a8ebaf134a08a261697"
+source = "git+https://github.com/ferromicro/ferrolayout.git?tag=v0.4.4#42dce942f7ad086661e81a8ebaf134a08a261697"
 dependencies = [
  "base64 0.22.1",
  "ferrolayout",
@@ -1254,7 +1254,7 @@ dependencies = [
 [[package]]
 name = "ferrolayout-verify"
 version = "0.4.4"
-source = "git+https://github.com/ferro-eda/ferrolayout.git?tag=v0.4.4#42dce942f7ad086661e81a8ebaf134a08a261697"
+source = "git+https://github.com/ferromicro/ferrolayout.git?tag=v0.4.4#42dce942f7ad086661e81a8ebaf134a08a261697"
 dependencies = [
  "ferrolayout",
  "serde",
@@ -1288,7 +1288,7 @@ dependencies = [
  "ferroschem-script",
  "ferroschem-sim",
  "ferroschem-toolpaths",
- "ferrowave",
+ "ferrosignal",
  "serde_json",
  "ureq",
 ]
@@ -1343,9 +1343,9 @@ dependencies = [
  "ferroschem-script",
  "ferroschem-sim",
  "ferroschem-toolpaths",
- "ferrowave",
- "ferrowave-fst",
- "ferrowave-vcd",
+ "ferrosignal",
+ "ferrosignal-fst",
+ "ferrosignal-vcd",
  "regex-lite",
  "serde",
  "serde_json",
@@ -1432,8 +1432,8 @@ dependencies = [
  "ferroschem-core",
  "ferroschem-files",
  "ferroschem-toolpaths",
- "ferrowave",
- "ferrowave-raw",
+ "ferrosignal",
+ "ferrosignal-raw",
  "miniz_oxide 0.8.9",
  "serde",
  "thiserror 2.0.21",
@@ -1464,8 +1464,8 @@ dependencies = [
  "ferroschem-script",
  "ferroschem-sim",
  "ferroschem-toolpaths",
- "ferrowave",
- "ferrowave-egui",
+ "ferrosignal",
+ "ferrosignal-egui",
  "pulldown-cmark",
  "serde",
  "serde_json",
@@ -1507,9 +1507,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "ferrowave"
-version = "0.4.3"
-source = "git+https://github.com/ferro-eda/ferrowave.git?tag=v0.4.3#6023315a0ac3cf2b4640fd6f5e13e766e5091c4a"
+name = "ferrosignal"
+version = "0.5.0"
+source = "git+https://github.com/ferromicro/ferrosignal.git?tag=v0.5.0#7634a386c4ecab451d5467c38a56ee4284175205"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -1517,22 +1517,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "ferrowave-egui"
-version = "0.4.3"
-source = "git+https://github.com/ferro-eda/ferrowave.git?tag=v0.4.3#6023315a0ac3cf2b4640fd6f5e13e766e5091c4a"
+name = "ferrosignal-egui"
+version = "0.5.0"
+source = "git+https://github.com/ferromicro/ferrosignal.git?tag=v0.5.0#7634a386c4ecab451d5467c38a56ee4284175205"
 dependencies = [
  "egui",
- "ferrowave",
+ "ferrosignal",
  "serde",
  "serde_json",
 ]
 
 [[package]]
-name = "ferrowave-fst"
-version = "0.4.3"
-source = "git+https://github.com/ferro-eda/ferrowave.git?tag=v0.4.3#6023315a0ac3cf2b4640fd6f5e13e766e5091c4a"
+name = "ferrosignal-fst"
+version = "0.5.0"
+source = "git+https://github.com/ferromicro/ferrosignal.git?tag=v0.5.0#7634a386c4ecab451d5467c38a56ee4284175205"
 dependencies = [
- "ferrowave",
+ "ferrosignal",
  "lz4_flex",
  "miniz_oxide 0.9.1",
  "num_enum",
@@ -1540,21 +1540,21 @@ dependencies = [
 ]
 
 [[package]]
-name = "ferrowave-raw"
-version = "0.4.3"
-source = "git+https://github.com/ferro-eda/ferrowave.git?tag=v0.4.3#6023315a0ac3cf2b4640fd6f5e13e766e5091c4a"
+name = "ferrosignal-raw"
+version = "0.5.0"
+source = "git+https://github.com/ferromicro/ferrosignal.git?tag=v0.5.0#7634a386c4ecab451d5467c38a56ee4284175205"
 dependencies = [
- "ferrowave",
+ "ferrosignal",
  "serde",
  "thiserror 2.0.21",
 ]
 
 [[package]]
-name = "ferrowave-vcd"
-version = "0.4.3"
-source = "git+https://github.com/ferro-eda/ferrowave.git?tag=v0.4.3#6023315a0ac3cf2b4640fd6f5e13e766e5091c4a"
+name = "ferrosignal-vcd"
+version = "0.5.0"
+source = "git+https://github.com/ferromicro/ferrosignal.git?tag=v0.5.0#7634a386c4ecab451d5467c38a56ee4284175205"
 dependencies = [
- "ferrowave",
+ "ferrosignal",
  "thiserror 2.0.21",
 ]
 

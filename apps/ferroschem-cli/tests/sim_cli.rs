@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use ferroschem_engine::base64;
 use ferroschem_sim::{NativeNgspiceBackend, parse_raw_bytes};
-use ferrowave::{SignalData, analyze_bode};
+use ferrosignal::{SignalData, analyze_bode};
 use serde_json::{Value, json};
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -363,7 +363,7 @@ fn cli_sim_bridge_serves_health_cors_auth_safety_and_live_ngspice()
         "/v1/sim/run",
         &[
             ("Authorization", &auth_hdr),
-            ("Origin", "https://schem.ferroeda.org"),
+            ("Origin", "https://schem.ferromicro.org"),
         ],
         Some(&sim_payload),
     )?;

@@ -24,11 +24,11 @@ memory only, until the page is closed.
   the design it reads go to the AI service you chose, under that service's own privacy terms.
   Models running on your own computer keep everything on it. With "Show AI features" turned off,
   nothing is sent.
-- **The web app** is loaded from `schem.ferroeda.org`, hosted on GitHub Pages; GitHub may log the
+- **The web app** is loaded from `schem.ferromicro.org`, hosted on GitHub Pages; GitHub may log the
   visit as described in its privacy statement.
 
 Links in the app, such as release notes, open in your web browser.
 
 ## Questions
 
-Open an issue at <https://github.com/ferro-eda/ferroschem/issues>.
+Open an issue at <https://github.com/ferromicro/ferroschem/issues>.

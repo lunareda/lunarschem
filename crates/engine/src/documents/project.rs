@@ -10,7 +10,7 @@ use ferroschem_script::{ConfinedVfs, MemoryVfs, ScriptError, ScriptHost};
 use ferroschem_script::{
     DEFAULT_DISCOVERY_MAX_DEPTH, NativeVfs, ScriptVfs, discover_project_files,
 };
-use ferrowave::WaveformDataset;
+use ferrosignal::WaveformDataset;
 use serde_json::{Value, json};
 
 use crate::{EngineError, Session};

@@ -10,7 +10,7 @@ use ferroschem_hdl::{
     DumpFormat, HdlBackend, HdlOutput, HdlRequest, Severity, Simulator, backend_for,
 };
 use ferroschem_sim::RawLoadOptions;
-use ferrowave::WaveformDataset;
+use ferrosignal::WaveformDataset;
 use serde_json::{Value, json};
 
 use super::hdl::{invalid, python_tests, string_list};

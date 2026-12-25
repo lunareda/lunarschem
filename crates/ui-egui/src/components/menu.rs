@@ -8,7 +8,7 @@ use egui::{Context, Id, InnerResponse, Key, Ui, WidgetText};
 
 /// The same flag the waveform widget's own menus set, so Esc sees both.
 fn flag() -> Id {
-    ferrowave_egui::menus::controls::menu_open_flag()
+    ferrosignal_egui::menus::controls::menu_open_flag()
 }
 
 /// Call from inside the body of any menu, including context menus.
