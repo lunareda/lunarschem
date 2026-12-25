@@ -12,6 +12,16 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **A coding assistant works again after a restart (2026-12-25):** the panel showed the assistant picked last time, but nothing had started
+  it, and sending said "model name must not be empty". Picking it again did nothing. The first message starts it now
+  (`send_prompt_draft` in `assistant/panel.rs`), and a failed start keeps its first reason. Tried on screen in the macOS app; not on
+  Windows and Linux.
+- **Bright product icons (2026-12-25, chosen by the owner):** FerroSchem has an aqua tile and FerroLayout a pink one, with a dark F, like
+  FerroMicro (orange) and FerroSignal (yellow). The sources are in the website's `public/brand/`. Up to 32 px, `cargo xtask icons` draws
+  from the bolder `<name>-favicon.svg` beside the mark; the web app's tab icon uses it too.
+- **Workspace files one click away (2026-12-25):** a button left of Home shows and hides the Workspace files panel
+  (`show_files_toggle` in `shell/mod.rs`). From Home it leads to the panel; with no workspace open, the panel offers Open, New and
+  the recent ones. A phone keeps it in the More menu.
 - **New names (2026-12-25):** FerroEDA is FerroMicro and FerroWave is FerroSignal,
   [ADR 0045](./adr/0045-ferromicro-and-ferrosignal.md). FerroSignal is pinned to tag `v0.5.0`.
   - *Before the release:* `ferromicro.org` has to be registered. The Local Bridge trusts `https://schem.ferromicro.org`, so a build

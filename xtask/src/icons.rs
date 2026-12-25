@@ -7,6 +7,8 @@
 //!   `icon-macos-256.png` for the macOS Dock; committed and embedded in the binary) and the
 //!   installers' icons (PNG sizes, `icon.ico`, `icon.icns`), written by `cargo xtask icons`.
 //!
+//! Small sizes come from the bolder `icon-favicon.svg` beside it.
+//!
 //! The SVG is rasterized with `resvg`, so the PNGs always match the mark; nothing is drawn
 //! by hand here.
 
@@ -26,13 +28,15 @@ pub const MACOS_WINDOW_ICON_NAME: &str = "icon-macos-256.png";
 pub const DEFAULT_PACKAGE_ICON_DIR: &str = "target/icons";
 
 /// The tile colour of the mark, used to fill a maskable icon edge to edge.
-const TILE_RGB: (u8, u8, u8) = (0x1d, 0x20, 0x21);
+const TILE_RGB: (u8, u8, u8) = (0x8e, 0xc0, 0x7c);
 /// A maskable icon keeps its mark inside the central safe zone (a circle 80% across); the
 /// mark's own margin keeps its drawing inside that at this scale.
 const MASKABLE_SCALE: f32 = 0.85;
 /// A macOS app icon draws its tile 824 px wide on a 1024 px canvas, leaving room for the
 /// system's shadow; drawn edge to edge it looks larger than every other Dock icon (issue #8).
 const MACOS_TILE_SCALE: f32 = 824.0 / 1024.0;
+/// Up to this many pixels an icon is drawn from the mark's bolder favicon, if it has one.
+const SMALL_PX: u32 = 32;
 /// An SVG larger than this is not an icon.
 const MAX_SVG_BYTES: u64 = 1024 * 1024;
 
@@ -87,40 +91,58 @@ const ICNS_ENTRIES: &[(&[u8; 4], u32)] = &[
     (b"ic14", 512),
 ];
 
-/// The two drawings of a mark: as it is, and for maskable icons, without the tile's
+/// The drawings of a mark: as it is, bolder for small sizes, and for maskable icons, without the tile's
 /// outline. A maskable icon is cropped by the system (a circle, a squircle), so a drawn
 /// outline would show as a square inside it.
 pub struct IconTrees {
     pub plain: resvg::usvg::Tree,
+    pub small: Option<resvg::usvg::Tree>,
     pub maskable: resvg::usvg::Tree,
 }
 
 impl IconTrees {
-    fn get(&self, maskable: bool) -> &resvg::usvg::Tree {
+    fn get(&self, size: u32, maskable: bool) -> &resvg::usvg::Tree {
         if maskable {
-            &self.maskable
-        } else {
-            &self.plain
+            return &self.maskable;
         }
+        self.small
+            .as_ref()
+            .filter(|_| size <= SMALL_PX)
+            .unwrap_or(&self.plain)
     }
 }
 
-/// Read and parse an icon SVG.
-pub fn load_svg(path: &Path) -> Result<IconTrees, String> {
+/// The small version of an icon SVG: `icon-favicon.svg` for `icon.svg`.
+fn favicon_of(path: &Path) -> PathBuf {
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    path.with_file_name(format!("{stem}-favicon.svg"))
+}
+
+fn read_svg(path: &Path) -> Result<String, String> {
     let len = fs::metadata(path)
         .map_err(|e| format!("cannot read `{}`: {e}", path.display()))?
         .len();
     if len > MAX_SVG_BYTES {
         return Err(format!("`{}` is too large for an icon", path.display()));
     }
-    let text =
-        fs::read_to_string(path).map_err(|e| format!("cannot read `{}`: {e}", path.display()))?;
+    fs::read_to_string(path).map_err(|e| format!("cannot read `{}`: {e}", path.display()))
+}
+
+/// Read and parse an icon SVG, and its favicon if there is one beside it.
+pub fn load_svg(path: &Path) -> Result<IconTrees, String> {
+    let text = read_svg(path)?;
+    let favicon = favicon_of(path);
     let parse = |text: &str| {
         resvg::usvg::Tree::from_data(text.as_bytes(), &resvg::usvg::Options::default())
             .map_err(|e| format!("`{}` is not a usable SVG: {e}", path.display()))
     };
     Ok(IconTrees {
         plain: parse(&text)?,
+        small: if favicon.is_file() {
+            Some(parse(&read_svg(&favicon)?)?)
+        } else {
+            None
+        },
         maskable: parse(&without_tile_outline(&text))?,
     })
 }
@@ -155,13 +177,13 @@ fn without_tile_outline(text: &str) -> String {
 /// edge to edge and keeps the mark inside the safe zone.
 pub fn render_png(trees: &IconTrees, size: u32, maskable: bool) -> Result<Vec<u8>, String> {
     let scale = if maskable { MASKABLE_SCALE } else { 1.0 };
-    render_scaled(trees.get(maskable), size, scale, maskable)
+    render_scaled(trees.get(size, maskable), size, scale, maskable)
 }
 
 /// Draw the mark as a `size` x `size` PNG on the macOS icon grid, with transparent room
 /// around the tile.
 pub fn render_macos_png(trees: &IconTrees, size: u32) -> Result<Vec<u8>, String> {
-    render_scaled(&trees.plain, size, MACOS_TILE_SCALE, false)
+    render_scaled(trees.get(size, false), size, MACOS_TILE_SCALE, false)
 }
 
 /// Draw `tree` centred, `scale` of `size` across, over the tile colour when `filled`.
@@ -205,16 +227,21 @@ pub fn stage_icons(source_svg: &Path, icons_dir: &Path) -> Result<Vec<PathBuf>, 
     fs::create_dir_all(icons_dir)
         .map_err(|err| format!("failed to create `{}`: {err}", icons_dir.display()))?;
 
-    let svg_dest = icons_dir.join("icon.svg");
-    fs::copy(source_svg, &svg_dest).map_err(|err| {
-        format!(
-            "failed to copy `{}` to `{}`: {err}",
-            source_svg.display(),
-            svg_dest.display()
-        )
-    })?;
-
-    let mut written = vec![svg_dest];
+    let mut written = Vec::new();
+    for (source, name) in [
+        (source_svg.to_path_buf(), "icon.svg"),
+        (favicon_of(source_svg), "icon-favicon.svg"),
+    ] {
+        let dest = icons_dir.join(name);
+        fs::copy(&source, &dest).map_err(|err| {
+            format!(
+                "failed to copy `{}` to `{}`: {err}",
+                source.display(),
+                dest.display()
+            )
+        })?;
+        written.push(dest);
+    }
     for spec in PWA_ICON_SPECS {
         let png_bytes = render_png(&trees, spec.size, spec.maskable)?;
         let out_path = icons_dir.join(spec.filename);
