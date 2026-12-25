@@ -143,3 +143,32 @@ fn opening_one_source_reads_the_others_of_its_project() -> Result<(), String> {
     let _ = fs::remove_dir_all(&dir);
     Ok(())
 }
+
+/// A recovered source came back alone, and the project's testbench did not run: its module was unknown.
+#[test]
+fn recovering_a_source_reads_the_others_of_its_project() -> Result<(), String> {
+    let dir = scratch_dir("source_recovered")?;
+    let write = |name: &str, text: &str| fs::write(dir.join(name), text).map_err(|e| e.to_string());
+    let on_disk = "module counter;\nendmodule\n";
+    write("ferroschem.toml", "[digital]\nsources = [\"*.v\"]\n")?;
+    write("counter.v", on_disk)?;
+    write("tb.v", "module tb;\n  counter dut ();\nendmodule\n")?;
+    let mut ui = app();
+    open_files(&mut ui, &[dir.join("counter.v")], &[]);
+    let edited = "module counter;\n  wire a;\nendmodule\n";
+    ui.digital.active_file_mut().ok_or("no source")?.text = edited.to_owned();
+    let kept = ui.unsaved_sources().pop().ok_or("nothing is unsaved")?;
+
+    let mut ui = app();
+    super::super::workspace_files::open_workspace(&mut ui, &dir, &[])?;
+    ui.recover_source(kept, Some(on_disk.to_owned()))?;
+    pump_until(&mut ui, None, |ui| ui.digital.files.len() > 1)?;
+    assert_eq!(ui.digital.files.len(), 2, "each is listed once");
+    let shown = ui.digital.active_file().ok_or("no source is shown")?;
+    assert_eq!(
+        (shown.path.as_str(), shown.text.as_str()),
+        ("counter.v", edited)
+    );
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}

@@ -158,7 +158,8 @@ impl Tool {
             Self::Verilator => &["verilator"],
             Self::Ghdl => &["ghdl"],
             Self::Magic => &["magic"],
-            Self::Netgen => &["netgen"],
+            // Debian and Ubuntu call it `netgen-lvs`: their `netgen` is a mesh generator.
+            Self::Netgen => &["netgen", "netgen-lvs"],
             Self::Klayout => &["klayout"],
             Self::Librelane => &["librelane"],
             Self::Openroad => &["openroad"],

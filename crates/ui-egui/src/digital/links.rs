@@ -55,6 +55,16 @@ impl FerroSchemUi {
     fn try_name_in_layout(&mut self, tab: u64, index: usize) -> Result<(), String> {
         self.refresh_hdl_modules();
         self.recall_layout_report();
+        if self.made_layout().is_none() {
+            // Not of the module chosen in the panel, so perhaps of the one pointed at.
+            self.digital.refresh_outlines();
+            let chosen = self.digital.layout.top.clone();
+            self.digital.layout.top = self.module_at(tab, index);
+            self.recall_layout_report();
+            if self.made_layout().is_none() {
+                self.digital.layout.top = chosen;
+            }
+        }
         let made = self.made_layout();
         let (top, file) = made.ok_or("There is no layout yet: make one in the Digital panel")?;
         let paths = self.paths_of(tab, index, &json!({ "top": top }))?;
@@ -207,5 +217,40 @@ impl FerroSchemUi {
     pub(crate) fn named_in_layout(&self, file: Option<&str>) -> Option<&NamedInLayout> {
         let named = &self.digital.in_layout;
         (!named.text.is_empty() && file == Some(named.layout.as_str())).then_some(named)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::digital::actions::OpenedHdlFile;
+
+    /// With two modules and none chosen, as after a restart, a layout made earlier was not found.
+    #[test]
+    fn the_layout_of_the_module_pointed_at_is_found() -> std::io::Result<()> {
+        let dir = std::env::temp_dir().join(format!("ferroschem_layout_of_{}", std::process::id()));
+        let made = dir.join("layout/pwm");
+        std::fs::create_dir_all(&made)?;
+        let report = ferroschem_hdl::LayoutReport {
+            top: "pwm".to_owned(),
+            files: [("gds".to_owned(), "pwm.gds".to_owned())].into(),
+            ..Default::default()
+        };
+        std::fs::write(made.join("layout.json"), json!(report).to_string())?;
+
+        let mut ui = FerroSchemUi::new();
+        let file = |name: &str| OpenedHdlFile {
+            path: format!("{name}.v"),
+            text: format!("module {name}(input clk);\nendmodule\n"),
+            disk_path: Some(dir.join(format!("{name}.v")).to_string_lossy().into_owned()),
+        };
+        ui.deliver_hdl_files(vec![file("counter"), file("pwm")]);
+        ui.open_source(1);
+        let tab = ui.front_source().unwrap_or_default();
+        ui.show_name_in_layout(tab, 18);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(ui.digital.layout.top.as_deref(), Some("pwm"));
+        assert!(!ui.digital.editor_note.contains("no layout yet"));
+        Ok(())
     }
 }

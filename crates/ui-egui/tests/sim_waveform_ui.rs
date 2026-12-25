@@ -237,6 +237,19 @@ fn simulate_ribbon_drawer_and_f5_run_cancel_flow() -> Result<(), Box<dyn Error>>
         return Err(format!("expected RunSimulation, got {:?}", reqs[0]).into());
     };
     assert!(deck.contains(".tran"));
+    let first = *run_id;
+
+    // F5 again starts anew, and ends the run before it.
+    press_key(&mut app, &ctx, Key::F5);
+    let reqs = app.drain_platform_requests();
+    let [
+        PlatformRequest::CancelSimulation { run_id: ended },
+        PlatformRequest::RunSimulation { run_id, .. },
+    ] = reqs.as_slice()
+    else {
+        return Err(format!("expected a cancel and a run, got {reqs:?}").into());
+    };
+    assert_eq!(*ended, first);
     let run_id = *run_id;
 
     // Cancel running sim -> emits CancelSimulation and returns to Idle.

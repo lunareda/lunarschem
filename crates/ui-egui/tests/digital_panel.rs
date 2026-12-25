@@ -277,10 +277,15 @@ fn a_source_tab_edits_saves_and_replaces() -> Result<(), String> {
     h.app.close_panel(PanelId::Digital);
     h.app.open_source(0);
     h.idle(3);
-    h.click("source.text")?;
+    // Below the last line, where the box is empty.
+    let below = h.control("source.text")?.center_bottom() - egui::vec2(0.0, 8.0);
+    h.button(below, true);
+    h.button(below, false);
     h.frame(vec![Event::Text("// note ".to_owned())]);
     h.idle(2);
-    assert_eq!(h.app.unsaved_sources().len(), 1);
+    let changed = h.app.unsaved_sources();
+    let text = changed.first().map(|s| s.text.as_str());
+    assert_eq!(text, Some(format!("{COUNTER}// note ").as_str()));
 
     h.key(Key::Z, Modifiers::COMMAND);
     h.idle(2);
@@ -518,7 +523,10 @@ fn two_sources_are_worked_on_side_by_side() -> Result<(), String> {
     assert_eq!(h.app.front_source(), Some(second), "it stays in use");
 
     // The one in front is drawn last, so its text has the name.
-    h.click("source.text")?;
+    let first_line = h.control("source.text")?.center_top() + egui::vec2(0.0, 10.0);
+    h.button(first_line, true);
+    h.button(first_line, false);
+    h.idle(2);
     assert_eq!(h.app.front_source(), Some(first));
     h.key(Key::Slash, Modifiers::COMMAND);
     h.idle(2);

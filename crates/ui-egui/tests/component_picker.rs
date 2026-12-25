@@ -226,3 +226,17 @@ fn typing_a_name_selects_the_part_of_that_name() {
         assert!(id.contains("nmos.sym"), "{start}, then nmos: {id}");
     }
 }
+
+/// A label that was mirrored made every part placed after it come out mirrored too.
+#[test]
+fn another_part_starts_upright() {
+    let mut ui = FerroSchemUi::new();
+    let plain = std::collections::BTreeMap::new();
+    ui.activate_component_placement("devices/lab_pin.sym", &plain);
+    ui.flip_active_op_or_selection("h");
+    ui.activate_component_placement("devices/lab_pin.sym", &plain);
+    assert!(ui.place_tool.flip, "the same part again");
+    ui.activate_component_placement("devices/capa.sym", &plain);
+    assert!(!ui.place_tool.flip);
+    assert_eq!(ui.place_tool.rot.quarter_turns(), 0);
+}

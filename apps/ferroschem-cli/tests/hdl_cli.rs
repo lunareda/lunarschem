@@ -191,3 +191,18 @@ fn a_new_digital_workspace_is_tested() -> TestResult {
     assert_eq!(first["file"], "tb/tb_counter.v", "{report}");
     Ok(())
 }
+
+/// The program named in the workspace file was left out, and the one on `PATH` ran instead.
+#[test]
+fn a_test_uses_the_tools_of_the_workspace() -> TestResult {
+    let tmp = TempDir::new("tools")?;
+    fs::write(
+        tmp.0.join("ferroschem.toml"),
+        "[workspace]\nschema = 1\n[digital]\nsources = [\"rtl/*.v\"]\n[tools]\niverilog = \"/no/such/icarus\"\n",
+    )?;
+    let out = cli(&["hdl", "test", "stim", "--project", &tmp.0.to_string_lossy()])?;
+    let said = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+    assert!(said.contains("FAIL stim\n"), "{said}");
+    assert!(said.contains("/no/such/icarus"), "{said}");
+    Ok(())
+}

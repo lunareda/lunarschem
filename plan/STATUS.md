@@ -12,6 +12,31 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Linux from scratch (2026-12-25):** the inverter, analog, digital and mixed tutorials pass from an empty folder in
+  the desktop app on Ubuntu 26.04, with LibreLane 3.1.1 in its container. Bugs found on the way, each with a test:
+  - An unsaved sheet kept the workspace it was made in when another was opened, so the top bar named the wrong one and a finished
+    layout run showed no result (`sync_workspace_tab` in `app/workspace_ui.rs`).
+  - Show in Layout looked only at the module chosen in the panel, and said there was no layout after a restart
+    (`try_name_in_layout` in `digital/links.rs`).
+  - A part placed after a mirrored one came out mirrored too (`activate_component_placement`). The same part again keeps its turn.
+  - A wire one grid step long could not end unless the sheet was enlarged: the end went back to the pin (`leaves_start` in `canvas/snap.rs`).
+  - F5 during a run left the old ngspice running. A new search in the component picker was added to the old text. A click below the
+    last line of a source did not put the cursor in it.
+  - Ubuntu's Netgen package calls the program `netgen-lvs`; it is found by that name now.
+  - The web app did not open offline after a first visit or an update: its own files were loaded before the new service worker was there
+    to keep them. The page now asks the worker to (`keep-app-files` in `sw.js`; `cargo xtask web` writes the list of files).
+  - A Verilog or VHDL file brought back by Recover came alone, so the project's testbench was unknown (`recover_source`).
+  - `hdl test` wrote "(null ms)" behind a test that never started.
+  - **Still to do:** the full tests and the web build after the merge with the first-round usability fixes. Before the merge all 1407 tests passed.
+  - *Checked before the merge:* all tests and the web build. The `.deb`, AppImage and `.tar.gz` in a clean Ubuntu 26.04 with no other ngspice: start, the XSPICE
+    example, removal. All of the docs' `toolchains/linux.md` there, command by command: Verible, Yosys, cocotb 2.1, LibreLane with Nix
+    (85 cells, no violations, setup slack 13.877 ns, as on macOS) and with its container. `pdk_checks.py --suite full`: 32 of 32. The web app
+    with the Local Bridge, with ngspice in the browser, and offline. A coding assistant after a restart, with a stand-in program.
+  - *Not checked:* the mouse on Wayland, updating (there is no release yet), arm64, installing the web app as an app.
+  - *For the next FerroLayout tag:* Ctrl+S on a layout could also pick the Device tool. The fix is on FerroLayout's `main`; it reaches the
+    app with a new tag and pin.
+  - *Noticed, not changed:* a Verilog file opened by itself does not open its workspace, as a schematic does. A project with both Verilog and
+    VHDL testbenches cannot run either.
 - **First-round usability fixes (2026-12-25), issues 33, 34, 35, 36 and 37:**
   - *33:* added `Shift+M` (orthogonal rubberband move) and `U` (cycle persistent rubberband mode)
     alongside `Tab` mid-drag cycling, and surfaced them in the context menu, ribbon, and shortcuts

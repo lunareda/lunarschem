@@ -729,6 +729,14 @@ impl FerroSchemUi {
             return;
         }
         self.workspace_ui.applied_tab = Some(self.active_tab_id);
+        // A sheet that was never saved is in no workspace: it does not stay in the one before.
+        let elsewhere = |ws: &LoadedWorkspace| Some(&ws.root) != self.workspace_ui.root.as_ref();
+        if self.source_path.is_none()
+            && self.workspace_ui.loaded.is_some()
+            && self.session.workspace().is_some_and(elsewhere)
+        {
+            self.session.close_workspace();
+        }
         Self::apply_window_workspace_to(self.workspace_ui.loaded.as_ref(), &mut self.session);
         self.session.apply_workspace_tools();
     }
@@ -792,6 +800,27 @@ fn trust_lines(ws: &LoadedWorkspace) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A drawing made in one workspace and never saved named that one in the top bar when another
+    /// was open, and the layout made there showed no result.
+    #[test]
+    fn an_unsaved_sheet_goes_along_to_the_next_workspace() {
+        let mut ui = FerroSchemUi::new();
+        for (root, name) in [("/a", "first"), ("/b", "second")] {
+            let mut vfs = ferroschem_script::MemoryVfs::new(root);
+            let config = format!("[project]\nname = \"{name}\"\n");
+            vfs.insert_file(format!("{root}/ferroschem.toml"), config);
+            let loaded = ferroschem_script::load_workspace(root, &vfs);
+            assert!(loaded.is_ok(), "{loaded:?}");
+            let Ok(loaded) = loaded else { return };
+            ui.open_new_tab();
+            ui.session.install_workspace(loaded);
+            ui.workspace_opened(root, Vec::new());
+            assert!(ui.switch_tab(0));
+            ui.sync_workspace_tab();
+            assert_eq!(ui.workspace_name().as_deref(), Some(name));
+        }
+    }
 
     #[test]
     fn trust_is_asked_once_per_fingerprint() {

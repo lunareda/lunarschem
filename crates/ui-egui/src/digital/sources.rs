@@ -407,6 +407,7 @@ impl FerroSchemUi {
             file.on_disk = kept.on_disk.filter(|_| file.disk_path.is_some());
         }
         self.open_changed_source(index);
+        self.load_project_beside();
         Ok(())
     }
 

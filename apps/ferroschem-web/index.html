@@ -220,6 +220,12 @@
           .catch((err) => {
             console.warn("FerroSchem Service Worker registration skipped:", err);
           });
+        // Now that the app runs, have its files kept for offline use; again when an update takes over.
+        const keepAppFiles = (worker) => worker?.postMessage("keep-app-files");
+        navigator.serviceWorker.ready.then((registration) => keepAppFiles(registration.active));
+        navigator.serviceWorker.addEventListener("controllerchange", () =>
+          keepAppFiles(navigator.serviceWorker.controller)
+        );
       }
     </script>
   </body>

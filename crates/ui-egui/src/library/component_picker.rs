@@ -163,6 +163,11 @@ impl FerroSchemUi {
         if self.session.document.as_schematic().is_none() || symbol_id.trim().is_empty() {
             return;
         }
+        if self.place_tool.symbol != symbol_id {
+            // Only the same part again is placed as the last one was turned.
+            self.place_tool.rot = ferroschem_core::Rotation::default();
+            self.place_tool.flip = false;
+        }
         self.place_tool.symbol = symbol_id.to_owned();
         self.place_tool.prop_overrides = overrides.clone();
         self.set_tool(ActiveTool::Place);

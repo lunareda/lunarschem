@@ -48,3 +48,18 @@ fn esc_clears_the_text_and_keeps_the_focus() {
     frame(&ctx, &mut query, &mut focus, vec![Event::Text("r".into())]);
     assert_eq!(query, "r", "the field still has focus after Esc");
 }
+
+#[test]
+fn a_new_search_replaces_the_last_one() {
+    let ctx = egui::Context::default();
+    let mut query = "pmos".to_owned();
+    let mut focus = true;
+    frame(&ctx, &mut query, &mut focus, Vec::new());
+    frame(
+        &ctx,
+        &mut query,
+        &mut focus,
+        vec![Event::Text("ipin".into())],
+    );
+    assert_eq!(query, "ipin");
+}

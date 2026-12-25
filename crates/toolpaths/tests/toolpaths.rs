@@ -221,13 +221,16 @@ fn windows_program_names_are_found_and_ngspice_is_the_console_one() {
     assert_eq!(twin.map(|r| r.path), Some(dir.join("ngspice_con.exe")));
 }
 
-/// On Linux and macOS the program of the OpenVAF releases was not found under its own name.
+/// On Linux and macOS the program of the OpenVAF releases was not found under its own name, and
+/// neither was the Netgen of Debian and Ubuntu.
 #[test]
-fn openvaf_is_found_by_the_name_its_releases_use() {
-    let program = PathBuf::from("/opt/openvaf/openvaf-r");
-    let find = |name: &str| (name == "openvaf-r").then(|| program.clone());
-    let found = ToolPaths::new().resolve_with(Tool::Openvaf, &|_| None, &find);
-    assert_eq!(found.map(|r| r.path), Some(program.clone()));
+fn a_tool_is_found_by_the_name_its_package_uses() {
+    for (tool, package_name) in [(Tool::Openvaf, "openvaf-r"), (Tool::Netgen, "netgen-lvs")] {
+        let program = PathBuf::from("/opt/tools").join(package_name);
+        let find = |name: &str| (name == package_name).then(|| program.clone());
+        let found = ToolPaths::new().resolve_with(tool, &|_| None, &find);
+        assert_eq!(found.map(|r| r.path), Some(program.clone()));
+    }
 }
 
 /// The command line of the installer and the archives never looked for the ngspice beside it, and

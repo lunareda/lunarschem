@@ -21,11 +21,15 @@ const PRECACHE_URLS = [
   "./sim/ngspice.js",
 ];
 
-// Large assets are NOT fetched at install: the page requests them itself and
-// `cacheFirstAsset` caches them on first successful load. Precaching them here
-// doubled a ~20 MB download that raced the page's own request, and a dropped
-// transfer on mobile surfaced as "FetchEvent.respondWith received an error".
-// (`pkg/ferroschem_web_bg.wasm`, `sim/ngspice.wasm`, `sim/codemodels/*`.)
+// Large assets are NOT fetched at install. Precaching them there doubled a ~20 MB
+// download that raced the page's own request, and a dropped transfer on mobile
+// surfaced as "FetchEvent.respondWith received an error".
+//
+// `sim/ngspice.wasm` and `sim/codemodels/*` are cached when they are first used.
+// The app's own files (`pkg/`, listed by `cargo xtask web`) are loaded before this
+// worker controls the page on a first visit, and belong to the version before after an
+// update. So the page asks for them with `keep-app-files` once it has started.
+const APP_FILES = ["__FERROSCHEM_APP_FILES__"];
 
 const FETCH_ATTEMPTS = 3;
 
@@ -76,6 +80,36 @@ self.addEventListener("activate", (event) => {
     })()
   );
 });
+
+let keeping = null;
+
+self.addEventListener("message", (event) => {
+  if (event.data === "keep-app-files") {
+    keeping ??= keepAppFiles().finally(() => {
+      keeping = null;
+    });
+    event.waitUntil(keeping);
+  }
+});
+
+async function keepAppFiles() {
+  const cache = await caches.open(CACHE_NAME);
+  for (const url of APP_FILES) {
+    if (await cache.match(url)) {
+      continue;
+    }
+    try {
+      // `no-cache` asks the server whether the copy the browser has is still right, so a file
+      // that was just loaded is not sent again, and one of an older version is not kept.
+      const response = await fetch(new Request(url, { cache: "no-cache" }));
+      if (response && response.ok) {
+        await cache.put(url, response);
+      }
+    } catch (_err) {
+      // Offline again already: the next start asks once more.
+    }
+  }
+}
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") {

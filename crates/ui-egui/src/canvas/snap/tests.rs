@@ -437,3 +437,60 @@ fn canvas_clicks_follow_compact_helper_badges() {
     assert_eq!(click(true, old_body), HitTarget::None);
     assert_eq!(click(true, badge_text), HitTarget::Instance(0));
 }
+
+/// From the pin of a small capacitor to the wire one grid step above it, nothing could be drawn unless
+/// the sheet was enlarged: the end always went back to the pin.
+#[test]
+fn a_wire_one_grid_step_long_can_end() {
+    let mut lib = MemoryLibrary::new();
+    let mut sym = Symbol::default();
+    sym.pins.push(Pin {
+        name: "P".to_owned(),
+        dir: PinDirection::InOut,
+        pos: Point::new(0.0, 0.0),
+        size: Point::new(5.0, 5.0),
+        props: Properties::default(),
+    });
+    lib.insert_symbol("devices/capa.sym", sym);
+    let mut sch = Schematic::default();
+    let pin = Point::new(50.0, 10.0);
+    sch.instances.push(Instance {
+        symbol: "devices/capa.sym".to_owned(),
+        pos: pin,
+        rot: Rotation::Deg0,
+        flip: false,
+        props: Properties::default(),
+        raw_text: None,
+        embedded_symbol: None,
+        label_offsets: Default::default(),
+        hidden_labels: Default::default(),
+    });
+    sch.wires.push(Wire {
+        a: Point::new(0.0, 0.0),
+        b: Point::new(100.0, 0.0),
+        props: Properties::default(),
+    });
+    let scene = ferroschem_render::Scene2d::from_schematic_with_resolver(
+        &sch,
+        &ferroschem_render::LayerPalette::default(),
+        &ferroschem_render::SceneOptions::default(),
+        &lib,
+        None,
+        "",
+    );
+    let doc = Document::Schematic(sch);
+    let indexed = IndexedScene::build(scene, &doc, &lib);
+    let at = |y: f64, start| {
+        let to = Point::new(50.0, y);
+        let found = resolve_wire_snap_indexed(&indexed, &doc, to, 1.0, true, 10.0, start);
+        assert_eq!(
+            found,
+            resolve_wire_snap(&doc, &lib, to, 1.0, true, 10.0, start)
+        );
+        found
+    };
+    assert_eq!(at(0.5, None), (pin, SnapKind::Pin));
+    assert_eq!(at(8.0, Some(pin)), (pin, SnapKind::Pin));
+    let on_wire = (Point::new(50.0, 0.0), SnapKind::WireBody);
+    assert_eq!(at(0.5, Some(pin)), on_wire);
+}

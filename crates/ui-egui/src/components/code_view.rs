@@ -102,7 +102,7 @@ impl CodeView {
     ) -> CodeViewResponse {
         let font = self.font.clone();
         let wrap = self.wrap;
-        self.framed(ui, theme, |ui, gutter_w| {
+        self.framed(ui, theme, |ui, gutter_w, _| {
             let wrap_width = if wrap {
                 (ui.available_width() - gutter_w).max(40.0)
             } else {
@@ -153,7 +153,7 @@ impl CodeView {
         let keep_tab = self.keep_tab;
         let mut cursor = None;
         let mut right_clicked = None;
-        let mut shown = self.framed(ui, theme, |ui, gutter_w| {
+        let mut shown = self.framed(ui, theme, |ui, gutter_w, box_h| {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 let (gutter, _) = ui.allocate_exact_size(Vec2::new(gutter_w, 1.0), Sense::hover());
@@ -163,6 +163,8 @@ impl CodeView {
                     .lock_focus(keep_tab)
                     .font(font.clone())
                     .desired_width(f32::INFINITY)
+                    // A click below the last line puts the cursor there.
+                    .min_size(Vec2::new(0.0, box_h))
                     .desired_rows(1);
                 if let Some(hint) = hint_text {
                     edit = edit.hint_text(hint);
@@ -203,7 +205,7 @@ impl CodeView {
         self,
         ui: &mut Ui,
         theme: &UiTheme,
-        content: impl FnOnce(&mut Ui, f32) -> Response,
+        content: impl FnOnce(&mut Ui, f32, f32) -> Response,
     ) -> CodeViewResponse {
         let Self {
             id,
@@ -232,9 +234,9 @@ impl CodeView {
                     .auto_shrink([false, false])
                     .min_scrolled_height(height)
                     .max_height(height)
-                    .show(ui, |ui| {
+                    .show_viewport(ui, |ui, viewport| {
                         let gutter_w = gutter_width(ui, &font);
-                        let response = content(ui, gutter_w);
+                        let response = content(ui, gutter_w, viewport.height());
                         let visible_rect = response.rect.intersect(ui.clip_rect());
                         out = Some(CodeViewResponse {
                             response,

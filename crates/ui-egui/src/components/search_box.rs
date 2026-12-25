@@ -6,6 +6,8 @@
 //! button that shows only when there is text, a pending focus request, Enter
 //! reported as an event, and Esc that first clears the text.
 
+use egui::text::CCursor;
+use egui::text_selection::CCursorRange;
 use egui::{Key, Rect, Response, TextEdit, Ui, Vec2};
 
 use crate::components::text_access::AcceptSetValue;
@@ -57,7 +59,8 @@ impl<'a> SearchBox<'a> {
         self
     }
 
-    /// Focus the field when `*pending` is true, then clear the flag.
+    /// Focus the field when `*pending` is true, then clear the flag. A text from before is
+    /// selected, so that typing replaces it.
     pub fn focus_pending(mut self, pending: &'a mut bool) -> Self {
         self.focus = Some(pending);
         self
@@ -96,6 +99,7 @@ impl<'a> SearchBox<'a> {
                 && *pending
             {
                 response.request_focus();
+                select_all(ui, response.id, query);
                 *pending = false;
             }
             let mut changed = response.changed();
@@ -128,6 +132,15 @@ impl<'a> SearchBox<'a> {
             submitted,
         }
     }
+}
+
+fn select_all(ui: &Ui, id: egui::Id, text: &str) {
+    let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+    let end = CCursor::new(text.chars().count());
+    state
+        .cursor
+        .set_char_range(Some(CCursorRange::two(CCursor::default(), end)));
+    state.store(ui.ctx(), id);
 }
 
 #[cfg(test)]

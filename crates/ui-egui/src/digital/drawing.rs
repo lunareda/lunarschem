@@ -11,8 +11,13 @@ use crate::digital::assist::byte_index;
 impl FerroSchemUi {
     /// The module of the source `tab` that the cursor is in, or its first one.
     fn module_in_front(&self, tab: u64) -> Option<String> {
+        self.module_at(tab, self.digital.selected.end)
+    }
+
+    /// The module of the source `tab` that has the character `index`, or its first one.
+    pub(super) fn module_at(&self, tab: u64, index: usize) -> Option<String> {
         let file = self.source_file(tab)?;
-        let at = byte_index(&file.text, self.digital.selected.end);
+        let at = byte_index(&file.text, index);
         let modules = || {
             let symbols = file.outline.symbols.iter();
             symbols.filter(|s| s.kind == SymbolKind::Module)

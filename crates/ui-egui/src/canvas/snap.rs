@@ -59,6 +59,12 @@ fn snap_world_if(pt: Point, snap: bool, step: f64) -> Point {
     }
 }
 
+/// Whether `at`, `dist` from the pointer, is the start the wire is being drawn away from. It holds the
+/// pointer no longer, or a wire of one grid step could not end.
+fn leaves_start(at: Point, dist: f64, start: Option<Point>, grid_spacing: f64) -> bool {
+    start == Some(at) && dist > grid_spacing / 2.0
+}
+
 /// Resolve the snapped coordinate and target category for magnetic orthogonal wiring.
 ///
 /// Priority order:
@@ -91,7 +97,10 @@ pub(crate) fn resolve_wire_snap(
             for pin in &sym.pins {
                 let world_pin = transform_symbol_point(pin.pos, inst.pos, inst.rot, inst.flip);
                 let dist = (world_pt.x - world_pin.x).hypot(world_pt.y - world_pin.y);
-                if dist <= pin_tol && best_pin.is_none_or(|(_, d)| dist < d) {
+                if dist <= pin_tol
+                    && !leaves_start(world_pin, dist, active_start, grid_spacing)
+                    && best_pin.is_none_or(|(_, d)| dist < d)
+                {
                     best_pin = Some((world_pin, dist));
                 }
             }
@@ -105,7 +114,10 @@ pub(crate) fn resolve_wire_snap(
         for wire in &sch.wires {
             for ep in [wire.a, wire.b] {
                 let dist = (world_pt.x - ep.x).hypot(world_pt.y - ep.y);
-                if dist <= ep_tol && best_ep.is_none_or(|(_, d)| dist < d) {
+                if dist <= ep_tol
+                    && !leaves_start(ep, dist, active_start, grid_spacing)
+                    && best_ep.is_none_or(|(_, d)| dist < d)
+                {
                     best_ep = Some((ep, dist));
                 }
             }
@@ -174,6 +186,7 @@ pub(crate) fn resolve_wire_snap_indexed(
             indexed.pin_bvh.query_box(pin_query, |_, entry| {
                 let dist = (world_pt.x - entry.pos.x).hypot(world_pt.y - entry.pos.y);
                 if dist <= pin_tol
+                    && !leaves_start(entry.pos, dist, active_start, grid_spacing)
                     && best_pin.is_none_or(|(_, d, bi, bp)| {
                         dist < d || (dist == d && (entry.instance_idx, entry.pin_idx) < (bi, bp))
                     })
@@ -194,6 +207,7 @@ pub(crate) fn resolve_wire_snap_indexed(
                     for (ep_idx, ep) in [wire.a, wire.b].into_iter().enumerate() {
                         let dist = (world_pt.x - ep.x).hypot(world_pt.y - ep.y);
                         if dist <= ep_tol
+                            && !leaves_start(ep, dist, active_start, grid_spacing)
                             && best_ep.is_none_or(|(_, d, bw, be)| {
                                 dist < d || (dist == d && (wire_idx, ep_idx) < (bw, be))
                             })

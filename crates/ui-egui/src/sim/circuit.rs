@@ -319,6 +319,8 @@ impl FerroSchemUi {
 
     /// Extract what `params` need, then simulate.
     pub(crate) fn start_with_layouts(&mut self, mut params: Map<String, Value>) {
+        // One run at a time: the one under way, if any, gives way.
+        self.platform_requests.extend(self.sim_ui.take_running());
         self.lend_open_layouts();
         self.sim_ui.which_pdk.clear();
         let working_dir = self.run_folder();

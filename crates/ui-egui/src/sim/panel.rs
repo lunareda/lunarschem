@@ -366,6 +366,8 @@ impl FerroSchemUi {
             self.run_with_layouts(false);
             return;
         }
+        // One run at a time: the one under way, if any, gives way.
+        self.platform_requests.extend(self.sim_ui.take_running());
 
         let working_dir = self.run_folder();
         let mut params = serde_json::Map::new();

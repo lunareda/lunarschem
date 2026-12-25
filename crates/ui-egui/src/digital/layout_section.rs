@@ -145,7 +145,7 @@ fn run_row(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>)
         }
         let (text, color) = match &flow.status {
             LayoutFlowStatus::Running { step: None, .. } if tools.container => (
-                "Starting LibreLane's container. The first run downloads it, about 3 GB".to_owned(),
+                "Starting LibreLane's container. The first run downloads it, about 2 GB".to_owned(),
                 theme.accent,
             ),
             LayoutFlowStatus::Running { step: None, .. } => {

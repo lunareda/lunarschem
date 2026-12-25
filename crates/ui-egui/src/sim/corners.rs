@@ -84,6 +84,8 @@ impl FerroSchemUi {
             self.run_with_layouts(true);
             return;
         }
+        // One run at a time: the one under way, if any, gives way.
+        self.platform_requests.extend(self.sim_ui.take_running());
         let prepared = match self.session.execute("sim.corners.prepare", &Value::Null) {
             Ok(v) => v,
             Err(err) => {

@@ -180,11 +180,10 @@ fn tests(args: &[String]) -> Result<bool, String> {
     }
     for result in list(&report, "results") {
         let word = if result["ok"] == true { "PASS" } else { "FAIL" };
-        println!(
-            "{word} {} ({} ms)",
-            text(result, "name"),
-            result["duration_ms"]
-        );
+        // A test that never started took no time.
+        let took = result["duration_ms"].as_u64();
+        let took = took.map_or_else(String::new, |ms| format!(" ({ms} ms)"));
+        println!("{word} {}{took}", text(result, "name"));
         for case in list(result, "tests") {
             let word = if case["ok"] == true { "PASS" } else { "FAIL" };
             println!("  {word} {}", text(case, "name"));

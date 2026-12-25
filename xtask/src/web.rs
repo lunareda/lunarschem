@@ -17,6 +17,8 @@ const DEFAULT_OUT_DIR: &str = "apps/ferroschem-web/dist";
 /// Where `scripts/build-sky130-pack.py` writes the PDK packs the web app downloads.
 const PDK_PACK_DIR: &str = "dist/pdks";
 const CACHE_VERSION_PLACEHOLDER: &str = "__FERROSCHEM_CACHE_VERSION__";
+/// Stands in `sw.js` for the list of the app's own files, which it keeps for offline use.
+const APP_FILES_PLACEHOLDER: &str = "\"__FERROSCHEM_APP_FILES__\"";
 
 /// Parsed CLI options for `cargo xtask web`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -303,18 +305,37 @@ pub fn stage_web_assets(
     let sw_src = web_src_dir.join("sw.js");
     let sw_template = fs::read_to_string(&sw_src)
         .map_err(|err| format!("failed to read `{}`: {err}", sw_src.display()))?;
-    if !sw_template.contains(CACHE_VERSION_PLACEHOLDER) {
-        return Err(format!(
-            "`{}` is missing placeholder `{CACHE_VERSION_PLACEHOLDER}`",
-            sw_src.display()
-        ));
+    for placeholder in [CACHE_VERSION_PLACEHOLDER, APP_FILES_PLACEHOLDER] {
+        if !sw_template.contains(placeholder) {
+            return Err(format!(
+                "`{}` is missing placeholder `{placeholder}`",
+                sw_src.display()
+            ));
+        }
     }
-    let stamped_sw = sw_template.replace(CACHE_VERSION_PLACEHOLDER, &cache_version);
+    let stamped_sw = sw_template
+        .replace(CACHE_VERSION_PLACEHOLDER, &cache_version)
+        .replace(APP_FILES_PLACEHOLDER, &app_files(out_dir)?);
     let sw_dst = out_dir.join("sw.js");
     fs::write(&sw_dst, stamped_sw)
         .map_err(|err| format!("failed to write `{}`: {err}", sw_dst.display()))?;
 
     Ok(cache_version)
+}
+
+/// The files under `pkg/` as a list of JavaScript strings.
+fn app_files(out_dir: &Path) -> Result<String, String> {
+    let pkg = out_dir.join("pkg");
+    let mut files = Vec::new();
+    if pkg.is_dir() {
+        collect_files_sorted(out_dir, &pkg, &mut files)?;
+    }
+    files.sort();
+    let quoted: Vec<String> = files
+        .iter()
+        .map(|rel| format!("\"./{}\"", normalize_rel_path(rel)))
+        .collect();
+    Ok(quoted.join(", "))
 }
 
 fn stage_sim_assets(web_src_dir: &Path, ngspice_dir: &Path, out_dir: &Path) -> Result<(), String> {
@@ -669,6 +690,31 @@ mod tests {
         stage_web_assets(&web_src, &sim_dir, &out_dir)?;
         assert!(!out_dir.join("sw.js.br").exists());
         assert!(!out_dir.join("sim/codemodels").exists());
+        Ok(())
+    }
+
+    /// A first visit loads the app before its service worker is there, and the app did not start
+    /// offline after it: the worker has to know the files, and the page has to ask for them.
+    #[test]
+    fn the_service_worker_knows_the_files_of_the_app() -> Result<(), String> {
+        let temp = TempDirGuard::new("app-files")?;
+        let out_dir = temp.0.join("dist");
+        let snippets = out_dir.join("pkg/snippets/app-1");
+        fs::create_dir_all(&snippets).map_err(|err| err.to_string())?;
+        fs::write(snippets.join("inline0.js"), b"").map_err(|err| err.to_string())?;
+        fs::write(out_dir.join("pkg/app_bg.wasm"), b"").map_err(|err| err.to_string())?;
+        let web_src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../apps/ferroschem-web");
+        stage_web_assets(&web_src, &temp.0.join("missing-sim"), &out_dir)?;
+
+        let read = |name: &str| fs::read_to_string(out_dir.join(name)).map_err(|e| e.to_string());
+        let worker = read("sw.js")?;
+        assert!(
+            worker.contains(r#"["./pkg/app_bg.wasm", "./pkg/snippets/app-1/inline0.js"]"#),
+            "{worker}"
+        );
+        assert!(
+            worker.contains("keep-app-files") && read("index.html")?.contains("keep-app-files")
+        );
         Ok(())
     }
 }
