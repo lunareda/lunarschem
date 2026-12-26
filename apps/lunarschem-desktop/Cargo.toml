@@ -82,5 +82,10 @@ signing-identity = "-"
 # Verilog blocks). The signature turns on the hardened runtime, which refuses them otherwise.
 entitlements = "macos/entitlements.plist"
 
+# The install folder on the PATH; the installer has no such step of its own.
+[package.metadata.packager.wix]
+fragment-paths = ["windows/path.wxs"]
+component-refs = ["CommandLinePath"]
+
 [package.metadata.packager.deb]
 depends = ["libgtk-3-0", "libxkbcommon-x11-0", "libgl1"]

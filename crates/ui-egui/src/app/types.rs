@@ -918,6 +918,8 @@ pub struct WebSimConfig {
     pub bridge_url: String,
     pub bridge_token: String,
     pub bridge_health: WebBridgeHealth,
+    /// `lunarschem-cli serve` gave the page: its files, tools and libraries are on that computer.
+    pub served: bool,
 }
 
 impl Default for WebSimConfig {
@@ -927,6 +929,7 @@ impl Default for WebSimConfig {
             bridge_url: "http://127.0.0.1:17410".to_owned(),
             bridge_token: String::new(),
             bridge_health: WebBridgeHealth::Unknown,
+            served: false,
         }
     }
 }
@@ -1186,4 +1189,13 @@ impl HostEnvironmentStatus {
             last_checked_label: None,
         }
     }
+}
+
+/// Whether `lunarschem-cli` runs from any terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommandLineLink {
+    Missing,
+    /// Asked for, and not made yet.
+    Linking,
+    Linked,
 }

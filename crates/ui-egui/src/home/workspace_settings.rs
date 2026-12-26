@@ -155,8 +155,9 @@ fn show_structured_sections(
     let Some(ws) = ui_state.session.workspace().cloned() else {
         return;
     };
-    let readonly = ui_state.env_status.runtime == HostRuntimeKind::WebWasm;
     let root = ws.root.clone();
+    let web = ui_state.env_status.runtime == HostRuntimeKind::WebWasm;
+    let readonly = ui_state.files_readonly(&root);
     let cfg = &ws.merged;
 
     // 1. General & PDK
@@ -239,7 +240,7 @@ fn show_structured_sections(
                 )
                 .accept_set_value(ui, &mut pdk_root_draft);
                 let browse = ui
-                    .add_enabled_ui(!readonly, |ui| {
+                    .add_enabled_ui(!web, |ui| {
                         UiButton::new().label("Browse...").show(ui, theme)
                     })
                     .inner;
@@ -360,6 +361,9 @@ fn show_structured_sections(
                         ));
                     }
                 }
+            }
+            if web {
+                return;
             }
             let browse_lib = UiButton::new().label("Browse Folder...").show(ui, theme);
             layout.register_rect("workspace.structured.lib.browse", browse_lib.rect);

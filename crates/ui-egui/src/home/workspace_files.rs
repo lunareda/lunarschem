@@ -5,7 +5,7 @@ use egui::RichText;
 
 use crate::app::LunarSchemUi;
 use crate::app::tabs::PlatformRequest;
-use crate::app::types::{HostRuntimeKind, ShellLayoutSnapshot};
+use crate::app::types::ShellLayoutSnapshot;
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, section_heading, small_mono_font_id};
@@ -88,7 +88,7 @@ pub(crate) fn show_files(
         ));
         return;
     };
-    let readonly = ui_state.env_status.runtime == HostRuntimeKind::WebWasm;
+    let readonly = ui_state.files_readonly(&root);
     if !readonly {
         ui.horizontal_wrapped(|ui| {
             let new_sch = UiButton::new().label("+ Schematic...").show(ui, theme);

@@ -54,6 +54,11 @@ pub enum WebFileAction {
     OpenWaveformsDialog,
     /// A component model file (text or zip) to import.
     OpenModelDialog,
+    /// A file of an opened folder that was only listed: `<folder name>/<path in it>`.
+    OpenFolderFile {
+        folder: String,
+        rel_path: String,
+    },
     DownloadBytes {
         filename: String,
         mime: String,
@@ -92,6 +97,11 @@ pub enum WebFileEvent {
     },
     ModelOpened {
         file: WebPickedFile,
+    },
+    /// A file of an opened folder, read when it was clicked, and the files a layout needs with it.
+    FolderFileOpened {
+        file: WebPickedFile,
+        beside: Vec<(String, Vec<u8>)>,
     },
     /// `handle_id` is `None` when the file was downloaded, not written.
     Saved {

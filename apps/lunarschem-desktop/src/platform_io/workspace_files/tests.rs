@@ -2,8 +2,10 @@
 //! Tests for opening a workspace folder and saving its settings from the desktop app.
 
 use std::env;
+use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use lunarschem_script::SessionState;
 use lunarschem_script::starter::{Starter, WorkspaceKind};
 use lunarschem_ui_egui::workspace::NewFileKind;
 use lunarschem_ui_egui::{AppView, HomeSection, PanelId};
@@ -250,13 +252,13 @@ fn desktop_workspace_crud_clean_lock_and_traversal_safety() -> Result<(), String
     assert!(again.is_err_and(|e| e.contains("not empty")));
 
     // Path traversal outside workspace is rejected.
-    assert!(ops::resolve_inside_root(&ws_dir, "../outside.lsch").is_err());
-    assert!(ops::resolve_inside_root(&ws_dir, "/tmp/abs.lsch").is_err());
+    assert!(lunarschem_script::folder::resolve_inside_root(&ws_dir, "../outside.lsch").is_err());
+    assert!(lunarschem_script::folder::resolve_inside_root(&ws_dir, "/tmp/abs.lsch").is_err());
     #[cfg(unix)]
     {
         let link = ws_dir.join("out");
         std::os::unix::fs::symlink(&parent, &link).map_err(|e| e.to_string())?;
-        assert!(ops::resolve_inside_root(&ws_dir, "out/new/x.lsch").is_err());
+        assert!(lunarschem_script::folder::resolve_inside_root(&ws_dir, "out/new/x.lsch").is_err());
         fs::remove_file(&link).map_err(|e| e.to_string())?;
     }
 

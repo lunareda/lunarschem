@@ -15,6 +15,7 @@ use lunarschem_engine::{EngineError, RemoteRun, VerifyDone, VerifyRun};
 
 use crate::app::LunarSchemUi;
 use crate::app::file_tabs::FileTab;
+use crate::app::file_tabs::FileTabKind;
 use crate::app::tabs::{PlatformRequest, file_name_from_path};
 use crate::components::panel::PanelId;
 use crate::components::toast::Severity;
@@ -384,15 +385,11 @@ impl LunarSchemUi {
             .file_tabs
             .iter()
             .find(|tab| tab.layout().is_some() && tab.path.as_deref() == Some(path));
-        if let Some((id, name)) = open
+        if let Some(id) = open
             .filter(|tab| self.file_tab_modified(tab))
-            .map(|tab| (tab.id, tab.name.clone()))
+            .map(FileTab::id)
         {
-            self.show_file_tab(id);
-            self.toasts.push(
-                Severity::Info,
-                format!("{name} is open with unsaved changes, so it was not read again"),
-            );
+            self.show_unsaved_layout(id);
             return Some(id);
         }
         if open.is_none() && !self.room_for_file_tab() {
@@ -414,6 +411,19 @@ impl LunarSchemUi {
         }
     }
 
+    /// Show layout tab `id` in place of reading its file again, which would drop its changes.
+    fn show_unsaved_layout(&mut self, id: u64) {
+        self.show_file_tab(id);
+        let name = self.file_tab(id).map(|tab| tab.name.clone());
+        self.toasts.push(
+            Severity::Info,
+            format!(
+                "{} is open with unsaved changes, so it was not read again",
+                name.unwrap_or_default()
+            ),
+        );
+    }
+
     /// Show the layout the checks use: the file named in the panel, or the one already open.
     pub fn show_checked_layout(&mut self) {
         self.settle_layouts();
@@ -427,10 +437,34 @@ impl LunarSchemUi {
         }
     }
 
-    /// Open a GDSII file's bytes (a browser has no path) in a tab of its own. A layout of the
-    /// same name is replaced, and what was found in it dropped.
-    pub fn open_layout_bytes(&mut self, name: &str, bytes: &[u8]) {
-        let _ = self.load_layout_bytes(name, bytes);
+    /// Open a layout file's bytes (a browser has no path) in a tab of its own. `beside` are the
+    /// files next to it, where a Magic or DEF layout finds its cells. A layout of the same name is
+    /// replaced, and what was found in it dropped, unless it has unsaved changes.
+    pub fn open_layout_bytes(&mut self, name: &str, bytes: &[u8], beside: &[(String, Vec<u8>)]) {
+        let _ = self.load_layout_bytes(name, bytes, beside);
+    }
+
+    /// Open the layout file at `path`, which the host read, so that saving writes it back there.
+    /// One that is open already is shown as it is.
+    pub fn open_layout_from(&mut self, path: &str, bytes: &[u8], beside: &[(String, Vec<u8>)]) {
+        let open = |tab: &&FileTab| tab.layout().is_some() && tab.path.as_deref() == Some(path);
+        if let Some(id) = self.file_tabs.iter().find(open).map(FileTab::id) {
+            self.show_file_tab(id);
+            return;
+        }
+        let name = crate::app::tabs::file_name_from_path(path);
+        let Some(id) = self.load_layout_bytes(name, bytes, beside) else {
+            return;
+        };
+        if let Some(tab) = self
+            .file_tab_mut(id)
+            .filter(|tab| !tab.layout().is_some_and(|layout| layout.is_modified()))
+        {
+            if let FileTabKind::Layout { layout, .. } = &mut tab.kind {
+                layout.path = Some(path.to_owned());
+            }
+            tab.path = Some(path.to_owned());
+        }
     }
 
     /// Open the layouts picked for [`PlatformRequest::OpenLayoutDialog`] in a browser: names and
@@ -438,33 +472,47 @@ impl LunarSchemUi {
     pub fn open_picked_layout_bytes(&mut self, files: &[(String, Vec<u8>)]) {
         let opened: Vec<u64> = files
             .iter()
-            .filter_map(|(name, bytes)| self.load_layout_bytes(name, bytes))
+            .filter_map(|(name, bytes)| self.load_layout_bytes(name, bytes, files))
             .collect();
         self.finish_layout_dialog(&opened);
     }
 
-    fn load_layout_bytes(&mut self, name: &str, bytes: &[u8]) -> Option<u64> {
-        let lower = name.to_ascii_lowercase();
-        let lower = lower.strip_suffix(".gz").unwrap_or(&lower);
-        if !(lower.ends_with(".gds") || lower.ends_with(".gds2") || lower.ends_with(".gdsii")) {
-            self.report_error(
-                "In the browser only GDSII (.gds) layouts open: a .mag, .def or .lef file needs \
-                 the PDK's files. Write a .gds from the tool that made it, or use the desktop app",
-            );
-            return None;
-        }
+    fn load_layout_bytes(
+        &mut self,
+        name: &str,
+        bytes: &[u8],
+        beside: &[(String, Vec<u8>)],
+    ) -> Option<u64> {
+        self.settle_layouts();
         let open = self
             .file_tabs
             .iter()
-            .find(|tab| tab.layout().is_some() && tab.path.is_none() && tab.name == name)
-            .map(FileTab::id);
+            .find(|tab| tab.layout().is_some() && tab.path.is_none() && tab.name == name);
+        if let Some(id) = open
+            .filter(|tab| self.file_tab_modified(tab))
+            .map(FileTab::id)
+        {
+            self.show_unsaved_layout(id);
+            return Some(id);
+        }
+        let open = open.map(FileTab::id);
         if open.is_none() && !self.room_for_file_tab() {
             return None;
         }
-        let params = serde_json::json!({
+        let mut params = serde_json::json!({
             "data_base64": lunarschem_engine::base64::encode(bytes),
             "name": name,
         });
+        if lunarschem_engine::is_text_layout(name) {
+            let texts = beside
+                .iter()
+                .filter(|(file, _)| file != name && lunarschem_engine::is_text_layout(file))
+                .map(|(file, bytes)| {
+                    let text = String::from_utf8_lossy(bytes).into_owned();
+                    (file.clone(), serde_json::Value::String(text))
+                });
+            params["files"] = serde_json::Value::Object(texts.collect());
+        }
         match self.load_layout_tab(&params) {
             Ok(id) => {
                 if open == Some(id) {

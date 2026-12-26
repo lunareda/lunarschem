@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Puts the install folder on the PATH, so that lunarschem-cli runs from any terminal. Removing
+     LunarSchem takes only this entry off again. Part="last" adds to the PATH that is there; without
+     Part the installer would replace the whole PATH. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="CommandLinePath" Guid="5B0C1C0E-6F0D-4B0B-9C55-2B1B2B6E7A41" KeyPath="yes">
+        <Environment Id="CommandLinePathEntry" Name="PATH" Value="[INSTALLDIR]" Action="set" Part="last" System="yes" Permanent="no" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

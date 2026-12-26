@@ -180,6 +180,7 @@ fn all_commands() -> Vec<&'static str> {
         "rpc",
         "connect",
         "sim",
+        "serve",
         "sim-bridge",
         "layout",
         "lvs",

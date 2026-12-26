@@ -56,6 +56,12 @@ pub(crate) struct WaveFile {
 }
 
 impl FileTab {
+    /// The file it was opened from or saved to, when the host knows it.
+    #[must_use]
+    pub fn path(&self) -> Option<&str> {
+        self.path.as_deref()
+    }
+
     #[must_use]
     pub const fn id(&self) -> u64 {
         self.id

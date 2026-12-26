@@ -34,19 +34,36 @@ pub fn bundled_with(exe: &Path) -> BTreeMap<Tool, PathBuf> {
         .unwrap_or_default()
 }
 
+/// The folder `name` that is installed with this program, such as `web`, the web app.
+#[must_use]
+pub fn bundled_dir(name: &str) -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    // As for the tools: a link beside other programs leads to the one that is installed.
+    let real = (!cfg!(windows)).then(|| exe.canonicalize().ok()).flatten();
+    [Some(exe), real]
+        .into_iter()
+        .flatten()
+        .filter_map(|exe| exe.parent().map(|dir| places(dir, name)))
+        .flatten()
+        .find(|dir| dir.is_dir())
+}
+
+/// Where the installers put the folder `name`: the .app bundle, the .deb and AppImage
+/// (`usr/lib/<binary>/`), and the .msi and the portable archives (next to the program).
+fn places(exe_dir: &Path, name: &str) -> [PathBuf; 4] {
+    [
+        exe_dir.join("../Resources").join(name),
+        exe_dir.join("../lib/lunarschem-desktop").join(name),
+        exe_dir.join("../share/lunarschem").join(name),
+        exe_dir.join(name),
+    ]
+}
+
 /// The bundled tools of a program in `exe_dir`.
 #[must_use]
 pub fn bundled_beside(exe_dir: &Path) -> BTreeMap<Tool, PathBuf> {
-    // The .app bundle, the .deb and AppImage (`usr/lib/<binary>/`), and the .msi and the
-    // portable archives (next to the program).
-    let candidates = [
-        exe_dir.join("../Resources/ngspice"),
-        exe_dir.join("../lib/lunarschem-desktop/ngspice"),
-        exe_dir.join("../share/lunarschem/ngspice"),
-        exe_dir.join("ngspice"),
-    ];
     let mut bundled = BTreeMap::new();
-    for root in candidates {
+    for root in places(exe_dir, "ngspice") {
         let bin = if cfg!(windows) {
             let con = root.join("bin/ngspice_con.exe");
             if con.is_file() {

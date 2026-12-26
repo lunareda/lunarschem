@@ -91,6 +91,7 @@ fn a_phone_gets_the_tool_dock_and_no_toolbar_card() -> Result<(), String> {
         "phone.dock.tool.wire",
         "phone.dock.part",
         "phone.dock.undo",
+        "phone.dock.files",
         "phone.dock.tools",
         "nav.fit",
     ] {
@@ -182,6 +183,15 @@ fn the_tools_sheet_opens_browser_as_a_sheet_one_at_a_time() -> Result<(), String
     // No side card or edge tab on a phone.
     assert!(phone.app.last_layout.browser_rect.is_none());
 
+    // Files are one tap away, and with no workspace open that tap offers to open one.
+    phone.tap("phone.sheet.browser.close")?;
+    phone.tap("phone.dock.files")?;
+    assert!(phone.has("phone.sheet.workspace"));
+    assert!(phone.has("workspace_explorer.open"));
+
+    phone.app.open_panel(PanelId::Browser);
+    phone.frames(2);
+    assert!(!phone.has("phone.sheet.workspace"));
     // Opening the Inspector puts the Browser away.
     phone.app.open_panel(PanelId::Inspector);
     phone.frames(2);
@@ -420,12 +430,20 @@ fn a_sideways_phone_gets_a_rail_on_the_right_and_a_shorter_top_bar() -> Result<(
         "the rail sits beside the canvas, not over it"
     );
     assert!(rail.right() >= SW - 0.5, "the rail is on the right edge");
-    // The same five slots, one under another.
+    // The dock's slots, one under another; Undo is in the top bar.
+    assert!(!phone.has("phone.dock.undo"));
+    assert!(
+        phone
+            .app
+            .last_layout
+            .registered_controls
+            .contains("top.undo")
+    );
     let slots = [
         "phone.dock.tool.select",
         "phone.dock.tool.wire",
         "phone.dock.part",
-        "phone.dock.undo",
+        "phone.dock.files",
         "phone.dock.tools",
     ];
     for pair in slots.windows(2) {

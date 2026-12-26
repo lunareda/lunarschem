@@ -1170,6 +1170,10 @@ pub(crate) fn process_platform_requests_with_env(
             PlatformRequest::SaveWorkspaceSession { root, state } => {
                 workspace_files::save_session(&root, &state)
             }
+            PlatformRequest::LinkCommandLine => {
+                sim_host.command_line.link();
+                Ok(())
+            }
             PlatformRequest::BrowseToolPath { tool } => {
                 workspace_files::browse_tool_path(ui, &tool, |t| dialogs.pick_tool_path(t))
             }

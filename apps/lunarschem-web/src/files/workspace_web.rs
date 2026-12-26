@@ -2,7 +2,8 @@
 //! Opening and attaching folders as multi-root workspaces in the browser.
 //!
 //! The browser reads the folder's files once, when it is picked: the workspace files, the
-//! `xschemrc`, the designs and the libraries. Its PDK, libraries and simulation defaults
+//! `xschemrc`, the designs and the libraries. Layouts and waveforms are large, so they are only
+//! listed, and read when they are opened. Its PDK, libraries and simulation defaults
 //! apply as on the desktop. Its `[tools]` table is not used, since the browser runs its
 //! own simulator and starts no programs. Settings are read-only here: the browser cannot
 //! write back into the folder.
@@ -13,9 +14,9 @@ use serde_json::{Map, Value, json};
 
 use lunarschem_ui_egui::{LunarSchemUi, OpenedHdlFile};
 
-use crate::file_io::{WebPickedFile, is_schematic_filename, is_symbol_filename};
+use crate::file_io::{WebFileIoHost, WebPickedFile};
 use crate::files::library_web::{WebLibraryHost, normalize_rel_path, sanitize_bundle_name};
-use lunarschem_ui_egui::workspace::WorkspaceFileKind;
+use lunarschem_ui_egui::workspace::{SKIPPED_DIRS, WorkspaceFileKind};
 
 /// Settings files read from the picked folder (at any depth, so member workspaces load).
 const SETTINGS_FILES: &[&str] = &[
@@ -30,14 +31,36 @@ const SETTINGS_FILES: &[&str] = &[
     "xschemrc",
 ];
 
-fn is_workspace_entry(rel: &str) -> bool {
-    if is_schematic_filename(rel) || is_symbol_filename(rel) {
-        return true;
+/// What the folder picker does with one file of the folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u32)]
+pub enum FolderFileUse {
+    Skip = 0,
+    Read = 1,
+    /// Shown in the explorer, and read when it is opened.
+    List = 2,
+}
+
+/// What to do with file `rel` of a folder picked as a workspace.
+#[must_use]
+pub fn workspace_file_use(rel: &str) -> FolderFileUse {
+    let rel = normalize_rel_path(rel);
+    let (dirs, base) = rel.rsplit_once('/').unwrap_or(("", &rel));
+    if SETTINGS_FILES.contains(&base) {
+        return FolderFileUse::Read;
     }
-    !matches!(
-        WorkspaceFileKind::classify(rel),
-        WorkspaceFileKind::Config | WorkspaceFileKind::Other
-    )
+    let kind = WorkspaceFileKind::classify(&rel);
+    let output = dirs.split('/').any(|dir| SKIPPED_DIRS.contains(&dir));
+    match kind {
+        WorkspaceFileKind::Config | WorkspaceFileKind::Other => FolderFileUse::Skip,
+        WorkspaceFileKind::Hdl | WorkspaceFileKind::Layout | WorkspaceFileKind::Waveform
+            if output =>
+        {
+            FolderFileUse::Skip
+        }
+        WorkspaceFileKind::Layout | WorkspaceFileKind::Waveform => FolderFileUse::List,
+        _ => FolderFileUse::Read,
+    }
 }
 
 struct CollectedWorkspace {
@@ -72,7 +95,7 @@ fn collect_entries_and_dirs(
             let text =
                 String::from_utf8(file.bytes.clone()).map_err(|_| format!("{rel} is not text"))?;
             texts.insert(format!("{root}/{rel}"), Value::String(text));
-        } else if is_workspace_entry(&rel) {
+        } else if workspace_file_use(&rel) != FolderFileUse::Skip {
             entries.push(rel);
         }
     }
@@ -198,11 +221,13 @@ fn to_picked_files(files: &BTreeMap<String, String>) -> Vec<WebPickedFile> {
         .collect()
 }
 
-/// Open `id` when it names a design, Verilog or VHDL file of the open browser workspace or an attached folder.
+/// Open `id` when it names a file of the open browser workspace or an attached folder. One that was
+/// not read with the folder is asked for through `file_host` and opens when it arrives.
 /// `None` when it is not one, so the caller treats it as an ordinary recent file.
 pub fn open_workspace_design(
     ui: &mut LunarSchemUi,
     library: &WebLibraryHost,
+    file_host: &WebFileIoHost,
     id: &str,
 ) -> Option<Result<(), String>> {
     let mut roots: Vec<String> = ui.workspace_ui.root.iter().cloned().collect();
@@ -211,9 +236,13 @@ pub fn open_workspace_design(
         let Some(rel) = id.strip_prefix(&root).and_then(|s| s.strip_prefix('/')) else {
             continue;
         };
+        if WorkspaceFileKind::classify(rel) == WorkspaceFileKind::Config {
+            return None;
+        }
         let bundle = root.trim_start_matches('/');
         let Some(text) = library.design_text(bundle, rel) else {
-            return Some(Err(format!("{rel} was not read from the folder")));
+            file_host.dispatch_open_folder_file(bundle, rel);
+            return Some(Ok(()));
         };
         let text = text.to_owned();
         if !matches!(
@@ -293,9 +322,56 @@ mod tests {
         let mut library = WebLibraryHost::default();
         let files = BTreeMap::from([("rtl/counter.vhd".to_owned(), "entity counter".to_owned())]);
         assert!(open_workspace_bundle(&mut ui, &mut library, "chip", &files, &[]).is_ok());
-        let opened = open_workspace_design(&mut ui, &library, "/chip/rtl/counter.vhd");
+        let opened = open_workspace_design(
+            &mut ui,
+            &library,
+            &WebFileIoHost::new(),
+            "/chip/rtl/counter.vhd",
+        );
         assert_eq!(opened, Some(Ok(())));
         let shown = ui.digital.active_file();
         assert_eq!(shown.map(|f| f.text.as_str()), Some("entity counter"));
+    }
+
+    /// The folder picker had its own list of endings, without Verilog and layouts, so a digital
+    /// project opened as an empty workspace.
+    #[test]
+    fn a_picked_folder_shows_its_verilog_and_layouts() {
+        assert_eq!(workspace_file_use("rtl/pwm.v"), FolderFileUse::Read);
+        assert_eq!(workspace_file_use("layout/pwm.gds"), FolderFileUse::List);
+        assert_eq!(
+            workspace_file_use("simulations/tb.vcd"),
+            FolderFileUse::Skip
+        );
+        assert_eq!(
+            workspace_file_use("ferroschem.local.toml"),
+            FolderFileUse::Read
+        );
+
+        let mut ui = LunarSchemUi::new();
+        let mut library = WebLibraryHost::default();
+        let files = BTreeMap::from([
+            ("rtl/pwm.v".to_owned(), "module pwm; endmodule".to_owned()),
+            ("layout/pwm.gds".to_owned(), String::new()),
+        ]);
+        assert!(open_workspace_bundle(&mut ui, &mut library, "chip", &files, &[]).is_ok());
+        assert_eq!(ui.workspace_ui.files, ["layout/pwm.gds", "rtl/pwm.v"]);
+
+        // The layout was only listed: opening it asks the page for its bytes.
+        let host = WebFileIoHost::with_dispatcher(|action, channel| {
+            if let crate::file_io::WebFileAction::OpenFolderFile { folder, rel_path } = action {
+                channel.push_event(crate::file_io::WebFileEvent::Error(format!(
+                    "{folder}:{rel_path}"
+                )));
+            }
+        });
+        let opened = open_workspace_design(&mut ui, &library, &host, "/chip/layout/pwm.gds");
+        assert_eq!(opened, Some(Ok(())));
+        assert_eq!(
+            host.channel().drain_events(),
+            [crate::file_io::WebFileEvent::Error(
+                "chip:layout/pwm.gds".to_owned()
+            )]
+        );
     }
 }

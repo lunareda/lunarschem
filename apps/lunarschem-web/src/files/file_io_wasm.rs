@@ -6,16 +6,23 @@
 //! fallback to `<input type="file" multiple>` and `Blob` + `<a download>`) without
 //! requiring unstable `web-sys` API flags.
 
+use std::collections::{HashSet, VecDeque};
+
+use lunarschem_engine::placed_magic_cells;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
+use lunarschem_ui_egui::workspace::WorkspaceFileKind;
+
 use crate::file_io::{
     MAX_OPEN_BATCH_FILES, MAX_WEB_FILE_BYTES, MAX_WEB_LAYOUT_BYTES, MAX_WEB_SCRIPT_BYTES,
-    WebFileAction, WebFileChannel, WebFileEvent, WebOpenSource, WebPickedFile,
+    WebFileAction, WebFileChannel, WebFileEvent, WebOpenSource, WebPickedFile, is_symbol_filename,
 };
+use crate::files::folder_layouts::{FolderFile, MagicCells, lefs_for};
+use crate::files::workspace_web::{FolderFileUse, workspace_file_use};
 use crate::library_web::{
     MAX_WEB_LIB_FILE_BYTES, MAX_WEB_LIB_MODELS, MAX_WEB_LIB_SYMBOLS, WebLibraryChannel,
-    WebLibraryEvent,
+    WebLibraryEvent, is_model_filename,
 };
 
 #[wasm_bindgen(inline_js = r#"
@@ -54,7 +61,7 @@ async function readBrowserFile(file, maxBytes, handleId) {
 
 const DESIGN_FILES = [".lsch", ".lsym", ".sch", ".sym", ".fsch", ".fsym"];
 const OTHER_FILES = [
-  ".gds", ".gds2", ".gdsii", ".gz", ".mag", ".raw", ".vcd", ".fst", ".v", ".sv", ".vh", ".svh",
+  ".gds", ".gds2", ".gdsii", ".gz", ".mag", ".def", ".lef", ".tlef", ".raw", ".vcd", ".fst", ".v", ".sv", ".vh", ".svh",
   ".vhd", ".vhdl", ".lib", ".mod", ".model", ".sub", ".cir", ".sp", ".spi", ".spice", ".ckt",
   ".inc", ".lua", ".tcl",
 ];
@@ -204,7 +211,9 @@ export function lunarschem_fs_open_model(maxBytes) {
 }
 
 export function lunarschem_fs_open_layouts(maxFiles, maxBytes) {
-  return openFileInput(".gds,.gds2,.gdsii,.gz", maxFiles, maxBytes);
+  // A cell to place comes from one GDSII file.
+  const others = maxFiles > 1 ? ",.mag,.def,.lef,.tlef" : "";
+  return openFileInput(".gds,.gds2,.gdsii,.gz" + others, maxFiles, maxBytes);
 }
 
 export function lunarschem_fs_open_waveforms(maxFiles, maxBytes) {
@@ -332,40 +341,69 @@ export function lunarschem_fs_forget_handle(handleId) {
   fileHandles.delete(handleId);
 }
 
-function isLibraryAssetName(name) {
-  return /\.(sym|lsym|fsym|lib|spice|sp|inc|mod|cir)$/i.test(name || "");
+// What `fileUse(path)` answers for a file of a picked folder.
+const USE_READ = 1;
+const USE_LIST = 2;
+const MAX_LISTED_FILES = 4000;
+
+// The files of the folders opened as workspaces, by folder name, to read one when it is opened.
+const workspaceFolders = new Map();
+
+function keepWorkspaceFolder(bundleName, sources) {
+  workspaceFolders.set(bundleName.trim(), sources);
 }
 
-// A workspace also brings its schematics, settings files and scripts.
-function isWorkspaceAssetName(name) {
-  const base = (name || "").split("/").pop();
-  return isLibraryAssetName(name)
-    || /\.(sch|lsch|fsch|toml|yaml|yml|tcl|lua)$/i.test(name || "")
-    || base === "xschemrc";
+// Take one file of a picked folder: read it, or only list it. `source` is a handle or a File.
+async function takeFolderFile(rel, source, pick) {
+  const use = pick.fileUse(rel);
+  if (use !== USE_READ && use !== USE_LIST) return;
+  if (pick.workspace && pick.sources.size < MAX_LISTED_FILES) {
+    pick.sources.set(rel, source);
+  }
+  if (use === USE_READ && pick.readCount < pick.maxFiles) {
+    pick.readCount += 1;
+    const file = typeof source.getFile === "function" ? await source.getFile() : source;
+    const read = await readBrowserFile(file, pick.maxBytes, null);
+    read.name = rel;
+    pick.out.push(read);
+  } else if (pick.workspace && pick.out.length < pick.maxFiles + MAX_LISTED_FILES) {
+    pick.out.push({ name: rel, bytes: new Uint8Array(0) });
+  }
 }
 
-function wantedName(name, workspace) {
-  return workspace ? isWorkspaceAssetName(name) : isLibraryAssetName(name);
-}
-
-async function collectDirHandle(dirHandle, prefix, depth, maxDepth, maxFiles, maxBytes, out, workspace) {
-  if (depth > maxDepth || out.length >= maxFiles) return;
+async function collectDirHandle(dirHandle, prefix, depth, pick) {
+  if (depth > (pick.workspace ? 10 : 6)) return;
   for await (const [entryName, handle] of dirHandle.entries()) {
-    if (out.length >= maxFiles) break;
+    if (!pick.workspace && pick.readCount >= pick.maxFiles) break;
     if (!entryName || entryName.startsWith(".")) continue;
     const rel = prefix ? `${prefix}/${entryName}` : entryName;
     if (handle.kind === "directory") {
-      await collectDirHandle(handle, rel, depth + 1, maxDepth, maxFiles, maxBytes, out, workspace);
-    } else if (handle.kind === "file" && wantedName(rel, workspace)) {
-      const file = await handle.getFile();
-      const read = await readBrowserFile(file, maxBytes, null);
-      read.name = rel;
-      out.push(read);
+      await collectDirHandle(handle, rel, depth + 1, pick);
+    } else if (handle.kind === "file") {
+      await takeFolderFile(rel, handle, pick);
     }
   }
 }
 
-function importFolderWithInput(maxFiles, maxBytes, workspace) {
+// Every file of the opened folders, as [folder, path in it].
+export function lunarschem_fs_folder_files() {
+  const out = [];
+  for (const [folder, sources] of workspaceFolders) {
+    for (const rel of sources.keys()) out.push([folder, rel]);
+  }
+  return out;
+}
+
+export async function lunarschem_fs_open_folder_file(folder, rel, maxBytes) {
+  const source = workspaceFolders.get(folder)?.get(rel);
+  if (!source) {
+    throw new Error("open the folder again, the browser no longer has access to it");
+  }
+  const file = typeof source.getFile === "function" ? await source.getFile() : source;
+  return await readBrowserFile(file, maxBytes, null);
+}
+
+function importFolderWithInput(pick) {
   return new Promise((resolve, reject) => {
     const input = document.createElement("input");
     input.type = "file";
@@ -405,9 +443,7 @@ function importFolderWithInput(maxFiles, maxBytes, workspace) {
       try {
         const list = Array.from(input.files || []);
         let bundleName = "imported_library";
-        const out = [];
         for (const f of list) {
-          if (out.length >= maxFiles) break;
           const relRaw = (f.webkitRelativePath || f.name || "").replace(/\\/g, "/");
           const parts = relRaw.split("/").filter(Boolean);
           let rel = relRaw;
@@ -417,13 +453,12 @@ function importFolderWithInput(maxFiles, maxBytes, workspace) {
             }
             rel = parts.slice(1).join("/");
           }
-          if (!wantedName(rel, workspace)) continue;
-          const read = await readBrowserFile(f, maxBytes, null);
-          read.name = rel;
-          out.push(read);
+          if (rel.split("/").some((part) => part.startsWith("."))) continue;
+          await takeFolderFile(rel, f, pick);
         }
         cleanup();
-        resolve({ cancelled: out.length === 0, bundle_name: bundleName, files: out });
+        if (pick.workspace) keepWorkspaceFolder(bundleName, pick.sources);
+        resolve({ cancelled: list.length === 0, bundle_name: bundleName, files: pick.out });
       } catch (err) {
         cleanup();
         reject(err);
@@ -441,16 +476,20 @@ function importFolderWithInput(maxFiles, maxBytes, workspace) {
   });
 }
 
-export async function lunarschem_fs_import_folder(maxFiles, maxBytes, workspace) {
+export async function lunarschem_fs_import_folder(maxFiles, maxBytes, workspace, fileUse) {
+  const newPick = () => (
+    { maxFiles, maxBytes, workspace, fileUse, readCount: 0, out: [], sources: new Map() }
+  );
   if (typeof window.showDirectoryPicker === "function") {
     try {
       const dirHandle = await window.showDirectoryPicker({ mode: "read" });
-      const out = [];
-      await collectDirHandle(dirHandle, "", 0, 6, maxFiles, maxBytes, out, workspace);
+      const pick = newPick();
+      await collectDirHandle(dirHandle, "", 0, pick);
+      if (workspace) keepWorkspaceFolder(dirHandle.name || "imported_library", pick.sources);
       return {
         cancelled: false,
         bundle_name: dirHandle.name || "imported_library",
-        files: out,
+        files: pick.out,
       };
     } catch (err) {
       if (isAbortError(err)) {
@@ -461,7 +500,7 @@ export async function lunarschem_fs_import_folder(maxFiles, maxBytes, workspace)
       }
     }
   }
-  return importFolderWithInput(maxFiles, maxBytes, workspace);
+  return importFolderWithInput(newPick());
 }
 "#)]
 extern "C" {
@@ -470,7 +509,10 @@ extern "C" {
         max_files: u32,
         max_bytes: u32,
         workspace: bool,
+        file_use: &Closure<dyn Fn(String) -> u32>,
     ) -> js_sys::Promise;
+    fn lunarschem_fs_folder_files() -> js_sys::Array;
+    fn lunarschem_fs_open_folder_file(folder: &str, rel: &str, max_bytes: u32) -> js_sys::Promise;
     fn lunarschem_fs_save_handle(
         handle_id: u32,
         fallback_name: &str,
@@ -507,7 +549,22 @@ pub(crate) fn trigger_import_library_folder(channel: WebLibraryChannel, workspac
 
 async fn run_import_folder(workspace: bool) -> WebLibraryEvent {
     let max_files = (MAX_WEB_LIB_SYMBOLS + MAX_WEB_LIB_MODELS) as u32;
-    let promise = lunarschem_fs_import_folder(max_files, MAX_WEB_LIB_FILE_BYTES as u32, workspace);
+    // Kept until the picker is done, which calls it for every file.
+    let file_use = Closure::<dyn Fn(String) -> u32>::new(move |rel: String| {
+        if workspace {
+            workspace_file_use(&rel) as u32
+        } else if is_symbol_filename(&rel) || is_model_filename(&rel) {
+            FolderFileUse::Read as u32
+        } else {
+            FolderFileUse::Skip as u32
+        }
+    });
+    let promise = lunarschem_fs_import_folder(
+        max_files,
+        MAX_WEB_LIB_FILE_BYTES as u32,
+        workspace,
+        &file_use,
+    );
     let val = match JsFuture::from(promise).await {
         Ok(v) => v,
         Err(err) => {
@@ -658,6 +715,12 @@ pub(crate) fn dispatch(action: WebFileAction, channel: WebFileChannel) {
         WebFileAction::OpenModelDialog => {
             spawn_local(async move {
                 let event = run_open_model_dialog().await;
+                channel.push_event(event);
+            });
+        }
+        WebFileAction::OpenFolderFile { folder, rel_path } => {
+            spawn_local(async move {
+                let event = run_open_folder_file(&folder, rel_path).await;
                 channel.push_event(event);
             });
         }
@@ -865,6 +928,91 @@ async fn run_open_model_dialog() -> WebFileEvent {
             declared_size_bytes: None,
         },
     }
+}
+
+async fn run_open_folder_file(folder: &str, rel_path: String) -> WebFileEvent {
+    let limit = if WorkspaceFileKind::classify(&rel_path) == WorkspaceFileKind::Layout {
+        MAX_WEB_LAYOUT_BYTES
+    } else {
+        MAX_WEB_FILE_BYTES
+    };
+    let source = FolderFile::new(folder, rel_path);
+    match read_folder_file(&source, limit).await {
+        Ok(file) => WebFileEvent::FolderFileOpened {
+            beside: layout_companions(&source, &file).await,
+            file,
+        },
+        Err(err) => WebFileEvent::Error(format!("cannot open {}: {err}", source.rel_path)),
+    }
+}
+
+/// One file of an opened folder. One over `limit` has its size and no contents.
+async fn read_folder_file(source: &FolderFile, limit: usize) -> Result<WebPickedFile, String> {
+    let promise = lunarschem_fs_open_folder_file(&source.folder, &source.rel_path, limit as u32);
+    let item = JsFuture::from(promise).await.map_err(|err| js_err(&err))?;
+    let bytes = js_sys::Reflect::get(&item, &JsValue::from_str("bytes"))
+        .ok()
+        .and_then(|v| v.dyn_into::<js_sys::Uint8Array>().ok())
+        .map(|arr| arr.to_vec())
+        .unwrap_or_default();
+    Ok(WebPickedFile {
+        name: source.rel_path.clone(),
+        bytes,
+        handle_id: None,
+        declared_size_bytes: prop_f64(&item, "size").map(|n| n.max(0.0) as u64),
+    })
+}
+
+/// The files the Magic or DEF layout `file` needs, from all opened folders, up to
+/// [`MAX_WEB_LAYOUT_BYTES`] together. What is left out is a warning on the layout.
+async fn layout_companions(source: &FolderFile, file: &WebPickedFile) -> Vec<(String, Vec<u8>)> {
+    let lower = source.name().to_ascii_lowercase();
+    let mut out: Vec<(String, Vec<u8>)> = Vec::new();
+    if !(lower.ends_with(".def") || lower.ends_with(".mag")) {
+        return out;
+    }
+    let all: Vec<FolderFile> = lunarschem_fs_folder_files()
+        .iter()
+        .filter_map(|pair| {
+            let pair = js_sys::Array::from(&pair);
+            Some(FolderFile::new(
+                pair.get(0).as_string()?,
+                pair.get(1).as_string()?,
+            ))
+        })
+        .collect();
+    let mut left = MAX_WEB_LAYOUT_BYTES;
+    if lower.ends_with(".def") {
+        for (name, lef) in lefs_for(source, &all) {
+            if let Ok(read) = read_folder_file(&lef, left).await
+                && !read.bytes.is_empty()
+            {
+                left = left.saturating_sub(read.bytes.len());
+                out.push((name, read.bytes));
+            }
+        }
+        return out;
+    }
+    let cells = MagicCells::new(source, &all);
+    let placed = |bytes: &[u8]| placed_magic_cells(&String::from_utf8_lossy(bytes));
+    let mut queue = VecDeque::from(placed(&file.bytes));
+    let mut asked = HashSet::new();
+    while let Some((cell, hint)) = queue.pop_front() {
+        if !asked.insert(cell.clone()) {
+            continue;
+        }
+        let Some(found) = cells.find(&cell, hint.as_deref()) else {
+            continue;
+        };
+        if let Ok(read) = read_folder_file(found, left).await
+            && !read.bytes.is_empty()
+        {
+            left = left.saturating_sub(read.bytes.len());
+            queue.extend(placed(&read.bytes));
+            out.push((format!("{cell}.mag"), read.bytes));
+        }
+    }
+    out
 }
 
 async fn run_open_dialog() -> WebFileEvent {

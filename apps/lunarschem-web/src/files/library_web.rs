@@ -354,6 +354,9 @@ pub struct WebLibraryHost {
     channel: WebLibraryChannel,
     version: u64,
     pending_action: PendingFolderAction,
+    /// The libraries of the computer that serves the page, which the browser does not keep.
+    served: Vec<PersistedLibraryBundle>,
+    served_pdk: PdkEnvironment,
 }
 
 impl WebLibraryHost {
@@ -408,6 +411,23 @@ impl WebLibraryHost {
             }
         }
         out
+    }
+
+    /// Show `libraries` of the computer that serves the page, in place of those of the same name.
+    pub(crate) fn set_served(
+        &mut self,
+        ui: &mut LunarSchemUi,
+        libraries: Vec<PersistedLibraryBundle>,
+        pdk: PdkEnvironment,
+    ) {
+        for library in libraries {
+            match self.served.iter_mut().find(|l| l.name == library.name) {
+                Some(old) => *old = library,
+                None => self.served.push(library),
+            }
+        }
+        self.served_pdk = pdk;
+        self.sync_ui_provider(ui);
     }
 
     /// Launch the browser folder / directory picker on `wasm32`.
@@ -736,11 +756,20 @@ impl WebLibraryHost {
 
     fn sync_ui_provider(&mut self, ui: &mut LunarSchemUi) {
         self.version = self.version.saturating_add(1);
-        if self.bundles.is_empty() {
+        if self.bundles.is_empty() && self.served.is_empty() {
             ui.set_library_provider(None);
-        } else {
+        } else if self.served.is_empty() {
             let provider = Arc::new(WebLibraryProvider::from_bundles(&self.bundles));
             ui.set_library_provider(Some(provider));
+        } else {
+            let all: Vec<_> = self.served.iter().chain(&self.bundles).cloned().collect();
+            let mut provider = WebLibraryProvider::from_bundles(&all);
+            // The simulator runs where the PDK is, so its own paths come first.
+            let imported = std::mem::replace(&mut provider.pdk_env, self.served_pdk.clone());
+            for (name, value) in imported.vars {
+                provider.pdk_env.vars.entry(name).or_insert(value);
+            }
+            ui.set_library_provider(Some(Arc::new(provider)));
         }
         ui.component_picker.invalidate_cache();
     }
@@ -772,7 +801,7 @@ fn is_script_filename(path: &str) -> bool {
         || base == "ferroschem.toml"
 }
 
-fn is_model_filename(path: &str) -> bool {
+pub(crate) fn is_model_filename(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
     lower.ends_with(".lib")
         || lower.ends_with(".spice")

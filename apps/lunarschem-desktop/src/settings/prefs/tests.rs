@@ -3,6 +3,7 @@
 
 use super::*;
 use lunarschem_ui_egui::PanelPlacement;
+use std::env;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[test]

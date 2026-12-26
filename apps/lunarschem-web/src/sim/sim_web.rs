@@ -41,10 +41,17 @@ pub fn format_bridge_health_version(
 pub const MAX_WEB_RAW_BYTES: usize = 64 * 1024 * 1024;
 const MAX_PENDING_SIM_EVENTS: usize = 32;
 
+/// The address of `lunarschem-cli serve`, when it gave this page.
+pub(crate) static SERVED_FROM: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
 /// Validate a `sim-bridge` base URL (allows `https://` or loopback `http://127.0.0.1`,
 /// `http://localhost`, `http://[::1]` with optional `:port`; strips trailing slashes).
 pub fn validate_sim_bridge_url(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim().trim_end_matches('/');
+    // The page itself came from there, encrypted or not.
+    if SERVED_FROM.get().is_some_and(|origin| origin == trimmed) {
+        return Ok(trimmed.to_owned());
+    }
     if trimmed.is_empty() {
         return Err("Bridge URL cannot be empty".to_owned());
     }
@@ -107,6 +114,8 @@ pub struct WebSimRunRequest {
     /// The Verilog and VHDL blocks for the bridge to build (`{ jobs, digital_nodes }` as
     /// JSON), when the deck has any.
     pub cosim_json: Option<String>,
+    /// The design's folder on the computer that serves the page, where its includes are.
+    pub working_dir: Option<String>,
 }
 
 /// Outbound Web simulation action consumed by `sim_web_wasm` or a host test dispatcher.
@@ -327,6 +336,7 @@ pub struct WebSimHost {
     waiting_cells: Vec<cells::WaitingCells>,
     next_cells: u64,
     custom_dispatcher: Option<CustomSimDispatcher>,
+    working_dir: Option<String>,
 }
 
 impl WebSimHost {
@@ -353,6 +363,7 @@ impl WebSimHost {
             waiting_cells: Vec::new(),
             next_cells: 0,
             custom_dispatcher: Some(Box::new(dispatcher)),
+            working_dir: None,
         }
     }
 
@@ -363,6 +374,11 @@ impl WebSimHost {
 
     pub fn set_context(&self, ctx: egui::Context) {
         self.channel.set_context(ctx);
+    }
+
+    /// The folder of the next run on the computer that serves the page.
+    pub(crate) fn set_working_dir(&mut self, dir: Option<String>) {
+        self.working_dir = dir;
     }
 
     #[must_use]
@@ -449,6 +465,7 @@ impl WebSimHost {
                     return;
                 }
                 let model_files = library.model_files_snapshot();
+                let working_dir = self.working_dir.take();
                 self.active_run = Some((run_id, tab_id));
                 self.emit_action(WebSimAction::RunBridge {
                     request: WebSimRunRequest {
@@ -459,6 +476,7 @@ impl WebSimHost {
                         model_files,
                         spiceinit,
                         cosim_json,
+                        working_dir,
                     },
                     bridge_url: clean_url,
                     token: bridge_token.trim().to_owned(),
@@ -478,6 +496,7 @@ impl WebSimHost {
                     model_files,
                     spiceinit: spiceinit_wasm,
                     cosim_json: None,
+                    working_dir: None,
                 }));
             }
         }

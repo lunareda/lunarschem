@@ -6,10 +6,23 @@ use crate::LayoutTool;
 use crate::app::LunarSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::app::types::{
-    HostEnvironmentStatus, PythonRunStatus, PythonScriptDelivery, WebBridgeHealth, WebSimConfig,
+    HostEnvironmentStatus, HostRuntimeKind, PythonRunStatus, PythonScriptDelivery, WebBridgeHealth,
+    WebSimConfig,
 };
 
 impl LunarSchemUi {
+    /// Whether this is the web app on its own, with no computer that keeps files and runs tools.
+    pub(crate) fn in_browser_only(&self) -> bool {
+        self.web_sim.as_ref().is_some_and(|web| !web.served)
+    }
+
+    /// Whether the files of the workspace folder `root` can only be looked at: in the web app, all
+    /// but the folder of the computer that serves it.
+    pub(crate) fn files_readonly(&self, root: &str) -> bool {
+        self.env_status.runtime == HostRuntimeKind::WebWasm
+            && (self.in_browser_only() || self.workspace_ui.root.as_deref() != Some(root))
+    }
+
     /// Enable Web-specific simulation backend preferences (`ngspice-wasm` / `sim-bridge` / `.raw`).
     ///
     /// Called by `apps/lunarschem-web`; native desktop keeps `web_sim` as `None`.

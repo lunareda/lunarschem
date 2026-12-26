@@ -177,7 +177,7 @@ export async function js_bridge_health(bridgeUrl, token) {
   }
 }
 
-export async function js_bridge_run_sim(runId, bridgeUrl, token, deck, timeoutMs, modelFilesJson, spiceinitText, cosimJson) {
+export async function js_bridge_run_sim(runId, bridgeUrl, token, deck, timeoutMs, modelFilesJson, spiceinitText, cosimJson, workingDir) {
   const controller = new AbortController();
   activeFetchControllers.set(runId, controller);
   const clampedMs = Math.max(500, Math.min(Number(timeoutMs) || 300000, 3600000));
@@ -198,6 +198,9 @@ export async function js_bridge_run_sim(runId, bridgeUrl, token, deck, timeoutMs
     }
     if (cosimJson && cosimJson.length > 0) {
       payload.cosim = JSON.parse(cosimJson);
+    }
+    if (workingDir) {
+      payload.working_dir = workingDir;
     }
     const resp = await fetch(bridgeUrl + "/v1/sim/run", {
       method: "POST",
@@ -260,6 +263,7 @@ extern "C" {
         model_files_json: String,
         spiceinit_text: String,
         cosim_json: String,
+        working_dir: String,
     ) -> js_sys::Promise;
 }
 
@@ -392,6 +396,7 @@ fn spawn_bridge_run(
         model_json,
         req.spiceinit.unwrap_or_default(),
         req.cosim_json.unwrap_or_default(),
+        req.working_dir.unwrap_or_default(),
     );
     spawn_local(async move {
         let outcome = match JsFuture::from(promise).await {

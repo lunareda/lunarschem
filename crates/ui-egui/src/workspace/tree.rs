@@ -11,6 +11,7 @@ use crate::app::types::ShellLayoutSnapshot;
 use crate::components::menu::mark_menu_open;
 use crate::components::select_list::{ListRow, list_row};
 use crate::style::icons::{IconId, paint_icon};
+use crate::style::layout::InputMode;
 use crate::style::theme::UiTheme;
 use crate::style::typography::muted_caption;
 use crate::workspace::{
@@ -129,7 +130,12 @@ pub(crate) fn show_root_tree(
     let reveal = before.as_ref() != Some(&active_path);
     ui.data_mut(|d| d.insert_temp(memory, active_path.clone()));
 
-    let readonly = ui_state.env_status.runtime == crate::app::types::HostRuntimeKind::WebWasm;
+    let readonly = ui_state.files_readonly(root);
+    let web = ui_state.env_status.runtime == crate::app::types::HostRuntimeKind::WebWasm;
+    // A finger that moves on the list scrolls it. Files are then moved from their menu.
+    let draggable = !readonly
+        && !crate::shell::phone::is_phone(ui.ctx())
+        && InputMode::of_ctx(ui.ctx()) != InputMode::Touch;
     let ctx_info = TreeRenderContext {
         root,
         id_prefix,
@@ -140,10 +146,12 @@ pub(crate) fn show_root_tree(
         filtering: !needle.is_empty(),
         is_primary,
         readonly,
+        draggable,
+        web,
     };
 
     let mut actions: Vec<TreeAction> = Vec::new();
-    if !readonly
+    if draggable
         && egui::DragAndDrop::payload::<WorkspaceDragPayload>(ui.ctx())
             .is_some_and(|p| p.root == root && p.rel.contains('/'))
     {
@@ -225,6 +233,10 @@ struct TreeRenderContext<'a> {
     filtering: bool,
     is_primary: bool,
     readonly: bool,
+    /// Whether a drag moves a file or folder.
+    draggable: bool,
+    /// In a browser, which has no file manager to show a file in.
+    web: bool,
 }
 
 fn render_node(
@@ -287,7 +299,7 @@ fn render_node(
             format!("{}.folder.{rel_dir}", cx.id_prefix),
             header.header_response.rect,
         );
-        if !cx.readonly {
+        if cx.draggable {
             let drag_resp = header.header_response.interact(egui::Sense::drag());
             if drag_resp.drag_started() {
                 drag_resp.dnd_set_drag_payload(WorkspaceDragPayload {
@@ -342,7 +354,7 @@ fn render_node(
         let badge = WorkspaceFileKind::badge(rel_file);
         let mut row = ListRow::new(&display_name)
             .icon(Some(kind.icon()))
-            .draggable(!cx.readonly);
+            .draggable(cx.draggable);
         if !badge.is_empty() {
             row = row.trailing(badge);
         }
@@ -359,7 +371,7 @@ fn render_node(
         if is_active && cx.reveal {
             resp.scroll_to_me(None);
         }
-        if !cx.readonly && resp.drag_started() {
+        if cx.draggable && resp.drag_started() {
             resp.dnd_set_drag_payload(WorkspaceDragPayload {
                 root: cx.root.to_owned(),
                 rel: rel_file.clone(),
@@ -425,7 +437,7 @@ fn folder_context_menu(
         });
         ui.close_menu();
     }
-    if !cx.readonly && ui.button("Reveal in File Manager").clicked() {
+    if !cx.web && ui.button("Reveal in File Manager").clicked() {
         actions.push(TreeAction::Reveal {
             rel: rel_dir.to_owned(),
         });
@@ -472,7 +484,7 @@ fn file_context_menu(
         actions.push(TreeAction::OpenFile(rel_file.to_owned()));
         ui.close_menu();
     }
-    if !cx.readonly && ui.button("Reveal in File Manager").clicked() {
+    if !cx.web && ui.button("Reveal in File Manager").clicked() {
         actions.push(TreeAction::Reveal {
             rel: rel_file.to_owned(),
         });

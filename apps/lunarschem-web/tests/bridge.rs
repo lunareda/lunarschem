@@ -260,6 +260,7 @@ fn bridge_m7_storage_ingest_recent_and_export_hooks_round_trip() -> Result<(), S
                 WebFileAction::OpenWaveformsDialog => "open_waveforms",
                 WebFileAction::OpenModelDialog => "open_model",
                 WebFileAction::DownloadBytes { .. } => "download_bytes",
+                WebFileAction::OpenFolderFile { .. } => "open_folder_file",
             };
             log.push(tag.to_owned());
         }
@@ -474,6 +475,7 @@ fn web_platform_handles_raw_import_export_and_web_sim_backends() -> Result<(), S
     let mut ui = LunarSchemUi::new();
     ui.enable_web_sim();
     let mut hosts = WebHosts {
+        served: None,
         file: WebFileIoHost::with_dispatcher(move |action, channel| {
             if let Ok(mut guard) = actions_log.lock() {
                 match &action {
@@ -1562,7 +1564,7 @@ fn a_layout_check_goes_to_the_local_bridge() -> Result<(), String> {
     let cfg = ui.web_sim.as_mut().ok_or("no web simulation")?;
     cfg.mode = WebSimBackendMode::LocalBridge;
     cfg.bridge_token = "t".to_owned();
-    ui.open_layout_bytes("inv.gds", &tiny_gds());
+    ui.open_layout_bytes("inv.gds", &tiny_gds(), &[]);
     let mut hosts = WebHosts::new();
     hosts.sim = WebSimHost::with_dispatcher(|action, channel| {
         if let WebSimAction::RunBridgeLayout { run_id, .. } = action {
@@ -1602,7 +1604,7 @@ fn a_layout_check_goes_to_the_local_bridge() -> Result<(), String> {
 fn library_cells_come_over_the_local_bridge() -> Result<(), String> {
     let mut ui = LunarSchemUi::new();
     ui.enable_web_sim();
-    ui.open_layout_bytes("inv.gds", &tiny_gds());
+    ui.open_layout_bytes("inv.gds", &tiny_gds(), &[]);
     let mut run = |id: &str, params: Value| ui.session.execute(id, &params);
     run("layout.tech.set", json!({ "pdk": "sky130A" })).map_err(|e| e.to_string())?;
     let asked = Arc::new(Mutex::new(Vec::new()));

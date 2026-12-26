@@ -118,6 +118,15 @@ pub enum WorkspaceDialogState {
         rel: String,
         is_dir: bool,
     },
+    /// Where to save tab `tab_id` in the workspace, for a host with no file dialog of its own.
+    SaveAs {
+        root: String,
+        tab_id: u64,
+        /// Close the tab once it is saved.
+        close: bool,
+        dir: String,
+        name: String,
+    },
 }
 
 /// State of the `Cmd/Ctrl+P` Quick Open file switcher overlay.

@@ -141,6 +141,8 @@
       // is, and ask again when the connection drops.
       const ENGINE_URL = new URL("./pkg/lunarschem_web_bg.wasm", document.baseURI);
       const ENGINE_ATTEMPTS = 3;
+      // Its unpacked size, which is what the browser counts; written in by `cargo xtask web`.
+      const ENGINE_BYTES = Number("__LUNARSCHEM_ENGINE_BYTES__");
 
       async function loadEngine() {
         const response = await fetch(ENGINE_URL);
@@ -160,8 +162,9 @@
           }
           parts.push(value);
           size += value.length;
-          if (statusEl) {
-            statusEl.textContent = `Loading the app: ${(size / 1e6).toFixed(1)} MB`;
+          if (statusEl && ENGINE_BYTES > 0) {
+            const percent = Math.min(100, Math.floor((100 * size) / ENGINE_BYTES));
+            statusEl.textContent = `Loading the app: ${percent}%`;
           }
         }
       }
@@ -184,6 +187,8 @@
       }
 
       try {
+        // Set by `lunarschem-cli serve` only: wait for its key.
+        await window.lunarschemServe?.ready;
         const engine = await loadEngineWithRetry();
         if (statusEl) {
           statusEl.textContent = "Starting...";
@@ -264,7 +269,7 @@
         window.visualViewport.addEventListener("scroll", keepPageTop);
       }
 
-      if ("serviceWorker" in navigator) {
+      if ("serviceWorker" in navigator && !window.lunarschemServe) {
         navigator.serviceWorker
           .register("./sw.js", { scope: "./" })
           .catch((err) => {

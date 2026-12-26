@@ -195,6 +195,8 @@ pub enum PlatformRequest {
     /// [`lunarschem_toolpaths::Tool`] key). The host answers with
     /// [`LunarSchemUi::set_tool_override`].
     BrowseToolPath { tool: String },
+    /// Make `lunarschem-cli` run from any terminal (desktop only).
+    LinkCommandLine,
     /// Write `key = value` (or remove `key` when `value` is `None`) into the open
     /// workspace's shared or local file, then reopen it.
     SaveWorkspaceSetting {

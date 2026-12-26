@@ -5,33 +5,27 @@
 //! allowlisting, single-flight execution, and deck safety guards.
 
 use std::collections::BTreeMap;
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lunarschem_engine::base64;
-use lunarschem_mcp::control::{constant_time_eq, generate_token};
+use lunarschem_mcp::control::generate_token;
 use lunarschem_sim::{
     DEFAULT_TIMEOUT_MS, MAX_DECK_BYTES, MAX_EXTRA_FILE_BYTES, MAX_EXTRA_FILES, MAX_RAW_BYTES,
     NativeNgspiceBackend, OpenVafCompiler, OpenVafConfig, SimBackend, SimError, SimRequest,
 };
 use serde_json::{Value, json};
 
+use super::http::{
+    HTTP_IO_TIMEOUT, ParsedHttpRequest, read_http_request, verify_bearer, write_cors_headers,
+    write_empty_response, write_json_response,
+};
 use crate::print_usage;
 
 pub(crate) const DEFAULT_BRIDGE_PORT: u16 = 17410;
-const MAX_HTTP_HEADER_BYTES: usize = 32 * 1024;
-/// A mixed run carries its deck, model files and the blocks' sources. JSON writes line ends and
-/// quotes as two bytes, so the files get a quarter more than their own limit.
-const MAX_BRIDGE_BODY_BYTES: usize = MAX_DECK_BYTES
-    + MAX_EXTRA_FILE_BYTES
-    + MAX_EXTRA_FILE_BYTES / 4
-    + crate::sim_bridge_hdl::MAX_HDL_BODY_BYTES
-    + 64 * 1024;
-const HTTP_IO_TIMEOUT: Duration = Duration::from_secs(10);
-
 #[derive(Debug, Clone)]
 pub(crate) struct SimBridgeConfig {
     pub(crate) port: u16,
@@ -43,6 +37,10 @@ pub(crate) struct SimBridgeConfig {
     pub(crate) openvaf_bin: Option<PathBuf>,
     pub(crate) osdi_cache_dir: Option<PathBuf>,
     pub(crate) json_startup: bool,
+    /// Folders that hold PDKs, when no include folders are set.
+    pub(crate) pdk_dirs: Vec<PathBuf>,
+    /// The workspace that `serve` shows.
+    pub(crate) workspace: Option<PathBuf>,
     /// Let Verilog and VHDL that runs commands through (`--trust-hdl`).
     pub(crate) trust_hdl: bool,
 }
@@ -140,92 +138,44 @@ pub(crate) fn parse_sim_bridge_args(args: &[String]) -> Result<SimBridgeConfig, 
         openvaf_bin,
         osdi_cache_dir,
         json_startup,
+        pdk_dirs: Vec::new(),
+        workspace: None,
         trust_hdl,
     })
 }
 
 pub(crate) fn run_sim_bridge(args: &[String]) -> Result<(), String> {
     let cfg = parse_sim_bridge_args(args)?;
-    let mut backend = match &cfg.ngspice_bin {
-        Some(bin) => NativeNgspiceBackend::with_binary(bin),
-        None => NativeNgspiceBackend::default(),
-    };
-    backend.default_timeout_ms = cfg.timeout_ms;
-
-    let mut opv_cfg = OpenVafConfig {
-        timeout_ms: cfg.timeout_ms,
-        allowed_source_dirs: None,
-        ..OpenVafConfig::default()
-    };
-    if let Some(bin) = &cfg.openvaf_bin {
-        opv_cfg.binary = bin.clone();
-    }
-    if let Some(cache) = &cfg.osdi_cache_dir {
-        opv_cfg.cache_dir = cache.clone();
-    }
-    let openvaf = OpenVafCompiler::with_config(opv_cfg);
-    let openvaf_version = openvaf.probe_version().ok();
-
-    if !cfg.sandbox_include_dirs.is_empty() {
-        let mut dirs = cfg.sandbox_include_dirs.clone();
-        let _ = std::fs::create_dir_all(&openvaf.config.cache_dir);
-        dirs.push(openvaf.config.cache_dir.clone());
-        backend.sandbox_include_dirs = Some(dirs);
-    }
-    let ngspice_version = backend.probe_version().map_err(|e| e.to_string())?;
-
+    let json_startup = cfg.json_startup;
     let bind_addr = SocketAddr::from(([127, 0, 0, 1], cfg.port));
+    let state = Arc::new(BridgeState::new(cfg)?);
+    let ngspice_version = state.ngspice_version.clone()?;
+
     let listener = TcpListener::bind(bind_addr)
         .map_err(|e| format!("failed to bind sim-bridge on {bind_addr}: {e}"))?;
     let local_addr = listener
         .local_addr()
         .map_err(|e| format!("failed to inspect local_addr: {e}"))?;
 
-    let (pdk_vars, pdk_model_dirs) = derive_pdk_env_from_sandbox_dirs(&cfg.sandbox_include_dirs);
-    let hdl = crate::sim_bridge_hdl::HdlBridge {
-        backends: lunarschem_hdl::native::native_backends(),
-        trust_hdl: cfg.trust_hdl,
-        timeout_ms: cfg.timeout_ms,
-    };
-    let hdl_health = hdl.health();
-    let layout = crate::sim_bridge_layout::LayoutBridge::new(pdk_vars.get("PDK_ROOT"));
-
-    if cfg.json_startup {
+    if json_startup {
         let info = json!({
             "addr": local_addr.to_string(),
-            "token": cfg.token,
+            "token": state.token,
             "ngspice_version": ngspice_version,
-            "openvaf_version": openvaf_version,
-            "allowed_origins": cfg.allowed_origins,
-            "pdk_vars": pdk_vars,
-            "hdl": hdl_health,
-            "layout": layout.health(),
+            "openvaf_version": state.openvaf_version,
+            "allowed_origins": state.allowed_origins,
+            "pdk_vars": state.pdk_vars,
+            "hdl": state.hdl_health,
+            "layout": state.layout.health(),
         });
         println!("{info}");
-        let _ = io::stdout().flush();
     } else {
         println!(
             "lunarschem sim-bridge listening on http://{local_addr} ({ngspice_version})\n  token: {}",
-            cfg.token
+            state.token
         );
-        let _ = io::stdout().flush();
     }
-
-    let state = Arc::new(BridgeState {
-        backend,
-        openvaf,
-        ngspice_version,
-        openvaf_version,
-        token: cfg.token,
-        allowed_origins: cfg.allowed_origins,
-        pdk_vars,
-        pdk_model_dirs,
-        hdl,
-        hdl_health,
-        layout,
-        run_lock: Mutex::new(()),
-        check_lock: Mutex::new(()),
-    });
+    let _ = io::stdout().flush();
 
     for stream in listener.incoming() {
         match stream {
@@ -243,13 +193,16 @@ pub(crate) fn run_sim_bridge(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-struct BridgeState {
+pub(crate) struct BridgeState {
     backend: NativeNgspiceBackend,
     openvaf: OpenVafCompiler,
-    ngspice_version: String,
+    /// Or why there is no ngspice to run.
+    pub(crate) ngspice_version: Result<String, String>,
     openvaf_version: Option<String>,
-    token: String,
+    pub(crate) token: String,
     allowed_origins: Vec<String>,
+    /// The workspace that `serve` shows: a run may work in its folders.
+    workspace: Option<PathBuf>,
     pdk_vars: BTreeMap<String, String>,
     pdk_model_dirs: Vec<String>,
     hdl: crate::sim_bridge_hdl::HdlBridge,
@@ -259,6 +212,76 @@ struct BridgeState {
     run_lock: Mutex<()>,
     /// A layout check can take many minutes; simulations go on meanwhile.
     check_lock: Mutex<()>,
+}
+
+impl BridgeState {
+    /// Find the tools `cfg` names. A missing ngspice is no error here.
+    pub(crate) fn new(cfg: SimBridgeConfig) -> Result<Self, String> {
+        let mut backend = match &cfg.ngspice_bin {
+            Some(bin) => NativeNgspiceBackend::with_binary(bin),
+            None => NativeNgspiceBackend::default(),
+        };
+        backend.default_timeout_ms = cfg.timeout_ms;
+
+        let mut opv_cfg = OpenVafConfig {
+            timeout_ms: cfg.timeout_ms,
+            allowed_source_dirs: None,
+            ..OpenVafConfig::default()
+        };
+        if let Some(bin) = &cfg.openvaf_bin {
+            opv_cfg.binary = bin.clone();
+        }
+        if let Some(cache) = &cfg.osdi_cache_dir {
+            opv_cfg.cache_dir = cache.clone();
+        }
+        let openvaf = OpenVafCompiler::with_config(opv_cfg);
+        let openvaf_version = openvaf.probe_version().ok();
+
+        if !cfg.sandbox_include_dirs.is_empty() {
+            let mut dirs = cfg.sandbox_include_dirs.clone();
+            let _ = std::fs::create_dir_all(&openvaf.config.cache_dir);
+            dirs.push(openvaf.config.cache_dir.clone());
+            backend.sandbox_include_dirs = Some(dirs);
+        }
+        let ngspice_version = backend.probe_version().map_err(|e| e.to_string());
+        let pdk_dirs = if cfg.pdk_dirs.is_empty() {
+            &cfg.sandbox_include_dirs
+        } else {
+            &cfg.pdk_dirs
+        };
+        let (pdk_vars, pdk_model_dirs) = derive_pdk_env_from_sandbox_dirs(pdk_dirs);
+        let hdl = crate::sim_bridge_hdl::HdlBridge {
+            backends: lunarschem_hdl::native::native_backends(),
+            trust_hdl: cfg.trust_hdl,
+            timeout_ms: cfg.timeout_ms,
+        };
+        let hdl_health = hdl.health();
+        let layout = crate::sim_bridge_layout::LayoutBridge::new(pdk_vars.get("PDK_ROOT"));
+        Ok(Self {
+            backend,
+            openvaf,
+            ngspice_version,
+            openvaf_version,
+            token: cfg.token,
+            allowed_origins: cfg.allowed_origins,
+            workspace: cfg.workspace,
+            pdk_vars,
+            pdk_model_dirs,
+            hdl,
+            hdl_health,
+            layout,
+            run_lock: Mutex::new(()),
+            check_lock: Mutex::new(()),
+        })
+    }
+
+    /// The folder a run asks to work in, when it is inside the served workspace.
+    fn working_dir(&self, asked: Option<&Value>) -> Option<String> {
+        let root = self.workspace.as_deref()?;
+        let dir = lunarschem_files::real_path(asked?.as_str()?).ok()?;
+        dir.starts_with(root)
+            .then(|| dir.to_string_lossy().into_owned())
+    }
 }
 
 fn record_pdk_dir(
@@ -422,19 +445,11 @@ fn is_http_loopback_origin(origin: &str, base: &str) -> bool {
         && port_str.parse::<u16>().is_ok()
 }
 
-struct ParsedHttpRequest {
-    method: String,
-    path: String,
-    origin: Option<String>,
-    authorization: Option<String>,
-    body: Vec<u8>,
-}
-
 fn handle_http_connection(mut stream: TcpStream, state: &BridgeState) -> io::Result<()> {
     let _ = stream.set_read_timeout(Some(HTTP_IO_TIMEOUT));
     let _ = stream.set_write_timeout(Some(HTTP_IO_TIMEOUT));
 
-    let req = match read_http_request(&stream) {
+    let req = match read_http_request(&stream, |_| Ok(())) {
         Ok(req) => req,
         Err((status, reason, msg)) => {
             return write_json_response(
@@ -465,7 +480,16 @@ fn handle_http_connection(mut stream: TcpStream, state: &BridgeState) -> io::Res
     if req.method == "OPTIONS" {
         return write_empty_response(&mut stream, 204, "No Content", allowed_origin);
     }
+    answer_bridge(stream, &req, allowed_origin, state)
+}
 
+/// Answer one request to the bridge that came from an allowed place.
+pub(crate) fn answer_bridge(
+    mut stream: TcpStream,
+    req: &ParsedHttpRequest,
+    allowed_origin: Option<&str>,
+    state: &BridgeState,
+) -> io::Result<()> {
     if req.method == "GET" && req.path == "/health" {
         // The answer is open to all, but a caller that sends a token learns whether it is right.
         if req.authorization.is_some() && !verify_bearer(req.authorization.as_deref(), &state.token)
@@ -486,7 +510,7 @@ fn handle_http_connection(mut stream: TcpStream, state: &BridgeState) -> io::Res
             &json!({
                 "status": "ok",
                 "backend": state.backend.name(),
-                "ngspice_version": state.ngspice_version,
+                "ngspice_version": state.ngspice_version.as_deref().unwrap_or("ngspice not found"),
                 "openvaf_available": state.openvaf_version.is_some(),
                 "openvaf_version": state.openvaf_version,
                 "max_deck_bytes": MAX_DECK_BYTES,
@@ -557,7 +581,7 @@ fn handle_http_connection(mut stream: TcpStream, state: &BridgeState) -> io::Res
         head.push_str("\r\n");
         stream.write_all(head.as_bytes())?;
         stream.flush()?;
-        return state.layout.serve(&mut stream, req.body);
+        return state.layout.serve(&mut stream, req.body.clone());
     }
 
     if req.method == "POST" && req.path == "/v1/layout/cells" {
@@ -717,7 +741,7 @@ fn handle_http_connection(mut stream: TcpStream, state: &BridgeState) -> io::Res
         let mut sim_req = SimRequest {
             deck: deck.to_owned(),
             timeout_ms,
-            working_dir: None,
+            working_dir: state.working_dir(body_json.get("working_dir")),
             extra_files,
             cosim: Default::default(),
             spiceinit,
@@ -850,184 +874,6 @@ fn parse_model_files(raw: Option<&Value>) -> Result<Vec<ModelFilePair>, BridgeHt
         out.push((path.to_owned(), text.to_owned()));
     }
     Ok(out)
-}
-
-fn verify_bearer(auth_header: Option<&str>, expected_token: &str) -> bool {
-    let Some(raw) = auth_header else {
-        return false;
-    };
-    let trimmed = raw.trim();
-    let Some(prefix) = trimmed.get(..7) else {
-        return false;
-    };
-    if !prefix.eq_ignore_ascii_case("bearer ") {
-        return false;
-    }
-    let provided = trimmed.get(7..).unwrap_or("").trim();
-    constant_time_eq(provided.as_bytes(), expected_token.as_bytes())
-}
-
-fn read_http_request(stream: &TcpStream) -> Result<ParsedHttpRequest, (u16, &'static str, String)> {
-    let mut reader = BufReader::new(stream);
-    let mut header_bytes = 0_usize;
-    let mut lines: Vec<String> = Vec::new();
-
-    loop {
-        let mut line = String::new();
-        let mut line_reader = reader.by_ref().take((MAX_HTTP_HEADER_BYTES + 1) as u64);
-        let n = line_reader
-            .read_line(&mut line)
-            .map_err(|e| (400, "Bad Request", format!("read failed: {e}")))?;
-        if n == 0 {
-            return Err((
-                400,
-                "Bad Request",
-                "unexpected EOF in HTTP headers".to_owned(),
-            ));
-        }
-        header_bytes = header_bytes.saturating_add(n);
-        if header_bytes > MAX_HTTP_HEADER_BYTES {
-            return Err((
-                431,
-                "Request Header Fields Too Large",
-                "HTTP headers exceed 32 KiB limit".to_owned(),
-            ));
-        }
-        let trimmed = line.trim_end_matches(['\r', '\n']);
-        if trimmed.is_empty() {
-            break;
-        }
-        lines.push(trimmed.to_owned());
-    }
-
-    let request_line = lines
-        .first()
-        .ok_or_else(|| (400, "Bad Request", "missing HTTP request line".to_owned()))?;
-    let mut req_parts = request_line.split_ascii_whitespace();
-    let method = req_parts
-        .next()
-        .ok_or_else(|| (400, "Bad Request", "missing HTTP method".to_owned()))?
-        .to_ascii_uppercase();
-    let raw_target = req_parts
-        .next()
-        .ok_or_else(|| (400, "Bad Request", "missing HTTP path".to_owned()))?;
-    let path = raw_target
-        .split('?')
-        .next()
-        .unwrap_or(raw_target)
-        .to_owned();
-
-    let mut origin: Option<String> = None;
-    let mut authorization: Option<String> = None;
-    let mut content_length: usize = 0;
-
-    for hdr in lines.iter().skip(1) {
-        let Some((name, val)) = hdr.split_once(':') else {
-            continue;
-        };
-        let key = name.trim().to_ascii_lowercase();
-        let val = val.trim();
-        if key == "origin" {
-            origin = Some(val.to_owned());
-        } else if key == "authorization" {
-            authorization = Some(val.to_owned());
-        } else if key == "content-length" {
-            content_length = val.parse::<usize>().map_err(|_| {
-                (
-                    400,
-                    "Bad Request",
-                    "invalid Content-Length header".to_owned(),
-                )
-            })?;
-        } else if key == "transfer-encoding" && val.to_ascii_lowercase().contains("chunked") {
-            return Err((
-                411,
-                "Length Required",
-                "chunked transfer-encoding is not supported".to_owned(),
-            ));
-        }
-    }
-
-    if content_length > MAX_BRIDGE_BODY_BYTES {
-        return Err((
-            413,
-            "Payload Too Large",
-            format!("request body exceeds {MAX_BRIDGE_BODY_BYTES} bytes"),
-        ));
-    }
-
-    // Grows with what arrives: a header alone reserves no memory.
-    let mut body = Vec::new();
-    reader
-        .take(content_length as u64)
-        .read_to_end(&mut body)
-        .map_err(|e| (400, "Bad Request", format!("incomplete request body: {e}")))?;
-    if body.len() < content_length {
-        return Err((
-            400,
-            "Bad Request",
-            "incomplete request body: the connection closed early".to_owned(),
-        ));
-    }
-
-    Ok(ParsedHttpRequest {
-        method,
-        path,
-        origin,
-        authorization,
-        body,
-    })
-}
-
-fn write_cors_headers(out: &mut String, allowed_origin: Option<&str>) {
-    if let Some(origin) = allowed_origin {
-        out.push_str(&format!(
-            "Access-Control-Allow-Origin: {origin}\r\n\
-             Vary: Origin\r\n\
-             Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\
-             Access-Control-Allow-Headers: Authorization, Content-Type\r\n\
-             Access-Control-Max-Age: 600\r\n"
-        ));
-    }
-}
-
-fn write_empty_response(
-    stream: &mut TcpStream,
-    status: u16,
-    reason: &str,
-    allowed_origin: Option<&str>,
-) -> io::Result<()> {
-    let mut head = format!(
-        "HTTP/1.1 {status} {reason}\r\n\
-         Content-Length: 0\r\n\
-         Connection: close\r\n"
-    );
-    write_cors_headers(&mut head, allowed_origin);
-    head.push_str("\r\n");
-    stream.write_all(head.as_bytes())?;
-    stream.flush()
-}
-
-fn write_json_response(
-    stream: &mut TcpStream,
-    status: u16,
-    reason: &str,
-    allowed_origin: Option<&str>,
-    body: &Value,
-) -> io::Result<()> {
-    let json_bytes = serde_json::to_vec(body).unwrap_or_else(|_| b"{}".to_vec());
-    let mut head = format!(
-        "HTTP/1.1 {status} {reason}\r\n\
-         Content-Type: application/json\r\n\
-         Content-Length: {}\r\n\
-         Connection: close\r\n",
-        json_bytes.len()
-    );
-    write_cors_headers(&mut head, allowed_origin);
-    head.push_str("\r\n");
-    stream.write_all(head.as_bytes())?;
-    stream.write_all(&json_bytes)?;
-    stream.flush()
 }
 
 #[cfg(test)]

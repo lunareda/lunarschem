@@ -8,7 +8,8 @@
 use egui::RichText;
 
 use crate::app::LunarSchemUi;
-use crate::app::types::{HostRuntimeKind, ShellLayoutSnapshot};
+use crate::app::tabs::PlatformRequest;
+use crate::app::types::{CommandLineLink, HostRuntimeKind, ShellLayoutSnapshot};
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::form::DraftField;
 use crate::style::icons::IconId;
@@ -23,11 +24,14 @@ pub(crate) fn render_prefs_tools(
     layout: &mut ShellLayoutSnapshot,
 ) {
     if ui_state.env_status.runtime == HostRuntimeKind::WebWasm {
-        ui.label(muted_caption(
+        let note = if ui_state.in_browser_only() {
             "The browser runs its own simulator, so there are no tool paths to set here. \
-             The desktop app and the command line use the tools on your computer.",
-            theme,
-        ));
+             The desktop app and the command line use the tools on your computer."
+        } else {
+            "This page uses the tools of the computer that serves it. Set their paths there, in \
+             the desktop app."
+        };
+        ui.label(muted_caption(note, theme));
         return;
     }
     ui.horizontal_wrapped(|ui| {
@@ -57,6 +61,35 @@ pub(crate) fn render_prefs_tools(
         }
     });
     ui.add_space(8.0);
+
+    if let Some(link) = ui_state.command_line {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(section_heading("Command line", theme));
+            if link == CommandLineLink::Linked {
+                ui.label(muted_caption(
+                    "lunarschem-cli is linked for the terminal.",
+                    theme,
+                ));
+                return;
+            }
+            let add = ui
+                .add_enabled_ui(link == CommandLineLink::Missing, |ui| {
+                    UiButton::new()
+                        .label("Add lunarschem-cli to the terminal")
+                        .variant(ButtonVariant::Secondary)
+                        .show(ui, theme)
+                })
+                .inner;
+            layout.register_rect("prefs.tools.command_line", add.rect);
+            if add.clicked() {
+                ui_state.command_line = Some(CommandLineLink::Linking);
+                ui_state
+                    .platform_requests
+                    .push(PlatformRequest::LinkCommandLine);
+            }
+        });
+        ui.add_space(8.0);
+    }
 
     let rows = ui_state.env_status.tools.clone();
     if rows.is_empty() {

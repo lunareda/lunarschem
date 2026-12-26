@@ -5,6 +5,7 @@
 //! completion, ends the simulator of a stopped run and drops its answer before delivering
 //! results to [`LunarSchemUi::deliver_sim_result`].
 
+use super::command_line::CommandLineHost;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
@@ -51,6 +52,7 @@ pub(crate) struct DesktopSimHost {
     pub(crate) models: DesktopModelFetchHost,
     /// Opt-in lazy-loaded PDK pack downloads and cache management.
     pub(crate) pdk_packs: DesktopPdkPackHost,
+    pub(crate) command_line: CommandLineHost,
 }
 
 impl DesktopSimHost {
@@ -79,6 +81,7 @@ impl DesktopSimHost {
             layout: DesktopLayoutHost::new(Arc::clone(&wake)),
             models: DesktopModelFetchHost::new(Arc::clone(&wake)),
             pdk_packs: DesktopPdkPackHost::new(Arc::clone(&wake)),
+            command_line: CommandLineHost::default(),
             wake,
         }
     }

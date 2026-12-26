@@ -4,9 +4,10 @@
 //! round Fit button, and Browser, Inspector, ERC and Find as sheets. Only drawn in the
 //! phone size class; every command is the toolbar's own.
 //!
-//! Held sideways, the phone is short: the dock becomes a rail of the same
-//! five slots on the right edge, the selection bar runs down beside it, and
-//! sheets open from the right ([`Sheet`] decides that on its own).
+//! Held sideways, the phone is short: the dock becomes a rail on the right
+//! edge with the same slots, but not Undo, which its top bar has. The selection
+//! bar runs down beside it, and sheets open from the right ([`Sheet`] decides
+//! that on its own).
 
 use egui::{Align2, Area, Context, Id, Order, Rect, Ui, Vec2};
 
@@ -29,8 +30,9 @@ use crate::style::theme::UiTheme;
 pub(crate) const DOCK_HEIGHT: f32 = 60.0;
 /// Width of the rail the dock becomes on a phone held sideways.
 pub(crate) const RAIL_WIDTH: f32 = 64.0;
-/// Slots in the dock or the rail.
-const DOCK_SLOTS: f32 = 5.0;
+/// Slots in the dock, and in the rail, which is short: Undo is in the top bar there.
+const DOCK_SLOTS: f32 = 6.0;
+const RAIL_SLOTS: f32 = 5.0;
 /// One slot of the dock or the selection bar.
 const SLOT: Vec2 = Vec2::new(56.0, 48.0);
 /// Gap between the canvas edge and what floats over it.
@@ -71,9 +73,9 @@ fn put_away(ui_state: &mut LunarSchemUi, id: PanelId) {
     }
 }
 
-/// The bottom tool dock: Select, Wire, Part, Undo and Tools. Drawn before
+/// The bottom tool dock: Select, Wire, Part, Undo, Files and Tools. Drawn before
 /// the canvas, which takes the space above it. On a phone held sideways the
-/// same five slots stand in a rail on the right edge, and the canvas takes the
+/// same slots but Undo stand in a rail on the right edge, and the canvas takes the
 /// space to its left.
 pub(crate) fn show_phone_dock(
     ui_state: &mut LunarSchemUi,
@@ -91,9 +93,9 @@ pub(crate) fn show_phone_dock(
                     .inner_margin(egui::Margin::symmetric(4, 6)),
             )
             .show(ctx, |ui| {
-                let height = (ui.available_height() / DOCK_SLOTS).min(SLOT.y + 8.0);
+                let height = (ui.available_height() / RAIL_SLOTS).min(SLOT.y + 8.0);
                 let size = Vec2::new(SLOT.x.min(ui.available_width()), height);
-                let gap = (ui.available_height() - height * DOCK_SLOTS).max(0.0) * 0.5;
+                let gap = (ui.available_height() - height * RAIL_SLOTS).max(0.0) * 0.5;
                 ui.vertical_centered(|ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     ui.add_space(gap);
@@ -118,7 +120,7 @@ pub(crate) fn show_phone_dock(
         });
 }
 
-/// The dock's five slots, in the layout `ui` has: a row or a column.
+/// The slots of the dock or the rail, in the layout `ui` has: a row or a column.
 fn dock_slots(
     ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
@@ -147,12 +149,30 @@ fn dock_slots(
         open_part_picker(ui_state);
     }
     layout.register_rect("phone.dock.part", part.rect);
-    let can_undo = ui_state.step_label(false).is_some();
-    let undo = stacked_button(ui, size, IconId::Undo, "Undo", false, can_undo, theme);
-    if undo.clicked() {
-        ui_state.execute_palette_command("edit.undo");
+    if !is_sideways(ctx) {
+        let can_undo = ui_state.step_label(false).is_some();
+        let undo = stacked_button(ui, size, IconId::Undo, "Undo", false, can_undo, theme);
+        if undo.clicked() {
+            ui_state.execute_palette_command("edit.undo");
+        }
+        layout.register_rect("phone.dock.undo", undo.rect);
     }
-    layout.register_rect("phone.dock.undo", undo.rect);
+    // Files opens the workspace's files, or offers to open a workspace when there is none.
+    let files_open = ui_state.panel_open_here(PanelId::Workspace)
+        && ui_state
+            .panels
+            .is_expanded(PanelId::Workspace, has_schematic);
+    let files = stacked_button(ui, size, IconId::Folder, "Files", files_open, true, theme);
+    if files.clicked() {
+        set_tools_open(ui_state, false);
+        ui_state.canvas_menu = None;
+        if files_open {
+            put_away(ui_state, PanelId::Workspace);
+        } else {
+            ui_state.open_panel(PanelId::Workspace);
+        }
+    }
+    layout.register_rect("phone.dock.files", files.rect);
     let open = ui_state.phone_tools_open;
     let more = stacked_button(ui, size, IconId::LayoutGrid, "Tools", open, true, theme);
     if more.clicked() {

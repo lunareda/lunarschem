@@ -44,10 +44,10 @@ pub use app::tabs::{
     current_native_name, file_name_from_path, infer_export_format, suggested_netlist_name,
 };
 pub use app::types::{
-    CanvasPerfStats, CosimPlan, HostEnvironmentStatus, HostRuntimeKind, NetlistExportFormat,
-    NetlistPreviewState, OpBadge, PythonRunStatus, PythonRunnerUiState, PythonScriptDelivery,
-    SimDelivery, SimRunStatus, SymbolDrawState, ToolProbeStatus, WaveformViewMode, WebBridgeHealth,
-    WebSimBackendMode, WebSimConfig,
+    CanvasPerfStats, CommandLineLink, CosimPlan, HostEnvironmentStatus, HostRuntimeKind,
+    NetlistExportFormat, NetlistPreviewState, OpBadge, PythonRunStatus, PythonRunnerUiState,
+    PythonScriptDelivery, SimDelivery, SimRunStatus, SymbolDrawState, ToolProbeStatus,
+    WaveformViewMode, WebBridgeHealth, WebSimBackendMode, WebSimConfig,
 };
 pub use app::workspace_session::{MAX_SEARCH_HITS, SearchHit, WorkspaceSearch, search_texts};
 pub use app::workspace_ui::{

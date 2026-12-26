@@ -15,6 +15,7 @@ mod checks;
 mod control;
 mod design;
 mod flags;
+mod serve;
 mod simulate;
 mod workspace;
 
@@ -68,6 +69,7 @@ fn main() -> ExitCode {
         Some("sim-bridge") => {
             run_subcommand(sim_bridge::run_sim_bridge(args.get(1..).unwrap_or(&[])))
         }
+        Some("serve") => run_subcommand(serve::run_serve(args.get(1..).unwrap_or(&[]))),
         Some("layout") => run_subcommand(layout_cmd::run_layout(args.get(1..).unwrap_or(&[]))),
         Some("lvs") => lvs_cmd::run_lvs(args.get(1..).unwrap_or(&[])),
         Some("pex") => pex_cmd::run_pex(args.get(1..).unwrap_or(&[])),
@@ -116,6 +118,7 @@ pub(crate) fn print_usage() {
          lunarschem-cli connect [--session <file> | --addr <host:port> --token <tok>] [--ping | <cmd-id> [<json>]]\n  \
          lunarschem-cli sim [<input> | --raw <file>] [--overlay-raw <file>]... [--max-points <N>] [--signals <csv>] [--corner <name[:temp[:lib_sec]]>]... [--lib <dir>]... [--descend <inst>]... [--rcfile <path>] [--project <path>] [--no-rcfile] [--spiceinit <path>] [--op | --tran <step> <stop> [start] | --ac <dec|oct|lin> <pts> <f0> <f1> | --dc <src> <start> <stop> <step>] [--timeout <secs>] [--no-currents] [--circuit schematic|layout|both [--layout <[cell=]file>]... [--cells <csv>] [--pdk <name>] [--resistance] [--port <layout=schematic>]...] [--deck-out <file>] [--raw-out <file>] [--plot <file.svg|png>] [--signal <name>]... [--measure <name>]... [--op-summary] [--json]\n  \
          lunarschem-cli sim-bridge [--port <N>] [--token <tok>] [--allow-origin <origin>]... [--sandbox-includes <dir>]... [--timeout <secs>] [--ngspice <bin>] [--openvaf <bin>] [--osdi-cache <dir>] [--trust-hdl] [--json]\n  \
+         lunarschem-cli serve [<folder>] [--host <ip>] [--port <N>] [--token <key>] [--lib <dir>]... [--timeout <secs>] [--trust-hdl] [--web-dir <dir>] [--json]\n  \
          lunarschem-cli layout inspect <file.gds|.mag|.def|.lef> [--cell <name>] [--pdk <name>] [--pdk-root <dir>] [--layer-properties <file.lyp>] [--cells] [--json]\n  \
          lunarschem-cli layout render <file.gds|.mag|.def|.lef> -o <out.png|out.svg> [--cell <name>] [--pdk <name>] [--view <x0,y0,x1,y1>] [--layer <name>]... [--width N] [--height N]\n  \
          lunarschem-cli drc <file.gds|file.mag> [--tool klayout|magic] [--cell <name>] [--pdk <name>] [--pdk-root <dir>] [--timeout <secs>] [--deck <file>] [--deck-option <name=value>]... [--max-markers <N>] [--render <out.png|out.svg>] [--log <file>] [--json]\n  \

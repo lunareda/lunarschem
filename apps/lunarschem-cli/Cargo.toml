@@ -19,6 +19,9 @@ lunarschem-script.workspace = true
 lunarschem-sim.workspace = true
 lunarschem-toolpaths.workspace = true
 lunarlayout-verify.workspace = true
+brotli = "8"
+flate2 = "1"
+serde.workspace = true
 serde_json.workspace = true
 ureq = "3"
 

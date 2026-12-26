@@ -417,6 +417,14 @@ impl WebFileIoHost {
         self.dispatch_action(WebFileAction::OpenScriptDialog);
     }
 
+    /// Read `rel_path` of the opened folder `folder` and open it by what it is.
+    pub fn dispatch_open_folder_file(&self, folder: &str, rel_path: &str) {
+        self.dispatch_action(WebFileAction::OpenFolderFile {
+            folder: folder.to_owned(),
+            rel_path: rel_path.to_owned(),
+        });
+    }
+
     /// Dispatch a browser text file picker for a Digital panel source.
     pub fn dispatch_open_hdl_dialog(&self) {
         self.dispatch_action(WebFileAction::OpenHdlDialog);
@@ -495,6 +503,20 @@ impl WebFileIoHost {
                     ui.deliver_model_file(&file.name, file.bytes);
                 }
                 WebFileEvent::HdlOpened { file } => open_hdl_file(ui, file),
+                WebFileEvent::FolderFileOpened { file, beside } => {
+                    if let Some(limit) = over_limit(&file) {
+                        ui.report_error(limit);
+                    } else if WorkspaceFileKind::classify(&file.name) == WorkspaceFileKind::Model {
+                        // To read, as on the desktop. A model is imported from the library.
+                        open_hdl_file(ui, file);
+                    } else if WorkspaceFileKind::classify(&file.name) == WorkspaceFileKind::Layout {
+                        // Its tab has the file's name, as when it is picked by itself.
+                        let name = file.name.rsplit('/').next().unwrap_or(&file.name);
+                        ui.open_layout_bytes(name, &file.bytes, &beside);
+                    } else {
+                        self.apply_opened_batch(ui, WebOpenSource::FilePicker, vec![file]);
+                    }
+                }
                 WebFileEvent::ScriptOpened { file } => {
                     if let Some(declared) = file.declared_size_bytes
                         && declared > MAX_WEB_SCRIPT_BYTES as u64
@@ -643,6 +665,7 @@ impl WebFileIoHost {
                 | WebFileAction::OpenLayoutDialog
                 | WebFileAction::OpenCellFileDialog { .. }
                 | WebFileAction::OpenWaveformsDialog
+                | WebFileAction::OpenFolderFile { .. }
                 | WebFileAction::OpenModelDialog => {
                     self.channel.push_event(WebFileEvent::Error(
                         "browser file picker is only available on wasm32 targets".to_owned(),
@@ -675,13 +698,19 @@ impl WebFileIoHost {
         if !files.is_empty() {
             self.apply_opened_designs(ui, source, files);
         }
+        // Layouts opened together may be the cells of one another.
+        let beside: Vec<(String, Vec<u8>)> = results
+            .iter()
+            .filter(|file| lunarschem_engine::is_text_layout(&file.name))
+            .map(|file| (file.name.clone(), file.bytes.clone()))
+            .collect();
         for file in results {
             if let Some(limit) = over_limit(&file) {
                 ui.report_error(limit);
                 continue;
             }
             match WorkspaceFileKind::classify(&file.name) {
-                WorkspaceFileKind::Layout => ui.open_layout_bytes(&file.name, &file.bytes),
+                WorkspaceFileKind::Layout => ui.open_layout_bytes(&file.name, &file.bytes, &beside),
                 WorkspaceFileKind::Hdl => open_hdl_file(ui, file),
                 WorkspaceFileKind::Model => ui.deliver_model_file(&file.name, file.bytes),
                 WorkspaceFileKind::Script => open_script(ui, &file),

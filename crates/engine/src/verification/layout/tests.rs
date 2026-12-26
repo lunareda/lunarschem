@@ -71,3 +71,39 @@ fn a_layout_loads_next_to_the_document_and_draws() -> Result<(), EngineError> {
     assert!(s.execute("layout.render", &Value::Null).is_err());
     Ok(())
 }
+
+/// A browser opens a folder and hands over the files: a Magic or DEF layout was refused there.
+#[test]
+fn a_magic_or_def_layout_loads_from_data_with_the_files_it_needs() -> Result<(), EngineError> {
+    let host = MemoryHost;
+    let mag = |path| host.read_file(path, usize::MAX);
+    let sub = String::from_utf8_lossy(&mag("/d/sub.mag")?).into_owned();
+    let mut params = json!({
+        "name": "top.mag",
+        "data_base64": base64::encode(&mag("/d/top.mag")?),
+        "files": { "sub.mag": sub },
+    });
+    let mut s = Session::new();
+    let info = s.execute("layout.load", &params)?;
+    assert_eq!(info["cell_count"], 2);
+    assert_eq!(info["bbox_um"], json!([0.0, 0.0, 1.1, 2.0]));
+
+    // Without its cell the rest is shown, and the layout says what is missing.
+    params["files"] = json!({});
+    let info = s.execute("layout.load", &params)?;
+    assert!(info["warnings"].to_string().contains("sub"), "{info}");
+
+    let def = "VERSION 5.8 ;\nDESIGN chip ;\nUNITS DISTANCE MICRONS 1000 ;\n\
+        COMPONENTS 1 ;\n- u1 INV + PLACED ( 0 0 ) N ;\nEND COMPONENTS\nEND DESIGN\n";
+    let lef = "MACRO INV\n SIZE 1 BY 2 ;\nEND INV\nEND LIBRARY\n";
+    let info = s.execute(
+        "layout.load",
+        &json!({
+            "name": "chip.def",
+            "data_base64": base64::encode(def.as_bytes()),
+            "files": { "cells.lef": lef },
+        }),
+    )?;
+    assert_eq!(info["cell_count"], 2, "{info}");
+    Ok(())
+}

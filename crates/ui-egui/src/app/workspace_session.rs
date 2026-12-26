@@ -11,72 +11,7 @@ use crate::app::file_tabs::FileTab;
 use crate::app::tabs::PlatformRequest;
 use crate::workspace::WorkspaceFileKind;
 
-/// Most search hits kept; the list says when there were more.
-pub const MAX_SEARCH_HITS: usize = 300;
-/// Longest line shown for a hit, in characters.
-const MAX_HIT_CHARS: usize = 160;
-
-/// One line that matched a search inside the workspace's files.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SearchHit {
-    /// The file, relative to the workspace.
-    pub file: String,
-    /// The line number, from 1.
-    pub line: usize,
-    pub text: String,
-}
-
-/// The result of searching inside the workspace's files.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct WorkspaceSearch {
-    pub query: String,
-    pub hits: Vec<SearchHit>,
-    /// Files read.
-    pub searched: usize,
-    /// More lines matched than are kept.
-    pub truncated: bool,
-}
-
-/// Search `files` (relative name and text) for `query`, ignoring case.
-#[must_use]
-pub fn search_texts<'a>(
-    query: &str,
-    files: impl IntoIterator<Item = (&'a str, &'a str)>,
-) -> WorkspaceSearch {
-    let needle = query.trim().to_lowercase();
-    let mut out = WorkspaceSearch {
-        query: query.trim().to_owned(),
-        ..WorkspaceSearch::default()
-    };
-    if needle.is_empty() {
-        return out;
-    }
-    for (file, text) in files {
-        out.searched += 1;
-        for (index, line) in text.lines().enumerate() {
-            if !line.to_lowercase().contains(&needle) {
-                continue;
-            }
-            if out.hits.len() == MAX_SEARCH_HITS {
-                out.truncated = true;
-                return out;
-            }
-            let trimmed = line.trim();
-            let text = if trimmed.chars().count() > MAX_HIT_CHARS {
-                let cut: String = trimmed.chars().take(MAX_HIT_CHARS).collect();
-                format!("{cut}\u{2026}")
-            } else {
-                trimmed.to_owned()
-            };
-            out.hits.push(SearchHit {
-                file: file.to_owned(),
-                line: index + 1,
-                text,
-            });
-        }
-    }
-    out
-}
+pub use lunarschem_script::folder::{MAX_SEARCH_HITS, SearchHit, WorkspaceSearch, search_texts};
 
 impl LunarSchemUi {
     /// Search inside the workspace's files for the text in the filter box.

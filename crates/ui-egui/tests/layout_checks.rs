@@ -564,6 +564,27 @@ fn draw(h: &mut Harness) -> Result<(), String> {
     Ok(())
 }
 
+/// A click on a layout in the browser's workspace reads it again: not over unsaved changes.
+#[test]
+fn reading_a_layout_again_keeps_its_unsaved_changes() -> Result<(), String> {
+    let mut h = with_tools(false);
+    h.app.new_layout();
+    h.idle(3);
+    draw(&mut h)?;
+    h.app.request_save();
+    let (save, id, ..) = asked_save(&mut h)?;
+    let gds = h.app.layout_to_write(id, save, "/d/inv.gds")?;
+
+    h.app.open_layout_bytes("box.gds", &gds, &[]);
+    h.idle(2);
+    let before = shapes(&h).ok_or("no layout")?;
+    draw(&mut h)?;
+    h.app.open_layout_bytes("box.gds", &gds, &[]);
+    h.idle(2);
+    assert_eq!(shapes(&h), Some(before + 1));
+    Ok(())
+}
+
 /// A layout is drawn, undone and saved in its tab; closing one with changes asks first.
 #[test]
 fn a_new_layout_is_drawn_saved_and_not_closed_by_accident() -> Result<(), String> {

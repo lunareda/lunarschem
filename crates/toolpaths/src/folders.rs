@@ -178,3 +178,24 @@ pub fn cache_dir(var: &str, name: &str) -> PathBuf {
         None => std::env::temp_dir().join(format!("lunarschem-{name}-cache")),
     }
 }
+
+/// Where the desktop app keeps its preferences (`$XDG_CONFIG_HOME/lunarschem/prefs.json` or `~/.config/lunarschem/prefs.json`).
+#[must_use]
+pub fn desktop_prefs_path() -> Option<PathBuf> {
+    if cfg!(target_os = "windows") {
+        std::env::var_os("APPDATA")
+            .filter(|v| !v.is_empty())
+            .map(|dir| PathBuf::from(dir).join("lunarschem").join("prefs.json"))
+    } else if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
+        Some(PathBuf::from(xdg).join("lunarschem").join("prefs.json"))
+    } else {
+        std::env::var_os("HOME")
+            .filter(|v| !v.is_empty())
+            .map(|home| {
+                PathBuf::from(home)
+                    .join(".config")
+                    .join("lunarschem")
+                    .join("prefs.json")
+            })
+    }
+}

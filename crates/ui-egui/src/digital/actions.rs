@@ -88,7 +88,7 @@ impl LunarSchemUi {
         let dir = self.session.digital_folder();
         let listed = !self.session.project_config().digital.sources.is_empty();
         // The browser has no project folder to read.
-        if !listed || self.web_sim.is_some() || dir.is_none() || dir == self.digital.project {
+        if !listed || self.in_browser_only() || dir.is_none() || dir == self.digital.project {
             return;
         }
         self.request_load_project_hdl();

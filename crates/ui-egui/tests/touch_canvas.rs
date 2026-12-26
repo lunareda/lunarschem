@@ -432,3 +432,45 @@ fn a_wire_drawn_by_taps_shows_the_lens_and_ends_on_a_wire() -> Result<(), String
     );
     Ok(())
 }
+
+/// Where the first file of the Workspace panel is.
+fn first_file(phone: &Phone) -> Option<Pos2> {
+    let rects = &phone.app.last_layout.control_rects;
+    let row = rects.iter().find(|(id, _)| id.ends_with(".file.f00.lsch"));
+    row.map(|(_, rect)| rect.center())
+}
+
+/// On a phone, dragging a file used to win over scrolling the list.
+#[test]
+fn a_finger_on_a_file_scrolls_the_list_and_a_long_press_opens_its_menu() -> Result<(), String> {
+    let mut phone = Phone::new();
+    let files = (0..60).map(|n| format!("f{n:02}.lsch")).collect();
+    let params = serde_json::json!({ "root": "/chip", "files": {} });
+    phone
+        .app
+        .session
+        .execute("workspace.load", &params)
+        .map_err(|e| e.to_string())?;
+    phone.app.workspace_opened("/chip", files);
+    phone.app.open_panel(lunarschem_ui_egui::PanelId::Workspace);
+    phone.hold(0.5);
+
+    let before = first_file(&phone).ok_or("no file row")?;
+    let start = before + egui::vec2(0.0, 200.0);
+    phone.frame(down(start));
+    for step in 1..=10 {
+        phone.frame(moved(start - egui::vec2(0.0, 15.0 * step as f32)));
+    }
+    let after = first_file(&phone).ok_or("no file row")?;
+    assert!(before.y - after.y > 100.0, "{before:?} -> {after:?}");
+    phone.frame(up(start - egui::vec2(0.0, 150.0)));
+    phone.hold(1.5);
+
+    assert!(!phone.ctx.is_context_menu_open());
+    phone.frame(down(start));
+    phone.hold(1.0);
+    phone.frame(up(start));
+    phone.hold(0.1);
+    assert!(phone.ctx.is_context_menu_open(), "no menu to move a file");
+    Ok(())
+}

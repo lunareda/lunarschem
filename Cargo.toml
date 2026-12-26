@@ -79,3 +79,26 @@ opt-level = 2
 opt-level = 3
 lto = "thin"
 debug = "line-tables-only"
+
+# The web app is downloaded, so it is built for size (`cargo xtask web --release`), except for the
+# code that draws each frame and reads layouts and waveforms.
+[profile.web]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+
+[profile.web.package]
+ab_glyph_rasterizer = { opt-level = 3 }
+ecolor = { opt-level = 3 }
+egui = { opt-level = 3 }
+egui_glow = { opt-level = 3 }
+emath = { opt-level = 3 }
+epaint = { opt-level = 3 }
+lunarlayout = { opt-level = 3 }
+lunarlayout-egui = { opt-level = 3 }
+lunarwave = { opt-level = 3 }
+lunarwave-egui = { opt-level = 3 }
+lunarwave-raw = { opt-level = 3 }
+lunarschem-core = { opt-level = 3 }
+lunarschem-render = { opt-level = 3 }

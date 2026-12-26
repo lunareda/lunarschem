@@ -4,10 +4,9 @@
 //! **Secret boundary (ADR 0007):** API keys and bearer tokens are never stored here.
 
 use std::collections::BTreeMap;
-use std::env;
 use std::fs::{self, File};
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use lunarschem_assistant::AiSettings;
 use lunarschem_ui_egui::app::startup::StartupLayout;
@@ -399,24 +398,7 @@ impl DesktopPreferences {
     }
 }
 
-/// Default OS config path (`$XDG_CONFIG_HOME/lunarschem/prefs.json` or `~/.config/lunarschem/prefs.json`).
-#[must_use]
-pub fn default_prefs_path() -> Option<PathBuf> {
-    if cfg!(target_os = "windows") {
-        env::var_os("APPDATA")
-            .filter(|v| !v.is_empty())
-            .map(|dir| PathBuf::from(dir).join("lunarschem").join("prefs.json"))
-    } else if let Some(xdg) = env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
-        Some(PathBuf::from(xdg).join("lunarschem").join("prefs.json"))
-    } else {
-        env::var_os("HOME").filter(|v| !v.is_empty()).map(|home| {
-            PathBuf::from(home)
-                .join(".config")
-                .join("lunarschem")
-                .join("prefs.json")
-        })
-    }
-}
+pub use lunarschem_toolpaths::desktop_prefs_path as default_prefs_path;
 
 #[cfg(test)]
 mod tests;

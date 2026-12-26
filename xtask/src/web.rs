@@ -16,6 +16,11 @@ const DEFAULT_WEB_SRC_DIR: &str = "apps/lunarschem-web";
 const DEFAULT_OUT_DIR: &str = "apps/lunarschem-web/dist";
 /// Where `scripts/build-sky130-pack.py` writes the PDK packs the web app downloads.
 const PDK_PACK_DIR: &str = "dist/pdks";
+/// The Cargo profile of the published web app: smaller than `release`, and as fast to draw.
+const RELEASE_PROFILE: &str = "web";
+/// In `index.html`, for the size of the engine: a browser tells how much it has unpacked, and only the
+/// packed size of the whole.
+const ENGINE_BYTES_PLACEHOLDER: &str = "__LUNARSCHEM_ENGINE_BYTES__";
 const CACHE_VERSION_PLACEHOLDER: &str = "__LUNARSCHEM_CACHE_VERSION__";
 /// Stands in `sw.js` for the list of the app's own files, which it keeps for offline use.
 const APP_FILES_PLACEHOLDER: &str = "\"__LUNARSCHEM_APP_FILES__\"";
@@ -206,7 +211,7 @@ fn run_cargo_wasm_build(release: bool) -> Result<(), String> {
         "lunarschem-web",
     ]);
     if release {
-        cmd.arg("--release");
+        cmd.args(["--profile", RELEASE_PROFILE]);
     }
     let status = cmd
         .status()
@@ -225,7 +230,7 @@ fn run_wasm_bindgen(release: bool, pkg_dir: &Path) -> Result<(), String> {
     fs::create_dir_all(pkg_dir)
         .map_err(|err| format!("failed to create `{}`: {err}", pkg_dir.display()))?;
 
-    let profile = if release { "release" } else { "debug" };
+    let profile = if release { RELEASE_PROFILE } else { "debug" };
     // Where Cargo has just built it: an older one can wait in `target`.
     let target = std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| "target".into());
     let wasm_path = PathBuf::from(target)
@@ -284,6 +289,18 @@ fn run_wasm_opt(wasm_bg_path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Tell the staged page how large the engine is, so that it can say how far the download is.
+fn stamp_engine_size(out_dir: &Path) -> Result<(), String> {
+    let Ok(engine) = fs::metadata(out_dir.join("pkg/lunarschem_web_bg.wasm")) else {
+        return Ok(());
+    };
+    let page = out_dir.join("index.html");
+    let failed = |err: std::io::Error| format!("failed to stamp `{}`: {err}", page.display());
+    let text = fs::read_to_string(&page).map_err(failed)?;
+    let stamped = text.replace(ENGINE_BYTES_PLACEHOLDER, &engine.len().to_string());
+    fs::write(&page, stamped).map_err(failed)
+}
+
 /// Stage `index.html`, `manifest.webmanifest`, icons, optional `sim/` assets,
 /// and content-hashed `sw.js` from `web_src_dir` + `ngspice_dir` into `out_dir`,
 /// returning the stamped 16-hex cache version.
@@ -307,6 +324,7 @@ pub fn stage_web_assets(
         })?;
     }
 
+    stamp_engine_size(out_dir)?;
     icons::stage_icons(&web_src_dir.join("icons/icon.svg"), &out_dir.join("icons"))?;
     stage_sim_assets(web_src_dir, ngspice_dir, out_dir)?;
 
@@ -658,6 +676,11 @@ mod tests {
         // Re-running over the exact same staged directory yields the identical hash.
         let v1_repeat = stage_web_assets(&web_src, &missing_sim, &out_dir)?;
         assert_eq!(v1, v1_repeat);
+
+        // The page knows the size of the engine, so that it can say how far the download is.
+        let page = fs::read_to_string(out_dir.join("index.html")).map_err(|err| err.to_string())?;
+        assert!(!page.contains(ENGINE_BYTES_PLACEHOLDER));
+        assert!(page.contains(&format!("Number(\"{}\")", b"wasm-v1".len())));
 
         // Changing the WASM artifact must bust the stamped Service Worker cache version.
         fs::write(pkg_dir.join("lunarschem_web_bg.wasm"), b"wasm-v2")

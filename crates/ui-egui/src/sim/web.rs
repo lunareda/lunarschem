@@ -28,6 +28,21 @@ pub(crate) fn show_web_sim_backend_controls(
         "Web Simulation Backend",
         theme,
     ));
+    if cfg.served {
+        let (text, color) = match &cfg.bridge_health {
+            WebBridgeHealth::Failed { message } => (message.clone(), theme.danger),
+            WebBridgeHealth::Connected { version } => (
+                format!("Runs on the computer that serves this page ({version})."),
+                theme.text_muted,
+            ),
+            _ => (
+                "Runs on the computer that serves this page.".to_owned(),
+                theme.text_muted,
+            ),
+        };
+        ui.label(RichText::new(text).small().color(color));
+        return;
+    }
     let mut mode_changed = false;
     let modes = Segmented::new(Some(cfg.mode))
         .options(

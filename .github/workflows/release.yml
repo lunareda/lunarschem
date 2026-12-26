@@ -50,7 +50,6 @@ jobs:
     outputs:
       desktop: ${{ steps.pick.outputs.desktop }}
       desktop_any: ${{ steps.pick.outputs.desktop_any }}
-      web: ${{ steps.pick.outputs.web }}
     steps:
       - id: pick
         env:
@@ -77,11 +76,89 @@ jobs:
           desktop=$(jq -c --arg c "$CHOICE" 'map(select(($c == "all" and (.opt_in // false | not)) or .name == $c))' <<<"$all")
           echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
           echo "desktop_any=$([ "$desktop" != "[]" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          echo "web=$([ "$CHOICE" = all ] || [ "$CHOICE" = web ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+  # The web app comes first: the installers carry it for `lunarschem-cli serve` (ADR 0047).
+  web:
+    needs: [plan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal -t wasm32-unknown-unknown
+          rustup default stable
+
+      - name: Access to LunarWave and LunarLayout
+        env:
+          TOKEN: ${{ secrets.LUNARWAVE_READ_TOKEN }}
+        run: bash .github/scripts/git-dependency-access.sh
+
+      - name: Install wasm-bindgen
+        run: cargo install --locked wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION"
+
+      # Makes the web app a third smaller. The runner does not have it.
+      - name: Install wasm-opt
+        run: |
+          curl -fsSL --retry 3 -o binaryen.tar.gz \
+            "https://github.com/WebAssembly/binaryen/releases/download/${BINARYEN_VERSION}/binaryen-${BINARYEN_VERSION}-x86_64-linux.tar.gz"
+          echo "${BINARYEN_SHA256} *binaryen.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/binaryen"
+          tar -xzf binaryen.tar.gz -C "$RUNNER_TEMP/binaryen" --strip-components=1
+          rm binaryen.tar.gz
+          echo "$RUNNER_TEMP/binaryen/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/binaryen/bin/wasm-opt" --version
+
+      # ngspice compiled to WebAssembly in the Emscripten container.
+      - name: ngspice for the browser
+        run: cargo xtask ngspice-wasm --docker
+
+      # The SKY130 pack that Home > Libraries installs: the web app carries it, and the desktop
+      # app downloads it from the newest release, so every release has it.
+      - name: SKY130 pack
+        run: python3 scripts/build-sky130-pack.py --download
+
+      - name: Web app
+        run: cargo xtask web --release --require-wasm-opt
+
+      - name: Archive
+        run: |
+          mkdir -p upload
+          tar -C apps/lunarschem-web -czf upload/LunarSchem_web.tar.gz dist
+          cp dist/pdks/sky130-core-v1.zip dist/pdks/sky130-core-v1.json upload/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: upload/*
+          if-no-files-found: error
+          # Artifact storage is 500 MB on the current plan; a run's files are about 200 MB.
+          retention-days: 5
+
+      # What `serve` needs: without the PDK packs, which are on the computer, and the browser's own
+      # simulator and offline files.
+      - name: Web app for the installers
+        run: |
+          mkdir -p installers
+          cp -R apps/lunarschem-web/dist installers/web
+          rm -rf installers/web/pdks installers/web/sim installers/web/sw.js
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-for-installers
+          path: installers
+          if-no-files-found: error
+          retention-days: 1
+
+      - uses: actions/upload-pages-artifact@v3
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          path: apps/lunarschem-web/dist
 
   desktop:
     name: desktop (${{ matrix.name }})
-    needs: [plan]
+    needs: [plan, web]
     if: needs.plan.outputs.desktop_any == 'true'
     strategy:
       fail-fast: false
@@ -167,16 +244,21 @@ jobs:
             "https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-$arch"
           chmod 755 "$tools/AppRun-$arch"
 
-      # The staged ngspice goes in as a resource: Contents/Resources/ngspice in the .app,
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-for-installers
+          path: dist
+
+      # The staged ngspice and web app go in as resources: Contents/Resources/ngspice in the .app,
       # next to the program for the .msi, usr/lib/lunarschem-desktop/ngspice in the .deb and
       # AppImage. Added here, not in Cargo.toml, so packaging without it still works locally.
       - name: Installers
         if: matrix.formats != ''
         run: |
           if [ "${{ runner.os }}" = "macOS" ] && [ -f target/icons/Assets.car ]; then
-            perl -0pi -e 's/^\[package\.metadata\.packager\.macos\]/resources = [{ src = "..\/..\/dist\/ngspice", target = "ngspice" }, { src = "..\/..\/target\/icons\/Assets.car", target = "Assets.car" }]\n\n$&/m' apps/lunarschem-desktop/Cargo.toml
+            perl -0pi -e 's/^\[package\.metadata\.packager\.macos\]/resources = [{ src = "..\/..\/dist\/ngspice", target = "ngspice" }, { src = "..\/..\/dist\/web", target = "web" }, { src = "..\/..\/target\/icons\/Assets.car", target = "Assets.car" }]\n\n$&/m' apps/lunarschem-desktop/Cargo.toml
           else
-            perl -0pi -e 's/^\[package\.metadata\.packager\.macos\]/resources = [{ src = "..\/..\/dist\/ngspice", target = "ngspice" }]\n\n$&/m' apps/lunarschem-desktop/Cargo.toml
+            perl -0pi -e 's/^\[package\.metadata\.packager\.macos\]/resources = [{ src = "..\/..\/dist\/ngspice", target = "ngspice" }, { src = "..\/..\/dist\/web", target = "web" }]\n\n$&/m' apps/lunarschem-desktop/Cargo.toml
           fi
           grep -q '^resources = ' apps/lunarschem-desktop/Cargo.toml
           cargo packager --release --target ${{ matrix.target }} \
@@ -200,6 +282,7 @@ jobs:
           cp LICENSE NOTICE README.md "dist/$name/"
           mkdir -p "dist/$name/ngspice"
           cp -R dist/ngspice/* "dist/$name/ngspice/"
+          cp -R dist/web "dist/$name/web"
           if [ "${{ runner.os }}" = "Windows" ]; then
             cp "$bin/lunarschem-desktop.exe" "$bin/lunarschem-cli.exe" "dist/$name/"
             (cd dist && 7z a -tzip "upload/$name.zip" "$name" > /dev/null)
@@ -234,70 +317,6 @@ jobs:
           # Artifact storage is 500 MB on the current plan; a run's files are about 200 MB.
           retention-days: 5
 
-  web:
-    needs: [plan]
-    if: needs.plan.outputs.web == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Rust
-        run: |
-          rustup toolchain install stable --profile minimal -t wasm32-unknown-unknown
-          rustup default stable
-
-      - name: Access to LunarWave and LunarLayout
-        env:
-          TOKEN: ${{ secrets.LUNARWAVE_READ_TOKEN }}
-        run: bash .github/scripts/git-dependency-access.sh
-
-      - name: Install wasm-bindgen
-        run: cargo install --locked wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION"
-
-      # Makes the web app a third smaller. The runner does not have it.
-      - name: Install wasm-opt
-        run: |
-          curl -fsSL --retry 3 -o binaryen.tar.gz \
-            "https://github.com/WebAssembly/binaryen/releases/download/${BINARYEN_VERSION}/binaryen-${BINARYEN_VERSION}-x86_64-linux.tar.gz"
-          echo "${BINARYEN_SHA256} *binaryen.tar.gz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/binaryen"
-          tar -xzf binaryen.tar.gz -C "$RUNNER_TEMP/binaryen" --strip-components=1
-          rm binaryen.tar.gz
-          echo "$RUNNER_TEMP/binaryen/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/binaryen/bin/wasm-opt" --version
-
-      # ngspice compiled to WebAssembly in the Emscripten container.
-      - name: ngspice for the browser
-        run: cargo xtask ngspice-wasm --docker
-
-      # The SKY130 pack that Home > Libraries installs: the web app carries it, and the desktop
-      # app downloads it from the newest release, so every release has it.
-      - name: SKY130 pack
-        run: python3 scripts/build-sky130-pack.py --download
-
-      - name: Web app
-        run: cargo xtask web --release --require-wasm-opt
-
-      - name: Archive
-        run: |
-          mkdir -p upload
-          tar -C apps/lunarschem-web -czf upload/LunarSchem_web.tar.gz dist
-          cp dist/pdks/sky130-core-v1.zip dist/pdks/sky130-core-v1.json upload/
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: web
-          path: upload/*
-          if-no-files-found: error
-          # Artifact storage is 500 MB on the current plan; a run's files are about 200 MB.
-          retention-days: 5
-
-      - uses: actions/upload-pages-artifact@v3
-        if: startsWith(github.ref, 'refs/tags/v')
-        with:
-          path: apps/lunarschem-web/dist
-
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [desktop, web]
@@ -318,6 +337,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+          pattern: "{desktop-*,web}"
           merge-multiple: true
 
       # xtask is in the workspace, which names the LunarWave and LunarLayout git dependencies.

@@ -74,6 +74,10 @@ pub struct WebStorageHost {
     backend: Box<dyn WebStorageBackend>,
     channel: WebStorageChannel,
     bootstrap_complete: bool,
+    /// The page is served with a computer's files: tabs without changes are read from there
+    /// again, and `reopen` names them.
+    pub(crate) served: bool,
+    pub(crate) reopen: Vec<String>,
     initial_revision: Option<u64>,
     last_observed_key: Option<WorkspaceChangeKey>,
     last_persisted_key: Option<WorkspaceChangeKey>,
@@ -122,6 +126,8 @@ impl WebStorageHost {
             backend,
             channel: WebStorageChannel::new(),
             bootstrap_complete: false,
+            served: false,
+            reopen: Vec::new(),
             initial_revision: None,
             last_observed_key: None,
             last_persisted_key: None,
@@ -524,7 +530,15 @@ impl WebStorageHost {
             match decode_record_up_to::<PersistedWorkspace>(&raw, MAX_TEXTS_RECORD_BYTES, |w| {
                 w.schema_version
             }) {
-                Ok(ws) => {
+                Ok(mut ws) => {
+                    if self.served {
+                        let on_disk = |tab: &PersistedTab| {
+                            !tab.dirty && tab.unsaved_sheets.is_empty() && tab.source_path.is_some()
+                        };
+                        let unchanged = ws.tabs.extract_if(.., |tab| on_disk(tab));
+                        self.reopen = unchanged.filter_map(|tab| tab.source_path).collect();
+                        ws.active_tab = 0;
+                    }
                     self.saved_doc_ids =
                         ws.saved_doc_ids.into_iter().take(MAX_SAVED_DOCS).collect();
                     if untouched_default {

@@ -260,6 +260,8 @@ pub struct LunarSchemUi {
     pub home_menu_collapsed: bool,
     pub persistence_status: Option<PersistenceStatus>,
     pub env_status: HostEnvironmentStatus,
+    /// Whether a terminal finds `lunarschem-cli`; `None` where the app has nothing to do for it.
+    pub command_line: Option<types::CommandLineLink>,
     /// The window's workspace, tool paths from Preferences, and trusted workspaces.
     pub workspace_ui: workspace_ui::WorkspaceUi,
     pub(crate) home_ui: HomeUiState,
@@ -485,6 +487,7 @@ impl LunarSchemUi {
             home_menu_collapsed: false,
             persistence_status: None,
             env_status: HostEnvironmentStatus::desktop_initial(),
+            command_line: None,
             workspace_ui: workspace_ui::WorkspaceUi::default(),
             home_ui: HomeUiState::default(),
             toasts: ToastStack::default(),

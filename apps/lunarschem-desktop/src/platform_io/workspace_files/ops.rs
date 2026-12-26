@@ -2,11 +2,12 @@
 //! File, folder, scaffold, and CLI-parity maintenance operations for desktop workspaces.
 
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use lunarschem_engine::{Session, tools_status};
 use lunarschem_files::write_file;
+use lunarschem_script::folder::{self, resolve_inside_root};
 use lunarschem_script::starter::{
     STARTER_SOURCE, Starter, WorkspaceKind, toml_quote, with_ignore_lines,
 };
@@ -18,43 +19,6 @@ use serde_json::json;
 
 use super::{open_workspace, refresh_workspace_files, save_setting};
 use crate::platform_io::{design_files, hdl_files, load_file_into_ui, open_any_file};
-
-/// Resolve `rel` safely inside `root`, rejecting empty names, absolute paths, `..`,
-/// and any symlink ancestor that points outside `root`.
-pub(crate) fn resolve_inside_root(root: &Path, rel: &str) -> Result<PathBuf, String> {
-    let canon_root = lunarschem_files::real_path(root)
-        .map_err(|e| format!("invalid workspace root {}: {e}", root.display()))?;
-    let trimmed = rel.trim().replace('\\', "/");
-    let clean = trimmed.trim_start_matches("./").trim_end_matches('/');
-    if clean.is_empty() {
-        return Err("path cannot be empty".to_owned());
-    }
-    let rel_path = Path::new(clean);
-    if rel_path.is_absolute() {
-        return Err("path must be relative to the workspace".to_owned());
-    }
-    for comp in rel_path.components() {
-        match comp {
-            Component::Normal(_) => {}
-            Component::CurDir => {}
-            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                return Err(format!("path `{rel}` escapes workspace root"));
-            }
-        }
-    }
-    let target = canon_root.join(rel_path);
-    // The nearest part that is there says where the new folders and the file would be made.
-    let there = target
-        .ancestors()
-        .find(|path| path.symlink_metadata().is_ok());
-    let there = there.unwrap_or(&canon_root);
-    let canon =
-        lunarschem_files::real_path(there).map_err(|e| format!("{}: {e}", there.display()))?;
-    if !canon.starts_with(&canon_root) {
-        return Err(format!("path `{rel}` points outside workspace root"));
-    }
-    Ok(target)
-}
 
 /// Make the workspace `starter` in a new folder of `parent_dir`, or in `parent_dir` itself when it
 /// has no name, and open it.
@@ -229,11 +193,7 @@ pub(crate) fn create_workspace_dir(
     root: &str,
     rel_path: &str,
 ) -> Result<(), String> {
-    let target = resolve_inside_root(Path::new(root), rel_path)?;
-    if target.exists() {
-        return Err(format!("`{rel_path}` already exists"));
-    }
-    fs::create_dir_all(&target).map_err(|e| format!("{}: {e}", target.display()))?;
+    folder::create_dir(Path::new(root), rel_path)?;
     refresh_workspace_files(ui, Some(root));
     Ok(())
 }
@@ -244,18 +204,7 @@ pub(crate) fn rename_workspace_entry(
     old_rel: &str,
     new_rel: &str,
 ) -> Result<(), String> {
-    let old_path = resolve_inside_root(Path::new(root), old_rel)?;
-    let new_path = resolve_inside_root(Path::new(root), new_rel)?;
-    if !old_path.exists() {
-        return Err(format!("`{old_rel}` no longer exists"));
-    }
-    if new_path.exists() {
-        return Err(format!("`{new_rel}` already exists"));
-    }
-    if let Some(parent) = new_path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-    }
-    fs::rename(&old_path, &new_path).map_err(|e| format!("rename failed: {e}"))?;
+    let (old_path, new_path) = folder::rename_entry(Path::new(root), old_rel, new_rel)?;
     let old_str = old_path.to_string_lossy().into_owned();
     let new_str = new_path.to_string_lossy().into_owned();
     ui.update_open_paths_after_rename(&old_str, &new_str);
@@ -269,18 +218,7 @@ pub(crate) fn duplicate_workspace_file(
     src_rel: &str,
     dst_rel: &str,
 ) -> Result<(), String> {
-    let src_path = resolve_inside_root(Path::new(root), src_rel)?;
-    let dst_path = resolve_inside_root(Path::new(root), dst_rel)?;
-    if !src_path.is_file() {
-        return Err(format!("`{src_rel}` is not a file"));
-    }
-    if dst_path.exists() {
-        return Err(format!("`{dst_rel}` already exists"));
-    }
-    if let Some(parent) = dst_path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-    }
-    fs::copy(&src_path, &dst_path).map_err(|e| format!("duplicate failed: {e}"))?;
+    folder::duplicate_file(Path::new(root), src_rel, dst_rel)?;
     refresh_workspace_files(ui, Some(root));
     Ok(())
 }
@@ -291,22 +229,7 @@ pub(crate) fn delete_workspace_entry(
     rel_path: &str,
     is_dir: bool,
 ) -> Result<(), String> {
-    let root_path = Path::new(root);
-    let canon_root = lunarschem_files::real_path(root_path)
-        .map_err(|e| format!("invalid workspace root {}: {e}", root_path.display()))?;
-    let target = resolve_inside_root(&canon_root, rel_path)?;
-    if target == canon_root {
-        return Err("cannot delete the workspace root folder".to_owned());
-    }
-    if !target.exists() {
-        refresh_workspace_files(ui, Some(root));
-        return Ok(());
-    }
-    if is_dir {
-        fs::remove_dir_all(&target).map_err(|e| format!("{}: {e}", target.display()))?;
-    } else {
-        fs::remove_file(&target).map_err(|e| format!("{}: {e}", target.display()))?;
-    }
+    folder::delete_entry(Path::new(root), rel_path, is_dir)?;
     refresh_workspace_files(ui, Some(root));
     Ok(())
 }

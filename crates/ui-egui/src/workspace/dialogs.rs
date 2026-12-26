@@ -39,6 +39,8 @@ pub(crate) fn show_workspace_dialog(
         Cancel,
         Submit(Vec<PlatformRequest>),
         SubmitKeep(WorkspaceDialogState, Vec<PlatformRequest>),
+        /// Save the tab, which it closes or not, to this file.
+        Save(u64, bool, String),
     }
 
     let result = match &mut dialog {
@@ -515,6 +517,59 @@ pub(crate) fn show_workspace_dialog(
                 None => Outcome::Keep(dialog),
             }
         }
+        WorkspaceDialogState::SaveAs {
+            root,
+            tab_id,
+            close,
+            dir,
+            name,
+        } => {
+            let folders = move_target_options(ui_state.workspace_ui.dirs_for_root(root), "", false);
+            let validation = validate_entry_name(name);
+            let outcome = Dialog::new(
+                DialogButton::id("Save", "modal.workspace_dialog.confirm"),
+                DialogButton::id("Cancel", "modal.workspace_dialog.cancel"),
+            )
+            .error(validation.as_ref().err().copied())
+            .enter(enter && validation.is_ok())
+            .show_modal(
+                ctx,
+                theme,
+                Id::new("workspace_save_as_modal"),
+                layout,
+                |ui| {
+                    ui.label(panel_title("Save As", theme));
+                    ui.separator();
+                    ui.label(muted_caption(format!("In {root}"), theme));
+                    ui.add_space(4.0);
+                    Form::new("workspace_save_as_form").show(ui, |form| {
+                        let resp = form.name("File name", name);
+                        rects.push(("modal.workspace_dialog.name", resp.rect));
+                        form.row("Folder", |ui| {
+                            let width = ui.available_width().clamp(120.0, 220.0);
+                            let mut select = Select::new("workspace_save_as_folder", dir);
+                            for folder in &folders {
+                                let label = if folder.is_empty() {
+                                    "(workspace root)".to_owned()
+                                } else {
+                                    folder.clone()
+                                };
+                                select = select.option(folder.clone(), label);
+                            }
+                            let resp = select.width(width).show(ui);
+                            rects.push(("modal.workspace_dialog.save_folder", resp.response.rect));
+                        });
+                    });
+                },
+            );
+            match (outcome, validation) {
+                (Some(DialogOutcome::Primary), Ok(clean)) => {
+                    Outcome::Save(*tab_id, *close, format!("{root}/{}", join_rel(dir, &clean)))
+                }
+                (Some(DialogOutcome::Cancel), _) => Outcome::Cancel,
+                _ => Outcome::Keep(dialog),
+            }
+        }
     };
 
     for (id, rect) in rects {
@@ -535,6 +590,10 @@ pub(crate) fn show_workspace_dialog(
         Outcome::Submit(requests) => {
             ui_state.workspace_ui.dialog = None;
             ui_state.platform_requests.extend(requests);
+        }
+        Outcome::Save(tab_id, close, path) => {
+            ui_state.workspace_ui.dialog = None;
+            ui_state.save_named(tab_id, close, path);
         }
         Outcome::SubmitKeep(state, requests) => {
             ui_state.workspace_ui.dialog = Some(state);

@@ -22,6 +22,7 @@ use thiserror::Error;
 mod config;
 pub mod eng;
 mod exec;
+pub mod folder;
 #[cfg(feature = "lua")]
 pub mod lua;
 mod paths;

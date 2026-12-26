@@ -63,6 +63,7 @@ pub use history::{
     MAX_HISTORY_ENTRIES, MAX_HISTORY_OBJECTS, text_fingerprint,
 };
 pub use host::HostRequest;
+pub use layout::given::{is_text_layout, placed_magic_cells};
 pub use layout::{
     LoadedLayout,
     edit::{LayoutCopy, LayoutMatch, LayoutProposal, SavedLayout},

@@ -5,8 +5,9 @@
 //! A layout is not part of the document: loading or changing one is no edit of the schematic.
 
 pub(crate) mod edit;
+pub(crate) mod given;
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use lunarlayout::{
@@ -24,18 +25,22 @@ use crate::{EngineError, Session, base64, parse_bool_param, parse_u32_param};
 
 /// The file a layout was read from, kept when it came as data: checks on another computer need it.
 #[derive(Clone)]
-pub struct LayoutData(Arc<Vec<u8>>);
+pub struct LayoutData {
+    bytes: Arc<Vec<u8>>,
+    is_gds: bool,
+}
 
 impl LayoutData {
+    /// Its contents when it is GDSII, which is what the tools of another computer are sent.
     #[must_use]
-    pub fn bytes(&self) -> &[u8] {
-        &self.0
+    pub fn gds(&self) -> Option<&[u8]> {
+        self.is_gds.then_some(&self.bytes)
     }
 }
 
 impl std::fmt::Debug for LayoutData {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "LayoutData({} bytes)", self.0.len())
+        write!(f, "LayoutData({} bytes)", self.bytes.len())
     }
 }
 
@@ -92,8 +97,9 @@ pub(crate) fn catalog() -> Vec<CommandMeta> {
                 "type": "object",
                 "properties": {
                     "path": { "type": "string", "description": "A .gds, .mag, .def or .lef file" },
-                    "data_base64": { "type": "string", "description": "GDSII contents instead of a path" },
-                    "name": { "type": "string", "description": "Name shown for data_base64" },
+                    "data_base64": { "type": "string", "description": "The file's contents instead of a path; GDSII unless `name` says .mag, .def or .lef" },
+                    "name": { "type": "string", "description": "File name for data_base64" },
+                    "files": { "type": "object", "description": "For data_base64: the text of the cell files and LEF files that a .mag or .def needs, by file name" },
                     "cell": cell,
                     "pdk": { "type": "string", "description": "PDK for layer names and library cells" },
                     "pdk_root": { "type": "string" },
@@ -164,6 +170,25 @@ pub(crate) fn optional_str<'a>(
                 EngineError::InvalidParams(format!("`{key}` must be a string that is not empty"))
             }),
     }
+}
+
+/// The `files` of `layout.load`.
+fn given_files(params: &Value) -> Result<BTreeMap<String, Vec<u8>>, EngineError> {
+    let files = match params.get("files") {
+        None | Some(Value::Null) => return Ok(BTreeMap::new()),
+        Some(files) => files
+            .as_object()
+            .ok_or_else(|| invalid("`files` must be an object"))?,
+    };
+    files
+        .iter()
+        .map(|(name, text)| {
+            let text = text
+                .as_str()
+                .ok_or_else(|| invalid(format!("`files`: `{name}` must be text")))?;
+            Ok((name.clone(), text.as_bytes().to_vec()))
+        })
+        .collect()
 }
 
 fn invalid(message: impl Into<String>) -> EngineError {
@@ -256,11 +281,19 @@ impl Session {
             }
             (None, Some(data)) => {
                 let bytes = base64::decode(data).map_err(invalid)?;
-                let mut layout = parse_gds(&bytes).map_err(VerifyError::from)?;
-                if let Some(name) = optional_str(params, "name")? {
+                let name = optional_str(params, "name")?;
+                let text_layout = name.filter(|name| given::is_text_layout(name));
+                let mut layout = match text_layout {
+                    Some(name) => given::load(name, bytes.clone(), given_files(params)?)?,
+                    None => parse_gds(&bytes).map_err(VerifyError::from)?,
+                };
+                if let Some(name) = name {
                     name.clone_into(&mut layout.name);
                 }
-                kept = Some(LayoutData(Arc::new(bytes)));
+                kept = Some(LayoutData {
+                    bytes: Arc::new(bytes),
+                    is_gds: text_layout.is_none(),
+                });
                 (layout, None, None)
             }
             _ => return Err(invalid("pass either `path` or `data_base64`")),

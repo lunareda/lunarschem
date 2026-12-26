@@ -36,7 +36,7 @@ fn show_workspace_panel_body(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
-    let readonly = ui_state.env_status.runtime == HostRuntimeKind::WebWasm;
+    let web = ui_state.env_status.runtime == HostRuntimeKind::WebWasm;
 
     let filter_w = ui.available_width().max(120.0);
     let search = SearchBox::new(&mut ui_state.workspace_ui.filter)
@@ -50,12 +50,12 @@ fn show_workspace_panel_body(
     }
 
     let Some(root) = ui_state.workspace_ui.root.clone() else {
-        show_no_workspace_state(ui_state, ui, theme, layout, readonly);
+        show_no_workspace_state(ui_state, ui, theme, layout, web);
         return;
     };
 
     ui.add_space(4.0);
-    show_action_bar(ui_state, ui, theme, layout, &root, readonly);
+    show_action_bar(ui_state, ui, theme, layout, &root);
 
     let query = ui_state.workspace_ui.filter.trim().to_owned();
     if !query.is_empty() {
@@ -77,7 +77,7 @@ fn show_workspace_panel_body(
         .id_salt("workspace_explorer_scroll")
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            show_workspace_contents(ui_state, ui, theme, layout, &root, readonly);
+            show_workspace_contents(ui_state, ui, theme, layout, &root);
         });
 }
 
@@ -89,8 +89,8 @@ fn show_workspace_contents(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
     root: &str,
-    readonly: bool,
 ) {
+    let web = ui_state.env_status.runtime == HostRuntimeKind::WebWasm;
     let root = root.to_owned();
     if let Some(note) = &ui_state.workspace_ui.last_status_note {
         ui.add_space(2.0);
@@ -134,7 +134,7 @@ fn show_workspace_contents(
             "workspace_explorer.primary_root",
             header.header_response.rect,
         );
-        primary_root_context_menu(&header.header_response, ui_state, &root, readonly);
+        primary_root_context_menu(&header.header_response, ui_state, &root);
     } else {
         ui.horizontal(|ui| {
             ui.label(section_heading(&primary_name, theme));
@@ -186,7 +186,8 @@ fn show_workspace_contents(
         );
         header.header_response.context_menu(|ui| {
             mark_menu_open(ui.ctx());
-            if !readonly && ui.button("Switch to This Workspace").clicked() {
+            let readonly = ui_state.files_readonly(&extra.root);
+            if !web && ui.button("Switch to This Workspace").clicked() {
                 switch_root = Some(extra.root.clone());
                 ui.close_menu();
             }
@@ -197,7 +198,7 @@ fn show_workspace_contents(
                 ui_state.open_new_folder_dialog(extra.root.clone(), String::new());
                 ui.close_menu();
             }
-            if !readonly && ui.button("Reveal in File Manager").clicked() {
+            if !web && ui.button("Reveal in File Manager").clicked() {
                 ui_state
                     .platform_requests
                     .push(PlatformRequest::RevealInFileManager {
@@ -227,7 +228,7 @@ fn show_no_workspace_state(
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
-    readonly: bool,
+    web: bool,
 ) {
     ui.add_space(6.0);
     ui.label(muted_caption(
@@ -244,7 +245,7 @@ fn show_no_workspace_state(
         if open.clicked() {
             ui_state.request_open_workspace();
         }
-        if !readonly {
+        if !web {
             let new_ws = UiButton::new()
                 .label("New Workspace...")
                 .variant(ButtonVariant::Secondary)
@@ -284,8 +285,9 @@ fn show_action_bar(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
     root: &str,
-    readonly: bool,
 ) {
+    let web = ui_state.env_status.runtime == HostRuntimeKind::WebWasm;
+    let readonly = ui_state.files_readonly(root);
     ui.horizontal_wrapped(|ui| {
         if !readonly {
             let new_sch = icon_button(
@@ -402,7 +404,7 @@ fn show_action_bar(
                 run_workspace_check(ui_state);
                 ui.close_menu();
             }
-            if !readonly
+            if !web
                 && !has_config
                 && ui
                     .button("Initialize Workspace (lunarschem.toml)")
@@ -416,7 +418,7 @@ fn show_action_bar(
                     });
                 ui.close_menu();
             }
-            if !readonly && ui.button("Update Lock File").clicked() {
+            if !web && ui.button("Update Lock File").clicked() {
                 ui_state
                     .platform_requests
                     .push(PlatformRequest::WorkspaceWriteLock {
@@ -424,7 +426,7 @@ fn show_action_bar(
                     });
                 ui.close_menu();
             }
-            if !readonly && ui.button("Clean Output (simulation/ & netlist/)").clicked() {
+            if !web && ui.button("Clean Output (simulation/ & netlist/)").clicked() {
                 ui_state
                     .platform_requests
                     .push(PlatformRequest::WorkspaceClean {
@@ -432,7 +434,7 @@ fn show_action_bar(
                     });
                 ui.close_menu();
             }
-            if !readonly {
+            if !web {
                 ui.separator();
                 if ui.button("Reveal in File Manager").clicked() {
                     ui_state
@@ -465,12 +467,9 @@ fn show_action_bar(
     });
 }
 
-fn primary_root_context_menu(
-    response: &egui::Response,
-    ui_state: &mut LunarSchemUi,
-    root: &str,
-    readonly: bool,
-) {
+fn primary_root_context_menu(response: &egui::Response, ui_state: &mut LunarSchemUi, root: &str) {
+    let web = ui_state.env_status.runtime == HostRuntimeKind::WebWasm;
+    let readonly = ui_state.files_readonly(root);
     response.context_menu(|ui| {
         mark_menu_open(ui.ctx());
         if !readonly && let Some(kind) = new_file_items(ui) {
@@ -480,7 +479,7 @@ fn primary_root_context_menu(
             ui_state.open_new_folder_dialog(root.to_owned(), String::new());
             ui.close_menu();
         }
-        if !readonly {
+        if !web {
             ui.separator();
             if ui.button("Reveal in File Manager").clicked() {
                 ui_state

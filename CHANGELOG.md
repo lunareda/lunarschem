@@ -26,4 +26,6 @@ First public release of LunarSchem across Desktop (`macOS`, `Windows`, `Linux`),
   - Digital and mixed workspaces with a starter design and testbench, and a tree of the modules.
   - Verilog/VHDL testbench simulation and layout verification panels (`Magic` DRC, `KLayout` DRC, `Netgen` LVS, parasitic extraction, GDS/MAG layout preview).
 - **Modern Cross-Platform UI & Automation:**
+  - `lunarschem-cli serve` gives the web app with a folder, the libraries and the tools of your computer, at an address and port you choose, to use from a phone or another computer. The web app comes with every download.
+  - The Windows installer puts `lunarschem-cli` on the `Path`; on macOS and in the Linux archive, **Preferences > Tools** does it with one button.
   - Dockable & floating workspace panels, Mobile PWA `Sheet` navigation, Command Palette (`Ctrl/Cmd+K`), Script Console (Lua/Tcl snippets), Timeline **History** scrubber & diff drawer (`Ctrl/Cmd+Shift+H`), BYOA AI Assistant with review-before-apply diff cards, and headless `lunarschem-cli` / `lunarschem-mcp`.

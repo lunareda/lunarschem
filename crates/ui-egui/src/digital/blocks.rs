@@ -109,7 +109,7 @@ impl LunarSchemUi {
             .execute("hdl.symbol.generate", &params)
             .map_err(|e| e.to_string())?;
         let text = made["lsym"].as_str().unwrap_or("").to_owned();
-        let disk_path = if known || self.web_sim.is_some() {
+        let disk_path = if known || self.in_browser_only() {
             None
         } else {
             self.session.digital_folder().map(|dir| {

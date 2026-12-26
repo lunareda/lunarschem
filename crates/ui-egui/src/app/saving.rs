@@ -22,8 +22,10 @@ use crate::app::LunarSchemUi;
 use crate::app::tabs::{
     PlatformRequest, TabSlot, current_native_name, file_name_from_path, infer_export_format,
 };
+use crate::app::workspace_ui::WorkspaceDialogState;
 use crate::components::toast::Severity;
 use crate::layout_checks::editing::SaveTo;
+use crate::workspace::NewFileKind;
 
 /// One edited subcircuit sheet to save to its own file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -424,7 +426,7 @@ impl LunarSchemUi {
         save_as: bool,
         picked: Option<String>,
     ) {
-        let Some(save) = self.take_save(tab_id, save_id) else {
+        let Some((close, known)) = self.take_any_save(tab_id, save_id) else {
             return;
         };
         // One question at a time: closing the next tab is asked about after this one.
@@ -434,10 +436,79 @@ impl LunarSchemUi {
         self.pending_replace = Some(PendingReplace {
             tab_id,
             files,
-            close: save.close,
+            close,
             save_as,
-            picked: picked.or(save.picked),
+            picked: picked.or(known),
         });
+    }
+
+    /// Take the record of `save_id` of a document, source or layout, if it is still the newest:
+    /// whether it closes the tab, and the file picked for it.
+    fn take_any_save(&mut self, tab_id: u64, save_id: u64) -> Option<(bool, Option<String>)> {
+        if let Some(save) = self.take_save(tab_id, save_id) {
+            return Some((save.close, save.picked));
+        }
+        if let Some(save) = self.take_source_save(tab_id, save_id) {
+            return Some((save.close, None));
+        }
+        let close = self.take_layout_save(tab_id, save_id)?;
+        Some((close, None))
+    }
+
+    /// Ask for the folder and name in the workspace for save `save_id`, which has no file yet.
+    /// The host calls it when it has no file dialog of its own; a new save follows the answer.
+    pub fn ask_save_name(&mut self, tab_id: u64, save_id: u64, suggested_name: &str) {
+        let Some(root) = self.workspace_ui.root.clone() else {
+            return;
+        };
+        let Some((close, _)) = self.take_any_save(tab_id, save_id) else {
+            return;
+        };
+        let kind = if self.source_file(tab_id).is_some() {
+            NewFileKind::Verilog
+        } else {
+            NewFileKind::Schematic
+        };
+        // Beside the file it has now, when that is in the workspace.
+        let now = match self.file_tab(tab_id) {
+            Some(tab) => tab.path.clone(),
+            None => self
+                .tab_document(tab_id)
+                .and_then(|(_, path)| path.map(str::to_owned)),
+        };
+        let beside = now.as_deref().and_then(|path| {
+            let rel = path.strip_prefix(root.as_str())?.strip_prefix('/')?;
+            Some(rel.rsplit_once('/').map_or("", |(dir, _)| dir).to_owned())
+        });
+        let dir = match beside {
+            Some(dir) => dir,
+            None if self.file_tab(tab_id).is_some_and(|t| t.layout().is_some()) => String::new(),
+            None => crate::workspace::panel::default_subdir(self, kind),
+        };
+        self.workspace_ui.dialog = Some(WorkspaceDialogState::SaveAs {
+            root,
+            tab_id,
+            close,
+            dir,
+            name: suggested_name.to_owned(),
+        });
+    }
+
+    /// Save `tab_id` to the file `path` that the user named in the dialog.
+    pub(crate) fn save_named(&mut self, tab_id: u64, close: bool, path: String) {
+        if self.source_file(tab_id).is_some() {
+            self.save_source_at(tab_id, close, path);
+        } else if self.file_tab(tab_id).is_some() {
+            self.save_layout_at(tab_id, close, path);
+        } else {
+            self.write_tab(tab_id, close, Some(path), false);
+        }
+    }
+
+    /// Whether the user is asked if a save may write over files that changed.
+    #[must_use]
+    pub const fn asks_to_replace(&self) -> bool {
+        self.pending_replace.is_some()
     }
 
     /// Carry on with the save that waited for an answer about changed files.

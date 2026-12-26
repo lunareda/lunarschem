@@ -234,6 +234,26 @@ impl LunarSchemUi {
             return;
         }
         let (suggested_name, text) = (file.file_name().to_owned(), file.text.clone());
+        self.write_source(id, close, path, suggested_name, text);
+    }
+
+    /// Save source `id` to the file `path`, which the user named.
+    pub(crate) fn save_source_at(&mut self, id: u64, close: bool, path: String) {
+        let Some(text) = self.source_file(id).map(|file| file.text.clone()) else {
+            return;
+        };
+        let name = file_name_from_path(&path).to_owned();
+        self.write_source(id, close, Some(path), name, text);
+    }
+
+    fn write_source(
+        &mut self,
+        id: u64,
+        close: bool,
+        path: Option<String>,
+        suggested_name: String,
+        text: String,
+    ) {
         let save_id = self.next_save_id;
         self.next_save_id = self.next_save_id.saturating_add(1);
         self.digital.saves.insert(
@@ -318,7 +338,11 @@ impl LunarSchemUi {
         let _ = self.take_source_save(tab_id, save_id);
     }
 
-    fn take_source_save(&mut self, tab_id: u64, save_id: u64) -> Option<PendingSourceSave> {
+    pub(crate) fn take_source_save(
+        &mut self,
+        tab_id: u64,
+        save_id: u64,
+    ) -> Option<PendingSourceSave> {
         let saves = &mut self.digital.saves;
         if saves.get(&tab_id)?.save_id != save_id {
             return None;

@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::check_run::{Checked, Outcome, VerifyDone};
-use crate::layout::{LoadedLayout, optional_str};
+use crate::layout::{LayoutData, LoadedLayout, optional_str};
 use crate::lvs::{SchematicSide, wants_lvs_form};
 use crate::simulation::with_layouts::ExtractionKey;
 use crate::verify::invalid;
@@ -282,9 +282,15 @@ fn send(
     work: RemoteWork,
 ) -> Result<RemoteRun, EngineError> {
     // As it is on screen, which is the file itself until something is changed.
+    if loaded.layout().outlines_only {
+        return Err(invalid(
+            "LEF and DEF show cells from the outside only: check the GDSII file of the block",
+        ));
+    }
     let written;
-    let bytes = match &loaded.data {
-        Some(data) if !loaded.is_modified() => data.bytes(),
+    let unchanged = loaded.data.as_ref().filter(|_| !loaded.is_modified());
+    let bytes = match unchanged.and_then(LayoutData::gds) {
+        Some(gds) => gds,
         _ => {
             written = loaded.to_gds("", None)?.bytes;
             &written

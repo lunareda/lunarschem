@@ -239,6 +239,37 @@ impl LunarSchemUi {
         });
     }
 
+    /// Save layout `id` to the file `path`, which the user named.
+    pub(crate) fn save_layout_at(&mut self, id: u64, close: bool, path: String) {
+        self.settle_layouts();
+        let path = gds_name(&path);
+        let save_id = self.next_save_id;
+        self.next_save_id = self.next_save_id.saturating_add(1);
+        self.open_layouts.saves.insert(
+            id,
+            PendingLayoutSave {
+                save_id,
+                close,
+                written: None,
+            },
+        );
+        self.platform_requests.push(PlatformRequest::SaveLayout {
+            save_id,
+            tab_id: id,
+            suggested_name: file_name_from_path(&path).to_owned(),
+            path: Some(path),
+        });
+    }
+
+    /// Take the record of `save_id`, if it is still the newest save of layout `tab_id`, and
+    /// return whether it closes the tab.
+    pub(crate) fn take_layout_save(&mut self, tab_id: u64, save_id: u64) -> Option<bool> {
+        let saves = &mut self.open_layouts.saves;
+        let close = saves.get(&tab_id).filter(|p| p.save_id == save_id)?.close;
+        saves.remove(&tab_id);
+        Some(close)
+    }
+
     /// The contents to write to `file` for save `save_id` of layout `tab_id`, packed when the name
     /// ends in `.gz`. The host answers with [`Self::finish_layout_save`] or
     /// [`Self::abandon_layout_save`].

@@ -12,6 +12,33 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **`lunarschem-cli serve` (2026-12-26, [ADR 0047](./adr/0047-serving-the-web-app.md)):** the web app with a folder, the
+  libraries, the PDKs and the tools of the computer that runs it, at an address and port the user picks. The server is
+  `apps/lunarschem-cli/src/serve/`, the page's side `apps/lunarschem-web/src/served/`; file work shared with the desktop
+  app moved to `crates/script/src/folder.rs`. The release builds the web app first and puts it in the installers and
+  archives. The `.msi` puts the command line on the `Path` (`windows/path.wxs`); on macOS and in the Linux archive a button
+  in Preferences > Tools links it. `TRADEMARK.md` is tighter, the licence is unchanged.
+  - *Checked on macOS:* opening, saving, a file changed outside, Save As, rename, delete, search, reload, a wrong key, other
+    origins, the network address, ngspice, phone size; the web app on its own; the desktop app on screen.
+  - *Not checked:* the release workflow, the installers and the `Path` entry of the `.msi`; Linux and Windows; the link button
+    with a password; a real phone or VPN; digital runs and OpenVAF through `serve`.
+  - *First try on a real phone:* dragging a file won over scrolling the Workspace panel; with fingers, the list now scrolls and
+    files are moved from the long-press menu.
+  - The phone's tool dock has a **Files** button; held sideways it takes the place of Undo, which the top bar has.
+  - *Download (2026-12-26):* the web app is built with the Cargo profile `web` (small code, full speed for the crates that
+    draw and read layouts), 22.4 to 18.2 MB unpacked and 8.5 to 7.2 MB with gzip; `serve` sends it with Brotli, 5.7 MB.
+    Old and new build side by side: the same netlists, simulations and pictures for all 17 examples and two layouts, and
+    the same time per frame; a 14.7 MB layout takes about 40 ms longer to show first. The loading text counts percent.
+  - *Not there yet:* Python scripts, making a layout from Verilog, terminal assistants, new workspaces from the browser.
+- **Web workspaces show Verilog, layouts and waveforms (2026-12-26):** the browser's folder picker had its own list
+  of file endings, so a digital project opened empty. The picker now asks `workspace_file_use`
+  (`apps/lunarschem-web/src/files/workspace_web.rs`). Layouts and waveforms are only listed and are read when opened,
+  as is any file over the 2 MB import limit. Reading a layout again in the browser no longer drops unsaved changes.
+  - *Checked:* the web app with both kinds of folder picker, all tests on macOS.
+  - `.mag`, `.def` and `.lef` open in the browser too: `layout.load` takes `files` beside `data_base64`, and the web
+    app finds the cells a layout places in all opened folders (`files/folder_layouts.rs`), since it has no PDK.
+    **Add Folder...** with a PDK's cell library shows the cells; without it they are warnings, as on the desktop.
+  - *Not checked:* Linux and Windows; a phone; a check over the bridge of a layout drawn in Magic.
 - **The Lunar names (2026-12-26):** the family is LunarEDA, with LunarSchem, LunarLayout and LunarWave
   ([ADR 0046](./adr/0046-lunareda.md)). New native files end in `.lsch` and `.lsym`; files, workspaces and settings with the older
   names still open. The app draws the new full-moon marks. Needs LunarWave `v0.6.0` and LunarLayout `v0.5.0`.

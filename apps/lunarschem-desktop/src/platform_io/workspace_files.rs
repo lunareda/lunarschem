@@ -3,35 +3,15 @@
 //! the Preferences tool paths.
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 
-use lunarschem_files::write_file;
-use lunarschem_script::SessionState;
+pub(crate) use lunarschem_script::folder::{list_workspace_entries, save_session};
+use lunarschem_script::folder::{read_searched, searched_files, write_setting};
 use lunarschem_toolpaths::{Layer, Tool};
 use lunarschem_ui_egui::workspace::WorkspaceFileKind;
 use lunarschem_ui_egui::{LunarSchemUi, Severity};
 
 pub(crate) mod ops;
-
-/// Files the workspace explorer lists (designs, HDL, layouts, results, scripts, and SPICE/models).
-const WORKSPACE_EXTENSIONS: &[&str] = &[
-    "sch", "sym", "lsch", "lsym", "fsch", "fsym", "v", "sv", "vh", "svh", "vhd", "vhdl", "gds",
-    "gds2", "gdsii", "mag", "def", "lef", "tlef", "raw", "vcd", "fst", "lua", "tcl", "py", "cir",
-    "sp", "spice", "lib", "va",
-];
-/// Folders never listed: build output, caches and version control.
-const SKIPPED_DIRS: &[&str] = &[
-    "target",
-    "node_modules",
-    "build",
-    "simulations",
-    "simulation",
-    "netlist",
-    "__pycache__",
-];
-const MAX_LISTED: usize = 4_000;
-const MAX_DEPTH: usize = 10;
 
 /// Open `dir` as the window's workspace. A tab holding a file from elsewhere is left alone:
 /// the workspace opens in a new tab.
@@ -158,66 +138,6 @@ pub(crate) fn open_recent_workspace(
     open_workspace(ui, Path::new(root), lib_dirs)
 }
 
-/// All workspace files and subdirectories (including empty ones) under `root`, relative and sorted.
-pub(crate) fn list_workspace_entries(root: &Path) -> (Vec<String>, Vec<String>) {
-    let mut files = Vec::new();
-    let mut dirs = Vec::new();
-    walk(root, root, 0, &mut files, &mut dirs);
-    files.sort();
-    dirs.sort();
-    (files, dirs)
-}
-
-fn walk(root: &Path, dir: &Path, depth: usize, files: &mut Vec<String>, dirs: &mut Vec<String>) {
-    if depth > MAX_DEPTH || files.len() >= MAX_LISTED {
-        return;
-    }
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    let mut entries: Vec<_> = entries.flatten().collect();
-    entries.sort_by_key(fs::DirEntry::file_name);
-    for entry in entries {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') {
-            continue;
-        }
-        let Ok(kind) = entry.file_type() else {
-            continue;
-        };
-        let path = entry.path();
-        if kind.is_dir() {
-            if !SKIPPED_DIRS.contains(&name.as_str()) {
-                if let Ok(rel) = path.strip_prefix(root) {
-                    let parts: Vec<String> = rel
-                        .components()
-                        .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                        .collect();
-                    if !parts.is_empty() && dirs.len() < MAX_LISTED {
-                        dirs.push(parts.join("/"));
-                    }
-                }
-                walk(root, &path, depth + 1, files, dirs);
-            }
-        } else if kind.is_file()
-            && path
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| WORKSPACE_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
-            && let Ok(rel) = path.strip_prefix(root)
-        {
-            let parts: Vec<String> = rel
-                .components()
-                .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                .collect();
-            files.push(parts.join("/"));
-            if files.len() >= MAX_LISTED {
-                return;
-            }
-        }
-    }
-}
-
 /// Write one setting into the workspace at `root`, then reopen it in the active tab so
 /// the change applies. Changed tool paths are asked about again.
 pub(crate) fn save_setting(
@@ -247,59 +167,6 @@ pub(crate) fn save_setting(
     Ok(())
 }
 
-/// Write `key` into the workspace's shared or local file (created when missing) and return
-/// the file's path.
-fn write_setting(
-    root: &str,
-    key: &str,
-    value: Option<&serde_json::Value>,
-    local: bool,
-) -> Result<String, String> {
-    let ws = lunarschem_script::load_workspace(root, &lunarschem_script::NativeVfs)
-        .map_err(|e| e.to_string())?;
-    let (file, format, exists) = ws.settings_file(local);
-    let text = if exists {
-        fs::read_to_string(&file).map_err(|e| format!("{file}: {e}"))?
-    } else {
-        String::new()
-    };
-    let out = lunarschem_script::edit::set_in_text(&text, format, &file, key, value)
-        .map_err(|e| e.to_string())?;
-    if exists && out == text {
-        return Ok(file);
-    }
-    write_file(Path::new(&file), out.as_bytes()).map_err(|e| format!("{file}: {e}"))?;
-    if local && !exists {
-        ignore_local_file(Path::new(root), &file);
-    }
-    Ok(file)
-}
-
-/// Keep the workspace's open files in its local file, so they open with it next time.
-/// Nothing is written when no file of the workspace is open and none was saved before.
-pub(crate) fn save_session(root: &str, state: &SessionState) -> Result<(), String> {
-    let Ok(ws) = lunarschem_script::load_workspace(root, &lunarschem_script::NativeVfs) else {
-        // The folder is gone or its file no longer reads: nothing to keep.
-        return Ok(());
-    };
-    if ws.local.session == *state {
-        return Ok(());
-    }
-    if state.is_empty() {
-        if ws.local.session != SessionState::default() {
-            write_setting(root, "session", None, true)?;
-        }
-        return Ok(());
-    }
-    let mut value = serde_json::json!({ "open": state.open, "active": state.active });
-    if !state.runs.is_empty()
-        && let Some(obj) = value.as_object_mut()
-    {
-        obj.insert("runs".to_owned(), serde_json::json!(state.runs));
-    }
-    write_setting(root, "session", Some(&value), true).map(|_| ())
-}
-
 /// When the app closes: keep the window's workspace's open files.
 pub(crate) fn save_session_on_exit(ui: &LunarSchemUi) -> Result<(), String> {
     match ui.workspace_open_files() {
@@ -308,24 +175,10 @@ pub(crate) fn save_session_on_exit(ui: &LunarSchemUi) -> Result<(), String> {
     }
 }
 
-/// Most bytes read from one file when searching.
-const MAX_SEARCH_FILE_BYTES: u64 = 4 * 1024 * 1024;
-
 /// Search inside the workspace's design files and its settings files.
 pub(crate) fn search_workspace(ui: &mut LunarSchemUi, root: &str, query: &str) {
     let base = Path::new(root);
-    let mut names = list_workspace_entries(base).0;
-    for extra in [
-        "lunarschem.toml",
-        "lunarschem.yaml",
-        "lunarschem.yml",
-        "ferroschem.toml",
-        "xschemrc",
-    ] {
-        if base.join(extra).is_file() {
-            names.push(extra.to_owned());
-        }
-    }
+    let names = searched_files(base);
     let texts: Vec<(String, String)> = names
         .into_iter()
         .filter_map(|rel| {
@@ -336,8 +189,7 @@ pub(crate) fn search_workspace(ui: &mut LunarSchemUi, root: &str, query: &str) {
             if let Some(open) = open {
                 return Some((rel, open.text.clone()));
             }
-            let small = fs::metadata(&path).is_ok_and(|m| m.len() <= MAX_SEARCH_FILE_BYTES);
-            let text = small.then(|| fs::read_to_string(&path).ok()).flatten()?;
+            let text = read_searched(&path)?;
             Some((rel, text))
         })
         .collect();
@@ -348,27 +200,6 @@ pub(crate) fn search_workspace(ui: &mut LunarSchemUi, root: &str, query: &str) {
             .map(|(rel, text)| (rel.as_str(), text.as_str())),
     );
     ui.set_workspace_search(found);
-}
-
-/// A new local file is for this computer only: add it to the folder's `.gitignore` when
-/// the folder has one and does not list it yet.
-fn ignore_local_file(root: &Path, file: &str) {
-    let ignore = root.join(".gitignore");
-    let Ok(text) = fs::read_to_string(&ignore) else {
-        return;
-    };
-    let name = file_name(file);
-    if text.lines().any(|l| l.trim() == name) {
-        return;
-    }
-    let mut out = text;
-    if !out.is_empty() && !out.ends_with('\n') {
-        out.push('\n');
-    }
-    out.push_str(name);
-    out.push('\n');
-    // The setting is saved either way; a .gitignore we cannot update is left as it was.
-    let _ = write_file(&ignore, out.as_bytes());
 }
 
 fn file_name(path: &str) -> &str {

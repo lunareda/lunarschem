@@ -17,6 +17,8 @@ pub const OPEN_EXTENSIONS: &[&str] = &[
     "sub", "cir", "sp", "spi", "spice", "ckt", "inc", "lua", "tcl", "py",
 ];
 
+pub use lunarschem_script::folder::SKIPPED_DIRS;
+
 /// Broad file category for icons and opening dispatch inside a workspace.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WorkspaceFileKind {

@@ -29,6 +29,7 @@ use crate::pwa::{
     WebRuntimeProbe, derive_persistence_status, derive_web_environment_status,
     should_warn_before_unload,
 };
+use crate::served::ServedHost;
 use crate::sim_web::{DEFAULT_SIM_BRIDGE_URL, RunIds, WebSimHost};
 use crate::storage::WebStorageHost;
 
@@ -41,6 +42,8 @@ pub struct WebHosts {
     pub sim: WebSimHost,
     pub storage: WebStorageHost,
     pub runtime_probe: WebRuntimeProbe,
+    /// The computer that serves the page; none for the web app on its own.
+    pub served: Option<ServedHost>,
 }
 
 impl WebHosts {
@@ -48,6 +51,21 @@ impl WebHosts {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Start with the computer that serves the page once the browser's own record is read, and
+    /// bring its answers into `ui`.
+    pub fn pump_served(&mut self, ui: &mut LunarSchemUi) -> usize {
+        let Some(served) = self.served.as_mut() else {
+            return 0;
+        };
+        if !served.is_started() {
+            if !self.storage.is_bootstrap_complete() {
+                return 0;
+            }
+            served.start(ui, std::mem::take(&mut self.storage.reopen));
+        }
+        served.pump(ui, &mut self.library)
     }
 
     /// Attach an `egui::Context` to all async host channels so settled callbacks wake the UI.
@@ -461,6 +479,13 @@ pub fn snapshot_ui(ui: &LunarSchemUi, hosts: &WebHosts, online: bool) -> WebStat
 /// to [`WebAssistantHost`].
 pub fn handle_web_platform_requests(ui: &mut LunarSchemUi, hosts: &mut WebHosts) {
     for req in ui.drain_platform_requests() {
+        let req = match hosts.served.as_mut() {
+            Some(served) => match served.take(ui, req) {
+                Some(req) => req,
+                None => continue,
+            },
+            None => req,
+        };
         match req {
             PlatformRequest::ExportNetlistDialog {
                 format,
@@ -492,7 +517,12 @@ pub fn handle_web_platform_requests(ui: &mut LunarSchemUi, hosts: &mut WebHosts)
                 hosts.library.request_import_folder();
             }
             PlatformRequest::OpenRecent { id } => {
-                match crate::files::workspace_web::open_workspace_design(ui, &hosts.library, &id) {
+                match crate::files::workspace_web::open_workspace_design(
+                    ui,
+                    &hosts.library,
+                    &hosts.file,
+                    &id,
+                ) {
                     Some(Err(err)) => ui.report_error(err),
                     Some(Ok(())) => {}
                     None => hosts.storage.request_open_recent(ui, id),
@@ -576,8 +606,11 @@ pub fn handle_web_platform_requests(ui: &mut LunarSchemUi, hosts: &mut WebHosts)
                 spiceinit,
                 spiceinit_wasm,
                 cosim,
-                ..
+                working_dir,
             } => {
+                hosts
+                    .sim
+                    .set_working_dir(working_dir.filter(|_| hosts.served.is_some()));
                 // Verilog and VHDL blocks are built by the Local Bridge.
                 hosts.sim.dispatch_run_with_blocks(
                     ui,
@@ -761,8 +794,12 @@ pub fn handle_web_platform_requests(ui: &mut LunarSchemUi, hosts: &mut WebHosts)
             }
             PlatformRequest::OpenWorkspaceFile { root, rel_path } => {
                 let full = format!("{}/{}", root.trim_end_matches('/'), rel_path);
-                match crate::files::workspace_web::open_workspace_design(ui, &hosts.library, &full)
-                {
+                match crate::files::workspace_web::open_workspace_design(
+                    ui,
+                    &hosts.library,
+                    &hosts.file,
+                    &full,
+                ) {
                     Some(Ok(())) => {}
                     Some(Err(err)) => ui.report_error(err),
                     None => {
@@ -784,6 +821,7 @@ pub fn handle_web_platform_requests(ui: &mut LunarSchemUi, hosts: &mut WebHosts)
             PlatformRequest::RefreshWorkspaceFiles { .. }
             | PlatformRequest::PickNewWorkspaceParentDir
             | PlatformRequest::BrowseToolPath { .. }
+            | PlatformRequest::LinkCommandLine
             | PlatformRequest::SaveWorkspaceSession { .. } => {}
             PlatformRequest::SearchWorkspace { query, .. } => {
                 crate::files::workspace_web::search_workspace(ui, &hosts.library, &query);

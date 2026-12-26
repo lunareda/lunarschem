@@ -16,7 +16,7 @@ pub(crate) const MAX_AUTOLOAD_FILES: usize = 4_096;
 pub(crate) const MAX_BATCH_INPUT_BYTES: u64 = 4 * 1024 * 1024;
 pub(crate) const MAX_ASSET_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
-fn read_bounded_asset_file(path: &Path) -> Result<String, String> {
+pub(crate) fn read_bounded_asset_file(path: &Path) -> Result<String, String> {
     let file = fs::File::open(path)
         .map_err(|e| format!("failed to open asset {}: {e}", path.display()))?;
     read_bounded_utf8(file, MAX_ASSET_FILE_BYTES)

@@ -207,6 +207,7 @@ impl DesktopApp {
         ui.set_digital_runs_available(true);
         // Undo histories are kept per file beside the preferences (ADR 0035).
         ui.set_history_store_available(prefs_path.is_some());
+        ui.command_line = hosts::command_line::state();
         // So do layout checks, to Magic, KLayout and Netgen. Their paths arrive with the
         // background environment probe once `init_search_dirs()` has run.
         ui.set_layout_tool_host(Some(Arc::new(lunarschem_engine::native_tool_host())));
@@ -460,7 +461,8 @@ impl DesktopApp {
 
     fn pump_sim_results(&mut self, ctx: &egui::Context) {
         let count = self.sim_host.pump(&mut self.ui)
-            + self.sim_host.pdk_packs.pump(&mut self.ui, &self.lib_dirs);
+            + self.sim_host.pdk_packs.pump(&mut self.ui, &self.lib_dirs)
+            + self.sim_host.command_line.pump(&mut self.ui);
         if count > 0 {
             ctx.request_repaint();
         }

@@ -16,6 +16,7 @@ mod commands;
 mod files;
 mod persist;
 pub mod pwa;
+mod served;
 mod sim;
 
 pub use commands::{bridge, panel_bridge};
@@ -82,6 +83,14 @@ mod wasm_entry {
             // A phone or tablet starts with touch sizes, before its first touch.
             if has_coarse_pointer() {
                 ui.input_mode = lunarschem_ui_egui::InputMode::Touch;
+            }
+            hosts.served = crate::served::ServedHost::from_page(ctx.clone());
+            if hosts.served.is_some() {
+                hosts.storage.served = true;
+                ui.app_updates().set_unsupported(Some(
+                    "This page comes from the LunarSchem on your computer: update it there."
+                        .to_owned(),
+                ));
             }
             hosts.storage.request_bootstrap(&ui);
             hosts.runtime_probe.trigger_probe();
@@ -174,6 +183,9 @@ mod wasm_entry {
             {
                 ctx.request_repaint();
             }
+            if self.hosts.pump_served(&mut self.ui) > 0 {
+                ctx.request_repaint();
+            }
             self.handle_dropped_files(ctx);
             self.ui.persistence_status =
                 Some(derive_persistence_status(&self.hosts.storage, online));
@@ -197,16 +209,23 @@ mod wasm_entry {
                 ctx.request_repaint();
             }
             let now_secs = ctx.input(|i| i.time);
-            if let Some(wait_secs) = self.hosts.storage.tick(
-                &mut self.ui,
-                &self.hosts.file,
-                &self.hosts.library,
-                now_secs,
-            ) {
+            let opening = self.hosts.served.as_ref().is_some_and(|s| s.is_opening());
+            if !opening
+                && let Some(wait_secs) = self.hosts.storage.tick(
+                    &mut self.ui,
+                    &self.hosts.file,
+                    &self.hosts.library,
+                    now_secs,
+                )
+            {
+                ctx.request_repaint_after(Duration::from_secs_f64(wait_secs));
+            }
+            let served = self.hosts.served.as_mut();
+            if let Some(wait_secs) = served.and_then(|served| served.tick(&self.ui, now_secs)) {
                 ctx.request_repaint_after(Duration::from_secs_f64(wait_secs));
             }
             // The user may be about to leave the page.
-            if ctx.input(|i| i.events.contains(&egui::Event::WindowFocused(false))) {
+            if !opening && ctx.input(|i| i.events.contains(&egui::Event::WindowFocused(false))) {
                 self.hosts.storage.flush_pending(
                     &mut self.ui,
                     &self.hosts.file,
