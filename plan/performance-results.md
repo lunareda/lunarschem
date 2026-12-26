@@ -8,6 +8,7 @@ What was measured, on what, and what was not. Mac with Apple silicon, 30 cores, 
 | 2026-12-25 | Six corners of an example, command line | 55.1 s | 11.2 s | identical |
 | 2026-12-26 | 47 sky130 example testbenches, only the used device definitions | 579 s | 151 s | identical |
 | 2026-12-26 | `lunarschem-cli test`, 2 testbenches x 7 corners (bandgap-reference) | 8.4 s | 2.7 s | `--json` output identical |
+| 2026-12-27 | Desktop app, corner sweep and layout comparison: first curves | when the first run ended | while it runs | checked on screen and in a test |
 | 2026-12-27 | Browser simulator, SKY130 one-transistor DC sweep, only the used definitions | 1.7 s | 0.11 s | result bytes identical; main thread blocked 0.1 s at most for the whole start of the run |
 
 ## Measured, nothing changed

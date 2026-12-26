@@ -12,9 +12,21 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Final runs on `perf/release-batch` (2026-12-27):**
+  - `cargo xtask verify`: all code checks and netlist/simulation parity (156 of 156 as recorded or better) pass; 31 of
+    32 PDK checks. The one failure is GF180 DRC with the PDK's KLayout deck: this Mac's KLayout has Ruby 2.6 and the
+    deck needs Ruby 3. The app reports the run as not finished. A KLayout with Ruby 3 was not tried.
+  - `cells.py` over every PDK cell (`target/pdk-checks/cells-release*`): the same verdicts as the 2026-12-26 run,
+    except that GDS-only cells are now named as such and one LVS reached the time limit.
+  - The docs page `reference/pdk-compatibility` is written (docs repository, branch `perf/release-batch`).
+  - GF180 OCD SRAM mismatches: in the one decoder cell traced, `vdd` and `vss` are each two pieces that only the
+    parent joins; the bit cell arrays differ only in unlabelled supply pins. LunarLayout branch `perf/release-batch`
+    adds an LVS note that names such pins; LunarSchem gets it with a new LunarLayout tag.
+  - On screen (desktop, macOS): the corner sweep and the GDS-only DRC message. The layout tab's banner writes
+    `$PDKPATH` where the Layout Checks panel writes the folder.
 - **Live waveforms for sweeps (2026-12-27):** the first run of a corner sweep or a layout comparison is drawn as it
   runs; the others are laid over it as they finish. *Not covered:* the browser (ngspice-wasm answers only at the end).
-  *Not checked:* on screen.
+  *Checked:* on screen on macOS, after fixing that only the first corner stayed ticked.
 - **Only the used device definitions in the browser (2026-12-27):** the in-browser ngspice gets the included files
   written into the deck, as the native run does. *Checked:* SKY130 pack in the built web app, one circuit, same result
   bytes. *Not checked:* GF180 and IHP libraries imported in a browser, a phone.
@@ -71,9 +83,6 @@
   layout file when no cell is given. LunarLayout 0.4.6 has matching fixes (GDS-only `.mag` cells,
   cells named with a digit, LVS of cells without devices). LVS ran on 2,062 cells: 1,209 match; the GF180 OCD
   SRAM control blocks are not yet explained.
-- **Next, after the rename:** write the docs page `reference/pdk-compatibility` from a new
-  `scripts/pdk-checks/cells.py` run (the 2026-12-26 raw results are in `target/pdk-checks/cells-2026-12-26`), and
-  look at the new GDS-only and LVS messages on screen.
 - **Testbenches run as written (2026-12-26):** a native run keeps the `.control` blocks, shows every plot they
   write (writes are added where a block has none) and leaves the testbench's own files in `simulations/`.
   Commands outside the run list are still left out with a warning. `shell rm` of files by plain name is

@@ -14,8 +14,9 @@ the owner's decisions and hand checks.
 Release date: **29 December** (owner, 2026-12-26).
 
 - **Open before the release:** the fresh public repositories and their settings (item H), the owner's hand
-  checks and the Linux pass (item G, issue #32), the docs page `reference/pdk-compatibility`, and the merge of
-  `perf/release-batch` (speed work, [`performance-results.md`](./performance-results.md)), on the owner's word.
+  checks and the Linux pass (item G, issue #32), and the merge of `perf/release-batch` here and in the docs
+  repository (speed work, [`performance-results.md`](./performance-results.md); the page
+  `reference/pdk-compatibility`), on the owner's word.
 - **After the release (owner, 2026-12-26):** issues #38 (stimulus files), #39 (user-compiled Verilog-A in a
   testbench) and #40 (installer with tools).
 
