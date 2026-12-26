@@ -25,6 +25,8 @@ const APP_FILES_PLACEHOLDER: &str = "\"__LUNARSCHEM_APP_FILES__\"";
 pub struct WebBuildOptions {
     pub release: bool,
     pub stage_only: bool,
+    /// Fail without `wasm-opt`, which makes the download smaller, in place of going on without it.
+    pub require_wasm_opt: bool,
     pub out_dir: PathBuf,
     pub ngspice_dir: PathBuf,
 }
@@ -34,6 +36,7 @@ impl Default for WebBuildOptions {
         Self {
             release: false,
             stage_only: false,
+            require_wasm_opt: false,
             out_dir: PathBuf::from(DEFAULT_OUT_DIR),
             ngspice_dir: PathBuf::from(DEFAULT_NGSPICE_DIR),
         }
@@ -57,6 +60,7 @@ impl WebBuildOptions {
                 "-h" | "--help" => return Ok(ParseOutcome::Help),
                 "--release" => opts.release = true,
                 "--stage-only" => opts.stage_only = true,
+                "--require-wasm-opt" => opts.require_wasm_opt = true,
                 "--out-dir" => {
                     idx += 1;
                     let Some(dir) = args.get(idx) else {
@@ -117,11 +121,12 @@ pub fn run_web(args: &[String]) -> ExitCode {
 
 fn print_usage() {
     eprintln!(
-        "usage: cargo xtask web [--release] [--stage-only] [--out-dir <path>] [--ngspice-dir <path>]\n\
+        "usage: cargo xtask web [--release] [--stage-only] [--require-wasm-opt] [--out-dir <path>] [--ngspice-dir <path>]\n\
          \n\
          options:\n\
            --release           Build wasm32-unknown-unknown with --release (and run wasm-opt -Os if installed)\n\
            --stage-only        Stage index.html, manifest, icons, sim/, and stamped sw.js without rebuilding WASM\n\
+           --require-wasm-opt  Fail when wasm-opt is not installed, in place of a larger download\n\
            --out-dir PATH      Output directory (default: {DEFAULT_OUT_DIR})\n\
            --ngspice-dir PATH  Directory containing ngspice.js + ngspice.wasm (default: {DEFAULT_NGSPICE_DIR})"
     );
@@ -131,11 +136,17 @@ fn print_usage() {
 pub fn build_and_stage_web(opts: &WebBuildOptions) -> Result<String, String> {
     if !opts.stage_only {
         ensure_wasm_bindgen_available()?;
+        let optimize = opts.release && wasm_opt_available();
+        if opts.require_wasm_opt && !optimize {
+            return Err(
+                "`--require-wasm-opt` needs `--release` and `wasm-opt` (Binaryen) on PATH".into(),
+            );
+        }
         run_cargo_wasm_build(opts.release)?;
         let pkg_dir = opts.out_dir.join("pkg");
         run_wasm_bindgen(opts.release, &pkg_dir)?;
-        if opts.release {
-            maybe_run_wasm_opt(&pkg_dir.join("lunarschem_web_bg.wasm"))?;
+        if optimize {
+            run_wasm_opt(&pkg_dir.join("lunarschem_web_bg.wasm"))?;
         }
     }
     stage_pdk_packs(Path::new(PDK_PACK_DIR), &opts.out_dir.join("pdks"))?;
@@ -240,16 +251,16 @@ fn run_wasm_bindgen(release: bool, pkg_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn maybe_run_wasm_opt(wasm_bg_path: &Path) -> Result<(), String> {
-    let Ok(check) = Command::new("wasm-opt").arg("--version").output() else {
+fn wasm_opt_available() -> bool {
+    let check = Command::new("wasm-opt").arg("--version").output();
+    let found = check.is_ok_and(|out| out.status.success());
+    if !found {
         println!("info: `wasm-opt` not found on PATH; skipping WASM size optimization");
-        return Ok(());
-    };
-    if !check.status.success() {
-        println!("info: `wasm-opt` unavailable; skipping WASM size optimization");
-        return Ok(());
     }
+    found
+}
 
+fn run_wasm_opt(wasm_bg_path: &Path) -> Result<(), String> {
     let status = Command::new("wasm-opt")
         .arg("-Os")
         .args([
@@ -562,6 +573,7 @@ mod tests {
         let custom: Vec<String> = [
             "--release",
             "--stage-only",
+            "--require-wasm-opt",
             "--out-dir",
             "custom/dist",
             "--ngspice-dir",
@@ -575,6 +587,7 @@ mod tests {
             ParseOutcome::Run(WebBuildOptions {
                 release: true,
                 stage_only: true,
+                require_wasm_opt: true,
                 out_dir: PathBuf::from("custom/dist"),
                 ngspice_dir: PathBuf::from("custom/sim"),
             })
