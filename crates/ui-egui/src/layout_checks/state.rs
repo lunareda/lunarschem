@@ -79,6 +79,16 @@ impl LayoutTool {
         }
     }
 
+    /// The key in [`ferroschem_toolpaths`] and Preferences > Tools.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Magic => "magic",
+            Self::Klayout => "klayout",
+            Self::Netgen => "netgen",
+        }
+    }
+
     /// The variable that names the program when it is not on `PATH`.
     #[must_use]
     pub const fn variable(self) -> &'static str {

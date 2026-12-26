@@ -8,9 +8,8 @@
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
-use ferrolayout_verify::Tool;
-use ferroschem_engine::{find_layout_tool, native_tool_host};
-use ferroschem_ui_egui::{CellAnswer, CellRead, FerroSchemUi, LayoutTool, VerifyDone, VerifyRun};
+use ferroschem_engine::native_tool_host;
+use ferroschem_ui_egui::{CellAnswer, CellRead, FerroSchemUi, VerifyDone, VerifyRun};
 
 use super::stops::Stops;
 
@@ -101,17 +100,4 @@ impl DesktopLayoutHost {
         }
         count
     }
-}
-
-/// Where Magic, KLayout and Netgen are on this computer, for the panel to name what is missing.
-#[must_use]
-pub(crate) fn layout_tools_found() -> Vec<(LayoutTool, Option<String>)> {
-    [
-        (LayoutTool::Magic, Tool::Magic),
-        (LayoutTool::Klayout, Tool::Klayout),
-        (LayoutTool::Netgen, Tool::Netgen),
-    ]
-    .into_iter()
-    .map(|(panel, tool)| (panel, find_layout_tool(tool)))
-    .collect()
 }

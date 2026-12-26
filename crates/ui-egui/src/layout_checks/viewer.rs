@@ -6,13 +6,13 @@
 use egui::{RichText, Ui};
 use ferrolayout_egui::overlay::format_um;
 use ferrolayout_egui::{
-    ControlSink, LayoutCommand, LayoutView, LayoutViewStyle, cell_tools, cell_tree, edit_tools,
-    item_panel, layer_list_with_counts, view_tools,
+    ControlSink, LayoutCommand, LayoutDragAction, LayoutNavigation, LayoutView, LayoutViewStyle,
+    cell_tools, cell_tree, edit_tools, item_panel, layer_list_with_counts, view_tools,
 };
 use serde_json::json;
 
 use crate::app::FerroSchemUi;
-use crate::app::types::ShellLayoutSnapshot;
+use crate::app::types::{DragAction, NavigationConfig, ShellLayoutSnapshot};
 use crate::components::button::UiButton;
 use crate::components::panel::{PanelFrame, PanelId, PanelView};
 use crate::components::select::Select;
@@ -50,6 +50,22 @@ fn caption(ui_state: &FerroSchemUi) -> String {
 const MAX_CELLS_LISTED: usize = 200;
 /// Panel width below which the Cells and Layers drawers are never open together.
 const NARROW_DRAWERS_PX: f32 = 560.0;
+
+fn layout_drag_action(action: DragAction) -> LayoutDragAction {
+    match action {
+        DragAction::Pan => LayoutDragAction::Pan,
+        DragAction::MarqueeSelect => LayoutDragAction::Box,
+    }
+}
+
+fn layout_navigation(nav: &NavigationConfig) -> LayoutNavigation {
+    LayoutNavigation {
+        primary_empty_drag: layout_drag_action(nav.primary_empty_drag),
+        middle_drag: layout_drag_action(nav.middle_drag),
+        secondary_drag: layout_drag_action(nav.secondary_drag),
+        scroll_zooms: nav.scroll_zooms,
+    }
+}
 
 fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let theme = frame.theme;
@@ -99,6 +115,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let mut show_picked = false;
     let mut listed = None;
     let mut click = None;
+    let navigation = layout_navigation(&ui_state.navigation);
     let Some(loaded) = ui_state.session.loaded_layout() else {
         return;
     };
@@ -358,6 +375,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
                 .styles(&loaded.styles)
                 .markers(markers)
                 .style(style)
+                .navigation(navigation)
                 .show_with_sink(ui, &mut state.view, frame.layout);
             shown = Some(view);
         });

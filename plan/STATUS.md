@@ -12,6 +12,15 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Layout canvas navigation & Layout Checks tool sync (2026-12-26, FerroLayout 0.4.7):** wired
+  Preferences Canvas Navigation presets (Classic CAD, Pan-First Trackpad, Pan-First Mouse) and
+  `scroll_zooms` into `LayoutView` via FerroLayout `v0.4.7`. Synced Layout Checks tool availability
+  from `HostEnvironmentStatus.tools` in `set_environment_status` and removed the premature startup
+  probe before `init_search_dirs()`, eliminating false "Not found" warnings for Magic and KLayout.
+  - *Checked:* `cargo fmt --check`, `cargo clippy --workspace --all-targets`, `cargo test` (including
+    `environment_status_syncs_layout_checks_missing_tools`), `cargo xtask layers`, `brand-check`,
+    `ui-components`, `third-party`, and manual verification in the desktop app on macOS.
+  - *Not checked:* Linux, Windows, and web builds with `v0.4.7`.
 - **Checks over every PDK cell (2026-12-26):** LVS takes the netlist circuit named after the
   layout file when no cell is given. FerroLayout 0.4.6 has matching fixes (GDS-only `.mag` cells,
   cells named with a digit, LVS of cells without devices). LVS ran on 2,062 cells: 1,209 match; the GF180 OCD

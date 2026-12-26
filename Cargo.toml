@@ -35,10 +35,10 @@ ferrosignal-fst = { git = "https://github.com/ferromicro/ferrosignal.git", tag =
 ferrosignal-egui = { git = "https://github.com/ferromicro/ferrosignal.git", tag = "v0.5.2" }
 
 # FerroLayout (its own repository), pinned to a release tag
-ferrolayout = { git = "https://github.com/ferromicro/ferrolayout.git", tag = "v0.4.6" }
-ferrolayout-engine = { git = "https://github.com/ferromicro/ferrolayout.git", tag = "v0.4.6" }
-ferrolayout-verify = { git = "https://github.com/ferromicro/ferrolayout.git", tag = "v0.4.6" }
-ferrolayout-egui = { git = "https://github.com/ferromicro/ferrolayout.git", tag = "v0.4.6" }
+ferrolayout = { git = "https://github.com/ferromicro/ferrolayout.git", tag = "v0.4.7" }
+ferrolayout-engine = { git = "https://github.com/ferromicro/ferrolayout.git", tag = "v0.4.7" }
+ferrolayout-verify = { git = "https://github.com/ferromicro/ferrolayout.git", tag = "v0.4.7" }
+ferrolayout-egui = { git = "https://github.com/ferromicro/ferrolayout.git", tag = "v0.4.7" }
 
 # foundation
 thiserror = "2"

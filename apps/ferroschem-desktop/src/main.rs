@@ -207,9 +207,9 @@ impl DesktopApp {
         ui.set_digital_runs_available(true);
         // Undo histories are kept per file beside the preferences (ADR 0035).
         ui.set_history_store_available(prefs_path.is_some());
-        // So do layout checks, to Magic, KLayout and Netgen.
+        // So do layout checks, to Magic, KLayout and Netgen. Their paths arrive with the
+        // background environment probe once `init_search_dirs()` has run.
         ui.set_layout_tool_host(Some(Arc::new(ferroschem_engine::native_tool_host())));
-        ui.set_layout_tools_found(hosts::layout_host::layout_tools_found());
         if let Some(dir) = args.workspace.as_deref() {
             if let Err(err) =
                 platform_io::workspace_files::open_workspace(&mut ui, dir, &args.lib_dirs)
