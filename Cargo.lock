@@ -1219,8 +1219,8 @@ dependencies = [
 
 [[package]]
 name = "ferrolayout"
-version = "0.4.5"
-source = "git+https://github.com/ferromicro/ferrolayout.git?tag=v0.4.5#f86fa5ee907c1291939966ab698f7b0af9515790"
+version = "0.4.6"
+source = "git+https://github.com/ferromicro/ferrolayout.git?tag=v0.4.6#30a142abe94dd1a6ff01835db4e30944653c21e5"
 dependencies = [
  "i_overlay",
  "miniz_oxide 0.8.9",
@@ -1231,8 +1231,8 @@ dependencies = [
 
 [[package]]
 name = "ferrolayout-egui"
-version = "0.4.5"
-source = "git+https://github.com/ferromicro/ferrolayout.git?tag=v0.4.5#f86fa5ee907c1291939966ab698f7b0af9515790"
+version = "0.4.6"
+source = "git+https://github.com/ferromicro/ferrolayout.git?tag=v0.4.6#30a142abe94dd1a6ff01835db4e30944653c21e5"
 dependencies = [
  "egui",
  "ferrolayout",
@@ -1242,8 +1242,8 @@ dependencies = [
 
 [[package]]
 name = "ferrolayout-engine"
-version = "0.4.5"
-source = "git+https://github.com/ferromicro/ferrolayout.git?tag=v0.4.5#f86fa5ee907c1291939966ab698f7b0af9515790"
+version = "0.4.6"
+source = "git+https://github.com/ferromicro/ferrolayout.git?tag=v0.4.6#30a142abe94dd1a6ff01835db4e30944653c21e5"
 dependencies = [
  "base64 0.22.1",
  "ferrolayout",
@@ -1253,8 +1253,8 @@ dependencies = [
 
 [[package]]
 name = "ferrolayout-verify"
-version = "0.4.5"
-source = "git+https://github.com/ferromicro/ferrolayout.git?tag=v0.4.5#f86fa5ee907c1291939966ab698f7b0af9515790"
+version = "0.4.6"
+source = "git+https://github.com/ferromicro/ferrolayout.git?tag=v0.4.6#30a142abe94dd1a6ff01835db4e30944653c21e5"
 dependencies = [
  "ferrolayout",
  "serde",

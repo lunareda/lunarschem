@@ -12,6 +12,13 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Checks over every PDK cell (2026-12-26):** LVS takes the netlist circuit named after the
+  layout file when no cell is given. FerroLayout 0.4.6 has matching fixes (GDS-only `.mag` cells,
+  cells named with a digit, LVS of cells without devices). LVS ran on 2,062 cells: 1,209 match; the GF180 OCD
+  SRAM control blocks are not yet explained.
+- **Next, after the rename:** write the docs page `reference/pdk-compatibility` from a new
+  `scripts/pdk-checks/cells.py` run (the 2026-12-26 raw results are in `target/pdk-checks/cells-2026-12-26`), and
+  look at the new GDS-only and LVS messages on screen.
 - **Testbenches run as written (2026-12-26):** a native run keeps the `.control` blocks, shows every plot they
   write (writes are added where a block has none) and leaves the testbench's own files in `simulations/`.
   Commands outside the run list are still left out with a warning. `shell rm` of files by plain name is
@@ -21,8 +28,8 @@
   145 of 156 PDK testbenches run, and all 47 example benches. `cargo xtask verify` checks all of it against
   `scripts/pdk-checks/parity-baseline.json`.
 - **The 11 that do not run**, each the same in xschem + ngspice: xschem stimulus files are not translated
-  (tb_bandgap_opamp, test_carry_lookahead, test_comparator); tb_diff_amp needs the model in its own text to
-  be compiled by the user; `top` is a sheet of all the testbenches; lvnand is a cell that needs its parent's
+  (tb_bandgap_opamp, test_carry_lookahead; issue #38); test_comparator is a 100-run Monte Carlo transient that
+  takes hours; tb_diff_amp needs the model in its own text to be compiled by the user (issue #39); `top` is a sheet of all the testbenches; lvnand is a cell that needs its parent's
   parameters; test_vpp_cap's symbol gives 3 nodes to a 4 pin model; IHP dc_res_temp, inv_mc_tb and mc_res_op
   ask for a `res_typ_stat` section the PDK lacks; IHP_testcases does not include the HV transistor models.
 - **PDK testbenches that failed (2026-12-26):** when `write` saves nothing because a saved current has no values,

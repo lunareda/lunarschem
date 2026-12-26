@@ -168,6 +168,19 @@ fn lvs_names_the_schematic_instance_that_differs() -> Result<(), EngineError> {
         assert!(s.execute("verify.lvs.run", &bad).is_err(), "{bad}");
     }
 
+    // From a library's netlist the circuit named as the layout is taken, not the first one.
+    s.set_tool_host(Some(Arc::new(FakeTools {
+        netlist: b".subckt other a\n.ends\n.subckt top a b\n.ends\n".to_vec(),
+        ..FakeTools::default()
+    })));
+    let library = json!({ "layout": "/d/top.mag", "schematic_netlist": "/d/schematic.spice" });
+    let report = s.execute("verify.lvs.run", &library)?;
+    assert_eq!(
+        report.get("schematic_cell"),
+        Some(&json!("top")),
+        "{report}"
+    );
+
     // A symbol nobody can find means the two circuits were not compared completely.
     s.execute(
         "sch.instance.place",

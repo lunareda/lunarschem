@@ -137,14 +137,16 @@ impl Session {
         host: &dyn ToolHost,
         params: &Value,
         lvs_format: bool,
+        layout_name: &str,
     ) -> Result<SchematicSide, EngineError> {
         let cell = optional_str(params, "schematic_cell")?;
         let Some(file) = optional_str(params, "schematic_netlist")? else {
             return self.document_side(cell, lvs_format);
         };
         let spice = String::from_utf8_lossy(&host.read_file(file, MAX_NETLIST)?).into_owned();
-        // A library's netlist has many circuits: take the one of the layout cell asked for.
-        let same = circuit_for(&spice, optional_str(params, "cell")?);
+        // A library's netlist has many circuits: take the one of the layout cell asked for, or else
+        // of the cell the layout file is named after.
+        let same = circuit_for(&spice, optional_str(params, "cell")?.or(Some(layout_name)));
         side(spice, cell.or(same.as_deref()), Vec::new())
     }
 
@@ -202,7 +204,8 @@ impl Session {
         }
         let to_check = self.layout_to_check(params)?;
         let lvs_format = wants_lvs_form(params, &to_check.opened.pdk.name, klayout)?;
-        let schematic = self.schematic_side(host.as_ref(), params, lvs_format)?;
+        let name = &to_check.opened.source.stem;
+        let schematic = self.schematic_side(host.as_ref(), params, lvs_format, name)?;
         let from_document = params.get("schematic_netlist").is_none_or(Value::is_null);
         let job = self.verify_opened(params, to_check, Some(&schematic.cell))?;
         let options = LvsOptions {
