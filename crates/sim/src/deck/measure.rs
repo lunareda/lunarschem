@@ -59,6 +59,33 @@ pub fn with_measure_capture(deck: &str, raw_path: &str) -> Result<Option<String>
     Ok(Some(insert_before_end(deck, &control)))
 }
 
+/// What ngspice says when `write` saved nothing: one of the saved vectors, such as a current
+/// `savecurrents` asked of a device that has none, has no values.
+pub const NOTHING_WRITTEN: &str = "no writable vector found";
+
+/// `deck` with `remzerovec` before each `write` of its control blocks, for a run that wrote
+/// nothing. `None` when there is no such `write`.
+#[must_use]
+pub fn without_empty_vectors(deck: &str) -> Option<String> {
+    let mut control = false;
+    let mut changed = false;
+    let mut out = String::with_capacity(deck.len());
+    for line in deck.lines() {
+        match first_word(line).as_deref() {
+            Some(".control") => control = true,
+            Some(".endc") => control = false,
+            Some("write") if control => {
+                out.push_str("remzerovec\n");
+                changed = true;
+            }
+            _ => {}
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    changed.then_some(out)
+}
+
 /// The `.meas` results in an ngspice log, by lower-case name: the value, or `None` for a
 /// measurement ngspice reports as failed. Lines outside a "Measurements for ..." section
 /// are not read, so other `name = value` output is not taken for a result.
@@ -163,6 +190,14 @@ Total analysis time (seconds) = 0.000904104
         assert_eq!(got.get("gdc"), Some(&Some(-1.714_53e-8)));
         assert_eq!(got.get("f3db"), Some(&Some(158_780.0)));
         assert!(!got.contains_key("gain"));
+    }
+
+    #[test]
+    fn a_retried_deck_drops_empty_vectors_before_each_write() {
+        let deck = "* t\n.control\nrun\nwrite a.raw\n.endc\n.end\n";
+        let got = without_empty_vectors(deck).unwrap_or_default();
+        assert!(got.contains("run\nremzerovec\nwrite a.raw\n"), "{got}");
+        assert!(without_empty_vectors("* t\n.tran 1n 1u\n.end\n").is_none());
     }
 
     #[test]

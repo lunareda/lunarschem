@@ -19,8 +19,9 @@ use crate::backend::{
 use crate::cosim::{
     DIGITAL_VCD_FILE, MAX_DIGITAL_VCD_BYTES, validate_cosim_models, with_digital_capture,
 };
+use crate::deck::saves::{source_dirs, supply_save_file};
 use crate::deck::trim::trim_deck;
-use crate::measure::with_measure_capture;
+use crate::measure::{NOTHING_WRITTEN, with_measure_capture, without_empty_vectors};
 use crate::raw::MAX_RAW_BYTES;
 use crate::run::launch::retry_busy;
 use crate::run::live::{LivePreview, preview};
@@ -129,11 +130,33 @@ const LOOK_EVERY: Duration = Duration::from_millis(400);
 const PREVIEW_BYTES: usize = 16 * 1024 * 1024;
 
 impl NativeNgspiceBackend {
+    /// Run, and run once more without empty vectors if `write` then saved nothing.
     fn execute(
         &self,
         request: &SimRequest,
         stop: &AtomicBool,
         mut watch: Option<&mut dyn FnMut(LivePreview)>,
+    ) -> Result<SimOutput, SimError> {
+        let first = watch
+            .as_mut()
+            .map(|w| &mut **w as &mut dyn FnMut(LivePreview));
+        let result = self.execute_once(request, stop, first, false);
+        let nothing = match &result {
+            Ok(output) => output.log.contains(NOTHING_WRITTEN),
+            Err(e) => e.to_string().contains(NOTHING_WRITTEN),
+        };
+        if nothing && !stop.load(Ordering::Relaxed) {
+            return self.execute_once(request, stop, watch, true);
+        }
+        result
+    }
+
+    fn execute_once(
+        &self,
+        request: &SimRequest,
+        stop: &AtomicBool,
+        mut watch: Option<&mut dyn FnMut(LivePreview)>,
+        drop_empty: bool,
     ) -> Result<SimOutput, SimError> {
         validate_run_deck(&request.deck)?;
         validate_cosim_models(&request.deck, &request.cosim.libraries)?;
@@ -208,11 +231,20 @@ impl NativeNgspiceBackend {
             .as_deref()
             .or(measured.as_deref())
             .unwrap_or(&request.deck);
+        let dropped = drop_empty
+            .then(|| without_empty_vectors(deck_text))
+            .flatten();
+        let deck_text = dropped.as_deref().unwrap_or(deck_text);
         // Only the definitions the circuit uses, which ngspice reads many times faster.
         let from = work_dir
             .as_deref()
             .filter(|_| request.extra_files.is_empty())
             .unwrap_or_else(|| run_dir.path());
+        let search = source_dirs(staged_init.as_deref().unwrap_or(""), |name| {
+            env::var(name).ok()
+        });
+        let supplied = supply_save_file(deck_text, from, run_dir.path(), &search);
+        let deck_text = supplied.as_deref().unwrap_or(deck_text);
         let trimmed = env::var_os("FERROSCHEM_FULL_MODELS")
             .is_none()
             .then(|| trim_deck(deck_text, from))

@@ -232,3 +232,65 @@ fn a_run_loads_only_the_definitions_the_circuit_reaches() -> std::io::Result<()>
     assert!(ferroschem_sim::trim::trim_deck("* t\n.lib pdk.lib ff\n.end\n", &dir).is_none());
     std::fs::remove_dir_all(dir)
 }
+
+#[test]
+fn a_voltage_dependent_capacitor_is_instantiated_without_its_multiplier_of_one()
+-> std::io::Result<()> {
+    let dir = std::env::temp_dir().join(format!("ferroschem-cap-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(
+        dir.join("caps.spice"),
+        ".subckt moscap a b\nc1 a b c='1p*v(a,b)'\n.ends\n.subckt plain a b\nc1 a b 1p\n.ends\n",
+    )?;
+    let deck =
+        "* t\n.include caps.spice\nx1 a 0 moscap m=1\nx2 a 0 plain m=1\nx3 a 0 moscap m=2\n.end\n";
+    let out = ferroschem_sim::trim::trim_deck(deck, &dir).unwrap_or_default();
+    for want in [
+        "x1 a 0 moscap\n",
+        "x2 a 0 plain m=1\n",
+        "x3 a 0 moscap m=2\n",
+    ] {
+        assert!(out.contains(want), "{want} is missing:\n{out}");
+    }
+    std::fs::remove_dir_all(dir)
+}
+
+#[test]
+fn a_missing_save_file_is_written_from_the_transistors_of_the_circuit() -> std::io::Result<()> {
+    let dir = std::env::temp_dir().join(format!("ferroschem-save-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("models"))?;
+    std::fs::write(
+        dir.join("models/dev.lib"),
+        ".lib tt\n.subckt nfet d g s b\nnfet d g s b nmos_psp\n.ends\n.subckt res a b\nnres a b rmod\n.ends\n.endl\n",
+    )?;
+    let init = "setcs sourcepath = ( $sourcepath $PDK_ROOT/$PDK )\n";
+    let root = dir.to_string_lossy().into_owned();
+    let search = ferroschem_sim::saves::source_dirs(init, |name| {
+        Some(if name == "PDK" {
+            "models".to_owned()
+        } else {
+            root.clone()
+        })
+    });
+    let deck = "* t\n.lib dev.lib tt\n.include tb.save\n.subckt cell d\nxm2 d d 0 0 nfet w=1\n.ends\n\
+                xm1 a b 0 0 nfet w=1\nx1 a cell\nxr a 0 res\n.end\n";
+    let out =
+        ferroschem_sim::saves::supply_save_file(deck, &dir, &dir, &search).unwrap_or_default();
+    assert!(
+        out.contains("devices.save") && !out.contains("tb.save"),
+        "{out}"
+    );
+    let saves = std::fs::read_to_string(dir.join("devices.save"))?;
+    for want in [
+        ".save all\n",
+        ".save @n.xm1.nfet[gm]\n",
+        ".save @n.x1.xm2.nfet[vth]\n",
+    ] {
+        assert!(saves.contains(want), "{want} is missing:\n{saves}");
+    }
+    assert!(!saves.contains("nres"), "{saves}");
+    // A file that is there is left alone.
+    std::fs::write(dir.join("tb.save"), "")?;
+    assert!(ferroschem_sim::saves::supply_save_file(deck, &dir, &dir, &search).is_none());
+    std::fs::remove_dir_all(dir)
+}

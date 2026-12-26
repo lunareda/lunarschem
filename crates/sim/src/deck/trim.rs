@@ -14,10 +14,10 @@ const MAX_DEPTH: usize = 16;
 const MAX_BYTES: usize = 512 * 1024 * 1024;
 
 /// One statement: its line and the lines that continue it.
-struct Statement {
-    text: String,
+pub(crate) struct Statement {
+    pub(crate) text: String,
     /// The first word, lower case.
-    first: String,
+    pub(crate) first: String,
 }
 
 /// `deck` with its includes written in and unused definitions left out, or `None` when the deck
@@ -31,6 +31,7 @@ pub fn trim_deck(deck: &str, dir: &Path) -> Option<String> {
     let mut reader = Reader {
         bytes: 0,
         included: 0,
+        search: Vec::new(),
     };
     reader.read(body, dir, None, 0, &mut all)?;
     if reader.included == 0 {
@@ -40,18 +41,33 @@ pub fn trim_deck(deck: &str, dir: &Path) -> Option<String> {
     let mut out = String::with_capacity(deck.len());
     out.push_str(title);
     out.push('\n');
+    let fragile = capacitors_of_voltage(&all);
     for (statement, keep) in all.iter().zip(kept) {
         if keep {
-            out.push_str(&statement.text);
+            push_statement(&mut out, statement, &fragile);
         }
     }
     out.push_str(".end\n");
     Some(out)
 }
 
+/// The statements of `deck` with its includes written in.
+/// A bare file name not found from `dir` is looked for in `search`, as ngspice's `sourcepath` does.
+pub(crate) fn read_all(deck: &str, dir: &Path, search: &[PathBuf]) -> Option<Vec<Statement>> {
+    let mut all = Vec::new();
+    let mut reader = Reader {
+        bytes: 0,
+        included: 0,
+        search: search.to_vec(),
+    };
+    reader.read(deck, dir, None, 0, &mut all)?;
+    Some(all)
+}
+
 struct Reader {
     bytes: usize,
     included: usize,
+    search: Vec<PathBuf>,
 }
 
 impl Reader {
@@ -89,7 +105,8 @@ impl Reader {
                 ".end" => continue,
                 ".include" | ".inc" | ".lib" if !control => {
                     let (path, wanted) = include_target(&statement.text)?;
-                    let path = resolve(&path, dir)?;
+                    let path = resolve(&path, dir)
+                        .or_else(|| self.search.iter().find_map(|d| resolve(&path, d)))?;
                     let bytes = std::fs::read(&path).ok()?;
                     self.bytes += bytes.len();
                     self.included += 1;
@@ -131,7 +148,7 @@ fn include_words(text: &str) -> Vec<String> {
 }
 
 /// The file, and the section of a `.lib`, that an include statement names.
-fn include_target(text: &str) -> Option<(String, Option<String>)> {
+pub(crate) fn include_target(text: &str) -> Option<(String, Option<String>)> {
     let words = include_words(text);
     match words.as_slice() {
         [keyword, path] if !keyword.eq_ignore_ascii_case(".lib") => Some((path.clone(), None)),
@@ -181,6 +198,52 @@ fn statements(text: &str) -> Vec<Statement> {
         });
     }
     out
+}
+
+/// The subcircuits holding a capacitor whose value depends on voltage, that never read `m`.
+///
+/// ngspice 47 builds a garbled line for such a capacitor when the instance gives a multiplier,
+/// even `m=1`, which every PDK symbol writes.
+fn capacitors_of_voltage(all: &[Statement]) -> HashSet<String> {
+    let mut found = HashSet::new();
+    let mut open: Option<(String, bool, bool)> = None;
+    for statement in all {
+        match statement.first.as_str() {
+            ".subckt" => {
+                let name = statement.text.split_whitespace().nth(1).unwrap_or("");
+                open = Some((name.to_ascii_lowercase(), false, false));
+            }
+            ".ends" => {
+                if let Some((name, true, false)) = open.take() {
+                    found.insert(name);
+                }
+            }
+            first => {
+                if let Some((_, capacitor, reads_m)) = open.as_mut() {
+                    let text = statement.text.to_ascii_lowercase();
+                    *capacitor |= first.starts_with('c') && text.contains("v(");
+                    *reads_m |= names(&text).any(|n| n == "m");
+                }
+            }
+        }
+    }
+    found
+}
+
+/// The statement, without `m=1` on an instance of one of `fragile`; `m=1` changes nothing.
+fn push_statement(out: &mut String, statement: &Statement, fragile: &HashSet<String>) {
+    if statement.first.starts_with('x') && names(&statement.text).any(|n| fragile.contains(&n)) {
+        for line in statement.text.lines() {
+            let words: Vec<&str> = line
+                .split_whitespace()
+                .filter(|w| !w.eq_ignore_ascii_case("m=1"))
+                .collect();
+            out.push_str(&words.join(" "));
+            out.push('\n');
+        }
+    } else {
+        out.push_str(&statement.text);
+    }
 }
 
 /// Every name a statement could be referring to.

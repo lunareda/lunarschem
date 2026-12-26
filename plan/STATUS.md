@@ -12,6 +12,10 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **PDK testbenches that failed (2026-12-26):** when `write` saves nothing because a saved current has no values,
+  the run is repeated with `remzerovec` (runs that worked are untouched); a missing `<name>.save` include is
+  written from the circuit's transistors, as the IHP launcher does; `m=1` is left off instances of
+  voltage-dependent capacitors, which ngspice 47 garbles (GF180 capacitor testbenches).
 - **Trimmed against full libraries, device by device (2026-12-26):** 276 devices of the three PDKs and 51 sky130
   corners. Non-random sky130 corners are bit-identical; mismatch and Monte Carlo corners are bit-identical with
   `.option seed`. 34 GF180 and IHP devices differ within the solver's tolerance (at most 0.15 mV, 0.15 uA) because
