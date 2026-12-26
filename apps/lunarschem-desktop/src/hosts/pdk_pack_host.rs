@@ -7,7 +7,7 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use lunarschem_engine::{PdkPackStatus, builtin_pdk_packs, find_pdk_pack, unpack_pdk_pack_zip};
 use lunarschem_ui_egui::{LunarSchemUi, NativeLibraryProvider};
@@ -18,6 +18,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(180);
 const MAX_PACK_ZIP_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_REDIRECTS: u32 = 5;
+/// Time between two reports of how far a download is.
+const REPORT_EVERY: Duration = Duration::from_millis(100);
 
 /// Managed local cache directory `<prefs_dir>/pdks/<pack_id>` on Desktop.
 #[must_use]
@@ -112,11 +114,21 @@ impl DesktopPdkPackHost {
         let tx = self.tx.clone();
         let wake = Arc::clone(&self.wake);
         thread::spawn(move || {
-            let ev = run_install(&pack_id, prefs_path.as_deref());
-            let _ = tx.send(ev);
-            if let Ok(cb) = wake.lock() {
-                cb();
-            }
+            let send = |ev| {
+                let _ = tx.send(ev);
+                if let Ok(cb) = wake.lock() {
+                    cb();
+                }
+            };
+            let progress = |received, total| {
+                send(PackWorkerEvent {
+                    pack_id: pack_id.clone(),
+                    status: PdkPackStatus::Downloading { received, total },
+                    extra_dirs: Vec::new(),
+                    toast_error: None,
+                });
+            };
+            send(run_install(&pack_id, prefs_path.as_deref(), &progress));
         });
     }
 
@@ -160,7 +172,12 @@ impl DesktopPdkPackHost {
     }
 }
 
-fn run_install(pack_id: &str, prefs_path: Option<&Path>) -> PackWorkerEvent {
+/// Download and unpack `pack_id`. `progress` is told the bytes received and their total.
+fn run_install(
+    pack_id: &str,
+    prefs_path: Option<&Path>,
+    progress: &dyn Fn(u64, u64),
+) -> PackWorkerEvent {
     let Some(spec) = find_pdk_pack(pack_id) else {
         return PackWorkerEvent {
             pack_id: pack_id.to_owned(),
@@ -184,7 +201,7 @@ fn run_install(pack_id: &str, prefs_path: Option<&Path>) -> PackWorkerEvent {
         .filter(|s| !s.is_empty());
     let url = override_url.as_deref().unwrap_or(spec.desktop_url);
 
-    let bytes = match fetch_pack_bytes(url) {
+    let bytes = match fetch_pack_bytes(url, progress) {
         Ok(b) => b,
         Err(err) => {
             return PackWorkerEvent {
@@ -230,7 +247,7 @@ fn run_install(pack_id: &str, prefs_path: Option<&Path>) -> PackWorkerEvent {
     }
 }
 
-fn fetch_pack_bytes(url: &str) -> Result<Vec<u8>, String> {
+fn fetch_pack_bytes(url: &str, progress: &dyn Fn(u64, u64)) -> Result<Vec<u8>, String> {
     if !url.starts_with("https://") && !url.starts_with("http://127.0.0.1") {
         return Err(format!("refused non-HTTPS PDK pack URL `{url}`"));
     }
@@ -253,13 +270,28 @@ fn fetch_pack_bytes(url: &str) -> Result<Vec<u8>, String> {
             "PDK pack download failed (HTTP {status} from {url})"
         ));
     }
-    let mut bytes = Vec::new();
-    response
-        .into_body()
+    let body = response.into_body();
+    let total = body.content_length().unwrap_or(0);
+    let mut reader = body
         .into_reader()
-        .take(MAX_PACK_ZIP_BYTES.saturating_add(1))
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("PDK pack transfer interrupted: {e}"))?;
+        .take(MAX_PACK_ZIP_BYTES.saturating_add(1));
+    let mut bytes = Vec::new();
+    let mut reported = Instant::now();
+    loop {
+        let read = reader
+            .by_ref()
+            .take(64 * 1024)
+            .read_to_end(&mut bytes)
+            .map_err(|e| format!("PDK pack transfer interrupted: {e}"))?;
+        if read == 0 {
+            break;
+        }
+        if reported.elapsed() >= REPORT_EVERY {
+            reported = Instant::now();
+            progress(bytes.len() as u64, total);
+        }
+    }
+    progress(bytes.len() as u64, total);
     if bytes.len() as u64 > MAX_PACK_ZIP_BYTES {
         return Err("PDK pack download exceeded 32 MiB limit".to_owned());
     }
@@ -293,4 +325,45 @@ fn write_unpacked_pack(dest_dir: &Path, files: &[(String, String)]) -> Result<()
             .map_err(|e| format!("failed writing {}: {e}", target.display()))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::io::Write as _;
+    use std::net::TcpListener;
+
+    use super::*;
+
+    #[test]
+    fn a_download_reports_what_came_and_how_much_there_is() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let url = format!(
+            "http://127.0.0.1:{}/pack.zip",
+            listener.local_addr()?.port()
+        );
+        let server = thread::spawn(move || -> std::io::Result<()> {
+            let (mut stream, _) = listener.accept()?;
+            let _ = stream.read(&mut [0u8; 2048])?;
+            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 300000\r\n\r\n")?;
+            for _ in 0..3 {
+                stream.write_all(&[7u8; 100_000])?;
+                stream.flush()?;
+                thread::sleep(REPORT_EVERY + Duration::from_millis(50));
+            }
+            Ok(())
+        });
+        let seen = RefCell::new(Vec::new());
+        let bytes = fetch_pack_bytes(&url, &|received, total| {
+            seen.borrow_mut().push((received, total));
+        })?;
+        server.join().map_err(|_| "server failed")??;
+        assert_eq!(bytes.len(), 300_000);
+        let seen = seen.into_inner();
+        assert!(seen.len() >= 2, "{seen:?}");
+        assert!(seen.is_sorted() && seen.iter().all(|(_, total)| *total == 300_000));
+        assert_eq!(seen.last(), Some(&(300_000, 300_000)));
+        Ok(())
+    }
 }

@@ -572,8 +572,11 @@ impl LunarSchemUi {
     /// Enqueue installation of an optional PDK pack on the host (Desktop download or Web fetch).
     pub fn request_install_pdk_pack(&mut self, pack_id: impl Into<String>) {
         let id = pack_id.into();
-        self.pdk_pack_states
-            .insert(id.clone(), lunarschem_engine::PdkPackStatus::Downloading);
+        let status = lunarschem_engine::PdkPackStatus::Downloading {
+            received: 0,
+            total: 0,
+        };
+        self.pdk_pack_states.insert(id.clone(), status);
         self.platform_requests
             .push(PlatformRequest::InstallPdkPack { pack_id: id });
     }

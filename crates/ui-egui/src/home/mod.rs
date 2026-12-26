@@ -172,7 +172,13 @@ fn show_pending_pdk_sample_dialog(
         .get(pack_id)
         .cloned()
         .unwrap_or_default();
-    let downloading = matches!(status, lunarschem_engine::PdkPackStatus::Downloading);
+    let progress = match status {
+        lunarschem_engine::PdkPackStatus::Downloading { received, total } => {
+            Some((received, total))
+        }
+        _ => None,
+    };
+    let downloading = progress.is_some();
     let err_msg = match &status {
         lunarschem_engine::PdkPackStatus::Error(err) => Some(err.as_str()),
         _ => None,
@@ -213,12 +219,9 @@ fn show_pending_pdk_sample_dialog(
                 )
                 .wrap(),
             );
-            if downloading {
+            if let Some((received, total)) = progress {
                 ui.add_space(4.0);
-                ui.label(muted_caption(
-                    "Fetching and verifying PDK archive...",
-                    theme,
-                ));
+                show_pack_progress(ui, theme, received, total);
             }
         },
     );
@@ -678,6 +681,37 @@ fn show_home_start_content(
     render_sample_card_grid(ui_state, ui, theme, layout, &featured);
 }
 
+/// How far the download of a PDK pack is, in words.
+fn pack_progress_text(received: u64, total: u64) -> String {
+    let megabytes = |bytes: u64| format!("{:.1}", bytes as f64 / 1_000_000.0);
+    match (received, total) {
+        (0, _) => "Connecting...".to_owned(),
+        (_, 0) => format!("Downloading: {} MB", megabytes(received)),
+        _ if received >= total => "Checking and installing...".to_owned(),
+        _ => format!(
+            "Downloading: {} of {} MB",
+            megabytes(received),
+            megabytes(total)
+        ),
+    }
+}
+
+/// How far the download of a PDK pack is, with a bar when its size is known.
+fn show_pack_progress(ui: &mut egui::Ui, theme: &UiTheme, received: u64, total: u64) {
+    let text = pack_progress_text(received, total);
+    if total == 0 {
+        ui.label(muted_caption(text, theme));
+        return;
+    }
+    let fraction = (received as f32 / total as f32).clamp(0.0, 1.0);
+    let width = ui.available_width().min(320.0);
+    ui.add(
+        egui::ProgressBar::new(fraction)
+            .desired_width(width)
+            .text(text),
+    );
+}
+
 fn flat_section_link(ui: &mut egui::Ui, label: &str, theme: &UiTheme) -> egui::Response {
     let probe = ui.painter().layout_no_wrap(
         label.to_owned(),
@@ -843,4 +877,23 @@ fn nav_rail_item(
         ui.painter().galley(text_pos, galley, fg);
     }
     response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+#[cfg(test)]
+mod pack_progress_tests {
+    use super::pack_progress_text;
+
+    #[test]
+    fn a_pack_download_says_how_far_it_is() {
+        for (received, total, text) in [
+            (0, 0, "Connecting..."),
+            (0, 7_200_000, "Connecting..."),
+            (3_140_000, 7_200_000, "Downloading: 3.1 of 7.2 MB"),
+            // The server did not say how large the file is.
+            (3_140_000, 0, "Downloading: 3.1 MB"),
+            (7_200_000, 7_200_000, "Checking and installing..."),
+        ] {
+            assert_eq!(pack_progress_text(received, total), text);
+        }
+    }
 }

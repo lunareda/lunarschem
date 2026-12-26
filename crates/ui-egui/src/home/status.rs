@@ -673,9 +673,12 @@ fn show_optional_pdk_packs_card(
                                                     install_pack = Some(pack.id);
                                                 }
                                             }
-                                            lunarschem_engine::PdkPackStatus::Downloading => {
-                                                ui.label(muted_caption("Downloading...", theme));
-                                            }
+                                            lunarschem_engine::PdkPackStatus::Downloading {
+                                                received,
+                                                total,
+                                            } => super::show_pack_progress(
+                                                ui, theme, *received, *total,
+                                            ),
                                             lunarschem_engine::PdkPackStatus::Installed {
                                                 symbol_count,
                                                 model_count,

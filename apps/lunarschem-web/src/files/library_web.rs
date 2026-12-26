@@ -92,6 +92,12 @@ pub enum WebLibraryEvent {
         model_count: usize,
         files: Vec<WebPickedFile>,
     },
+    /// How far the download of a pack is; `total` is 0 when the server does not say.
+    PdkPackProgress {
+        pack_id: String,
+        received: u64,
+        total: u64,
+    },
     PdkPackError {
         pack_id: String,
         error: String,
@@ -126,6 +132,12 @@ impl WebLibraryChannel {
 
     pub fn push_event(&self, event: WebLibraryEvent) {
         if let Ok(mut guard) = self.inner.lock() {
+            // Only the newest progress counts, and it must not push out other events.
+            let is_progress =
+                |e: &WebLibraryEvent| matches!(e, WebLibraryEvent::PdkPackProgress { .. });
+            if is_progress(&event) && guard.events.last().is_some_and(is_progress) {
+                guard.events.pop();
+            }
             if guard.events.len() >= MAX_PENDING_LIB_EVENTS {
                 guard.events.remove(0);
             }
@@ -428,7 +440,14 @@ impl WebLibraryHost {
         {
             let sha256 = lunarschem_engine::find_pdk_pack(pack_id).and_then(|p| p.expected_sha256);
             wasm_bindgen_futures::spawn_local(async move {
-                match fetch_and_unpack_pack_wasm(&url_owned, sha256).await {
+                let progress = |received, total| {
+                    channel.push_event(WebLibraryEvent::PdkPackProgress {
+                        pack_id: id.clone(),
+                        received,
+                        total,
+                    });
+                };
+                match fetch_and_unpack_pack_wasm(&url_owned, sha256, &progress).await {
                     Ok((symbol_count, model_count, files)) => {
                         channel.push_event(WebLibraryEvent::PdkPackInstalled {
                             pack_id: id,
@@ -545,6 +564,13 @@ impl WebLibraryHost {
                         ui.report_error(err);
                     }
                 },
+                WebLibraryEvent::PdkPackProgress {
+                    pack_id,
+                    received,
+                    total,
+                } => {
+                    ui.set_pdk_pack_status(&pack_id, PdkPackStatus::Downloading { received, total })
+                }
                 WebLibraryEvent::PdkPackError { pack_id, error } => {
                     ui.set_pdk_pack_status(&pack_id, PdkPackStatus::Error(error.clone()));
                     ui.report_error(error);
@@ -864,6 +890,7 @@ fn ext_variants(path: &str, exts: &[&str]) -> Vec<String> {
 async fn fetch_and_unpack_pack_wasm(
     url: &str,
     sha256: Option<&str>,
+    progress: &dyn Fn(u64, u64),
 ) -> Result<(usize, usize, Vec<WebPickedFile>), String> {
     use wasm_bindgen::JsCast;
     use wasm_bindgen_futures::JsFuture;
@@ -881,13 +908,32 @@ async fn fetch_and_unpack_pack_wasm(
             resp.status()
         ));
     }
-    let ab_promise = resp
-        .array_buffer()
-        .map_err(|e| format!("failed to read PDK pack response body: {e:?}"))?;
-    let ab = JsFuture::from(ab_promise)
-        .await
-        .map_err(|e| format!("failed to await PDK pack bytes: {e:?}"))?;
-    let bytes = js_sys::Uint8Array::new(&ab).to_vec();
+    // A compressed answer has the length of what is sent, not of the file.
+    let header = |name: &str| resp.headers().get(name).ok().flatten();
+    let total = header("content-length")
+        .filter(|_| header("content-encoding").is_none())
+        .and_then(|length| length.parse().ok())
+        .unwrap_or(0);
+    let body = resp
+        .body()
+        .ok_or_else(|| "the PDK pack answer has no content".to_owned())?;
+    let reader: web_sys::ReadableStreamDefaultReader = body
+        .get_reader()
+        .dyn_into()
+        .map_err(|_| "failed to read the PDK pack answer".to_owned())?;
+    let mut bytes: Vec<u8> = Vec::new();
+    loop {
+        let part = JsFuture::from(reader.read())
+            .await
+            .map_err(|e| format!("PDK pack transfer interrupted: {e:?}"))?;
+        let field = |name: &str| js_sys::Reflect::get(&part, &name.into());
+        if field("done").is_ok_and(|done| done.is_truthy()) {
+            break;
+        }
+        let value = field("value").map_err(|e| format!("PDK pack transfer interrupted: {e:?}"))?;
+        bytes.extend(js_sys::Uint8Array::new(&value).to_vec());
+        progress(bytes.len() as u64, total);
+    }
     let unpacked = lunarschem_engine::unpack_pdk_pack_zip(&bytes, sha256)?;
     let files = unpacked
         .files

@@ -50,6 +50,8 @@ web-sys = { version = "0.3", features = [
     "IdbVersionChangeEvent",
     "MediaQueryList",
     "Navigator",
+    "ReadableStream",
+    "ReadableStreamDefaultReader",
     "Request",
     "RequestInit",
     "RequestMode",

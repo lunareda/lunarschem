@@ -41,7 +41,11 @@ pub struct PdkPackSpec {
 pub enum PdkPackStatus {
     #[default]
     NotInstalled,
-    Downloading,
+    /// Bytes `received` so far, of `total`; 0 when the server does not say how many.
+    Downloading {
+        received: u64,
+        total: u64,
+    },
     Installed {
         symbol_count: usize,
         model_count: usize,
