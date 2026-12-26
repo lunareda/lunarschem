@@ -3,6 +3,8 @@
 //! generated for them, and XSPICE code models.
 
 #[cfg(not(target_arch = "wasm32"))]
+pub mod foreign_osdi;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod openvaf;
 pub mod osdi_fsym;
 pub mod veriloga;

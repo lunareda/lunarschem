@@ -12,6 +12,19 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Testbenches run as written (2026-12-26):** a native run keeps the `.control` blocks, shows every plot they
+  write (writes are added where a block has none) and leaves the testbench's own files in `simulations/`.
+  Commands outside the run list are still left out with a warning. `shell rm` of files by plain name is
+  skipped; `+` lines join their command; `pre_set auto_bridge_*` is allowed; PDK `.osdi` files built for
+  another system are compiled from the PDK's sources into the cache; `m=1` is also left off instances of
+  subcircuits with a `.param` of their own. FerroSignal 0.5.2 raises the result limits (4 GiB, 65,536 plots).
+  145 of 156 PDK testbenches run, and all 47 example benches. `cargo xtask verify` checks all of it against
+  `scripts/pdk-checks/parity-baseline.json`.
+- **The 11 that do not run**, each the same in xschem + ngspice: xschem stimulus files are not translated
+  (tb_bandgap_opamp, test_carry_lookahead, test_comparator); tb_diff_amp needs the model in its own text to
+  be compiled by the user; `top` is a sheet of all the testbenches; lvnand is a cell that needs its parent's
+  parameters; test_vpp_cap's symbol gives 3 nodes to a 4 pin model; IHP dc_res_temp, inv_mc_tb and mc_res_op
+  ask for a `res_typ_stat` section the PDK lacks; IHP_testcases does not include the HV transistor models.
 - **PDK testbenches that failed (2026-12-26):** when `write` saves nothing because a saved current has no values,
   the run is repeated with `remzerovec` (runs that worked are untouched); a missing `<name>.save` include is
   written from the circuit's transistors, as the IHP launcher does; `m=1` is left off instances of

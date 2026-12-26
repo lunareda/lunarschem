@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 use crate::SimError;
 use crate::backend::{DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS};
 use crate::behavioral::validate_deck_behavioral_safety_and_lines;
-use crate::safety::{HIDDEN_COMMAND, validate_deck_safety};
+use crate::control::control_runs_analyses;
+use crate::safety::{HIDDEN_COMMAND, may_run, validate_deck_safety};
 
 const MAX_AC_POINTS: u32 = 100_000;
 const MAX_SAVE_SIGNALS: usize = 512;
@@ -278,16 +279,92 @@ pub struct PreparedDeck {
     pub diagnostics: Vec<PrepareDiagnostic>,
 }
 
+/// `deck` with each command of a control block on one line, so that it is checked whole. A line
+/// starting with `+` continues the command above it. The line count stays as it was.
+fn with_joined_commands(deck: &str) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    let mut command: Option<usize> = None;
+    let mut control = false;
+    for line in deck.lines() {
+        let trimmed = line.trim_start();
+        let first = trimmed.split_whitespace().next().unwrap_or("");
+        if first.eq_ignore_ascii_case(".control") || first.eq_ignore_ascii_case(".endc") {
+            control = first.eq_ignore_ascii_case(".control");
+            command = None;
+        } else if control && let Some(more) = trimmed.strip_prefix('+') {
+            if let Some(above) = command.and_then(|at| lines.get_mut(at)) {
+                above.push(' ');
+                above.push_str(more.trim());
+                lines.push(String::new());
+                continue;
+            }
+        } else if control && !trimmed.is_empty() && !trimmed.starts_with('*') {
+            command = Some(lines.len());
+        }
+        lines.push(line.to_owned());
+    }
+    lines.join("\n") + "\n"
+}
+
+/// `shell rm <files>` of a testbench, made a comment. A run has a folder of its own, so the files
+/// its script clears before writing are not there, and no shell is started to find that out.
+fn without_file_removals(deck: &str) -> (String, Vec<PrepareDiagnostic>) {
+    let mut control = false;
+    let mut left = Vec::new();
+    let lines: Vec<String> = deck
+        .lines()
+        .enumerate()
+        .map(|(idx, line)| {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            match words.first() {
+                Some(w) if w.eq_ignore_ascii_case(".control") => control = true,
+                Some(w) if w.eq_ignore_ascii_case(".endc") => control = false,
+                _ => {}
+            }
+            let plain = |name: &&str| {
+                let odd = |c: char| !(c.is_ascii_alphanumeric() || "._-".contains(c));
+                !name.starts_with(['-', '.']) && !name.contains(odd)
+            };
+            let removal = control
+                && words.len() > 2
+                && words[0].eq_ignore_ascii_case("shell")
+                && words[1] == "rm"
+                && words[2..].iter().skip_while(|w| **w == "-f").all(plain);
+            if !removal {
+                return line.to_owned();
+            }
+            left.push(PrepareDiagnostic {
+                severity: "info".to_owned(),
+                line: Some(idx + 1),
+                message: format!(
+                    "`{}` is not needed: each run starts in an empty folder",
+                    line.trim()
+                ),
+            });
+            format!("* {}", line.trim())
+        })
+        .collect();
+    (lines.join("\n") + "\n", left)
+}
+
 /// Sanitize `netlist_text` and apply `config` to produce a batch-safe SPICE deck.
 pub fn prepare_deck(netlist_text: &str, config: &AnalysisConfig) -> Result<PreparedDeck, SimError> {
     config.validate()?;
+    let netlist_text = with_joined_commands(netlist_text);
+    let (netlist_text, removals) = without_file_removals(&netlist_text);
+    let netlist_text = netlist_text.as_str();
     validate_deck_safety(netlist_text)?;
 
     let override_mode = config.mode != AnalysisMode::Auto;
-    let mut diagnostics: Vec<PrepareDiagnostic> = Vec::new();
+    let mut diagnostics = removals;
     let mut body_lines: Vec<String> = Vec::new();
     let mut saw_analysis_card = false;
     let mut in_control = false;
+    // The testbench's own commands run as written, where a native ngspice runs the deck. A
+    // chosen analysis replaces them, and a digital block is captured by commands of our own.
+    let as_written = cfg!(not(target_arch = "wasm32"))
+        && !override_mode
+        && !netlist_text.to_ascii_lowercase().contains("d_cosim");
 
     for (idx, raw_line) in netlist_text.lines().enumerate() {
         let line_no = idx + 1;
@@ -305,6 +382,38 @@ pub fn prepare_deck(netlist_text: &str, config: &AnalysisConfig) -> Result<Prepa
                 message: format!("stripped the ngspice command `{trimmed}` in batch mode"),
             });
             continue;
+        }
+        if as_written {
+            if first_word == ".control" {
+                in_control = true;
+            } else if first_word == ".endc" {
+                in_control = false;
+            } else if in_control && !trimmed.is_empty() && !trimmed.starts_with('*') {
+                let (runs, left): (Vec<&str>, Vec<&str>) = trimmed
+                    .split(';')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .partition(|s| may_run(s));
+                for statement in left {
+                    diagnostics.push(PrepareDiagnostic {
+                        severity: "warning".to_owned(),
+                        line: Some(line_no),
+                        message: format!(
+                            "left out the .control command `{statement}`: it is not one that a \
+                             deck may run, or it writes outside of the run folder"
+                        ),
+                    });
+                }
+                saw_analysis_card |= control_runs_analyses(&format!(".control\n{trimmed}\n"));
+                if !runs.is_empty() {
+                    body_lines.push(runs.join("; "));
+                }
+                continue;
+            }
+            if in_control || first_word == ".endc" {
+                body_lines.push(raw_line.trim_end().to_owned());
+                continue;
+            }
         }
         if first_word == ".control" {
             in_control = true;

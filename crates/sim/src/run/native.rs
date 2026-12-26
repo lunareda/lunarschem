@@ -16,6 +16,10 @@ use crate::backend::{
     DEFAULT_TIMEOUT_MS, MAX_EXTRA_FILE_BYTES, MAX_EXTRA_FILES, MAX_LOG_BYTES, MAX_TIMEOUT_MS,
     SimBackend, SimOutput, SimRequest,
 };
+use crate::control::{
+    RESULTS_FILE, analyses_as_cards, control_changes_circuit, control_runs_analyses,
+    with_result_writes,
+};
 use crate::cosim::{
     DIGITAL_VCD_FILE, MAX_DIGITAL_VCD_BYTES, validate_cosim_models, with_digital_capture,
 };
@@ -25,9 +29,10 @@ use crate::measure::{NOTHING_WRITTEN, with_measure_capture, without_empty_vector
 use crate::raw::MAX_RAW_BYTES;
 use crate::run::launch::retry_busy;
 use crate::run::live::{LivePreview, preview};
-use crate::run::raw_columns;
+use crate::run::{raw_columns, written};
 use crate::safety::{validate_project_file, validate_run_deck, validate_run_file};
 use crate::spiceinit::sanitize_spiceinit;
+use crate::{foreign_osdi::load_from_source, openvaf::OpenVafConfig};
 
 static RUN_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -176,7 +181,9 @@ impl NativeNgspiceBackend {
             .working_dir
             .as_deref()
             .map(PathBuf::from)
-            .filter(|p| p.is_dir());
+            .filter(|p| p.is_dir())
+            // ngspice runs elsewhere, so a path from here would not lead back.
+            .and_then(|p| std::path::absolute(p).ok());
 
         if let Some(dir) = &work_dir {
             check_project_includes(&request.deck, dir)?;
@@ -227,9 +234,16 @@ impl NativeNgspiceBackend {
             Some(_) => None,
             None => with_measure_capture(&request.deck, &raw_path.to_string_lossy())?,
         };
+        // A testbench whose control block runs the analyses writes its own results.
+        let own_control =
+            captured.is_none() && measured.is_none() && control_runs_analyses(&request.deck);
+        let written_to = own_control
+            .then(|| with_result_writes(&request.deck))
+            .flatten();
         let deck_text = captured
             .as_deref()
             .or(measured.as_deref())
+            .or(written_to.as_deref())
             .unwrap_or(&request.deck);
         let dropped = drop_empty
             .then(|| without_empty_vectors(deck_text))
@@ -247,7 +261,7 @@ impl NativeNgspiceBackend {
         let deck_text = supplied.as_deref().unwrap_or(deck_text);
         let trimmed = env::var_os("FERROSCHEM_FULL_MODELS")
             .is_none()
-            .then(|| trim_deck(deck_text, from))
+            .then(|| trim_deck(deck_text, from, &search))
             .flatten();
         let deck_text = trimmed.as_deref().unwrap_or(deck_text);
         fs::write(&deck_path, deck_text.as_bytes())
@@ -262,6 +276,39 @@ impl NativeNgspiceBackend {
                 cmd.env(name, value);
             }
         }
+        // Its files go to a folder of this run, from which ngspice still finds what the
+        // schematic's folder holds.
+        let staged_init = if own_control {
+            let mut text = staged_init.unwrap_or_default();
+            if let Some(wd) = &work_dir {
+                let wd = wd.to_string_lossy();
+                if wd.contains(['\n', '\r', '\0', '"', '\'', ';', '`', '|', '>', '<', '$']) {
+                    return Err(SimError::UnsafeDeck(
+                        "working_dir contains unsafe characters for staged .spiceinit".to_owned(),
+                    ));
+                }
+                text.push_str(&format!(
+                    "\nsetcs sourcepath = ( $sourcepath \"{wd}\" \"{wd}/simulations\" )\n"
+                ));
+            }
+            Some(text)
+        } else {
+            staged_init
+        };
+        // Compiled models of another system are built again from the PDK's sources.
+        let mut notes = Vec::new();
+        let staged_init = match staged_init {
+            Some(text) if self.sandbox_include_dirs.is_none() => {
+                match load_from_source(&text, |n| env::var(n).ok(), &OpenVafConfig::default()) {
+                    Some((text, said)) => {
+                        notes = said;
+                        Some(text)
+                    }
+                    None => Some(text),
+                }
+            }
+            other => other,
+        };
         if let Some(init_text) = staged_init {
             let init_path = run_dir.path().join(".spiceinit");
             let mut final_init = init_text;
@@ -270,8 +317,10 @@ impl NativeNgspiceBackend {
                     || wd.join("spinit").exists()
                     || wd.join("spice.rc").exists()
             });
-            let effective_cwd = if cwd_has_init || !request.extra_files.is_empty() {
-                if let Some(wd) = &work_dir {
+            let effective_cwd = if cwd_has_init || !request.extra_files.is_empty() || own_control {
+                if let Some(wd) = &work_dir
+                    && !own_control
+                {
                     let wd_str = wd.to_string_lossy();
                     if wd_str.contains(['\n', '\r', '\0', '"', '\'', ';', '`', '|', '>', '<', '$'])
                     {
@@ -311,7 +360,7 @@ impl NativeNgspiceBackend {
         cmd.arg("-b");
         // A captured or measured deck writes its raw file itself (see `with_digital_capture`
         // and `with_measure_capture`).
-        if captured.is_none() && measured.is_none() {
+        if captured.is_none() && measured.is_none() && !own_control {
             cmd.arg("-r").arg(&raw_path);
         }
         cmd.arg(&deck_path)
@@ -346,11 +395,24 @@ impl NativeNgspiceBackend {
         // A measured run writes its file only at its end, so a second ngspice writes the same
         // circuit's points as they come, for the preview alone. The results are the first one's.
         let preview_path = run_dir.path().join("preview.raw");
-        let shadow = (watch.is_some() && measured.is_some() && has_spare_core(&request.deck))
-            .then(|| Shadow::start(&cmd, run_dir.path(), &request.deck, from, &preview_path))
-            .flatten();
+        // A block that changes the circuit is previewed by what it has written so far.
+        let cards = (own_control && !control_changes_circuit(&request.deck))
+            .then(|| analyses_as_cards(&request.deck));
+        let shadowed = measured
+            .is_some()
+            .then_some(request.deck.as_str())
+            .or(cards.as_deref());
+        let before = written::names(run_dir.path());
+        let shadow = shadowed
+            .filter(|deck| watch.is_some() && has_spare_core(deck))
+            .and_then(|deck| {
+                Shadow::start(&cmd, run_dir.path(), deck, (from, &search), &preview_path)
+            });
+        let results_path = run_dir.path().join(RESULTS_FILE);
         let watched_path = if shadow.is_some() {
             &preview_path
+        } else if own_control {
+            &results_path
         } else {
             &raw_path
         };
@@ -399,9 +461,27 @@ impl NativeNgspiceBackend {
 
         let stdout_text = join_log_thread(stdout_handle);
         let stderr_text = join_log_thread(stderr_handle);
-        let log = combine_logs(&stdout_text, &stderr_text);
+        let mut log = combine_logs(&stdout_text, &stderr_text);
+        if !notes.is_empty() {
+            log = format!("{}\n{log}", notes.join("\n"));
+        }
         let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let exit_code = status.code().unwrap_or(-1);
+
+        if own_control {
+            if let Some(wd) = &work_dir {
+                written::keep(
+                    run_dir.path(),
+                    &before,
+                    RESULTS_FILE,
+                    &wd.join("simulations"),
+                );
+            }
+            let all = written::raw_results(run_dir.path(), &before, self.max_raw_bytes)?;
+            fs::write(&raw_path, all).map_err(|e| {
+                SimError::ExecutionFailed(format!("failed to gather the results: {e}"))
+            })?;
+        }
 
         let without_inner = if raw_columns::has_layout(deck_text) {
             raw_columns::read_without_inner_currents(&raw_path, self.max_raw_bytes)
@@ -763,11 +843,17 @@ struct Shadow(std::process::Child);
 impl Shadow {
     /// `main`'s program, folder and environment on `deck` as it is, writing `raw` as it goes.
     /// `None` when it cannot start: the run then has no preview.
-    fn start(main: &Command, dir: &Path, deck: &str, from: &Path, raw: &Path) -> Option<Self> {
+    fn start(
+        main: &Command,
+        dir: &Path,
+        deck: &str,
+        (from, search): (&Path, &[PathBuf]),
+        raw: &Path,
+    ) -> Option<Self> {
         let path = dir.join("preview.cir");
         let trimmed = env::var_os("FERROSCHEM_FULL_MODELS")
             .is_none()
-            .then(|| trim_deck(deck, from))
+            .then(|| trim_deck(deck, from, search))
             .flatten();
         fs::write(&path, trimmed.as_deref().unwrap_or(deck)).ok()?;
         let mut cmd = Command::new(main.get_program());

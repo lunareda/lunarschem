@@ -222,33 +222,32 @@ fn a_run_loads_only_the_definitions_the_circuit_reaches() -> std::io::Result<()>
          .subckt rf_nfet d g s b\nm1 d g s b other\n.ends\n.model other nmos level=1\n",
     )?;
     let deck = "* t\n.lib \"pdk.lib\" tt\nx1 a b c d nfet w=1\n.end\n";
-    let out = ferroschem_sim::trim::trim_deck(deck, &dir).unwrap_or_default();
+    let out = ferroschem_sim::trim::trim_deck(deck, &dir, &[]).unwrap_or_default();
     for kept in [".param k=1", "core.0", "+ level=1", ".subckt nfet"] {
         assert!(out.contains(kept), "{kept} is missing:\n{out}");
     }
     for gone in ["rf_nfet", ".model other", "k=2", ".lib", ".include"] {
         assert!(!out.contains(gone), "{gone} stayed:\n{out}");
     }
-    assert!(ferroschem_sim::trim::trim_deck("* t\n.lib pdk.lib ff\n.end\n", &dir).is_none());
+    assert!(ferroschem_sim::trim::trim_deck("* t\n.lib pdk.lib ff\n.end\n", &dir, &[]).is_none());
     std::fs::remove_dir_all(dir)
 }
 
 #[test]
-fn a_voltage_dependent_capacitor_is_instantiated_without_its_multiplier_of_one()
--> std::io::Result<()> {
+fn a_multiplier_of_one_is_left_off_where_ngspice_would_trip_on_it() -> std::io::Result<()> {
     let dir = std::env::temp_dir().join(format!("ferroschem-cap-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     std::fs::write(
         dir.join("caps.spice"),
-        ".subckt moscap a b\nc1 a b c='1p*v(a,b)'\n.ends\n.subckt plain a b\nc1 a b 1p\n.ends\n",
+        ".subckt moscap a b\nc1 a b c='1p*v(a,b)'\n.ends\n.subckt plain a b\nc1 a b 1p\n.ends\n.subckt diode a b l=1\n.param area={l*l}\nr1 a b {area}\n.ends\n",
     )?;
-    let deck =
-        "* t\n.include caps.spice\nx1 a 0 moscap m=1\nx2 a 0 plain m=1\nx3 a 0 moscap m=2\n.end\n";
-    let out = ferroschem_sim::trim::trim_deck(deck, &dir).unwrap_or_default();
+    let deck = "* t\n.include caps.spice\nx1 a 0 moscap m=1\nx2 a 0 plain m=1\nx3 a 0 moscap m=2\nx4 a 0 diode l=2 m=1\n.end\n";
+    let out = ferroschem_sim::trim::trim_deck(deck, &dir, &[]).unwrap_or_default();
     for want in [
         "x1 a 0 moscap\n",
         "x2 a 0 plain m=1\n",
         "x3 a 0 moscap m=2\n",
+        "x4 a 0 diode l=2\n",
     ] {
         assert!(out.contains(want), "{want} is missing:\n{out}");
     }

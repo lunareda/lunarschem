@@ -1,0 +1,820 @@
+{
+ "pdks": {
+  "sky130A": "open_pdks 1689ac3f2dc763876eaf967227c7dfe831b031ae",
+  "gf180mcuD": "open_pdks 1689ac3f2dc763876eaf967227c7dfe831b031ae"
+ },
+ "results": {
+  "examples/bandgap-reference/tb_bandgap_dc": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/bandgap-reference/tb_bandgap_loop": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/bandgap-reference/tb_bandgap_psrr": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/bandgap-reference/tb_bandgap_startup": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/bandgap-reference/tb_bandgap_startup_slow": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/bandgap-reference/tb_bandgap_temp": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/bandgap-reference/tb_bgr_amp_ac": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/bandgap-reference/tb_bgr_amp_dc": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/buck-converter/tb_buck_steady": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/buck-converter/tb_comparator": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/buck-converter/tb_deadtime": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/buck-converter/tb_efficiency": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/buck-converter/tb_error_amp_ac": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/buck-converter/tb_light_load": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/buck-converter/tb_load_step": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/buck-converter/tb_loop_gain": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/buck-converter/tb_loop_gain_light": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/buck-converter/tb_power_stage_ol": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/buck-converter/tb_startup": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/ldo-regulator/tb_ldo_dropout": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/ldo-regulator/tb_ldo_ea_ac": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/ldo-regulator/tb_ldo_ea_dc": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/ldo-regulator/tb_ldo_line_reg": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/ldo-regulator/tb_ldo_load_reg": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/ldo-regulator/tb_ldo_load_step": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/ldo-regulator/tb_ldo_loop_0ma": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/ldo-regulator/tb_ldo_loop_1ma": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/ldo-regulator/tb_ldo_loop_50ma": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/ldo-regulator/tb_ldo_psrr": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/ldo-regulator/tb_ldo_startup": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/pwm-led-driver/tb_pwm_driver": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/ring-oscillator-divider/tb_dly_inv": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/ring-oscillator-divider/tb_ring_divider": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/ring-oscillator-divider/tb_ring_divider_meas": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/ring-oscillator-divider/tb_ring_osc": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/ring-oscillator-divider/tb_toggle_margin": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/two-stage-opamp/tb_bias": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/two-stage-opamp/tb_opamp_ac": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/two-stage-opamp/tb_opamp_buffer_step": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/two-stage-opamp/tb_opamp_cmrr": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/two-stage-opamp/tb_opamp_dc": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/two-stage-opamp/tb_opamp_icmr": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/two-stage-opamp/tb_opamp_psrr": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/two-stage-opamp/tb_opamp_step": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/two-stage-opamp/tb_opamp_swing": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/two-stage-opamp/tb_ota5t_buffer": {
+   "status": "runs",
+   "netlist": null
+  },
+  "examples/two-stage-opamp/tb_ota5t_dc": {
+   "status": "runs",
+   "netlist": null
+  },
+  "gf180mcuD/test_cap_mim_1f0fF": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_cap_mim_1f5fF": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_cap_mim_2f0fF": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_cap_mim_analog": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_cap_nmos_03v3": {
+   "status": "runs",
+   "netlist": true
+  },
+  "gf180mcuD/test_cap_nmos_03v3_b": {
+   "status": "runs",
+   "netlist": true
+  },
+  "gf180mcuD/test_cap_nmos_06v0": {
+   "status": "runs",
+   "netlist": true
+  },
+  "gf180mcuD/test_cap_nmos_06v0_b": {
+   "status": "runs",
+   "netlist": true
+  },
+  "gf180mcuD/test_cap_pmos_03v3": {
+   "status": "runs",
+   "netlist": true
+  },
+  "gf180mcuD/test_cap_pmos_03v3_b": {
+   "status": "runs",
+   "netlist": true
+  },
+  "gf180mcuD/test_cap_pmos_06v0": {
+   "status": "runs",
+   "netlist": true
+  },
+  "gf180mcuD/test_cap_pmos_06v0_b": {
+   "status": "runs",
+   "netlist": true
+  },
+  "gf180mcuD/test_diode_dw2ps": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_diode_nd2ps_03v3": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_diode_nd2ps_06v0": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_diode_nw2ps_03v3": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_diode_nw2ps_06v0": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_diode_pd2nw_03v3": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_diode_pd2nw_06v0": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_diode_pw2dw": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_nfet_03v3": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_nfet_03v3_dss": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_nfet_05v0": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_nfet_06v0": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_nfet_06v0_dss": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_nfet_06v0_nvt": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_nfet_10v0_asym": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_nplus_u": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_npn_00p54x02p00": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_npn_00p54x04p00": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_npn_00p54x08p00": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_npn_00p54x16p00": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_npn_05p00x05p00": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_npn_10p00x10p00": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_npolyf_s": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_npolyf_u": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_nwell": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_pfet_03v3": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_pfet_03v3_dss": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_pfet_06v0": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_pfet_06v0_dss": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_pfet_10v0_asym": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_pnp_05p00x00p42": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_pnp_05p00x05p00": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_pnp_10p00x00p42": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_pnp_10p00x10p00": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_pplus_u": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_ppolyf_s": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_ppolyf_u": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_ppolyf_u_1k": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_ppolyf_u_1k_6p0": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_ppolyf_u_2k": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_ppolyf_u_2k_6p0": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_ppolyf_u_3k": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_rm1": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_rm2": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_rm3": {
+   "status": "same",
+   "netlist": true
+  },
+  "gf180mcuD/test_sc_diode": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/IHP_testcases": {
+   "status": "fails-both",
+   "netlist": true
+  },
+  "ihp-sg13g2/ac_cap_cmomf": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/ac_cap_cmomi": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/ac_hbt_13g2": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/ac_lv_nmosrf": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/ac_mim_cap": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/ac_svaricap_test": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/dc_diode_op": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/dc_diode_temp": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/dc_esd_diodes": {
+   "status": "runs",
+   "netlist": true
+  },
+  "ihp-sg13g2/dc_esd_nmos_cl": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/dc_hbt_13g2": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/dc_hbt_13g2_5t": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/dc_hbt_13g2l_5t": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/dc_hbt_13g2v_5t": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/dc_hv_nmos": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/dc_hv_pmos": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/dc_isolbox": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/dc_logic_not": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/dc_lv_nmos": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/dc_lv_pmos": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/dc_mos_cs_temp": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/dc_mos_temp": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/dc_ntap1": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/dc_pnpMPA": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/dc_ptap1": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/dc_res_temp": {
+   "status": "fails-both",
+   "netlist": true
+  },
+  "ihp-sg13g2/dc_schottky": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/inv_mc_tb": {
+   "status": "fails-both",
+   "netlist": true
+  },
+  "ihp-sg13g2/inv_sweep_tb": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/iso_dc_hv_nmos": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/iso_dc_lv_nmos": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/iso_dc_res": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/isolbox_sweep_tb": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/mc_hbt_13g2": {
+   "status": "runs",
+   "netlist": true
+  },
+  "ihp-sg13g2/mc_hbt_13g2_ac": {
+   "status": "runs",
+   "netlist": true
+  },
+  "ihp-sg13g2/mc_hv_nmos_cs_loop": {
+   "status": "runs",
+   "netlist": true
+  },
+  "ihp-sg13g2/mc_hv_pmos_cs_loop": {
+   "status": "runs",
+   "netlist": true
+  },
+  "ihp-sg13g2/mc_lv_nmos_cs_loop": {
+   "status": "runs",
+   "netlist": true
+  },
+  "ihp-sg13g2/mc_lv_pmos_cs_loop": {
+   "status": "runs",
+   "netlist": true
+  },
+  "ihp-sg13g2/mc_mim_cap_ac": {
+   "status": "runs",
+   "netlist": true
+  },
+  "ihp-sg13g2/mc_res_op": {
+   "status": "fails-both",
+   "netlist": true
+  },
+  "ihp-sg13g2/sg13g2_IOPad_tb": {
+   "status": "runs",
+   "netlist": true
+  },
+  "ihp-sg13g2/sp_mim_cap": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/sp_parasitic_cap": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/sp_rfmim_cap": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/sp_svaricap_test": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/tran_bondpad": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/tran_cap_cmomf": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/tran_cap_cmomi": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/tran_logic_nand": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/tran_logic_not": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/tran_mim_cap": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/tran_moscap_n": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/tran_moscap_p": {
+   "status": "same",
+   "netlist": true
+  },
+  "ihp-sg13g2/tran_svaricap_test": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/LACG": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/cmos_ac_sweep": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/logic_ngspice": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/lvnand": {
+   "status": "fails-both",
+   "netlist": true
+  },
+  "sky130A/montecarlo_mismatch_sim": {
+   "status": "runs",
+   "netlist": true
+  },
+  "sky130A/n_diffamp": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/optimize_delay": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/sky130_mismatch": {
+   "status": "runs",
+   "netlist": true
+  },
+  "sky130A/sky130_oscillator": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/srlatch": {
+   "status": "runs",
+   "netlist": true
+  },
+  "sky130A/tb_bandgap": {
+   "status": "runs",
+   "netlist": true
+  },
+  "sky130A/tb_bandgap_opamp": {
+   "status": "fails-both",
+   "netlist": false
+  },
+  "sky130A/tb_charge_pump": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/tb_diff_amp": {
+   "status": "fails-both",
+   "netlist": true
+  },
+  "sky130A/tb_ft_test": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/tb_ft_test_2": {
+   "status": "differs",
+   "netlist": true
+  },
+  "sky130A/test_ac": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/test_analog": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/test_bipolar": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/test_carry_lookahead": {
+   "status": "fails-both",
+   "netlist": false
+  },
+  "sky130A/test_comparator": {
+   "status": "fails-both",
+   "netlist": true
+  },
+  "sky130A/test_customplot": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/test_diode": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/test_ff": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/test_hvl_cells": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/test_inv": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/test_jfet": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/test_mim_cap": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/test_mos_binning": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/test_multisim": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/test_ngspice_flop": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/test_nmos": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/test_nmos_sizes": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/test_pmos": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/test_res": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/test_s_xfer": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/test_stdcells": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/test_sweep_mos_w": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/test_sweep_res_l": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/test_varactor": {
+   "status": "same",
+   "netlist": true
+  },
+  "sky130A/test_vpp_cap": {
+   "status": "fails-both",
+   "netlist": true
+  },
+  "sky130A/top": {
+   "status": "fails-both",
+   "netlist": false
+  }
+ }
+}

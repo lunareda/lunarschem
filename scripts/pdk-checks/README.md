@@ -39,3 +39,13 @@ cargo build --release -p ferroschem-cli
 FERROSCHEM_CLI=target/release/ferroschem-cli python3 scripts/pdk-checks/pdk_checks.py --suite smoke
 python3 scripts/pdk-checks/pdk_checks.py --suite full --only "IHP"
 ```
+
+## Testbench results against xschem
+
+`parity.py` simulates every testbench the three PDKs ship, and the example projects, with
+`ferroschem-cli` and with xschem and ngspice, and fails when one does worse than
+`parity-baseline.json` records. After a change that is meant to move a result, run it with
+`--update` and review the difference in the baseline.
+
+`cargo xtask verify` runs everything in one go: the code checks, the browser build, this comparison
+and the full suite above. `--quick` leaves the PDKs out.

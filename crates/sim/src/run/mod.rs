@@ -11,3 +11,5 @@ pub mod native;
 pub(crate) mod parallel;
 #[cfg(not(target_arch = "wasm32"))]
 mod raw_columns;
+#[cfg(not(target_arch = "wasm32"))]
+mod written;

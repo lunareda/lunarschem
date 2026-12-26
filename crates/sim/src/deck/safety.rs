@@ -14,6 +14,7 @@ pub(crate) const HIDDEN_COMMAND: &str = "*#";
 /// The commands that a deck which runs may use: analyses, and work on their results.
 const RUN_COMMANDS: &[&str] = &[
     "ac",
+    "acct",
     "alter",
     "altermod",
     "alterparam",
@@ -24,6 +25,7 @@ const RUN_COMMANDS: &[&str] = &[
     "cross",
     "dc",
     "define",
+    "deftype",
     "delete",
     "destroy",
     "diff",
@@ -54,11 +56,13 @@ const RUN_COMMANDS: &[&str] = &[
     "option",
     "options",
     "optran",
+    "plot",
     "print",
     "psd",
     "pss",
     "pz",
     "quit",
+    "remzerovec",
     "repeat",
     "reset",
     "resume",
@@ -202,6 +206,11 @@ fn check_text(text: &str, rules: Rules) -> Result<(), SimError> {
     Ok(())
 }
 
+/// Whether one statement of a control block may be run.
+pub(crate) fn may_run(statement: &str) -> bool {
+    check_command(statement, 0, Rules::Run).is_ok()
+}
+
 fn check_command(statement: &str, line_no: usize, rules: Rules) -> Result<(), SimError> {
     let refuse = |what: String| Err(SimError::UnsafeDeck(format!("{what} at line {line_no}")));
     if statement.starts_with('!') {
@@ -232,7 +241,9 @@ fn check_command(statement: &str, line_no: usize, rules: Rules) -> Result<(), Si
     if rules == Rules::Written {
         return Ok(());
     }
-    if !RUN_COMMANDS.contains(&command.as_str()) {
+    if !RUN_COMMANDS.contains(&command.as_str())
+        && !(command == "pre_set" && is_bridge_definition(rest))
+    {
         return refuse(format!(
             "the .control command `{command}` is not one that a deck may run, which is refused"
         ));
@@ -257,6 +268,16 @@ fn check_command(statement: &str, line_no: usize, rules: Rules) -> Result<(), Si
         ));
     }
     Ok(())
+}
+
+/// The `set` that must come before the circuit is read: the models ngspice puts between analog and
+/// digital nets. It may not bring in a file or further commands.
+fn is_bridge_definition(rest: &str) -> bool {
+    let rest = rest.to_ascii_lowercase();
+    rest.starts_with("auto_bridge")
+        && ![".include", ".inc ", ".lib", ".control"]
+            .iter()
+            .any(|card| rest.contains(card))
 }
 
 fn is_constant_truthy_condition(cond: &str) -> bool {
@@ -314,12 +335,15 @@ mod tests {
             "print v(a) > out.txt",
             "write out.raw v(a)",
             "meas tran t when v(a)=1",
+            "pre_set auto_bridge_d_in = ( \".model a adc_bridge\" \"x%d [ %s ] a\" )",
             "foreach v 1 2\nalter r1 $v\nrun\nend",
         ] {
             assert!(validate_run_deck(&block(good)).is_ok(), "{good}");
         }
         for bad in [
             "pre_osdi x.osdi",
+            "pre_set ngbehavior=hsa",
+            "pre_set auto_bridge_d_in = ( \".include /etc/passwd\" )",
             "codemodel x.cm",
             "source other.cir",
             "alias go shell",

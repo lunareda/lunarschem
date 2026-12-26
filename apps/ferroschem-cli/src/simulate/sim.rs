@@ -475,8 +475,11 @@ pub(crate) fn run_and_measure(
         };
         let working_dir = input_path
             .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .map(|p| p.display().to_string());
+            // A schematic named without a folder is in the one the command is run from.
+            .map(|p| match p.as_os_str().is_empty() {
+                true => ".".to_owned(),
+                false => p.display().to_string(),
+            });
         // Digital blocks find their sources in the project, or else next to the
         // schematic; includes outside that folder get a warning.
         if session.project_folder().is_none() {

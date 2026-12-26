@@ -163,7 +163,9 @@ impl OpenVafCompiler {
         for dir in &includes.dirs {
             cmd.arg("-I").arg(dir);
         }
-        cmd.arg(&va_path)
+        // Sources written for several simulators ask which one the model is for.
+        cmd.arg("-D__NGSPICE__")
+            .arg(&va_path)
             .arg("-o")
             .arg(&tmp_osdi_path)
             .current_dir(build_dir.path())

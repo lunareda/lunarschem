@@ -3,8 +3,8 @@ use super::*;
 use crate::safety::validate_bridge_control_safety;
 
 #[test]
-fn auto_mode_promotes_xschem_control_analysis_and_strips_interactive_plot() -> Result<(), SimError>
-{
+fn auto_mode_runs_the_control_block_as_written_and_a_chosen_analysis_replaces_it()
+-> Result<(), SimError> {
     let netlist = "\
 ** sch_path: rc.sch
 V1 in 0 AC 1
@@ -16,21 +16,36 @@ C1 out 0 1n
 save all
 ac dec 10 1k 1Meg
 plot vdb(out)
+alterparam rval=2k; shell_like_typo
 write rc.raw
+write $dir/out.raw
 quit
 .endc
 .end
 ";
     let prepared = prepare_deck(netlist, &AnalysisConfig::default())?;
-    assert!(prepared.deck.contains(".model dmod D"));
-    assert!(prepared.deck.contains(".param rval=1k"));
-    assert!(prepared.deck.contains(".save all"));
-    assert!(prepared.deck.contains(".ac dec 10 1k 1Meg"));
-    assert!(!prepared.deck.contains(".control"));
-    assert!(!prepared.deck.contains("plot vdb(out)"));
-    assert!(!prepared.deck.contains("write rc.raw"));
+    let kept = ".control\nsave all\nac dec 10 1k 1Meg\nplot vdb(out)\nalterparam rval=2k\n\
+                write rc.raw\nquit\n.endc\n";
+    assert!(prepared.deck.contains(kept), "{}", prepared.deck);
     assert!(prepared.deck.ends_with(".end\n"));
-    assert!(!prepared.diagnostics.is_empty());
+    // What may not run is left out, and said.
+    for left in ["shell_like_typo", "write $dir/out.raw"] {
+        assert!(!prepared.deck.contains(left), "{left}");
+        assert!(
+            prepared
+                .diagnostics
+                .iter()
+                .any(|d| d.message.contains(left))
+        );
+    }
+
+    let chosen = AnalysisConfig {
+        mode: AnalysisMode::Op,
+        ..AnalysisConfig::default()
+    };
+    let replaced = prepare_deck(netlist, &chosen)?.deck;
+    assert!(!replaced.contains(".control") && !replaced.contains("alterparam"));
+    assert!(replaced.contains(".save all") && replaced.contains(".op"));
     Ok(())
 }
 
@@ -373,6 +388,27 @@ fn the_integration_method_is_written_unless_the_netlist_sets_it() -> Result<(), 
             ..AnalysisConfig::default()
         };
         assert!(cfg.validate().is_err(), "{bad}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_removal_of_the_runs_own_files_is_left_out_and_every_other_shell_is_refused()
+-> Result<(), SimError> {
+    let deck = |line: &str| format!("* t\nR1 a 0 1k\n.control\n{line}\nop\n.endc\n.end\n");
+    let prepared = prepare_deck(&deck("shell rm -f mc.csv"), &AnalysisConfig::default())?;
+    assert!(prepared.deck.contains("\nop\n") && !prepared.deck.contains("\nshell"));
+    for bad in [
+        "shell rm -rf /",
+        "shell rm ../x",
+        "shell rm x; id",
+        "shell ls",
+        "shell rm $HOME",
+    ] {
+        assert!(
+            prepare_deck(&deck(bad), &AnalysisConfig::default()).is_err(),
+            "{bad}"
+        );
     }
     Ok(())
 }

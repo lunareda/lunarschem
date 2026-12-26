@@ -17,12 +17,8 @@ use serde_json::Value;
 
 use crate::{EngineError, Session, base64, parse_bool_param};
 
-/// Largest file `wave.load` reads, whatever its format: 512 MiB, or 64 MiB in a browser.
-pub const MAX_WAVE_FILE_BYTES: usize = if cfg!(target_arch = "wasm32") {
-    64 * 1024 * 1024
-} else {
-    512 * 1024 * 1024
-};
+/// Largest file `wave.load` reads, whatever its format: what a run's own results may be.
+pub const MAX_WAVE_FILE_BYTES: usize = MAX_RAW_BYTES;
 
 /// A waveform file format `wave.load` reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

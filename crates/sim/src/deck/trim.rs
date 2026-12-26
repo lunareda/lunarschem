@@ -23,15 +23,16 @@ pub(crate) struct Statement {
 /// `deck` with its includes written in and unused definitions left out, or `None` when the deck
 /// includes nothing or something in it cannot be read the way ngspice would read it.
 ///
-/// `dir` is where relative paths of the deck itself start from.
+/// `dir` is where relative paths of the deck itself start from, and a bare file name not found
+/// there is looked for in `search`, as ngspice's `sourcepath` does.
 #[must_use]
-pub fn trim_deck(deck: &str, dir: &Path) -> Option<String> {
+pub fn trim_deck(deck: &str, dir: &Path, search: &[PathBuf]) -> Option<String> {
     let (title, body) = deck.split_once('\n')?;
     let mut all = Vec::new();
     let mut reader = Reader {
         bytes: 0,
         included: 0,
-        search: Vec::new(),
+        search: search.to_vec(),
     };
     reader.read(body, dir, None, 0, &mut all)?;
     if reader.included == 0 {
@@ -41,7 +42,7 @@ pub fn trim_deck(deck: &str, dir: &Path) -> Option<String> {
     let mut out = String::with_capacity(deck.len());
     out.push_str(title);
     out.push('\n');
-    let fragile = capacitors_of_voltage(&all);
+    let fragile = without_multiplier(&all);
     for (statement, keep) in all.iter().zip(kept) {
         if keep {
             push_statement(&mut out, statement, &fragile);
@@ -200,11 +201,11 @@ fn statements(text: &str) -> Vec<Statement> {
     out
 }
 
-/// The subcircuits holding a capacitor whose value depends on voltage, that never read `m`.
-///
-/// ngspice 47 builds a garbled line for such a capacitor when the instance gives a multiplier,
-/// even `m=1`, which every PDK symbol writes.
-fn capacitors_of_voltage(all: &[Statement]) -> HashSet<String> {
+/// The subcircuits ngspice 47 mistakes a multiplier for, even `m=1`, which every PDK symbol
+/// writes: those with a capacitor whose value depends on voltage, which it garbles, and those
+/// with a `.param` of their own, where it counts `m` as one parameter too many. Only those that
+/// never read `m` are listed.
+fn without_multiplier(all: &[Statement]) -> HashSet<String> {
     let mut found = HashSet::new();
     let mut open: Option<(String, bool, bool)> = None;
     for statement in all {
@@ -219,9 +220,9 @@ fn capacitors_of_voltage(all: &[Statement]) -> HashSet<String> {
                 }
             }
             first => {
-                if let Some((_, capacitor, reads_m)) = open.as_mut() {
+                if let Some((_, fragile, reads_m)) = open.as_mut() {
                     let text = statement.text.to_ascii_lowercase();
-                    *capacitor |= first.starts_with('c') && text.contains("v(");
+                    *fragile |= first == ".param" || first.starts_with('c') && text.contains("v(");
                     *reads_m |= names(&text).any(|n| n == "m");
                 }
             }

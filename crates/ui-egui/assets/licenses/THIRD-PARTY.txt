@@ -5010,15 +5010,15 @@ Licence: GPL-3.0-or-later
 Source: https://github.com/ferromicro/ferrolayout
 The same licence as FerroSchem.
 
-== ferrosignal 0.5.1
+== ferrosignal 0.5.2
 Licence: GPL-3.0-or-later
 The same licence as FerroSchem.
 
-== ferrosignal-egui 0.5.1
+== ferrosignal-egui 0.5.2
 Licence: GPL-3.0-or-later
 The same licence as FerroSchem.
 
-== ferrosignal-fst 0.5.1
+== ferrosignal-fst 0.5.2
 Licence: GPL-3.0-or-later
 
 BSD 3-Clause License
@@ -5050,11 +5050,11 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-== ferrosignal-raw 0.5.1
+== ferrosignal-raw 0.5.2
 Licence: GPL-3.0-or-later
 The same licence as FerroSchem.
 
-== ferrosignal-vcd 0.5.1
+== ferrosignal-vcd 0.5.2
 Licence: GPL-3.0-or-later
 The same licence as FerroSchem.
 

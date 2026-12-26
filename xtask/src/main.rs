@@ -11,6 +11,7 @@ mod ngspice_wasm;
 mod third_party;
 mod ui_guard;
 mod update_release;
+mod verify;
 mod web;
 
 /// (crate dir, layer). A crate may only depend on ferroschem crates of a lower layer.
@@ -49,6 +50,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
         Some("layers") => layers(),
+        Some("verify") => verify::run_verify(args.get(2..).unwrap_or(&[])),
         Some("brand-check") => brand::run_brand_check(args.get(2..).unwrap_or(&[])),
         Some("ui-components") => ui_guard::run_ui_guard(),
         Some("web") => web::run_web(args.get(2..).unwrap_or(&[])),
@@ -59,7 +61,7 @@ fn main() -> ExitCode {
         Some("third-party") => third_party::run_third_party(args.get(2..).unwrap_or(&[])),
         _ => {
             eprintln!(
-                "usage: cargo xtask <layers|brand-check|ui-components|web|ngspice-wasm|icons|update-keygen|update-manifest|third-party> [options]"
+                "usage: cargo xtask <verify|layers|brand-check|ui-components|web|ngspice-wasm|icons|update-keygen|update-manifest|third-party> [options]"
             );
             ExitCode::FAILURE
         }

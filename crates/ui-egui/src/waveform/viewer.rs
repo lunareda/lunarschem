@@ -5,7 +5,7 @@
 use crate::sim::panel::LiveResults;
 use egui::{Align, Layout, RichText, Vec2};
 use ferroschem_engine::Circuit;
-use ferrosignal::{WaveformDataset, render_multi_plot_png, render_multi_plot_svg};
+use ferrosignal::{MAX_PLOT_CHIPS, WaveformDataset, render_multi_plot_png, render_multi_plot_svg};
 
 use crate::app::FerroSchemUi;
 use crate::app::tabs::suggested_netlist_name;
@@ -354,16 +354,24 @@ fn show_corner_overlay_strip(
             let title = if both { "Circuits:" } else { "Corners:" };
             ui.label(RichText::new(title).color(theme.text_muted));
             let active_overlays = ui_state.waveform_ui.effective_overlay_plots(dataset);
-            for &p_idx in &compatible {
+            for (at, &p_idx) in compatible.iter().enumerate() {
+                let selected = active_overlays.contains(&p_idx);
+                if at >= MAX_PLOT_CHIPS && !selected {
+                    continue;
+                }
                 let Some(src_plot) = dataset.plots.get(p_idx) else {
                     continue;
                 };
-                let selected = active_overlays.contains(&p_idx);
                 let chip_resp = ui.selectable_label(selected, src_plot.display_label(p_idx));
                 if chip_resp.clicked() {
                     ui_state.waveform_ui.toggle_overlay_plot(p_idx);
                 }
                 layout.register_rect(format!("waveform.corner.{p_idx}"), chip_resp.rect);
+            }
+            if compatible.len() > MAX_PLOT_CHIPS {
+                let more = compatible.len() - MAX_PLOT_CHIPS;
+                let note = format!("+ {more} more in the plot list");
+                ui.label(RichText::new(note).color(theme.text_muted));
             }
             if active_overlays.len() > 1 {
                 // Which one the colours tell apart; the other is told apart by dash style

@@ -173,6 +173,7 @@ overrides any brief that asks for more.
 
 ## Commands
 ```sh
+cargo xtask verify                               # everything below, plus the PDKs; --quick without them
 # full check before finishing any task
 cargo fmt --check && cargo clippy --workspace --all-targets && cargo test --workspace && cargo xtask layers && cargo xtask brand-check && cargo xtask ui-components
 

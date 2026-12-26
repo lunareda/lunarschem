@@ -4,6 +4,7 @@
 
 pub mod behavioral;
 pub mod config;
+pub mod control;
 pub mod corners;
 pub mod cosim;
 pub mod measure;

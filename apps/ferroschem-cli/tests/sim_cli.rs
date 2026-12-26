@@ -166,7 +166,8 @@ plot vdb(out)
         .ok_or("missing cutoff_3db_hz")?;
     assert!((f3db - 159_154.94).abs() / 159_154.94 < 0.03);
     assert!(fs::read(&png_path)?.starts_with(b"\x89PNG\r\n\x1a\n"));
-    assert!(!fs::read_to_string(&deck_out)?.contains(".control"));
+    // The testbench's own block runs as written.
+    assert!(fs::read_to_string(&deck_out)?.contains(".control"));
     assert!(parse_raw_bytes(&fs::read(&raw_path)?)?.plots.len() == 1);
 
     // 2. Real schematic + symbol library -> netlist -> ngspice -> SVG plot & OP summary
