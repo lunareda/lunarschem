@@ -295,6 +295,59 @@ fn preset_pvt_and_trigger_run_corners_dispatch_sequentially_and_complete()
 }
 
 #[test]
+fn corners_sent_side_by_side_load_in_their_order() -> Result<(), Box<dyn Error>> {
+    let mut app = LunarSchemUi::new();
+    let divider = builtin_samples()
+        .iter()
+        .find(|s| s.id == "divider_lsch")
+        .ok_or("missing divider_lsch sample")?;
+    app.load_sample(divider);
+    app.sim_ui.mode = AnalysisMode::Tran;
+    app.sim_ui.corners = lunarschem_sim::default_pvt_corners();
+    app.set_parallel_runs(8);
+    app.trigger_run_corners();
+
+    let runs: Vec<(u64, u64)> = app
+        .drain_platform_requests()
+        .iter()
+        .filter_map(|r| match r {
+            PlatformRequest::RunSimulation { run_id, tab_id, .. } => Some((*run_id, *tab_id)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(runs.len(), 3);
+    let answer = || {
+        Ok(SimDelivery {
+            raw_bytes: make_tran_raw(6, 3.3, 1e-3),
+            ..SimDelivery::default()
+        })
+    };
+    // The last two finish first: nothing is loaded before the first one.
+    for (run_id, tab_id) in [runs[2], runs[1]] {
+        app.deliver_sim_result(run_id, tab_id, answer());
+    }
+    assert!(app.session.sim_dataset().is_none());
+    app.deliver_sim_result(runs[0].0, runs[0].1, answer());
+
+    let ds = app.session.sim_dataset().ok_or("no results")?;
+    let corners: Vec<_> = ds
+        .plots
+        .iter()
+        .filter_map(|p| p.corner.as_deref())
+        .collect();
+    assert_eq!(corners, ["tt", "ff", "ss"]);
+    assert!(app.drain_platform_requests().is_empty());
+
+    // Stop ends every run that was sent.
+    app.trigger_run_corners();
+    app.drain_platform_requests();
+    app.cancel_running_sim();
+    let stopped = app.drain_platform_requests();
+    assert_eq!(stopped.len(), 3);
+    Ok(())
+}
+
+#[test]
 fn corner_toggle_chips_color_by_corner_and_overlay_raw_button_work() -> Result<(), Box<dyn Error>> {
     let ctx = egui::Context::default();
     let mut app = LunarSchemUi::new();

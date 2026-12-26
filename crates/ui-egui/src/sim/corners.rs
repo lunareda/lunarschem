@@ -10,7 +10,7 @@ use lunarschem_sim::{CornerSpec, MAX_CORNERS, PrepareDiagnostic, default_pvt_cor
 use serde_json::{Value, json};
 
 use crate::app::LunarSchemUi;
-use crate::app::types::{CosimPlan, ShellLayoutSnapshot, SimRunStatus};
+use crate::app::types::{CosimPlan, ShellLayoutSnapshot, SimDelivery, SimRunStatus};
 use crate::components::section::Section;
 use crate::components::text_access::AcceptSetValue;
 use crate::style::theme::UiTheme;
@@ -28,6 +28,10 @@ pub(crate) struct PendingCornerRun {
     pub(crate) kind: RunKind,
     /// A deck of `verify.pex.decks`, whose results say which layouts they were made with.
     pub(crate) with_layouts: bool,
+    /// Set once the host has been asked to run it, ahead of its turn.
+    pub(crate) run_id: Option<u64>,
+    /// What it answered before its turn came.
+    pub(crate) early: Option<Box<Result<SimDelivery, String>>>,
 }
 
 /// What a queued run is one of.
@@ -52,8 +56,13 @@ pub(crate) struct ActiveCornerRun {
 }
 
 impl LunarSchemUi {
-    /// Prepare and launch a sequential multi-corner simulation across all enabled
-    /// corners in `self.sim_ui.corners`.
+    /// How many runs of a sweep the host takes side by side. One, unless the host says otherwise.
+    pub fn set_parallel_runs(&mut self, runs: usize) {
+        self.parallel_runs = runs.max(1);
+    }
+
+    /// Prepare and launch a simulation of all enabled corners in `self.sim_ui.corners`.
+    /// The results are loaded in the order of the corners.
     pub fn trigger_run_corners(&mut self) {
         self.sync_document_generation();
         if self.session.document.as_schematic().is_none() {
@@ -151,6 +160,8 @@ impl LunarSchemUi {
                     cosim: cosim.clone(),
                     kind: RunKind::Corner,
                     with_layouts: false,
+                    run_id: None,
+                    early: None,
                 });
             }
         }

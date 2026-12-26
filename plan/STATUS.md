@@ -12,6 +12,9 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Corners and testbenches side by side (2026-12-27):** the Corners panel (desktop) sends several runs at once and
+  loads them in corner order; testbenches and their corners share one pool of run places. Times:
+  [`performance-results.md`](./performance-results.md). *Not checked:* Linux, Windows; the web app runs one at a time.
 - **Dialog focus, Keyboard Shortcuts overlay & header icon, and axis popup title (2026-12-26):**
   - **Edit Component primary focus & reopen autofocus:** shared `PRIMARY_FOCUS_KEYS` (`value`, `lab`, `model`, `func`, case-insensitive) between the Inspector and the Edit Component dialog so pins/labels focus `lab` instead of `name`, and replaced sticky `egui` temp storage with `needs_focus` on `ComponentDialogState` so reopening the same instance autofocuses cleanly.
   - **Keyboard Shortcuts overlay & header icon:** passed full `below_top_bar` bounds to `show_shortcuts_overlay` in both normal and covered workspace layouts so the overlay stays centered even when LunarWave or other side panels are docked open; added a top-right `Keyboard` header button (`top.shortcuts`, toggling the overlay in Workspace and opening `Home → Keyboard Shortcuts` on Home) and ensured Preferences and Shortcuts close each other.

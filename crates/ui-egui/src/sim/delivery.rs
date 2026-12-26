@@ -42,6 +42,7 @@ pub(crate) struct SimTab<'a> {
     pub(super) next_run_id: &'a mut u64,
     pub(super) requests: &'a mut Vec<PlatformRequest>,
     toasts: &'a mut ToastStack,
+    parallel_runs: usize,
 }
 
 /// How far a delivered result took its run.
@@ -63,6 +64,7 @@ impl LunarSchemUi {
         let next_run_id = &mut self.next_sim_run_id;
         let requests = &mut self.platform_requests;
         let toasts = &mut self.toasts;
+        let parallel_runs = self.parallel_runs;
         if tab_id == self.active_tab_id {
             return Some(SimTab {
                 id: tab_id,
@@ -73,6 +75,7 @@ impl LunarSchemUi {
                 next_run_id,
                 requests,
                 toasts,
+                parallel_runs,
             });
         }
         for slot in &mut self.tabs {
@@ -88,6 +91,7 @@ impl LunarSchemUi {
                     next_run_id,
                     requests,
                     toasts,
+                    parallel_runs,
                 });
             }
         }
@@ -106,6 +110,7 @@ impl LunarSchemUi {
             next_run_id,
             requests,
             toasts,
+            parallel_runs,
         })
     }
 
@@ -427,8 +432,8 @@ impl SimTab<'_> {
         index_1based: usize,
         total: usize,
     ) {
-        let run_id = *self.next_run_id;
-        *self.next_run_id = run_id.saturating_add(1);
+        let sent = pending.run_id;
+        let run_id = sent.unwrap_or_else(|| self.take_run_id());
         self.sim_ui.active_run_id = Some(run_id);
         if index_1based == 1 {
             self.sim_ui.run_of = Some(self.session.simulated_now());
@@ -452,20 +457,64 @@ impl SimTab<'_> {
             kind: pending.kind,
             with_layouts: pending.with_layouts,
         });
-        self.requests.push(PlatformRequest::RunSimulation {
-            run_id,
-            tab_id: self.id,
-            deck: pending.deck,
-            timeout_ms: pending.timeout_ms,
-            working_dir: pending.working_dir,
-            spiceinit: pending.spiceinit,
-            spiceinit_wasm: pending.spiceinit_wasm,
-            cosim: pending.cosim,
-        });
+        if sent.is_none() {
+            self.requests.push(PlatformRequest::RunSimulation {
+                run_id,
+                tab_id: self.id,
+                deck: pending.deck,
+                timeout_ms: pending.timeout_ms,
+                working_dir: pending.working_dir,
+                spiceinit: pending.spiceinit,
+                spiceinit_wasm: pending.spiceinit_wasm,
+                cosim: pending.cosim,
+            });
+        }
+        self.send_ahead();
+    }
+
+    fn take_run_id(&mut self) -> u64 {
+        let run_id = *self.next_run_id;
+        *self.next_run_id = run_id.saturating_add(1);
+        run_id
+    }
+
+    /// Ask the host to run queued runs before their turn, as many as it takes side by side.
+    /// Runs that build digital blocks share a cache, and stay one by one.
+    fn send_ahead(&mut self) {
+        for index in 0..self.parallel_runs.saturating_sub(1) {
+            let run_id = *self.next_run_id;
+            let Some(run) = self.sim_ui.corner_queue.get_mut(index) else {
+                break;
+            };
+            if run.run_id.is_some() || run.cosim.is_some() {
+                continue;
+            }
+            run.run_id = Some(run_id);
+            self.requests.push(PlatformRequest::RunSimulation {
+                run_id,
+                tab_id: self.id,
+                deck: run.deck.clone(),
+                timeout_ms: run.timeout_ms,
+                working_dir: run.working_dir.clone(),
+                spiceinit: run.spiceinit.clone(),
+                spiceinit_wasm: run.spiceinit_wasm.clone(),
+                cosim: None,
+            });
+            self.take_run_id();
+        }
     }
 
     fn deliver(&mut self, run_id: u64, outcome: Result<SimDelivery, String>) -> RunStep {
         if self.sim_ui.active_run_id != Some(run_id) {
+            // A run sent ahead of its turn: kept until the ones before it are loaded.
+            if let Some(run) = self
+                .sim_ui
+                .corner_queue
+                .iter_mut()
+                .find(|run| run.run_id == Some(run_id))
+            {
+                run.early = Some(Box::new(outcome));
+            }
             return RunStep::Stale;
         }
         self.sim_ui.active_run_id = None;
@@ -473,7 +522,7 @@ impl SimTab<'_> {
         let corner = self.sim_ui.active_corner.take();
         if self.sim_ui.document_generation != self.session.document_generation() {
             // The rest is reset when the tab is next shown.
-            self.sim_ui.corner_queue.clear();
+            self.requests.extend(self.sim_ui.drop_queue());
             self.sim_ui.pending_probes.clear();
             self.sim_ui.status = SimRunStatus::Idle;
             return RunStep::Stale;
@@ -553,9 +602,15 @@ impl SimTab<'_> {
                 .reconcile_dataset(ds, self.session.revision());
         }
         if let Some(c) = &corner
-            && let Some(next) = self.sim_ui.corner_queue.pop_front()
+            && let Some(mut next) = self.sim_ui.corner_queue.pop_front()
         {
+            let early = next.early.take();
+            let next_id = next.run_id;
             self.dispatch_corner(next, true, c.index_1based + 1, c.total);
+            // It may have answered already.
+            if let (Some(next_id), Some(outcome)) = (next_id, early) {
+                return self.deliver(next_id, *outcome);
+            }
             return RunStep::NextCorner;
         }
         let summary = match corner {
@@ -573,7 +628,7 @@ impl SimTab<'_> {
     }
 
     pub(super) fn fail(&mut self, message: String) -> RunStep {
-        self.sim_ui.corner_queue.clear();
+        self.requests.extend(self.sim_ui.drop_queue());
         self.sim_ui.status = SimRunStatus::Failed {
             message: message.clone(),
         };

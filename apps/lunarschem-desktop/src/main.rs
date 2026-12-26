@@ -195,6 +195,7 @@ impl DesktopApp {
         let library_provider = Arc::new(NativeLibraryProvider::discover(&combined_lib_dirs));
         ui.set_library_provider(Some(library_provider));
         ui.set_sim_backend(|| Box::new(NativeNgspiceBackend::default()));
+        ui.set_parallel_runs(lunarschem_sim::runs_at_once());
         ui.set_hdl_backends(lunarschem_hdl::native::native_backends());
         // Model files imported earlier, before any document is opened.
         if let Some(dir) = prefs_path

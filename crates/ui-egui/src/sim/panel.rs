@@ -368,7 +368,7 @@ impl LunarSchemUi {
     /// Run batch simulation directly using the active schematic / session configuration.
     pub fn trigger_run_sim_direct(&mut self) {
         self.sync_document_generation();
-        self.sim_ui.corner_queue.clear();
+        self.platform_requests.extend(self.sim_ui.drop_queue());
         self.sim_ui.active_corner = None;
         if self.session.document.as_schematic().is_none() {
             self.report_error("Simulation is only available on schematic documents.".to_owned());
@@ -495,10 +495,10 @@ impl LunarSchemUi {
 
     /// Cancel an in-flight simulation for the active tab.
     pub fn cancel_running_sim(&mut self) {
-        self.sim_ui.corner_queue.clear();
         self.sim_ui.active_corner = None;
-        if let Some(cancel) = self.sim_ui.take_running() {
-            self.platform_requests.push(cancel);
+        let ends = self.sim_ui.take_running();
+        if !ends.is_empty() {
+            self.platform_requests.extend(ends);
             self.sim_ui.status = SimRunStatus::Idle;
             self.toasts.push(
                 crate::components::toast::Severity::Info,

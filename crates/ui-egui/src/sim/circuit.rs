@@ -55,15 +55,28 @@ pub(crate) struct FoundLayouts {
 }
 
 impl SimUiState {
-    /// Forget the run under way, and give the request that ends it.
-    pub(crate) fn take_running(&mut self) -> Option<PlatformRequest> {
+    /// Forget the runs still to come, and give the requests that end those already started.
+    pub(crate) fn drop_queue(&mut self) -> Vec<PlatformRequest> {
+        self.corner_queue
+            .drain(..)
+            .filter(|run| run.early.is_none())
+            .filter_map(|run| run.run_id)
+            .map(|run_id| PlatformRequest::CancelSimulation { run_id })
+            .collect()
+    }
+
+    /// Forget the run under way and those queued behind it, and give the requests that end them.
+    pub(crate) fn take_running(&mut self) -> Vec<PlatformRequest> {
+        let mut ends = self.drop_queue();
         let extraction = self.extracting.take();
         let run_id = self.active_run_id.take();
         self.preview = None;
         if let Some(Extracting { run_id, .. }) = extraction {
-            return Some(PlatformRequest::CancelLayoutCheck { run_id });
+            ends.push(PlatformRequest::CancelLayoutCheck { run_id });
+        } else if let Some(run_id) = run_id {
+            ends.push(PlatformRequest::CancelSimulation { run_id });
         }
-        run_id.map(|run_id| PlatformRequest::CancelSimulation { run_id })
+        ends
     }
 }
 
@@ -541,6 +554,8 @@ fn pending_runs(
                 cosim: CosimPlan::from_prepared(run),
                 kind,
                 with_layouts: true,
+                run_id: None,
+                early: None,
             })
         })
         .collect()

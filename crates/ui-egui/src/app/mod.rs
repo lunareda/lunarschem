@@ -231,6 +231,8 @@ pub struct LunarSchemUi {
     pub(crate) run_sheet_open: bool,
     /// Shared by every tab.
     pub(crate) next_sim_run_id: u64,
+    /// Runs of a sweep the host takes side by side.
+    pub(crate) parallel_runs: usize,
     pub web_sim: Option<WebSimConfig>,
     pub python_runner: PythonRunnerUiState,
     pub script_console: ScriptConsoleUiState,
@@ -468,6 +470,7 @@ impl LunarSchemUi {
             startup_layout: crate::app::startup::StartupLayout::default(),
             sim_ui: SimUiState::default(),
             next_sim_run_id: 1,
+            parallel_runs: 1,
             run_choices: BTreeMap::new(),
             run_sheet_open: false,
             web_sim: None,

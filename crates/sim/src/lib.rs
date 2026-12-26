@@ -36,7 +36,7 @@ pub use run::install_guide;
 pub use run::live::{LivePreview, preview as preview_raw};
 #[cfg(not(target_arch = "wasm32"))]
 pub use run::native;
-pub use run::parallel::run_each;
+pub use run::parallel::{run_each, runs_at_once};
 
 pub use backend::{
     CosimRun, DEFAULT_TIMEOUT_MS, MAX_DECK_BYTES, MAX_EXTRA_FILE_BYTES, MAX_EXTRA_FILES,
