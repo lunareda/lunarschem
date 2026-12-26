@@ -13,6 +13,7 @@ use crate::components::panel::{FloatingId, PanelId};
 use crate::components::sheet::{Sheet, SheetStop};
 use crate::components::text_access::AcceptSetValue;
 use crate::style::theme::UiTheme;
+use crate::style::typography::panel_title;
 
 /// Id of the expression field within its dialog.
 const EXPR_FIELD: &str = "expr_field";
@@ -125,7 +126,7 @@ pub(crate) fn show_axis_edit_dialog(
     }
 
     // ui-components: allow: the axis dialog is a movable, non-modal window
-    let mut window = egui::Window::new(title)
+    let mut window = egui::Window::new(panel_title(title, theme))
         .id(window_id)
         .order(Order::Foreground)
         .open(&mut open)

@@ -410,3 +410,57 @@ fn command_double_click_missing_explicit_subcircuit_reports_error() -> Result<()
     );
     Ok(())
 }
+
+#[test]
+fn component_dialog_focuses_lab_and_refocuses_on_reopen() -> Result<(), String> {
+    let mut ui = LunarSchemUi::new();
+    let ctx = egui::Context::default();
+    ui.register_symbol_text(
+        "devices/ipin.sym",
+        "v {xschem version=3.4.8}\nK {type=ipin format=\"*.ipin @lab\" template=\"name=p1 lab=xxx\"}\nB 5 -2.5 -2.5 2.5 2.5 {name=p dir=out}\n",
+    )?;
+    ui.load_document_text(
+        "top.sch",
+        "v {xschem version=3.4.8}\nC {devices/ipin.sym} 0 0 0 0 {name=p1 lab=vin}\n",
+    )?;
+    run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
+
+    let type_text = |ui: &mut LunarSchemUi, ctx: &egui::Context, text: &str| {
+        let mut input = default_input(1280.0, 800.0);
+        input.events.push(egui::Event::Text(text.to_owned()));
+        run_frame(ui, ctx, input);
+    };
+    let row_val = |ui: &LunarSchemUi, key: &str| -> Option<String> {
+        ui.component_dialog.as_ref().and_then(|d| {
+            d.rows
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.clone())
+        })
+    };
+
+    // First open: `lab` (not `name`) should receive focus without replacing existing text.
+    ui.open_component_dialog(0);
+    run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
+    type_text(&mut ui, &ctx, "_in");
+    assert_eq!(row_val(&ui, "name").as_deref(), Some("p1"));
+    let first_lab = row_val(&ui, "lab").ok_or("missing lab row")?;
+    assert!(
+        first_lab.contains("vin") && first_lab.contains("_in"),
+        "expected lab to keep existing text and receive typed input, got {first_lab:?}"
+    );
+
+    // Close and reopen the same instance: `lab` must autofocus again.
+    ui.component_dialog = None;
+    run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
+    ui.open_component_dialog(0);
+    run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
+    type_text(&mut ui, &ctx, "2");
+    assert_eq!(row_val(&ui, "name").as_deref(), Some("p1"));
+    let second_lab = row_val(&ui, "lab").ok_or("missing lab row on reopen")?;
+    assert!(
+        second_lab.contains("vin") && second_lab.contains('2'),
+        "expected lab to autofocus on reopen, got {second_lab:?}"
+    );
+    Ok(())
+}

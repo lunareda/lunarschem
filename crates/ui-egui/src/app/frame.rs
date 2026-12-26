@@ -387,7 +387,11 @@ impl LunarSchemUi {
             restack_floating(self, ctx);
             show_command_palette(self, ctx, theme, bounds, layout);
             crate::shell::shortcuts_overlay::show_shortcuts_overlay(
-                self, ctx, theme, bounds, layout,
+                self,
+                ctx,
+                theme,
+                below_top_bar,
+                layout,
             );
             crate::workspace::quick_open::show_quick_open(self, ctx, theme, bounds, layout);
             show_preferences_panel(self, ctx, theme, below_top_bar, layout);
@@ -454,11 +458,19 @@ impl LunarSchemUi {
         show_pinned(self, ctx, theme, canvas, layout);
         show_canvas_menu(self, ctx, theme, layout);
         show_command_palette(self, ctx, theme, canvas_rect_captured, layout);
+        // Shortcuts and Preferences sit over the whole window below the top bar,
+        // not only the space left between docked panels, so they stay centred
+        // and keep their wide layout when side panels are open.
+        let screen = ctx.screen_rect();
+        let below_top_bar = egui::Rect::from_min_max(
+            egui::pos2(screen.left(), canvas_rect_captured.top()),
+            screen.max,
+        );
         crate::shell::shortcuts_overlay::show_shortcuts_overlay(
             self,
             ctx,
             theme,
-            canvas_rect_captured,
+            below_top_bar,
             layout,
         );
         crate::workspace::quick_open::show_quick_open(
@@ -468,14 +480,7 @@ impl LunarSchemUi {
             canvas_rect_captured,
             layout,
         );
-        // Preferences sit over the whole window below the top bar, not only the
-        // space left between docked panels, so they keep their wide layout.
-        let screen = ctx.screen_rect();
-        let prefs_bounds = egui::Rect::from_min_max(
-            egui::pos2(screen.left(), canvas_rect_captured.top()),
-            screen.max,
-        );
-        show_preferences_panel(self, ctx, theme, prefs_bounds, layout);
+        show_preferences_panel(self, ctx, theme, below_top_bar, layout);
         show_component_picker(self, ctx, theme, canvas_rect_captured, layout);
         show_floating(self, ctx, theme, PanelId::Waveforms, canvas, layout);
         restack_floating(self, ctx);

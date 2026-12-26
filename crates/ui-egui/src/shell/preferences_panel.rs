@@ -107,6 +107,10 @@ pub(crate) fn toggle_preferences(ui_state: &mut LunarSchemUi) {
     use crate::app::types::HomeSection;
     if ui_state.view == AppView::Workspace {
         ui_state.preferences_open = !ui_state.preferences_open;
+        if ui_state.preferences_open {
+            ui_state.shortcuts_overlay_open = false;
+            ui_state.shortcuts_overlay_query.clear();
+        }
     } else {
         ui_state.home_section = HomeSection::Preferences;
     }

@@ -396,6 +396,8 @@ fn narrow_640x740_top_bar_controls_and_tabs_do_not_overlap() -> Result<(), &'sta
         "top.script_console",
         "top.ai_assistant",
         "top.theme",
+        "top.shortcuts",
+        "top.preferences",
     ];
     let rects: Vec<(&str, egui::Rect)> = keys
         .iter()
@@ -466,6 +468,7 @@ fn phone_top_bar_moves_its_right_buttons_into_more_and_keeps_new_tab_clear()
     }
     // Their buttons live in the More menu on a phone.
     assert!(!rects.contains_key("top.theme"));
+    assert!(!rects.contains_key("top.shortcuts"));
     assert!(!rects.contains_key("top.preferences"));
     Ok(())
 }
@@ -875,5 +878,66 @@ fn toolbars_at_640_points_and_wider_keep_labels_and_readout() -> Result<(), &'st
         });
         assert!(readout, "{width}: the hint and coordinates are gone");
     }
+    Ok(())
+}
+
+#[test]
+fn top_shortcuts_button_opens_centred_overlay_even_with_docked_waveforms()
+-> Result<(), &'static str> {
+    let ctx = egui::Context::default();
+    let mut app = LunarSchemUi::new();
+    let rc = builtin_samples()
+        .iter()
+        .find(|s| s.id == "rc_lowpass")
+        .ok_or("missing rc_lowpass sample")?;
+    app.load_sample(rc);
+    app.set_waveform_mode(lunarschem_ui_egui::WaveformViewMode::SplitRight);
+    app.open_panel(lunarschem_ui_egui::PanelId::Waveforms);
+
+    let (w, h) = (1280.0_f32, 800.0_f32);
+    run_frame(&mut app, &ctx, default_input(w, h));
+    run_frame(&mut app, &ctx, default_input(w, h));
+
+    let btn = app
+        .last_layout
+        .control_rects
+        .get("top.shortcuts")
+        .copied()
+        .ok_or("missing top.shortcuts")?;
+    click_at(&mut app, &ctx, w, h, btn.center());
+    run_frame(&mut app, &ctx, default_input(w, h));
+    assert!(app.shortcuts_overlay_open);
+
+    let overlay = app
+        .last_layout
+        .control_rects
+        .get("shortcuts.overlay")
+        .copied()
+        .ok_or("missing shortcuts.overlay")?;
+    assert!(
+        (overlay.center().x - w * 0.5).abs() < 20.0,
+        "expected shortcuts overlay centred in window (x~{}), got {:?}",
+        w * 0.5,
+        overlay
+    );
+    assert!(
+        overlay.width() >= 600.0,
+        "expected full-width shortcuts overlay, got {}",
+        overlay.width()
+    );
+
+    // On Home, the top-right shortcuts icon opens the Home Shortcuts page.
+    app.shortcuts_overlay_open = false;
+    app.view = lunarschem_ui_egui::AppView::Home;
+    app.home_section = lunarschem_ui_egui::HomeSection::Start;
+    run_frame(&mut app, &ctx, default_input(w, h));
+    let home_btn = app
+        .last_layout
+        .control_rects
+        .get("top.shortcuts")
+        .copied()
+        .ok_or("missing top.shortcuts on Home")?;
+    click_at(&mut app, &ctx, w, h, home_btn.center());
+    assert_eq!(app.home_section, lunarschem_ui_egui::HomeSection::Shortcuts);
     Ok(())
 }

@@ -34,6 +34,7 @@ pub struct ComponentDialogState {
     pub new_key: String,
     pub new_value: String,
     pub error: Option<String>,
+    pub(crate) needs_focus: bool,
     pub(crate) multiline_focused: bool,
 }
 
@@ -85,6 +86,7 @@ impl LunarSchemUi {
             new_key: String::new(),
             new_value: String::new(),
             error: None,
+            needs_focus: true,
             multiline_focused: false,
         });
     }
@@ -184,15 +186,9 @@ pub(crate) fn show_component_dialog(
                             value: &mut dialog.new_value,
                         }),
                     );
-                let focus_id = ui.id().with((
-                    "comp_dialog_autofocus",
-                    ui_state.active_tab_id,
-                    dialog.instance_idx,
-                ));
-                let needs_focus = ui.data(|d| !d.get_temp::<bool>(focus_id).unwrap_or(false));
-                let primary_row_idx = rows
+                let primary_row_idx = crate::inspector::PRIMARY_FOCUS_KEYS
                     .iter()
-                    .position(|r| r.key.eq_ignore_ascii_case("value"))
+                    .find_map(|cand| rows.iter().position(|r| r.key.eq_ignore_ascii_case(cand)))
                     .unwrap_or(0);
                 let (enter_key, shift) =
                     ui.input(|i| (i.key_pressed(egui::Key::Enter), i.modifiers.shift));
@@ -203,9 +199,11 @@ pub(crate) fn show_component_dialog(
                     .zip(&multiline)
                     .enumerate()
                 {
-                    if needs_focus && row_idx == primary_row_idx {
+                    if dialog.needs_focus && row_idx == primary_row_idx {
                         resp.request_focus();
-                        ui.data_mut(|d| d.insert_temp(focus_id, true));
+                        if !ui.is_sizing_pass() {
+                            dialog.needs_focus = false;
+                        }
                     }
                     // One-line values stay one line: Enter applies the dialog instead.
                     if !is_multi && resp.has_focus() && enter_key && !shift {
@@ -215,6 +213,9 @@ pub(crate) fn show_component_dialog(
                     }
                     edited |= resp.changed();
                     layout.register_rect(format!("modal.component.prop.{}", row.key), resp.rect);
+                }
+                if rows.is_empty() && !ui.is_sizing_pass() {
+                    dialog.needs_focus = false;
                 }
                 drop(rows);
                 for (name, rect) in &shown.controls {

@@ -217,6 +217,23 @@ pub fn show_top_app_bar(
                         }
                         layout.register_rect("top.preferences", gear.rect);
 
+                        let shortcuts_open = if on_home {
+                            ui_state.home_section == crate::app::HomeSection::Shortcuts
+                        } else {
+                            ui_state.shortcuts_overlay_open
+                        };
+                        let shortcuts_resp = top_toggle(
+                            ui,
+                            theme,
+                            IconId::Keyboard,
+                            "Keyboard Shortcuts [?]",
+                            shortcuts_open,
+                        );
+                        if shortcuts_resp.clicked() {
+                            shortcuts_overlay::toggle_shortcuts(ui_state);
+                        }
+                        layout.register_rect("top.shortcuts", shortcuts_resp.rect);
+
                         let theme_resp = icon_button(
                             ui,
                             IconId::Palette,

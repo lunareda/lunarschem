@@ -525,6 +525,8 @@ fn is_multiline_property(key: &str, orig_val: &str, draft: &str) -> bool {
         || draft.contains('\n')
 }
 
+pub(crate) const PRIMARY_FOCUS_KEYS: &[&str] = &["value", "lab", "model", "func"];
+
 pub(crate) fn show_editable_properties(
     ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
@@ -536,9 +538,14 @@ pub(crate) fn show_editable_properties(
     ui.separator();
     ui.label(section_heading("Properties", theme));
 
-    let primary_key: Option<&str> = ["value", "lab", "model", "func"]
-        .into_iter()
-        .find(|cand| prop_pairs.iter().any(|(k, _)| k == cand))
+    let primary_key: Option<&str> = PRIMARY_FOCUS_KEYS
+        .iter()
+        .find_map(|cand| {
+            prop_pairs
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(cand))
+                .map(|(k, _)| k.as_str())
+        })
         .or_else(|| prop_pairs.first().map(|(k, _)| k.as_str()));
     let focus_primary = std::mem::take(&mut ui_state.focus_inspector_primary_prop);
 

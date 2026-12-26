@@ -4,7 +4,7 @@
 
 use egui::{Align, Context, Id, Layout, Rect};
 
-use crate::app::{LunarSchemUi, ShellLayoutSnapshot};
+use crate::app::{AppView, HomeSection, LunarSchemUi, ShellLayoutSnapshot};
 use crate::components::overlay::Overlay;
 use crate::components::search_box::SearchBox;
 use crate::components::sheet::{Sheet, SheetStop};
@@ -14,6 +14,23 @@ use crate::shell::phone::{is_phone, keep_focused_field_in_view, sheet_bounds};
 use crate::style::icons::{IconId, icon_button};
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, panel_title, section_heading};
+
+/// Open or close Keyboard Shortcuts: as the Home page on Home, and as the
+/// centred overlay over a document.
+pub(crate) fn toggle_shortcuts(ui_state: &mut LunarSchemUi) {
+    if ui_state.view == AppView::Workspace {
+        ui_state.shortcuts_overlay_open = !ui_state.shortcuts_overlay_open;
+        if ui_state.shortcuts_overlay_open {
+            ui_state.command_palette_open = false;
+            ui_state.workspace_ui.quick_open.open = false;
+            ui_state.preferences_open = false;
+        } else {
+            ui_state.shortcuts_overlay_query.clear();
+        }
+    } else {
+        ui_state.home_section = HomeSection::Shortcuts;
+    }
+}
 
 /// Render the searchable Keyboard Shortcuts overlay when `ui_state.shortcuts_overlay_open`.
 pub(crate) fn show_shortcuts_overlay(

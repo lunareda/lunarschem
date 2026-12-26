@@ -12,6 +12,12 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Dialog focus, Keyboard Shortcuts overlay & header icon, and axis popup title (2026-12-26):**
+  - **Edit Component primary focus & reopen autofocus:** shared `PRIMARY_FOCUS_KEYS` (`value`, `lab`, `model`, `func`, case-insensitive) between the Inspector and the Edit Component dialog so pins/labels focus `lab` instead of `name`, and replaced sticky `egui` temp storage with `needs_focus` on `ComponentDialogState` so reopening the same instance autofocuses cleanly.
+  - **Keyboard Shortcuts overlay & header icon:** passed full `below_top_bar` bounds to `show_shortcuts_overlay` in both normal and covered workspace layouts so the overlay stays centered even when LunarWave or other side panels are docked open; added a top-right `Keyboard` header button (`top.shortcuts`, toggling the overlay in Workspace and opening `Home → Keyboard Shortcuts` on Home) and ensured Preferences and Shortcuts close each other.
+  - **Waveform axis/expression popup header:** styled `egui::Window::new` in `waveform/dialog.rs` with `panel_title` (`1.12×` UI base, SemiBold) instead of the oversized default `Heading` style.
+  - *Checked:* `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `lunarschem-ui-egui` tests (including `component_dialog_focuses_lab_and_refocuses_on_reopen` and `top_shortcuts_button_opens_centred_overlay_even_with_docked_waveforms`), `cargo xtask layers`, `brand-check`, `ui-components`, and live desktop verification on macOS.
+  - *Not checked:* Linux, Windows, and web builds.
 - **`lunarschem-cli serve` (2026-12-26, [ADR 0047](./adr/0047-serving-the-web-app.md)):** the web app with a folder, the
   libraries, the PDKs and the tools of the computer that runs it, at an address and port the user picks. The server is
   `apps/lunarschem-cli/src/serve/`, the page's side `apps/lunarschem-web/src/served/`; file work shared with the desktop
