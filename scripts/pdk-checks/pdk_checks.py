@@ -498,6 +498,9 @@ def main() -> int:
     args = parser.parse_args()
 
     cli = os.environ.get("FERROSCHEM_CLI", "target/release/ferroschem-cli")
+    # Simulations run from the design's folder, where a relative path would not be found.
+    if os.path.dirname(cli):
+        cli = os.path.abspath(cli)
     pdk_root = Path(os.environ.get("PDK_ROOT", ""))
     work, out = Path(args.work).resolve(), Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)

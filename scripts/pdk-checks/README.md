@@ -47,5 +47,11 @@ python3 scripts/pdk-checks/pdk_checks.py --suite full --only "IHP"
 `parity-baseline.json` records. After a change that is meant to move a result, run it with
 `--update` and review the difference in the baseline.
 
+## Every cell of the PDKs
+
+`cells.py` runs DRC, extraction and LVS on every cell of the installed PDKs and counts the results.
+It takes over an hour, so it is not part of `cargo xtask verify`; run it before updating the docs
+page `reference/pdk-compatibility`.
+
 `cargo xtask verify` runs everything in one go: the code checks, the browser build, this comparison
 and the full suite above. `--quick` leaves the PDKs out.

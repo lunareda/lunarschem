@@ -17,6 +17,14 @@ records how the project got here before the public repository; it is not edited.
    and the exact next slice, so a new session can resume with no lost context.
 3. Decisions live in `plan/adr/`. Add a new ADR for any decision that changes them.
 
+## PDK results are public
+The docs site page `reference/pdk-compatibility` (still to be written) says what works with each PDK and what
+does not.
+- A change that moves a result (a netlist, simulation, DRC, LVS or extraction of PDK files) updates
+  that page in the same piece of work, with the date and the version measured.
+- Numbers come from a run of `scripts/pdk-checks/` (`parity.py`, `pdk_checks.py`, `cells.py`), never
+  from memory or an estimate. What was not checked, and what is not explained, is said there.
+
 ## Git & Version Control (No Auto-Commit)
 - **NEVER run `git commit`, `git push`, `git tag`, or any history-rewriting git command without the
   user's explicit approval in the current turn.**
@@ -171,10 +179,20 @@ overrides any brief that asks for more.
   `icons`, `update-keygen`, `update-manifest`. `python/`: the Python package. `plan/`: status,
   plans and ADRs. `tutorial/`: worked examples.
 
+## Which checks, and when
+| When | Run |
+|---|---|
+| While working | `cargo xtask verify --quick` |
+| Before a release, or after a change to netlisting, simulation or layout checks | `cargo xtask verify` (the comparison with xschem runs only here) |
+| Before updating the docs page `reference/pdk-compatibility` | also `python3 scripts/pdk-checks/cells.py` |
+
+A push to `main` and a pull request run the code checks and a PDK smoke test on GitHub, and the full
+layout suite runs there every night. Do not run the full set after every small change.
+
 ## Commands
 ```sh
 cargo xtask verify                               # everything below, plus the PDKs; --quick without them
-# full check before finishing any task
+# the code checks one by one
 cargo fmt --check && cargo clippy --workspace --all-targets && cargo test --workspace && cargo xtask layers && cargo xtask brand-check && cargo xtask ui-components
 
 cargo xtask third-party                          # after a dependency change: regenerate the licence notices
