@@ -11,8 +11,8 @@ use std::thread;
 
 use ferroschem_hdl::native::native_backends;
 use ferroschem_mcp::control_server::ControlRequest;
-use ferroschem_sim::{NativeNgspiceBackend, SimBackend, SimRequest};
-use ferroschem_ui_egui::{CosimPlan, FerroSchemUi, SimDelivery, build_cosim_deck};
+use ferroschem_sim::{LivePreview, NativeNgspiceBackend, SimBackend, SimRequest, parse_raw_bytes};
+use ferroschem_ui_egui::{CosimPlan, FerroSchemUi, LiveResults, SimDelivery, build_cosim_deck};
 
 use super::hdl_host::DesktopHdlHost;
 use super::layout_flow_host::LayoutFlowHost;
@@ -25,7 +25,12 @@ use super::stops::Stops;
 struct SimWorkerEvent {
     run_id: u64,
     tab_id: u64,
-    outcome: Result<SimDelivery, String>,
+    news: News,
+}
+
+enum News {
+    SoFar(LiveResults),
+    Done(Result<SimDelivery, String>),
 }
 
 /// Asynchronous desktop simulation runner backed by [`SimBackend`].
@@ -109,8 +114,27 @@ impl DesktopSimHost {
                 None => Ok(String::new()),
             };
             let outcome = built.and_then(|build_log| {
+                // Read here, off the interface thread.
+                let mut watch = |partial: LivePreview| {
+                    let Ok(dataset) = parse_raw_bytes(&partial.raw) else {
+                        return;
+                    };
+                    let so_far = LiveResults {
+                        dataset: Arc::new(dataset),
+                        points: partial.points,
+                        every: partial.every,
+                    };
+                    let _ = tx.send(SimWorkerEvent {
+                        run_id,
+                        tab_id,
+                        news: News::SoFar(so_far),
+                    });
+                    if let Ok(cb) = wake.lock() {
+                        cb();
+                    }
+                };
                 backend
-                    .run_until(&req, &stop)
+                    .run_watched(&req, &stop, &mut watch)
                     .map(|out| SimDelivery {
                         raw_bytes: out.raw_bytes,
                         log: if build_log.is_empty() {
@@ -127,7 +151,7 @@ impl DesktopSimHost {
             let _ = tx.send(SimWorkerEvent {
                 run_id,
                 tab_id,
-                outcome,
+                news: News::Done(outcome),
             });
             if let Ok(cb) = wake.lock() {
                 cb();
@@ -146,10 +170,17 @@ impl DesktopSimHost {
     pub(crate) fn pump(&mut self, ui: &mut FerroSchemUi) -> usize {
         let mut count = 0usize;
         while let Ok(ev) = self.rx.try_recv() {
+            let outcome = match ev.news {
+                News::SoFar(results) => {
+                    ui.deliver_sim_preview(ev.run_id, ev.tab_id, results);
+                    continue;
+                }
+                News::Done(outcome) => outcome,
+            };
             if self.stops.finish(ev.run_id) {
                 continue;
             }
-            ui.deliver_sim_result(ev.run_id, ev.tab_id, ev.outcome);
+            ui.deliver_sim_result(ev.run_id, ev.tab_id, outcome);
             count = count.saturating_add(1);
         }
         count

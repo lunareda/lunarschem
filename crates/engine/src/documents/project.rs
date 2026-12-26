@@ -187,7 +187,7 @@ impl Session {
             self.script_runtime.reset();
         }
         let hier_path = self.hier_path();
-        let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_ref());
+        let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_deref());
         self.script_runtime.load_xschemrc(path, &vfs, &mut host)?;
         self.script_runtime.config.strip_privileged_flags();
         if let Some(provider) = &self.library_provider {
@@ -242,7 +242,7 @@ impl Session {
         if let Some(rc) = rc_path {
             let rc_str = rc.to_string_lossy();
             let hier_path = self.hier_path();
-            let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_ref());
+            let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_deref());
             self.script_runtime
                 .load_xschemrc(rc_str.as_ref(), &vfs, &mut host)?;
         }

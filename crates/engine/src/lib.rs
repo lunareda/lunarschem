@@ -188,7 +188,8 @@ pub struct Session {
     next_proposal_id: u64,
     sim_config: AnalysisConfig,
     sim_corners: Vec<CornerSpec>,
-    sim_dataset: Option<WaveformDataset>,
+    /// Shared, so that drawing it does not copy every sample.
+    sim_dataset: Option<std::sync::Arc<WaveformDataset>>,
     sim_last_deck: Option<String>,
     /// What the SPICE netlister did for the HDL blocks of the last prepared deck.
     sim_cosim: ferroschem_netlist::CosimReport,
@@ -642,7 +643,7 @@ impl Session {
             let vfs = self.sheet_vfs();
             let mut host = crate::project::SessionScriptHost::new(
                 hier_path.clone(),
-                self.sim_dataset.as_ref(),
+                self.sim_dataset.as_deref(),
             );
             let stdout = {
                 #[cfg(not(target_arch = "wasm32"))]
@@ -720,8 +721,14 @@ impl Session {
 
     /// Read-only view of the latest loaded simulation [`WaveformDataset`].
     #[must_use]
-    pub const fn sim_dataset(&self) -> Option<&WaveformDataset> {
-        self.sim_dataset.as_ref()
+    pub fn sim_dataset(&self) -> Option<&WaveformDataset> {
+        self.sim_dataset.as_deref()
+    }
+
+    /// The results of [`Session::sim_dataset`] to keep without copying them.
+    #[must_use]
+    pub fn sim_dataset_shared(&self) -> Option<std::sync::Arc<WaveformDataset>> {
+        self.sim_dataset.clone()
     }
 
     /// Read-only view of the simulator stdout/stderr log from the latest run or `.raw` load.

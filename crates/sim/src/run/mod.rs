@@ -5,6 +5,7 @@ pub mod backend;
 pub mod install_guide;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod launch;
+pub(crate) mod live;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native;
 pub(crate) mod parallel;

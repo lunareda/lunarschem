@@ -194,14 +194,53 @@ fn stop_and_closing_the_app_end_ngspice() {
     let host = DesktopSimHost::with_backend(Arc::new(ngspice), || {});
     host.dispatch_run(1, 1, SimRequest::new(long));
     host.dispatch_run(2, 1, SimRequest::new(long));
-    thread::sleep(Duration::from_millis(300));
+    // Each run tells what it has computed long before it ends.
+    let early = std::iter::from_fn(|| host.rx.recv_timeout(Duration::from_secs(10)).ok()).find_map(
+        |event| match event.news {
+            News::SoFar(results) if event.run_id == 1 => Some(results.points),
+            _ => None,
+        },
+    );
+    assert!(early.is_some_and(|points| points > 1), "no preview arrived");
     host.cancel(1);
-    let ended = host.rx.recv_timeout(Duration::from_secs(10));
+    let ended = std::iter::from_fn(|| host.rx.recv_timeout(Duration::from_secs(10)).ok()).find_map(
+        |event| match event.news {
+            News::Done(outcome) => Some((event.run_id, outcome)),
+            News::SoFar(_) => None,
+        },
+    );
     assert!(
-        ended.is_ok_and(|event| event.run_id == 1 && event.outcome.is_err()),
+        ended.is_some_and(|(run, outcome)| run == 1 && outcome.is_err()),
         "Stop ends the first run and leaves the second"
     );
     let second = host.stops.start(2);
     drop(host);
     assert_eq!(Arc::strong_count(&second), 1, "closing ends the second run");
+}
+
+/// A deck with `.meas` writes its file at the end, so its preview comes from a second ngspice and
+/// the measurements stay those of the whole run.
+#[test]
+fn a_measured_run_previews_and_still_measures_the_whole_run() {
+    let ngspice = NativeNgspiceBackend::default();
+    if ngspice.probe_version().is_err()
+        || thread::available_parallelism().map_or(1, |n| n.get()) < 4
+    {
+        eprintln!("skipped: needs ngspice and four cores");
+        return;
+    }
+    let deck = "* meas\nV1 in 0 SIN(0 1 1Meg)\nR1 in out 1k\nC1 out 0 1n\n.tran 1n 3m 0 1n\n\
+.meas tran late find time when time=2.9m\n.save v(out)\n.end\n";
+    let mut previews = 0;
+    let out = ngspice.run_watched(
+        &SimRequest::new(deck),
+        &std::sync::atomic::AtomicBool::new(false),
+        &mut |_| previews += 1,
+    );
+    assert!(previews > 0, "no preview arrived");
+    let measured = out.map(|o| ferroschem_sim::measure::parse_meas_results(&o.log));
+    assert!(
+        measured.is_ok_and(|m| m.get("late").copied().flatten().is_some()),
+        "a measurement late in the run was lost"
+    );
 }

@@ -12,6 +12,17 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Trimmed against full libraries, device by device (2026-12-26):** 276 devices of the three PDKs and 51 sky130
+  corners. Non-random sky130 corners are bit-identical; mismatch and Monte Carlo corners are bit-identical with
+  `.option seed`. 34 GF180 and IHP devices differ within the solver's tolerance (at most 0.15 mV, 0.15 uA) because
+  ngspice builds the circuit in another order; with tight tolerances they are identical. 103 devices do not
+  simulate from a bare probe deck, with either library.
+- **Waveforms while a run is going (2026-12-26, desktop):** the waveform window opens during a single run and draws
+  what ngspice has computed, with a Stop button; the session keeps only finished results. A deck with `.meas` writes
+  its file at the end, so a second ngspice (four or more cores, no random functions) feeds the preview. Pausing
+  ngspice to write snapshots was tried and rejected: it evaluates `.meas` at the first pause.
+  - *Checked:* tests, and the buck load step in the desktop app with a local agent.
+  - *Not covered:* corner sweeps, runs with layouts, digital blocks, the browser.
 - **Only the device definitions a circuit uses (2026-12-26):** the native ngspice run writes the
   included files into one deck without the unused `.subckt` and `.model` definitions (`ferroschem_sim::trim`), for
   any PDK; it falls back to the full files when an include cannot be resolved, and `FERROSCHEM_FULL_MODELS=1` turns

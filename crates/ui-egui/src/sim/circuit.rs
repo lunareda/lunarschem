@@ -59,6 +59,7 @@ impl SimUiState {
     pub(crate) fn take_running(&mut self) -> Option<PlatformRequest> {
         let extraction = self.extracting.take();
         let run_id = self.active_run_id.take();
+        self.preview = None;
         if let Some(Extracting { run_id, .. }) = extraction {
             return Some(PlatformRequest::CancelLayoutCheck { run_id });
         }

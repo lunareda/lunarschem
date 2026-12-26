@@ -47,7 +47,7 @@ impl Session {
             },
             compact: self.compact_helpers(),
         };
-        let mut host = SessionScriptHost::new(hier_path.clone(), self.sim_dataset.as_ref());
+        let mut host = SessionScriptHost::new(hier_path.clone(), self.sim_dataset.as_deref());
         let mut evaluator = self.script_runtime.evaluator(vfs, &mut host);
         Scene2d::from_document_with_evaluator(
             &self.document,
@@ -203,7 +203,7 @@ impl Session {
         }
         let vfs = self.sheet_vfs();
         let bus_replacement_char = self.project_config().netlist.bus_replacement_char.clone();
-        let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_ref());
+        let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_deref());
         let opts = SpiceOptions {
             top_name: top_name.clone(),
             top_is_subckt,
@@ -265,7 +265,7 @@ impl Session {
             builtins: &builtin_fundamentals().memory,
         };
         let vfs = self.sheet_vfs();
-        let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_ref());
+        let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_deref());
         let mut evaluator = self.script_runtime.evaluator(&vfs, &mut host);
 
         let opts = VerilogOptions {
@@ -312,7 +312,7 @@ impl Session {
             builtins: &builtin_fundamentals().memory,
         };
         let vfs = self.sheet_vfs();
-        let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_ref());
+        let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_deref());
         let mut evaluator = self.script_runtime.evaluator(&vfs, &mut host);
 
         let opts = VhdlOptions {

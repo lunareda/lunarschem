@@ -403,9 +403,13 @@ impl Session {
     /// Fold `vcd` into the loaded results.
     pub(crate) fn merge_digital_into_results(&mut self, vcd: &[u8]) -> Result<usize, EngineError> {
         let nets = self.digital_node_nets();
-        let mut dataset = self.sim_dataset.take().unwrap_or_default();
+        let mut dataset = self
+            .sim_dataset
+            .take()
+            .map(std::sync::Arc::unwrap_or_clone)
+            .unwrap_or_default();
         let result = merge_digital_waveform(&mut dataset, vcd, &nets);
-        self.sim_dataset = Some(dataset);
+        self.sim_dataset = Some(std::sync::Arc::new(dataset));
         result
     }
 

@@ -53,7 +53,7 @@ impl Session {
             "backend_name": self.sim_backend.as_deref().map(ferroschem_sim::SimBackend::name),
             "has_results": self.sim_dataset.is_some(),
             "stale": self.is_sim_stale(),
-            "plot_count": self.sim_dataset.as_ref().map_or(0, |d| d.plots.len()),
+            "plot_count": self.sim_dataset.as_deref().map_or(0, |d| d.plots.len()),
         }))
     }
 
@@ -210,10 +210,14 @@ impl Session {
         log: Option<String>,
     ) -> Result<Value, EngineError> {
         if append {
-            let mut merged = self.sim_dataset.take().unwrap_or_default();
+            let mut merged = self
+                .sim_dataset
+                .take()
+                .map(std::sync::Arc::unwrap_or_clone)
+                .unwrap_or_default();
             for plot in dataset.plots {
                 if merged.plots.len() >= MAX_PLOTS_PER_DATASET {
-                    self.sim_dataset = Some(merged);
+                    self.sim_dataset = Some(std::sync::Arc::new(merged));
                     return Err(SimError::LimitExceeded(
                         "merged plot count exceeds MAX_PLOTS_PER_DATASET",
                     )
@@ -221,10 +225,10 @@ impl Session {
                 }
                 merged.push_plot(plot)?;
             }
-            self.sim_dataset = Some(merged);
+            self.sim_dataset = Some(std::sync::Arc::new(merged));
             self.sim_last_raw_bytes = None;
         } else {
-            self.sim_dataset = Some(dataset);
+            self.sim_dataset = Some(std::sync::Arc::new(dataset));
             self.sim_circuit = SimulatedCircuit::default();
             self.sim_live = false;
             self.sim_last_raw_bytes = raw_bytes;
@@ -319,7 +323,7 @@ impl Session {
     }
 
     pub(crate) fn require_sim_dataset(&self) -> Result<&WaveformDataset, EngineError> {
-        self.sim_dataset.as_ref().ok_or_else(|| {
+        self.sim_dataset.as_deref().ok_or_else(|| {
             EngineError::InvalidParams(
                 "no simulation results loaded (run `sim.run` or `sim.load_raw` first)".into(),
             )
@@ -486,7 +490,7 @@ impl Session {
                     builtins: &builtin_fundamentals().memory,
                 };
                 let vfs = self.sheet_vfs();
-                let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_ref());
+                let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_deref());
                 let bus_replacement_char =
                     self.project_config().netlist.bus_replacement_char.clone();
                 let mut evaluator = self.script_runtime.evaluator(&vfs, &mut host);
@@ -526,7 +530,7 @@ impl Session {
                 let wave = self
                     .hdl_last_wave
                     .as_ref()
-                    .or(self.sim_dataset.as_ref())
+                    .or(self.sim_dataset.as_deref())
                     .filter(|w| w.plots.iter().any(|p| !p.digital.is_empty()))
                     .ok_or_else(|| {
                         EngineError::InvalidParams(

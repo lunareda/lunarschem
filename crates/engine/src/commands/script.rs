@@ -222,7 +222,7 @@ impl Session {
             env: self.script_runtime.config.pdk.vars.clone(),
             ..Default::default()
         };
-        let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_ref());
+        let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_deref());
 
         if is_ai_source(source) {
             let mut isolated = self.script_runtime.tcl.clone();

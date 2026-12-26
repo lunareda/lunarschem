@@ -2,6 +2,7 @@
 //! Content of the FerroSignal Waveforms panel, with auto-sized cursor HUD, collapsible `Signals | Stats`
 //! drawer, DC `.op` table, theme/export menus, and `.raw` / SVG / PNG export.
 
+use crate::sim::panel::LiveResults;
 use egui::{Align, Layout, RichText, Vec2};
 use ferroschem_engine::Circuit;
 use ferrosignal::{WaveformDataset, render_multi_plot_png, render_multi_plot_svg};
@@ -85,7 +86,8 @@ fn show_stale_and_plot_select(
     let Some(ds) = ui_state.session.sim_dataset() else {
         return;
     };
-    if ds.plots.len() <= 1 {
+    // The plots on offer are the finished ones, which a preview does not show.
+    if ui_state.sim_ui.preview.is_some() || ds.plots.len() <= 1 {
         return;
     }
     let cur_idx = ui_state
@@ -147,9 +149,17 @@ fn show_waveform_contents(
         ui_state.waveform_ui.phone = WaveformPhone::default();
     }
     ui_state.waveform_ui.phone.on = phone;
-    if let Some(dataset) = ui_state.session.sim_dataset().cloned() {
+    let preview = ui_state.sim_ui.preview.clone();
+    let shown = preview
+        .as_ref()
+        .map(|p| std::sync::Arc::clone(&p.dataset))
+        .or_else(|| ui_state.session.sim_dataset_shared());
+    if let Some(dataset) = shown {
         let rev = ui_state.session.revision();
-        ui_state.waveform_ui.extras.live = ui_state.session.sim_live();
+        ui_state.waveform_ui.extras.live = preview.is_some() || ui_state.session.sim_live();
+        if let Some(preview) = &preview {
+            show_preview_strip(ui_state, ui, theme, preview);
+        }
         ui_state.waveform_ui.reconcile_dataset(&dataset, rev);
         let active = dataset.plots.get(ui_state.waveform_ui.active_plot_idx);
         sync_saved_view(
@@ -257,6 +267,31 @@ fn show_waveform_contents(
             });
         });
     }
+}
+
+/// Says that the run is still going and what of it is drawn, with a way to stop it.
+fn show_preview_strip(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    preview: &LiveResults,
+) {
+    ui.horizontal(|ui| {
+        ui.spinner();
+        let points = preview.points;
+        let text = if preview.every > 1 {
+            format!(
+                "Running: {points} points so far, one in {} drawn until it finishes",
+                preview.every
+            )
+        } else {
+            format!("Running: {points} points so far")
+        };
+        ui.label(RichText::new(text).small().color(theme.text_muted));
+        if icon_label_button(ui, IconId::Stop, "Stop", false, theme.danger).clicked() {
+            ui_state.cancel_running_sim();
+        }
+    });
 }
 
 /// The layouts that the results were made with, and whether one changed since.

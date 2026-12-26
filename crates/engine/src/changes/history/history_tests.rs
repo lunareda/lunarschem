@@ -268,7 +268,7 @@ fn noop_goto_keeps_revision_and_exact_entry_restores_sim_freshness() -> TestResu
     let mut s = loaded()?;
     add_wire(&mut s, "W1");
     let ds = ferrosignal::WaveformDataset::default();
-    s.sim_dataset = Some(ds);
+    s.sim_dataset = Some(std::sync::Arc::new(ds));
     s.mark_sim_fresh();
     assert!(!s.is_sim_stale());
 

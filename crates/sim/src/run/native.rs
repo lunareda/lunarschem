@@ -23,6 +23,7 @@ use crate::deck::trim::trim_deck;
 use crate::measure::with_measure_capture;
 use crate::raw::MAX_RAW_BYTES;
 use crate::run::launch::retry_busy;
+use crate::run::live::{LivePreview, preview};
 use crate::run::raw_columns;
 use crate::safety::{validate_project_file, validate_run_deck, validate_run_file};
 use crate::spiceinit::sanitize_spiceinit;
@@ -109,6 +110,31 @@ impl SimBackend for NativeNgspiceBackend {
     }
 
     fn run_until(&self, request: &SimRequest, stop: &AtomicBool) -> Result<SimOutput, SimError> {
+        self.execute(request, stop, None)
+    }
+
+    fn run_watched(
+        &self,
+        request: &SimRequest,
+        stop: &AtomicBool,
+        watch: &mut dyn FnMut(LivePreview),
+    ) -> Result<SimOutput, SimError> {
+        self.execute(request, stop, Some(watch))
+    }
+}
+
+/// How often a watched run is looked at.
+const LOOK_EVERY: Duration = Duration::from_millis(400);
+/// The most rows one look reads.
+const PREVIEW_BYTES: usize = 16 * 1024 * 1024;
+
+impl NativeNgspiceBackend {
+    fn execute(
+        &self,
+        request: &SimRequest,
+        stop: &AtomicBool,
+        mut watch: Option<&mut dyn FnMut(LivePreview)>,
+    ) -> Result<SimOutput, SimError> {
         validate_run_deck(&request.deck)?;
         validate_cosim_models(&request.deck, &request.cosim.libraries)?;
         for (name, text) in &request.extra_files {
@@ -285,7 +311,33 @@ impl SimBackend for NativeNgspiceBackend {
             .map(|pipe| thread::spawn(move || read_bounded_pipe(pipe, per_stream_cap)));
 
         let deadline = Duration::from_millis(timeout_ms);
+        // A measured run writes its file only at its end, so a second ngspice writes the same
+        // circuit's points as they come, for the preview alone. The results are the first one's.
+        let preview_path = run_dir.path().join("preview.raw");
+        let shadow = (watch.is_some() && measured.is_some() && has_spare_core(&request.deck))
+            .then(|| Shadow::start(&cmd, run_dir.path(), &request.deck, from, &preview_path))
+            .flatten();
+        let watched_path = if shadow.is_some() {
+            &preview_path
+        } else {
+            &raw_path
+        };
+
+        let mut looked = Instant::now();
+        let mut written = 0;
         let status = loop {
+            if let Some(watch) = watch.as_mut()
+                && looked.elapsed() >= LOOK_EVERY
+            {
+                looked = Instant::now();
+                let size = fs::metadata(watched_path).map_or(0, |m| m.len());
+                if size != written {
+                    written = size;
+                    if let Some(partial) = preview(watched_path, PREVIEW_BYTES) {
+                        watch(partial);
+                    }
+                }
+            }
             match child.try_wait() {
                 Ok(Some(status)) => break status,
                 Ok(None) => {
@@ -663,6 +715,57 @@ fn extract_include_path(rest: &str) -> Option<&str> {
         .split_ascii_whitespace()
         .next()
         .filter(|s| !s.is_empty())
+}
+
+/// Whether a second ngspice can run without slowing the first, on a deck it would compute alike.
+fn has_spare_core(deck: &str) -> bool {
+    let random = ["agauss", "gauss(", "aunif", "unif(", "trnoise", "trrandom"];
+    let deck = deck.to_ascii_lowercase();
+    thread::available_parallelism().is_ok_and(|n| n.get() >= 4)
+        && !random.iter().any(|word| deck.contains(word))
+}
+
+/// The second ngspice of a watched, measured run. It ends when dropped.
+struct Shadow(std::process::Child);
+
+impl Shadow {
+    /// `main`'s program, folder and environment on `deck` as it is, writing `raw` as it goes.
+    /// `None` when it cannot start: the run then has no preview.
+    fn start(main: &Command, dir: &Path, deck: &str, from: &Path, raw: &Path) -> Option<Self> {
+        let path = dir.join("preview.cir");
+        let trimmed = env::var_os("FERROSCHEM_FULL_MODELS")
+            .is_none()
+            .then(|| trim_deck(deck, from))
+            .flatten();
+        fs::write(&path, trimmed.as_deref().unwrap_or(deck)).ok()?;
+        let mut cmd = Command::new(main.get_program());
+        for (name, value) in main.get_envs() {
+            if let Some(value) = value {
+                cmd.env(name, value);
+            }
+        }
+        if let Some(cwd) = main.get_current_dir() {
+            cmd.current_dir(cwd);
+        }
+        // All of the first one's flags, but not the deck it names last.
+        let flags = main.get_args().count().checked_sub(1)?;
+        cmd.args(main.get_args().take(flags))
+            .arg("-r")
+            .arg(raw)
+            .arg(&path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        ferroschem_toolpaths::launch::prepare(&mut cmd);
+        cmd.spawn().ok().map(Self)
+    }
+}
+
+impl Drop for Shadow {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
 }
 
 struct TempRunDir {

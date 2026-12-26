@@ -6,6 +6,7 @@
 //! background tab goes the same way as one in front of the user. Anything on
 //! screen (panels, the canvas view, the error toast) is left to the caller.
 
+use super::panel::LiveResults;
 use std::io::BufRead;
 
 use ferroschem_engine::{LongDone, Session, base64};
@@ -147,6 +148,24 @@ impl FerroSchemUi {
                 self.finish_loaded_dataset();
                 self.probe_after_run();
             }
+        }
+    }
+
+    /// Show what run `run_id` has computed so far. Runs of several corners or circuits, whose
+    /// results are laid over each other, are shown only when they finish.
+    pub fn deliver_sim_preview(&mut self, run_id: u64, tab_id: u64, results: LiveResults) {
+        // A run in a tab that is not in front shows when it finishes.
+        if self.active_tab_id != tab_id
+            || self.sim_ui.active_run_id != Some(run_id)
+            || self.sim_ui.active_corner.is_some()
+            || self.sim_ui.document_generation != self.session.document_generation()
+        {
+            return;
+        }
+        let first = self.sim_ui.preview.is_none();
+        self.sim_ui.preview = Some(results);
+        if first {
+            self.open_waveforms_for_results();
         }
     }
 
@@ -442,6 +461,7 @@ impl SimTab<'_> {
             return RunStep::Stale;
         }
         self.sim_ui.active_run_id = None;
+        self.sim_ui.preview = None;
         let corner = self.sim_ui.active_corner.take();
         if self.sim_ui.document_generation != self.session.document_generation() {
             // The rest is reset when the tab is next shown.

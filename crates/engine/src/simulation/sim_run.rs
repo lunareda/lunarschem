@@ -103,7 +103,7 @@ impl Session {
     }
 
     pub(crate) fn keep_simulated(&mut self, done: Simulated) {
-        self.sim_dataset = Some(done.dataset);
+        self.sim_dataset = Some(std::sync::Arc::new(done.dataset));
         self.sim_live = false;
         self.sim_last_deck = Some(done.deck);
         self.sim_last_log = done.log;

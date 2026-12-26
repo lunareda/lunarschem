@@ -32,6 +32,15 @@ use crate::style::theme::UiTheme;
 use crate::style::typography::code_font_id;
 use crate::waveform::state::WaveformUiState;
 
+/// Part of a running simulation's results.
+#[derive(Debug, Clone)]
+pub struct LiveResults {
+    pub dataset: std::sync::Arc<ferrosignal::WaveformDataset>,
+    /// Points computed so far, and one in how many of them is drawn.
+    pub points: usize,
+    pub every: usize,
+}
+
 /// Per-tab Quick-Sim UI state, parameter draft buffers, and cached DC operating point.
 #[derive(Debug, Clone)]
 pub struct SimUiState {
@@ -40,6 +49,9 @@ pub struct SimUiState {
     /// state belongs to.
     pub document_generation: u64,
     pub active_run_id: Option<u64>,
+    /// What the running simulation has computed so far. Only the waveform window shows it; the
+    /// session keeps the last finished results until this run ends.
+    pub preview: Option<LiveResults>,
     pub show_op_badges: bool,
     pub show_unnamed_op_badges: bool,
     pub mode: AnalysisMode,
@@ -114,6 +126,7 @@ impl Default for SimUiState {
             synced_config_rev: None,
             last_diagnostics: Vec::new(),
             pending_probes: Vec::new(),
+            preview: None,
             cached_op_rev: None,
             cached_op_voltages: BTreeMap::new(),
             last_prepared_deck: None,

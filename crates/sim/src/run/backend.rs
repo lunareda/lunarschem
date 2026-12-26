@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Platform-agnostic [`SimBackend`] trait and bounded request/output types.
 
+use crate::run::live::LivePreview;
 use std::sync::atomic::AtomicBool;
 
 use serde::{Deserialize, Serialize};
@@ -106,5 +107,20 @@ pub trait SimBackend: Send + Sync + std::fmt::Debug {
     fn run_until(&self, request: &SimRequest, stop: &AtomicBool) -> Result<SimOutput, SimError> {
         let _ = stop;
         self.run(request)
+    }
+
+    /// As [`SimBackend::run_until`], handing `watch` what the simulator has computed so far while
+    /// it runs. A backend that cannot tell simply runs to the end.
+    ///
+    /// # Errors
+    /// As [`SimBackend::run_until`].
+    fn run_watched(
+        &self,
+        request: &SimRequest,
+        stop: &AtomicBool,
+        watch: &mut dyn FnMut(LivePreview),
+    ) -> Result<SimOutput, SimError> {
+        let _ = watch;
+        self.run_until(request, stop)
     }
 }

@@ -29,6 +29,7 @@ pub use models::{openvaf, xspice_cm};
 pub use models::{osdi_fsym, veriloga};
 pub use run::backend;
 pub use run::install_guide;
+pub use run::live::{LivePreview, preview as preview_raw};
 #[cfg(not(target_arch = "wasm32"))]
 pub use run::native;
 pub use run::parallel::run_each;
