@@ -161,13 +161,14 @@ impl LunarSchemUi {
         }
     }
 
-    /// Show what run `run_id` has computed so far. Runs of several corners or circuits, whose
-    /// results are laid over each other, are shown only when they finish.
+    /// Show what run `run_id` has computed so far. Of several corners or circuits, whose results
+    /// are laid over each other, only the first is drawn live: the later ones are added as they
+    /// finish.
     pub fn deliver_sim_preview(&mut self, run_id: u64, tab_id: u64, results: LiveResults) {
         // A run in a tab that is not in front shows when it finishes.
         if self.active_tab_id != tab_id
             || self.sim_ui.active_run_id != Some(run_id)
-            || self.sim_ui.active_corner.is_some()
+            || self.sim_ui.active_corner.as_ref().is_some_and(|c| c.append)
             || self.sim_ui.document_generation != self.session.document_generation()
         {
             return;

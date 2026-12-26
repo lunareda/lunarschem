@@ -11,8 +11,8 @@ use std::io::Cursor;
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape};
 use lunarschem_sim::{AnalysisMode, DEFAULT_DOWNSAMPLE_MAX_POINTS};
 use lunarschem_ui_egui::{
-    AppView, BodeDisplayMode, LunarSchemUi, PlatformRequest, SimDelivery, SimRunStatus,
-    WaveformTraceConfig, WaveformViewMode, builtin_samples,
+    AppView, BodeDisplayMode, LiveResults, LunarSchemUi, PlatformRequest, SimDelivery,
+    SimRunStatus, WaveformTraceConfig, WaveformViewMode, builtin_samples,
 };
 use lunarwave::{LineStyle, PlotTheme};
 
@@ -327,6 +327,17 @@ fn corners_sent_side_by_side_load_in_their_order() -> Result<(), Box<dyn Error>>
         app.deliver_sim_result(run_id, tab_id, answer());
     }
     assert!(app.session.sim_dataset().is_none());
+    // The first one, with nothing under it yet, is drawn as it runs.
+    app.deliver_sim_preview(
+        runs[0].0,
+        runs[0].1,
+        LiveResults {
+            dataset: std::sync::Arc::default(),
+            points: 0,
+            every: 1,
+        },
+    );
+    assert!(app.sim_ui.preview.is_some());
     app.deliver_sim_result(runs[0].0, runs[0].1, answer());
 
     let ds = app.session.sim_dataset().ok_or("no results")?;

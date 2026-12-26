@@ -12,6 +12,9 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Live waveforms for sweeps (2026-12-27):** the first run of a corner sweep or a layout comparison is drawn as it
+  runs; the others are laid over it as they finish. *Not covered:* the browser (ngspice-wasm answers only at the end).
+  *Not checked:* on screen.
 - **Only the used device definitions in the browser (2026-12-27):** the in-browser ngspice gets the included files
   written into the deck, as the native run does. *Checked:* SKY130 pack in the built web app, one circuit, same result
   bytes. *Not checked:* GF180 and IHP libraries imported in a browser, a phone.
