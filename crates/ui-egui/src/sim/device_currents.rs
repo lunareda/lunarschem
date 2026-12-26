@@ -8,8 +8,8 @@
 //! [`map_device_currents`] rewrites each `i(...)` in a probe expression that the plot cannot
 //! resolve to the saved signal of the device inside that instance.
 
-use lunarwave::Plot;
 use lunarwave::expr::resolve_trace_signal;
+use lunarwave::{Plot, SignalData};
 
 /// Longest probe expression rewritten; longer ones are left alone.
 const MAX_EXPR_LEN: usize = 4096;
@@ -32,14 +32,42 @@ pub(crate) fn map_device_currents(plot: &Plot, expr: &str) -> String {
         };
         let whole = call.get(..=close).unwrap_or(call);
         let arg = call.get(2..close).unwrap_or("").trim();
-        match saved_current(plot, arg) {
-            Some(name) if resolve_trace_signal(plot, whole).is_err() => out.push_str(&name),
-            _ => out.push_str(whole),
-        }
+        let saved = saved_name(plot, whole, arg);
+        out.push_str(&source_from_drain(plot, arg, &saved).unwrap_or(saved));
         rest = call.get(close + 1..).unwrap_or("");
     }
     out.push_str(rest);
     out
+}
+
+/// `whole`, which is `i(arg)`, or the name that the plot has for it when it cannot find that.
+fn saved_name(plot: &Plot, whole: &str, arg: &str) -> String {
+    let unknown = resolve_trace_signal(plot, whole).is_err();
+    let saved = unknown.then(|| saved_current(plot, arg)).flatten();
+    saved.unwrap_or_else(|| whole.to_owned())
+}
+
+/// The source current of a transistor whose model gives only that of its drain, for `arg` `M1:S` saved
+/// as `saved`. ngspice saves zeros for such a source (BSIM3 and BSIM4, as in most PDKs); what goes in at
+/// the drain comes out there.
+fn source_from_drain(plot: &Plot, arg: &str, saved: &str) -> Option<String> {
+    let (device, _) = arg
+        .split_once(':')
+        .filter(|(_, pin)| pin.trim().eq_ignore_ascii_case("S"))?;
+    let flows = |name: &str| {
+        let signal = resolve_trace_signal(plot, name).ok()?;
+        Some(match &signal.data {
+            SignalData::Real(v) => v.iter().any(|x| *x != 0.0),
+            SignalData::Complex(v) => v.iter().any(|x| x.magnitude() != 0.0),
+            SignalData::Digital(_) => false,
+        })
+    };
+    if flows(saved)? {
+        return None;
+    }
+    let drain = format!("{}:D", device.trim());
+    let drain = saved_name(plot, &format!("i({drain})"), &drain);
+    flows(&drain)?.then(|| format!("(-{drain})"))
 }
 
 /// Whether the plot has any device currents at all, so a missing one can be told apart from
@@ -209,5 +237,35 @@ mod tests {
         ] {
             assert_eq!(map_device_currents(&p, asked), saved, "{asked}");
         }
+    }
+
+    /// ngspice has only the drain current of a BSIM transistor, and saves zeros for its source.
+    #[test]
+    fn the_source_current_comes_from_the_drain_when_the_model_has_none() -> Result<(), String> {
+        let mut p = plot(&[
+            "time",
+            "i(@m.xm1.mnfet[id])",
+            "i(@m.xm1.mnfet[is])",
+            "i(@m.x1.xm2.mpfet[id])",
+            "i(@m.x1.xm2.mpfet[is])",
+            "i(@m3[id])",
+            "i(@m3[is])",
+            "i(@m4[id])",
+            "i(@m4[is])",
+        ]);
+        for signal in &mut p.signals {
+            // `m4` is of a model that has it.
+            if signal.name.ends_with("[is])") && !signal.name.contains("m4") {
+                signal.data = SignalData::Real(vec![0.0, 0.0]);
+            }
+        }
+        for asked in ["i(M1:S)", "i(x1.M2:S)", "i(M3:S)"] {
+            let mapped = map_device_currents(&p, asked);
+            let signal = resolve_trace_signal(&p, &mapped).map_err(|e| format!("{mapped}: {e}"))?;
+            assert_eq!(signal.data, SignalData::Real(vec![-1.0, -2.0]), "{mapped}");
+        }
+        assert_eq!(map_device_currents(&p, "i(M4:S)"), "i(M4:S)");
+        assert_eq!(map_device_currents(&p, "i(M1:D)"), "i(@m.xm1.mnfet[id])");
+        Ok(())
     }
 }

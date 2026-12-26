@@ -146,22 +146,40 @@ pub fn build_power_expr(
         return Some((expr, label));
     }
 
-    let mut terms = Vec::new();
-    for (pin_idx, pin) in sym.pins.iter().enumerate() {
-        if let Some(binding) = conn
-            .pin_to_net
-            .iter()
-            .find(|p| p.instance_index == instance_idx && p.pin_index == pin_idx)
-            && !is_ground_net(&binding.net)
-        {
-            terms.push(format!("v({}) * i({name}:{})", binding.net, pin.name));
-        }
+    let nets = sym.pins.iter().enumerate().filter_map(|(pin_idx, pin)| {
+        let mut bindings = conn.pin_to_net.iter();
+        let binding =
+            bindings.find(|p| p.instance_index == instance_idx && p.pin_index == pin_idx)?;
+        Some((pin.name.as_str(), binding.net.as_str()))
+    });
+    let nets: Vec<_> = nets.collect();
+    pins_power(name, &nets).map(|expr| (expr, label))
+}
+
+/// The power of a device from the nets of its `pins`, given as `(pin, net)`.
+fn pins_power(name: &str, pins: &[(&str, &str)]) -> Option<String> {
+    let net_at = |pin: &str| {
+        let mut pins = pins.iter();
+        pins.find(|(p, _)| p.eq_ignore_ascii_case(pin))
+            .map(|(_, net)| *net)
+    };
+    if let (Some(drain), Some(source), Some(_)) = (net_at("D"), net_at("S"), net_at("G")) {
+        // ngspice turns the sign of every current of a p-channel device around, and has none but the
+        // drain's for many models. Drain voltage and current always have the same direction, so the
+        // power of the channel is their product without a sign, whichever type it is.
+        let across = match (is_ground_net(drain), is_ground_net(source)) {
+            (true, true) => return None,
+            (false, true) => format!("v({drain})"),
+            (true, false) => format!("v({source})"),
+            (false, false) => format!("(v({drain}) - v({source}))"),
+        };
+        return Some(format!("abs({across} * i({name}:D))"));
     }
-    if terms.is_empty() {
-        None
-    } else {
-        Some((terms.join(" + "), label))
-    }
+    let terms = pins.iter().filter(|(_, net)| !is_ground_net(net));
+    let terms: Vec<String> = terms
+        .map(|(pin, net)| format!("v({net}) * i({name}:{pin})"))
+        .collect();
+    (!terms.is_empty()).then(|| terms.join(" + "))
 }
 
 /// Convert a resolved [`ProbeTarget`] into an executable [`ProbeRequest`].
@@ -847,4 +865,86 @@ fn paint_probe_pill(
         StrokeKind::Inside,
     );
     painter.galley(rect.min + pad, galley, text_col);
+}
+
+#[cfg(test)]
+mod tests {
+    use lunarwave::expr::resolve_trace_signal;
+    use lunarwave::{Plot, ScaleMode, Signal, SignalData, SignalKind};
+
+    use super::pins_power;
+
+    /// The power that the formula gives for one operating point.
+    fn power(pins: &[(&str, &str)], saved: &[(&str, f64)]) -> Result<f64, String> {
+        let signals = saved.iter().map(|(name, value)| {
+            let kind = if name.starts_with('v') {
+                SignalKind::Voltage
+            } else {
+                SignalKind::Current
+            };
+            Signal::new_real(*name, kind, vec![*value])
+        });
+        let plot = Plot {
+            title: String::new(),
+            plot_name: "Operating Point".to_owned(),
+            date: String::new(),
+            x_index: 0,
+            default_x_scale: ScaleMode::Linear,
+            signals: signals.collect(),
+            corner: None,
+            source_points: None,
+            downsampled: false,
+            digital: Vec::new(),
+        };
+        let expr = pins_power("Q1", pins).ok_or("no formula")?;
+        let signal = resolve_trace_signal(&plot, &expr).map_err(|e| format!("{expr}: {e}"))?;
+        match signal.data {
+            SignalData::Real(v) => v.first().copied().ok_or_else(|| "empty".to_owned()),
+            _ => Err("not real".to_owned()),
+        }
+    }
+
+    /// The currents are what ngspice saves for these devices. Ammeters at the pins gave the powers.
+    #[test]
+    fn power_is_what_the_device_takes_whatever_its_type() -> Result<(), String> {
+        let fet = [("D", "d"), ("G", "g"), ("S", "s"), ("B", "b")];
+        let cases = [
+            // n-channel, 1 V on the drain and 0.1 V on the source.
+            ("nmos", 1.0, 0.1, 3.61e-5, 3.61e-5 * 0.9),
+            // p-channel with its source at 1.8 V: ngspice gives the drain current as positive.
+            ("pmos", 1.0, 1.8, 6.5e-5, 6.5e-5 * 0.8),
+            // Drain and source the other way around.
+            ("nmos, reversed", 0.1, 1.0, -3.61e-5, 3.61e-5 * 0.9),
+        ];
+        for (what, d, s, id, expected) in cases {
+            let saved = [
+                ("v(d)", d),
+                ("v(s)", s),
+                ("i(@q1[id])", id),
+                ("i(@q1[is])", 0.0),
+            ];
+            let found = power(&fet, &saved)?;
+            assert!((found - expected).abs() < 1e-12, "{what}: {found}");
+        }
+        // The source of an n-channel device, or the drain of a p-channel one, on ground.
+        let low_side = [("D", "d"), ("G", "g"), ("S", "GND"), ("B", "GND")];
+        let found = power(&low_side, &[("v(d)", 1.0), ("i(@q1[id])", 2e-3)])?;
+        assert!((found - 2e-3).abs() < 1e-12, "{found}");
+        // A pnp with its emitter at 1.8 V, base at 1.15 V and collector on ground.
+        let pnp = [("C", "0"), ("B", "b"), ("E", "e")];
+        let saved = [
+            ("v(b)", 1.15),
+            ("v(e)", 1.8),
+            ("i(@q1[ib])", -8.2e-8),
+            ("i(@q1[ie])", 8.29e-6),
+        ];
+        let expected = 1.8 * 8.29e-6 - 1.15 * 8.2e-8;
+        let found = power(&pnp, &saved)?;
+        assert!((found - expected).abs() < 1e-12, "{found}");
+        assert_eq!(
+            pins_power("M1", &[("D", "0"), ("G", "g"), ("S", "0")]),
+            None
+        );
+        Ok(())
+    }
 }
