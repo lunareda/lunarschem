@@ -90,8 +90,10 @@ pub(crate) fn run_test(args: &[String]) -> Result<ExitCode, String> {
     }
     let mut results = Vec::new();
     let mut failed = 0usize;
-    for (name, tb) in picked {
-        let outcome = run_one(&ws, tb, flags.one("corner"), flags.one("timeout"), asked);
+    let (corner, timeout) = (flags.one("corner"), flags.one("timeout"));
+    let outcomes =
+        ferroschem_sim::run_each(&picked, |(_, tb)| run_one(&ws, tb, corner, timeout, asked));
+    for ((name, _), outcome) in picked.into_iter().zip(outcomes) {
         let (pass, value) = match outcome {
             Ok(checks) => {
                 let pass = checks.iter().all(|c| c["pass"] == true);

@@ -12,6 +12,18 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Only the device definitions a circuit uses (2026-12-26):** the native ngspice run writes the
+  included files into one deck without the unused `.subckt` and `.model` definitions (`ferroschem_sim::trim`), for
+  any PDK; it falls back to the full files when an include cannot be resolved, and `FERROSCHEM_FULL_MODELS=1` turns
+  it off. 47 sky130 example testbenches: 579 s to 151 s in all (with the side-by-side runs), results identical.
+  GF180 (50 runs) and IHP (16 runs) testbenches shipped with the PDKs: identical.
+  - *Measured, not built:* ngspice with OpenMP is 35% slower on the examples at 8 threads and 18% faster on a 4,000
+    transistor circuit; `-O3`, LTO and profile-guided builds gain 0 to 10%.
+  - *Not covered:* the browser simulator; IHP transistor testbenches (this Mac's OSDI files are Linux binaries).
+- **Runs side by side (2026-12-25):** corners in the CLI and engine, and `ferroschem-cli test`, run
+  up to 8 ngspice processes at once (`ferroschem_sim::run_each`). Measured on the examples with sky130: six corners
+  55.1 s to 11.2 s, a workspace's two testbenches 19.1 s to 10.3 s, results identical.
+  - *Not yet:* corners started from the app's Corners panel still run one at a time (the host runs one at a time).
 - **Live check of the first-round fixes (2026-12-25), FerroSignal 0.5.1 and FerroLayout 0.4.5:** the waveform and layout
   fixes of issue 36 are in the app with these tags. Fixed on the way: `U` now says which rubberband mode is set, the
   context menu label fits on one line, and (in FerroLayout) drawing by clicks picks a layer as dragging does.

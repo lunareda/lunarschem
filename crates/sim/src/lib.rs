@@ -23,7 +23,7 @@ mod models;
 pub mod raw;
 mod run;
 
-pub use deck::{behavioral, config, corners, cosim, measure, safety, spiceinit};
+pub use deck::{behavioral, config, corners, cosim, measure, safety, spiceinit, trim};
 #[cfg(not(target_arch = "wasm32"))]
 pub use models::{openvaf, xspice_cm};
 pub use models::{osdi_fsym, veriloga};
@@ -31,6 +31,7 @@ pub use run::backend;
 pub use run::install_guide;
 #[cfg(not(target_arch = "wasm32"))]
 pub use run::native;
+pub use run::parallel::run_each;
 
 pub use backend::{
     CosimRun, DEFAULT_TIMEOUT_MS, MAX_DECK_BYTES, MAX_EXTRA_FILE_BYTES, MAX_EXTRA_FILES,

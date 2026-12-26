@@ -196,3 +196,39 @@ fn corners_that_would_run_the_same_deck_are_refused() -> Result<(), Box<dyn std:
     );
     Ok(())
 }
+
+#[test]
+fn runs_side_by_side_answer_in_the_order_asked() {
+    let items: Vec<u64> = (0..24).collect();
+    let answers = run_each(&items, |n| {
+        std::thread::sleep(std::time::Duration::from_millis((24 - n) % 5));
+        // A batch inside a batch works through its own items.
+        run_each(&[*n, *n], |m| m * 2).iter().sum::<u64>()
+    });
+    assert_eq!(answers, items.iter().map(|n| n * 4).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_run_loads_only_the_definitions_the_circuit_reaches() -> std::io::Result<()> {
+    let dir = std::env::temp_dir().join(format!("ferroschem-trim-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(
+        dir.join("pdk.lib"),
+        ".lib tt\n.param k=1\n.include dev.spice\n.endl tt\n.lib ss\n.param k=2\n.endl\n",
+    )?;
+    std::fs::write(
+        dir.join("dev.spice"),
+        ".model core.0 nmos level=1\n.model core.1 nmos\n+ level=1\n.subckt nfet d g s b\nm1 d g s b core\n.ends\n\
+         .subckt rf_nfet d g s b\nm1 d g s b other\n.ends\n.model other nmos level=1\n",
+    )?;
+    let deck = "* t\n.lib \"pdk.lib\" tt\nx1 a b c d nfet w=1\n.end\n";
+    let out = ferroschem_sim::trim::trim_deck(deck, &dir).unwrap_or_default();
+    for kept in [".param k=1", "core.0", "+ level=1", ".subckt nfet"] {
+        assert!(out.contains(kept), "{kept} is missing:\n{out}");
+    }
+    for gone in ["rf_nfet", ".model other", "k=2", ".lib", ".include"] {
+        assert!(!out.contains(gone), "{gone} stayed:\n{out}");
+    }
+    assert!(ferroschem_sim::trim::trim_deck("* t\n.lib pdk.lib ff\n.end\n", &dir).is_none());
+    std::fs::remove_dir_all(dir)
+}

@@ -360,16 +360,20 @@ fn corners_run(
     let mut log = String::new();
     let mut raw = None;
     let decks = corner_decks(&all.deck, corners)?;
-    for (corner, deck) in corners.iter().zip(decks) {
+    let runs: Vec<_> = corners.iter().zip(decks).collect();
+    let ran = ferroschem_sim::run_each(&runs, |(corner, deck)| {
         let request = SimRequest {
-            deck,
+            deck: deck.clone(),
             ..all.clone()
         };
         let options = RawLoadOptions {
             corner_label: Some(corner.name.clone()),
             ..RawLoadOptions::in_memory()
         };
-        let (dataset, _, output) = simulate(&ready, &request, &options, stop)?;
+        simulate(&ready, &request, &options, stop)
+    });
+    for ((corner, _), ran) in runs.iter().zip(ran) {
+        let (dataset, _, output) = ran?;
         let plot_count = dataset.plots.len();
         for plot in dataset.plots {
             merged.push_plot(plot)?;

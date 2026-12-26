@@ -935,7 +935,8 @@ fn run_corners_and_write_outputs(
     let mut total_plots = 0usize;
     let mut last_plots = Value::Array(Vec::new());
 
-    for (idx, item) in corners.iter().enumerate() {
+    let mut runs = Vec::with_capacity(corner_count);
+    for item in corners {
         let corner_name = item
             .get("corner")
             .or_else(|| item.get("run"))
@@ -978,7 +979,12 @@ fn run_corners_and_write_outputs(
             cosim,
             spiceinit: explicit_spiceinit,
         };
-        let sim_out = backend.run(&req).map_err(|e| failure(&e))?;
+        runs.push((corner_name, deck_written, req));
+    }
+
+    let ran = ferroschem_sim::run_each(&runs, |(_, _, req)| backend.run(req));
+    for (idx, ((corner_name, deck_written, _), sim_out)) in runs.into_iter().zip(ran).enumerate() {
+        let sim_out = sim_out.map_err(|e| failure(&e))?;
 
         let raw_written = if let Some(raw_base) = &parsed.raw_out {
             let out_path = resolve_corner_output_path(raw_base, corner_name, corner_count, "raw");

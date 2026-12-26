@@ -9,3 +9,4 @@ pub mod cosim;
 pub mod measure;
 pub mod safety;
 pub mod spiceinit;
+pub mod trim;

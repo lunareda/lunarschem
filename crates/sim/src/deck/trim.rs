@@ -1,0 +1,265 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Load only the device definitions a circuit uses.
+//!
+//! A PDK library section defines every device of the process, and ngspice reads and builds all of
+//! them before it simulates. [`trim_deck`] writes the included files into one deck and leaves out
+//! the `.subckt` blocks and `.model` cards that nothing in the circuit names, directly or through
+//! another definition. Every other line stays, so a definition that was wrongly left out makes
+//! ngspice stop with an error; it cannot change a result.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+const MAX_DEPTH: usize = 16;
+const MAX_BYTES: usize = 512 * 1024 * 1024;
+
+/// One statement: its line and the lines that continue it.
+struct Statement {
+    text: String,
+    /// The first word, lower case.
+    first: String,
+}
+
+/// `deck` with its includes written in and unused definitions left out, or `None` when the deck
+/// includes nothing or something in it cannot be read the way ngspice would read it.
+///
+/// `dir` is where relative paths of the deck itself start from.
+#[must_use]
+pub fn trim_deck(deck: &str, dir: &Path) -> Option<String> {
+    let (title, body) = deck.split_once('\n')?;
+    let mut all = Vec::new();
+    let mut reader = Reader {
+        bytes: 0,
+        included: 0,
+    };
+    reader.read(body, dir, None, 0, &mut all)?;
+    if reader.included == 0 {
+        return None;
+    }
+    let kept = used(&all)?;
+    let mut out = String::with_capacity(deck.len());
+    out.push_str(title);
+    out.push('\n');
+    for (statement, keep) in all.iter().zip(kept) {
+        if keep {
+            out.push_str(&statement.text);
+        }
+    }
+    out.push_str(".end\n");
+    Some(out)
+}
+
+struct Reader {
+    bytes: usize,
+    included: usize,
+}
+
+impl Reader {
+    /// Add the statements of `text`, or of its library section `section`, to `out`.
+    fn read(
+        &mut self,
+        text: &str,
+        dir: &Path,
+        section: Option<&str>,
+        depth: usize,
+        out: &mut Vec<Statement>,
+    ) -> Option<()> {
+        let mut current: Option<String> = None;
+        let mut found = section.is_none();
+        let mut control = false;
+        for statement in statements(text) {
+            let words: Vec<&str> = statement.text.split_whitespace().take(3).collect();
+            let first = statement.first.as_str();
+            if first == ".lib" && is_marker(&statement.text) {
+                current = words.get(1).map(|w| unquote(w).to_ascii_lowercase());
+                found |= current.as_deref() == section;
+                continue;
+            }
+            if first == ".endl" {
+                current = None;
+                continue;
+            }
+            // A section is wanted alone; a file read whole has no sections to choose from.
+            if section.is_some() && current.is_some() && current.as_deref() != section {
+                continue;
+            }
+            match first {
+                ".control" => control = true,
+                ".endc" => control = false,
+                ".end" => continue,
+                ".include" | ".inc" | ".lib" if !control => {
+                    let (path, wanted) = include_target(&statement.text)?;
+                    let path = resolve(&path, dir)?;
+                    let bytes = std::fs::read(&path).ok()?;
+                    self.bytes += bytes.len();
+                    self.included += 1;
+                    if depth >= MAX_DEPTH || self.bytes > MAX_BYTES {
+                        return None;
+                    }
+                    let inner = String::from_utf8_lossy(&bytes);
+                    let inner_dir = path.parent()?.to_path_buf();
+                    self.read(&inner, &inner_dir, wanted.as_deref(), depth + 1, out)?;
+                    continue;
+                }
+                _ => {}
+            }
+            out.push(statement);
+        }
+        found.then_some(())
+    }
+}
+
+/// `.lib <section>`, which opens a section, rather than `.lib <file> <section>`, which reads one.
+fn is_marker(text: &str) -> bool {
+    include_words(text).len() == 2
+}
+
+/// The words of a statement up to its comment, a quoted word kept whole.
+fn include_words(text: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut rest = text.lines().next().unwrap_or("").trim();
+    while !rest.is_empty() && !rest.starts_with(['$', ';']) && !rest.starts_with("//") {
+        let quote = rest.chars().next().filter(|c| *c == '"' || *c == '\'');
+        let (word, after) = match quote {
+            Some(q) => rest[1..].split_once(q).unwrap_or((&rest[1..], "")),
+            None => rest.split_once(char::is_whitespace).unwrap_or((rest, "")),
+        };
+        words.push(word.to_owned());
+        rest = after.trim_start();
+    }
+    words
+}
+
+/// The file, and the section of a `.lib`, that an include statement names.
+fn include_target(text: &str) -> Option<(String, Option<String>)> {
+    let words = include_words(text);
+    match words.as_slice() {
+        [keyword, path] if !keyword.eq_ignore_ascii_case(".lib") => Some((path.clone(), None)),
+        [keyword, path, section] if keyword.eq_ignore_ascii_case(".lib") => {
+            Some((path.clone(), Some(section.to_ascii_lowercase())))
+        }
+        _ => None,
+    }
+}
+
+fn resolve(path: &str, dir: &Path) -> Option<PathBuf> {
+    // A variable or `~` means a search only ngspice knows.
+    if path.contains(['$', '~']) {
+        return None;
+    }
+    let path = dir.join(path);
+    path.is_file().then_some(path)
+}
+
+fn unquote(word: &str) -> &str {
+    word.trim_matches(['"', '\''])
+}
+
+/// Split into statements; comment lines are dropped.
+fn statements(text: &str) -> Vec<Statement> {
+    let mut out: Vec<Statement> = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.is_empty() || trimmed.starts_with('*') {
+            continue;
+        }
+        if trimmed.starts_with('+')
+            && let Some(last) = out.last_mut()
+        {
+            last.text.push_str(line);
+            last.text.push('\n');
+            continue;
+        }
+        let first = trimmed
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        out.push(Statement {
+            text: format!("{line}\n"),
+            first,
+        });
+    }
+    out
+}
+
+/// Every name a statement could be referring to.
+fn names(text: &str) -> impl Iterator<Item = String> {
+    text.split(|c: char| c.is_whitespace() || "+(),={}'\":*/".contains(c))
+        .filter(|w| !w.is_empty())
+        .map(str::to_ascii_lowercase)
+}
+
+/// The name a definition answers to: `nfet.3`, one size range of `nfet`, answers to `nfet`.
+fn base_name(name: &str) -> String {
+    let name = name.to_ascii_lowercase();
+    match name.rsplit_once('.') {
+        Some((base, bin)) if !bin.is_empty() && bin.bytes().all(|b| b.is_ascii_digit()) => {
+            base.to_owned()
+        }
+        _ => name,
+    }
+}
+
+/// Which statements to keep. `None` when a `.subckt` is left open.
+fn used(all: &[Statement]) -> Option<Vec<bool>> {
+    // The definitions, as ranges of statements, by name; the rest is the circuit itself.
+    let mut units: HashMap<String, Vec<std::ops::Range<usize>>> = HashMap::new();
+    let mut keep = vec![false; all.len()];
+    let mut roots = Vec::new();
+    let mut depth = 0usize;
+    let mut open = (0, String::new());
+    for (at, statement) in all.iter().enumerate() {
+        let second = || statement.text.split_whitespace().nth(1).unwrap_or("");
+        match statement.first.as_str() {
+            ".subckt" => {
+                if depth == 0 {
+                    open = (at, second().to_ascii_lowercase());
+                }
+                depth += 1;
+            }
+            ".ends" => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    units
+                        .entry(open.1.clone())
+                        .or_default()
+                        .push(open.0..at + 1);
+                }
+            }
+            ".model" if depth == 0 => {
+                let name = second().split('(').next().unwrap_or("");
+                units.entry(base_name(name)).or_default().push(at..at + 1);
+            }
+            _ if depth == 0 => {
+                keep[at] = true;
+                roots.push(at);
+            }
+            _ => {}
+        }
+    }
+    if depth != 0 {
+        return None;
+    }
+    let mut seen = HashSet::new();
+    while let Some(at) = roots.pop() {
+        for name in names(&all[at].text) {
+            if !seen.insert(name.clone()) {
+                continue;
+            }
+            let base = base_name(&name);
+            for range in units
+                .get(&name)
+                .or_else(|| units.get(&base))
+                .into_iter()
+                .flatten()
+            {
+                for i in range.clone() {
+                    keep[i] = true;
+                    roots.push(i);
+                }
+            }
+        }
+    }
+    Some(keep)
+}

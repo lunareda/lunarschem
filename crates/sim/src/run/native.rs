@@ -19,6 +19,7 @@ use crate::backend::{
 use crate::cosim::{
     DIGITAL_VCD_FILE, MAX_DIGITAL_VCD_BYTES, validate_cosim_models, with_digital_capture,
 };
+use crate::deck::trim::trim_deck;
 use crate::measure::with_measure_capture;
 use crate::raw::MAX_RAW_BYTES;
 use crate::run::launch::retry_busy;
@@ -181,6 +182,16 @@ impl SimBackend for NativeNgspiceBackend {
             .as_deref()
             .or(measured.as_deref())
             .unwrap_or(&request.deck);
+        // Only the definitions the circuit uses, which ngspice reads many times faster.
+        let from = work_dir
+            .as_deref()
+            .filter(|_| request.extra_files.is_empty())
+            .unwrap_or_else(|| run_dir.path());
+        let trimmed = env::var_os("FERROSCHEM_FULL_MODELS")
+            .is_none()
+            .then(|| trim_deck(deck_text, from))
+            .flatten();
+        let deck_text = trimmed.as_deref().unwrap_or(deck_text);
         fs::write(&deck_path, deck_text.as_bytes())
             .map_err(|e| SimError::ExecutionFailed(format!("failed to write temp deck: {e}")))?;
 
