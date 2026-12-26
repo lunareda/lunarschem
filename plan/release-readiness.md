@@ -9,7 +9,17 @@ owner's word).
 Estimates are in agent hours (owner, 2026-12-15): the time an agent works on the item, not counting
 the owner's decisions and hand checks.
 
-## Now (2026-12-18)
+## Now (2026-12-27)
+
+Release date: **29 December** (owner, 2026-12-26).
+
+- **Open before the release:** the fresh public repositories and their settings (item H), the owner's hand
+  checks and the Linux pass (item G, issue #32), the docs page `reference/pdk-compatibility`, and the merge of
+  `perf/release-batch` (speed work, [`performance-results.md`](./performance-results.md)), on the owner's word.
+- **After the release (owner, 2026-12-26):** issues #38 (stimulus files), #39 (user-compiled Verilog-A in a
+  testbench) and #40 (installer with tools).
+
+## Earlier (2026-12-18)
 
 1. **Pre-release polish & first-impression overhaul (Phases 1–4):**
    - **Phase 1 (Committed `c56a274` — Startup, Empty Canvas Quick-Start, & Script Console):** Launch on `Home -> Start` (Option B) with a clean blank tab and `On launch` preference (`Home page` / `Blank schematic`); enhanced Empty Canvas Quick-Start Overlay; cleared default Script Console Lua/Tcl drafts (templates remain in `Snippets`).
@@ -26,8 +36,8 @@ the owner's decisions and hand checks.
 | # | Item | Who | Agent hours | State |
 |---|---|---|---|---|
 | A | Actions running again: re-run `check` and `pdk-smoke` on `main`, a by-hand release run with `linux-x64` to prove the platform choice, then delete `feat/release-workflow` | Owner (billing), then agent | 0.5 | Waiting on billing |
-| B | Docs site (issue #5), see below | Agent | 4 to 6 | Not started |
-| C | LunarLayout wording (issue #6), see below | Agent | 1 | Decided 2026-12-22: viewer and editor. Item J is settled, so it can be written |
+| B | Docs site (issue #5), see below | Agent | 4 to 6 | Layout, install and feature pages are on the site; `reference/pdk-compatibility` is left |
+| C | LunarLayout wording (issue #6), see below | Agent | 1 | Done (issue #6 closed) |
 | D | Two netlist warnings: generator symbols with `@lab`, and `bus_replacement_char`, both unsupported today without a word | Agent | 1 | Done |
 | E | Name cleanup, see below | Agent | 2 to 3 | Done 2026-12-20 |
 | F | Changelog for 0.1.0; installer file names all `LunarSchem_0.1.0_...`; `README.md` v0.1.0 install section; `CONTRIBUTING.md`, `SECURITY.md`, issue templates | Agent | 1 to 2 | Done |
