@@ -22,7 +22,12 @@ use crate::canvas::probe::ProbeRequest;
 use crate::components::toast::{Severity, ToastStack};
 use crate::sim::corners::{ActiveCornerRun, PendingCornerRun, RunKind, corner_stem_from_filename};
 use crate::sim::panel::{SimUiState, format_dataset_status};
+use crate::sim::sheet_names::in_results;
 use crate::waveform::state::WaveformUiState;
+
+/// Why nothing of a sheet above the simulated one can be plotted.
+const OTHER_SHEET: &str =
+    "The results are of a sheet inside this one. Run the simulation here [F5] to plot this sheet.";
 
 /// The parts of one tab that simulating it changes.
 ///
@@ -425,6 +430,9 @@ impl SimTab<'_> {
         let run_id = *self.next_run_id;
         *self.next_run_id = run_id.saturating_add(1);
         self.sim_ui.active_run_id = Some(run_id);
+        if index_1based == 1 {
+            self.sim_ui.run_of = Some(self.session.simulated_now());
+        }
         self.sim_ui.last_prepared_deck = Some(pending.deck.clone());
         self.sim_ui.status = SimRunStatus::Running {
             run_id,
@@ -516,6 +524,10 @@ impl SimTab<'_> {
         if let Err(err) = self.session.execute("sim.load_raw", &params) {
             return self.fail(format!("failed to parse simulation output: {err}"));
         }
+        // Another sheet can be open by now, or this one edited.
+        if let Some(at) = self.sim_ui.run_of.clone() {
+            self.session.results_are_of(at);
+        }
         let new_x_bounds = self.session.sim_dataset().and_then(|ds| {
             let plot = ds
                 .plots
@@ -581,8 +593,8 @@ impl SimTab<'_> {
             }
             RunStep::Finished => {
                 self.notify(Severity::Success, RESULTS_READY);
-                for req in std::mem::take(&mut self.sim_ui.pending_probes) {
-                    if let Err(message) = self.probe(req, false) {
+                for (sheet, req) in std::mem::take(&mut self.sim_ui.pending_probes) {
+                    if let Err(message) = self.probe(req, &sheet, false) {
                         self.notify(Severity::Warning, message);
                     }
                 }
@@ -593,24 +605,51 @@ impl SimTab<'_> {
     /// Carry out a probe. `toggle` removes a trace already plotted; otherwise
     /// it is only added, so that clicking a net never removes it unseen.
     ///
+    /// `sheet` is the path of the sheet it was asked on.
+    ///
     /// Returns the name of the plotted signal, or why nothing was plotted.
     pub(crate) fn probe(
         &mut self,
         req: ProbeRequest,
+        sheet: &str,
         toggle: bool,
     ) -> Result<Option<String>, String> {
+        if let ProbeRequest::Voltage { net, .. } | ProbeRequest::Differential { net_a: net, .. } =
+            &req
+            && self.session.hier_path() == sheet
+        {
+            *self.selected_net = Some(net.clone());
+        }
+        if self.session.sim_dataset().is_none() {
+            let label = match &req {
+                ProbeRequest::Voltage { net, .. } => format!("V({net})"),
+                ProbeRequest::Differential { net_a, net_b, .. } => format!("V({net_a}, {net_b})"),
+                ProbeRequest::Current { label, .. } | ProbeRequest::Power { label, .. } => {
+                    label.clone()
+                }
+            };
+            self.queue(sheet, req);
+            return Err(format!(
+                "Queued probe {label} — run simulation [F5] to display waveform."
+            ));
+        }
+        let last = self.sim_ui.sheet_signals.take();
+        let names = self.session.sheet_signals(sheet, last);
+        let names = &*self.sim_ui.sheet_signals.insert(names);
+        let named = |text: &str| in_results(text, names).ok_or(OTHER_SHEET);
         match &req {
-            ProbeRequest::Voltage { net, new_pane } => self.probe_voltage(net, *new_pane, toggle),
+            ProbeRequest::Voltage { net, new_pane } => {
+                let net = names.net(net).ok_or(OTHER_SHEET)?;
+                self.probe_voltage(&net, *new_pane, toggle)
+            }
             ProbeRequest::Differential {
                 net_a,
                 net_b,
                 new_pane,
             } => {
-                *self.selected_net = Some(net_a.clone());
-                let expr = format!("v({net_a}) - v({net_b})");
-                let label = format!("V({net_a}, {net_b})");
-                let new_pane = *new_pane;
-                self.probe_expression(req, &expr, &label, new_pane, false, toggle)
+                let expr = named(&format!("v({net_a}) - v({net_b})"))?;
+                let label = named(&format!("V({net_a}, {net_b})"))?;
+                self.probe_expression(&expr, &label, *new_pane, false, toggle)
             }
             ProbeRequest::Current {
                 expr,
@@ -622,8 +661,8 @@ impl SimTab<'_> {
                 label,
                 new_pane,
             } => {
-                let (expr, label, new_pane) = (expr.clone(), label.clone(), *new_pane);
-                self.probe_expression(req, &expr, &label, new_pane, true, toggle)
+                let (expr, label) = (named(expr)?, named(label)?);
+                self.probe_expression(&expr, &label, *new_pane, true, toggle)
             }
         }
     }
@@ -637,16 +676,16 @@ impl SimTab<'_> {
         }
     }
 
-    /// Keep a probe for the next results, once.
-    fn queue(&mut self, req: ProbeRequest) {
-        if !self.sim_ui.pending_probes.contains(&req) {
-            self.sim_ui.pending_probes.push(req);
+    /// Keep a probe asked for on `sheet` for the next results, once.
+    fn queue(&mut self, sheet: &str, req: ProbeRequest) {
+        let probe = (sheet.to_owned(), req);
+        if !self.sim_ui.pending_probes.contains(&probe) {
+            self.sim_ui.pending_probes.push(probe);
         }
     }
 
     fn probe_expression(
         &mut self,
-        req: ProbeRequest,
         expr: &str,
         label: &str,
         new_pane: bool,
@@ -654,10 +693,7 @@ impl SimTab<'_> {
         toggle: bool,
     ) -> Result<Option<String>, String> {
         let Some(dataset) = self.session.sim_dataset() else {
-            self.queue(req);
-            return Err(format!(
-                "Queued probe {label} — run simulation [F5] to display waveform."
-            ));
+            return Ok(None);
         };
         let plot_idx = self
             .waveform_ui
@@ -693,15 +729,8 @@ impl SimTab<'_> {
         new_pane: bool,
         toggle: bool,
     ) -> Result<Option<String>, String> {
-        *self.selected_net = Some(net_name.to_owned());
         let Some(dataset) = self.session.sim_dataset() else {
-            self.queue(ProbeRequest::Voltage {
-                net: net_name.to_owned(),
-                new_pane,
-            });
-            return Err(format!(
-                "Queued probe V({net_name}) — run simulation [F5] to display waveform."
-            ));
+            return Ok(None);
         };
         let plot_idx = self
             .waveform_ui

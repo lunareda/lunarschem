@@ -35,9 +35,11 @@ pub(crate) struct Simulated {
     pub circuit: SimulatedCircuit,
 }
 
-pub(crate) struct SimulatedAt {
-    revision: u64,
-    mark: SimMark,
+/// The state of the design that a run is of ([`Session::simulated_now`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SimulatedAt {
+    pub(crate) revision: u64,
+    pub(crate) mark: SimMark,
 }
 
 /// Everything a run needs of the session.
@@ -95,13 +97,6 @@ fn simulate(
 }
 
 impl Session {
-    pub(crate) fn simulated_now(&self) -> SimulatedAt {
-        SimulatedAt {
-            revision: self.document_revision(),
-            mark: self.current_sim_mark(),
-        }
-    }
-
     pub(crate) fn keep_simulated(&mut self, done: Simulated) {
         self.sim_dataset = Some(std::sync::Arc::new(done.dataset));
         self.sim_live = false;

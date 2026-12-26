@@ -18,6 +18,7 @@ pub(crate) mod hdl_sources;
 pub(crate) mod one_way;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod osdi_libs;
+pub(crate) mod sheet_signals;
 pub(crate) mod sim;
 pub(crate) mod sim_live;
 pub(crate) mod sim_query;

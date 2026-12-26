@@ -35,6 +35,8 @@ pub(crate) struct HierarchyEntry {
 pub(crate) struct SimMark {
     generation: u64,
     path: String,
+    /// The cell whose sheet it is; `None` for the top sheet.
+    cell: Option<String>,
     levels: Vec<Option<EntryId>>,
     child_sheet_edits: u64,
 }
@@ -45,12 +47,26 @@ impl Session {
         SimMark {
             generation: self.document_generation,
             path: self.hier_path(),
+            cell: self.hierarchy_stack.last().map(|level| {
+                let key = level.child_library_key.as_str();
+                let file = key.rsplit(['/', '\\']).next().unwrap_or(key);
+                file.rsplit_once('.')
+                    .map_or(file, |(stem, _)| stem)
+                    .to_owned()
+            }),
             levels: self
                 .open_sheet_histories()
                 .map(History::current_id)
                 .collect(),
             child_sheet_edits: self.child_sheet_edits,
         }
+    }
+
+    /// The path of the sheet that the results are of, and its cell unless it is the top sheet.
+    pub(crate) fn simulated_sheet(&self) -> (String, Option<String>) {
+        let mark = self.sim_mark.as_ref();
+        mark.map(|m| (m.path.clone(), m.cell.clone()))
+            .unwrap_or_default()
     }
 
     /// Whether the document still reads as it did at `mark`. The sheets that were open then

@@ -65,8 +65,8 @@ fn is_name_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'@' | b'#' | b'$')
 }
 
-/// The saved signal for `arg` (`M1` or `M1:D`) of the device inside top-level instance `M1`
-/// (netlisted as `M1` or, as a subcircuit, `XM1`).
+/// The saved signal for `arg` (`M1`, `M1:D` or `x1.M1:D`) of the device inside instance `M1`
+/// (netlisted as `M1` or, as a subcircuit, `XM1`), or of `M1` itself on the sheet of `x1`.
 fn saved_current(plot: &Plot, arg: &str) -> Option<String> {
     let (dev, pin) = match arg.split_once(':') {
         Some((d, p)) => (d.trim(), Some(p.trim())),
@@ -75,6 +75,11 @@ fn saved_current(plot: &Plot, arg: &str) -> Option<String> {
     if dev.is_empty() || dev.starts_with('@') {
         return None;
     }
+    // `x1.xa.M1`: the device `M1` on the sheet of `xa` in `x1`.
+    let (sheet, dev) = dev
+        .rsplit_once('.')
+        .map_or((None, dev), |(s, d)| (Some(s), d));
+    let sheet: Vec<&str> = sheet.into_iter().flat_map(|s| s.split('.')).collect();
     let wrapped = format!("x{dev}");
     let fields: Vec<String> = match pin {
         Some(p) => vec![format!("i{}", p.to_ascii_lowercase())],
@@ -86,18 +91,32 @@ fn saved_current(plot: &Plot, arg: &str) -> Option<String> {
             let Some((path, field)) = split_device_signal(&s.name) else {
                 return false;
             };
-            // `<device letter>.<instance>.<device inside it>`: only a device directly inside
-            // the top-level instance is this probe's.
+            // `<device letter>.<sheets>.<instance>.<device inside it>`: only a device directly inside
+            // the instance is this probe's. A primitive on a sheet has nothing inside.
             let mut segments = path.split('.');
             let _letter = segments.next();
+            let same = |s: &&str| segments.next().is_some_and(|p| p.eq_ignore_ascii_case(s));
+            if !sheet.iter().all(same) {
+                return false;
+            }
             let instance = segments.next().unwrap_or("");
             let inner = segments.next().unwrap_or("");
             (instance.eq_ignore_ascii_case(&wrapped) || instance.eq_ignore_ascii_case(dev))
-                && !inner.is_empty()
+                && (!inner.is_empty() || !sheet.is_empty())
                 && segments.next().is_none()
                 && fields.iter().any(|f| field.eq_ignore_ascii_case(f))
         })
         .map(|s| s.name.clone())
+        .or_else(|| {
+            // A source or inductor inside a sheet: `i(v.x1.v1)`.
+            let letter = dev
+                .get(..1)
+                .filter(|_| !sheet.is_empty() && pin.is_none())?;
+            let name = format!("i({letter}.{}.{dev})", sheet.join("."));
+            let mut signals = plot.signals.iter();
+            let found = signals.find(|s| s.name.eq_ignore_ascii_case(&name))?;
+            Some(found.name.clone())
+        })
 }
 
 /// `(path, field)` of a saved device quantity `i(@path[field])` or `@path[field]`.
@@ -164,5 +183,31 @@ mod tests {
         assert_eq!(map_device_currents(&p, "i(M7:D)"), "i(M7:D)");
         assert!(has_device_currents(&p));
         assert!(!has_device_currents(&plot(&["time", "v(a)", "i(v1)"])));
+    }
+
+    /// On the sheet of a block a device has the path to it in front, and a primitive or a source is
+    /// saved without a device inside.
+    #[test]
+    fn currents_on_the_sheet_of_a_block_map_to_the_saved_device() {
+        let p = plot(&[
+            "time",
+            "i(v1)",
+            "i(@m.xm1.mnfet[id])",
+            "i(@m.x1.xa.xm1.mnfet[id])",
+            "i(@m.x1.m2[id])",
+            "i(@m.x2.m2[id])",
+            "i(v.x1.v1)",
+        ]);
+        for (asked, saved) in [
+            ("i(x1.xa.M1:D)", "i(@m.x1.xa.xm1.mnfet[id])"),
+            ("i(x1.M2:D)", "i(@m.x1.m2[id])"),
+            ("i(x2.M2)", "i(@m.x2.m2[id])"),
+            ("i(x1.V1)", "i(v.x1.v1)"),
+            // Not the one of another sheet.
+            ("i(x1.M1:D)", "i(x1.M1:D)"),
+            ("i(x2.V1)", "i(x2.V1)"),
+        ] {
+            assert_eq!(map_device_currents(&p, asked), saved, "{asked}");
+        }
     }
 }

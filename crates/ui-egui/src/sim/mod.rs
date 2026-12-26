@@ -9,4 +9,5 @@ mod device_currents;
 pub(crate) mod directive_dialog;
 pub(crate) mod failure;
 pub mod panel;
+mod sheet_names;
 pub(crate) mod web;

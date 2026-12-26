@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use egui::{RichText, Ui};
 use lunarschem_core::Point;
-use lunarschem_engine::Circuit;
+use lunarschem_engine::{Circuit, SheetSignals, SimulatedAt};
 use lunarschem_sim::{AcSweepKind, AnalysisMode, CornerSpec, IntegrationMethod, PrepareDiagnostic};
 use lunarwave::format_si;
 use serde_json::{Value, json};
@@ -78,7 +78,12 @@ pub struct SimUiState {
     pub trtol: String,
     pub synced_config_rev: Option<u64>,
     pub last_diagnostics: Vec<PrepareDiagnostic>,
-    pub pending_probes: Vec<ProbeRequest>,
+    /// Probes for the next results, each with the sheet it was asked on.
+    pub pending_probes: Vec<(String, ProbeRequest)>,
+    /// The design that the run under way is of.
+    pub(crate) run_of: Option<SimulatedAt>,
+    /// How the results name what is on the sheet last asked about.
+    pub(crate) sheet_signals: Option<SheetSignals>,
     pub cached_op_rev: Option<u64>,
     pub cached_op_voltages: BTreeMap<String, f64>,
     pub last_prepared_deck: Option<String>,
@@ -126,6 +131,8 @@ impl Default for SimUiState {
             synced_config_rev: None,
             last_diagnostics: Vec::new(),
             pending_probes: Vec::new(),
+            run_of: None,
+            sheet_signals: None,
             preview: None,
             cached_op_rev: None,
             cached_op_voltages: BTreeMap::new(),
@@ -428,6 +435,7 @@ impl LunarSchemUi {
 
         let run_id = self.take_sim_run_id();
         self.sim_ui.active_run_id = Some(run_id);
+        self.sim_ui.run_of = Some(self.session.simulated_now());
         self.sim_ui.last_prepared_deck = Some(deck.clone());
         self.clear_error();
         self.sim_ui.status = SimRunStatus::Running {
@@ -506,9 +514,9 @@ impl LunarSchemUi {
         let rev = self.session.revision();
         self.waveform_ui.reconcile_dataset(&ds, rev);
         let pending = std::mem::take(&mut self.sim_ui.pending_probes);
-        for req in pending {
+        for (sheet, req) in pending {
             // Nothing could be seen when it was asked for.
-            self.apply_probe(req, true);
+            self.apply_probe(req, Some(&sheet));
         }
         if ds.plots.iter().any(|p| p.point_count() > 1) {
             self.open_waveforms_for_results();
@@ -564,12 +572,16 @@ impl LunarSchemUi {
 
     /// Execute a multimodal [`ProbeRequest`] (voltage, differential, current, or power).
     pub fn handle_probe_request(&mut self, req: ProbeRequest) {
-        self.apply_probe(req, false);
+        self.apply_probe(req, None);
     }
 
     /// A probe toggles its trace when the user can see the plot, and otherwise
     /// only adds: clicking a net to look at it must never remove it.
-    fn apply_probe(&mut self, req: ProbeRequest, queued: bool) {
+    ///
+    /// `queued` is the sheet that a probe for the next results was asked on.
+    fn apply_probe(&mut self, req: ProbeRequest, queued: Option<&str>) {
+        let sheet = queued.map_or_else(|| self.session.hier_path(), str::to_owned);
+        let queued = queued.is_some();
         let window = self.document_window(PanelId::Waveforms).is_some();
         let toggle =
             !queued && self.waveforms_shown() && (window || !self.panels.waveforms.collapsed);
@@ -579,7 +591,7 @@ impl LunarSchemUi {
         let Some(mut tab) = self.sim_tab(self.active_tab_id) else {
             return;
         };
-        match tab.probe(req, toggle) {
+        match tab.probe(req, &sheet, toggle) {
             Ok(Some(name)) => {
                 if report && self.waveforms_shown() {
                     let done = if self.waveform_ui.total_trace_count() < before {
@@ -627,7 +639,7 @@ impl LunarSchemUi {
     /// Probe net `net_name` (`V(net)`) in the interactive Waveform Viewer.
     pub fn probe_net(&mut self, net_name: &str, new_pane: bool) {
         let net = net_name.to_owned();
-        self.apply_probe(ProbeRequest::Voltage { net, new_pane }, false);
+        self.apply_probe(ProbeRequest::Voltage { net, new_pane }, None);
     }
 
     /// Compute DC operating-point voltage badges anchored to schematic net positions.
@@ -656,6 +668,11 @@ impl LunarSchemUi {
             self.sim_ui.cached_op_rev = Some(rev);
         }
 
+        let sheet = self.session.hier_path();
+        let last = self.sim_ui.sheet_signals.take();
+        let names = self.session.sheet_signals(&sheet, last);
+        let names = &*self.sim_ui.sheet_signals.insert(names);
+
         let Some(sch) = self.session.document.as_schematic() else {
             return Vec::new();
         };
@@ -669,7 +686,9 @@ impl LunarSchemUi {
             if net.is_unnamed && !self.sim_ui.show_unnamed_op_badges {
                 continue;
             }
-            let lower = net.name.to_ascii_lowercase();
+            let Some(lower) = names.net(&net.name).map(|n| n.to_ascii_lowercase()) else {
+                continue;
+            };
             let v_key = format!("v({lower})");
             let voltage = self
                 .sim_ui

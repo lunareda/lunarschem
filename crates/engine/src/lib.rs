@@ -101,6 +101,8 @@ pub use simulation::hdl_sources::SourceChange;
 pub use simulation::one_way::{
     MAX_ONE_WAY_POINTS, MAX_ONE_WAY_SOURCES, OneWayReport, one_way_deck,
 };
+pub use simulation::sheet_signals::SheetSignals;
+pub use simulation::sim_run::SimulatedAt;
 pub use simulation::wave_load::{MAX_WAVE_FILE_BYTES, WaveFormat};
 pub use simulation::with_layouts::{Circuit, LayoutCell, SimulatedCircuit, UsedLayout};
 pub use verification::cells::{
