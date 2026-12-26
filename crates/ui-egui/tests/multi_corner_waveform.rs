@@ -338,6 +338,9 @@ fn corners_sent_side_by_side_load_in_their_order() -> Result<(), Box<dyn Error>>
         },
     );
     assert!(app.sim_ui.preview.is_some());
+    // A frame that draws it.
+    let ctx = egui::Context::default();
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     app.deliver_sim_result(runs[0].0, runs[0].1, answer());
 
     let ds = app.session.sim_dataset().ok_or("no results")?;
@@ -347,6 +350,8 @@ fn corners_sent_side_by_side_load_in_their_order() -> Result<(), Box<dyn Error>>
         .filter_map(|p| p.corner.as_deref())
         .collect();
     assert_eq!(corners, ["tt", "ff", "ss"]);
+    // All of them are ticked, though the first was drawn while it ran.
+    assert_eq!(app.waveform_ui.effective_overlay_plots(ds), vec![0, 1, 2]);
     assert!(app.drain_platform_requests().is_empty());
 
     // Stop ends every run that was sent.

@@ -598,6 +598,11 @@ impl SimTab<'_> {
             self.waveform_ui.clear_history();
         }
         self.sim_ui.cached_op_rev = None;
+        // A run laid over others is finished data: the view is not told to hold still for it,
+        // which would leave it unticked after the first one was drawn live.
+        if corner.as_ref().is_some_and(|c| c.append) {
+            self.waveform_ui.extras.live = false;
+        }
         if let Some(ds) = self.session.sim_dataset() {
             self.waveform_ui
                 .reconcile_dataset(ds, self.session.revision());
