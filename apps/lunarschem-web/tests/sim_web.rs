@@ -124,6 +124,29 @@ fn wasm_worker_dispatch_includes_memfs_models_and_delivers_results() -> Result<(
             ".model nfet nmos level=1\n".to_owned()
         )]
     );
+    drop(actions);
+
+    // What the deck includes goes into it, and the files then stay behind.
+    host.dispatch_run(
+        &mut ui,
+        &lib,
+        run_id + 1,
+        tab_id,
+        "* t\n.include \"models/nfet.lib\"\nm1 d g 0 0 nfet\n.end\n".to_owned(),
+        timeout_ms,
+        None,
+        None,
+    );
+    let actions = recorded.lock().map_err(|e| e.to_string())?;
+    let Some(WebSimAction::RunWasmWorker(req)) = actions.last() else {
+        return Err("expected RunWasmWorker".to_owned());
+    };
+    assert!(
+        req.deck.contains(".model nfet nmos level=1"),
+        "{}",
+        req.deck
+    );
+    assert!(req.model_files.is_empty());
     Ok(())
 }
 

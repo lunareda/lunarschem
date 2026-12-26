@@ -12,6 +12,9 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Only the used device definitions in the browser (2026-12-27):** the in-browser ngspice gets the included files
+  written into the deck, as the native run does. *Checked:* SKY130 pack in the built web app, one circuit, same result
+  bytes. *Not checked:* GF180 and IHP libraries imported in a browser, a phone.
 - **Corners and testbenches side by side (2026-12-27):** the Corners panel (desktop) sends several runs at once and
   loads them in corner order; testbenches and their corners share one pool of run places. Times:
   [`performance-results.md`](./performance-results.md). *Not checked:* Linux, Windows; the web app runs one at a time.

@@ -2393,6 +2393,7 @@ dependencies = [
  "lunarschem-format",
  "lunarschem-hdl",
  "lunarschem-render",
+ "lunarschem-sim",
  "lunarschem-ui-egui",
  "serde",
  "serde_json",

@@ -17,6 +17,7 @@ lunarschem-engine.workspace = true
 lunarschem-format.workspace = true
 lunarschem-hdl.workspace = true
 lunarschem-render.workspace = true
+lunarschem-sim.workspace = true
 lunarschem-ui-egui.workspace = true
 serde.workspace = true
 serde_json.workspace = true

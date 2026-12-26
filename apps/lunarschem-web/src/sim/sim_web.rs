@@ -15,6 +15,7 @@ mod cells;
 mod hdl;
 mod layout;
 mod models;
+mod trim;
 pub use hdl::{BLOCKS_NEED_BRIDGE, RunIds, parse_bridge_hdl_output};
 pub use layout::BridgeLayoutTools;
 pub use models::parse_bridge_model_answer;
@@ -486,7 +487,7 @@ impl WebSimHost {
                 ui.deliver_sim_result(run_id, tab_id, Err(BLOCKS_NEED_BRIDGE.to_owned()));
             }
             WebSimBackendMode::InBrowserWasm => {
-                let model_files = library.model_files_snapshot();
+                let (deck, model_files) = trim::only_used(deck, library.model_files_snapshot());
                 self.active_run = Some((run_id, tab_id));
                 self.emit_action(WebSimAction::RunWasmWorker(WebSimRunRequest {
                     run_id,

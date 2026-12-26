@@ -27,12 +27,25 @@ pub(crate) struct Statement {
 /// there is looked for in `search`, as ngspice's `sourcepath` does.
 #[must_use]
 pub fn trim_deck(deck: &str, dir: &Path, search: &[PathBuf]) -> Option<String> {
+    trim_deck_from(deck, dir, search, &from_disk)
+}
+
+/// [`trim_deck`] with the included files read by `read`, which answers `None` for a path that
+/// holds no file: the browser keeps its libraries in memory.
+#[must_use]
+pub fn trim_deck_from(
+    deck: &str,
+    dir: &Path,
+    search: &[PathBuf],
+    read: &dyn Fn(&Path) -> Option<Vec<u8>>,
+) -> Option<String> {
     let (title, body) = deck.split_once('\n')?;
     let mut all = Vec::new();
     let mut reader = Reader {
         bytes: 0,
         included: 0,
         search: search.to_vec(),
+        read_file: read,
     };
     reader.read(body, dir, None, 0, &mut all)?;
     if reader.included == 0 {
@@ -60,18 +73,20 @@ pub(crate) fn read_all(deck: &str, dir: &Path, search: &[PathBuf]) -> Option<Vec
         bytes: 0,
         included: 0,
         search: search.to_vec(),
+        read_file: &from_disk,
     };
     reader.read(deck, dir, None, 0, &mut all)?;
     Some(all)
 }
 
-struct Reader {
+struct Reader<'a> {
+    read_file: &'a dyn Fn(&Path) -> Option<Vec<u8>>,
     bytes: usize,
     included: usize,
     search: Vec<PathBuf>,
 }
 
-impl Reader {
+impl Reader<'_> {
     /// Add the statements of `text`, or of its library section `section`, to `out`.
     fn read(
         &mut self,
@@ -106,9 +121,9 @@ impl Reader {
                 ".end" => continue,
                 ".include" | ".inc" | ".lib" if !control => {
                     let (path, wanted) = include_target(&statement.text)?;
-                    let path = resolve(&path, dir)
-                        .or_else(|| self.search.iter().find_map(|d| resolve(&path, d)))?;
-                    let bytes = std::fs::read(&path).ok()?;
+                    let (path, bytes) = self
+                        .resolve(&path, dir)
+                        .or_else(|| self.search.iter().find_map(|d| self.resolve(&path, d)))?;
                     self.bytes += bytes.len();
                     self.included += 1;
                     if depth >= MAX_DEPTH || self.bytes > MAX_BYTES {
@@ -125,6 +140,21 @@ impl Reader {
         }
         found.then_some(())
     }
+
+    /// The file `path` names from `dir`, and what it holds.
+    fn resolve(&self, path: &str, dir: &Path) -> Option<(PathBuf, Vec<u8>)> {
+        // A variable or `~` means a search only ngspice knows.
+        if path.contains(['$', '~']) {
+            return None;
+        }
+        let path = dir.join(path);
+        let bytes = (self.read_file)(&path)?;
+        Some((path, bytes))
+    }
+}
+
+fn from_disk(path: &Path) -> Option<Vec<u8>> {
+    path.is_file().then(|| std::fs::read(path).ok()).flatten()
 }
 
 /// `.lib <section>`, which opens a section, rather than `.lib <file> <section>`, which reads one.
@@ -158,15 +188,6 @@ pub(crate) fn include_target(text: &str) -> Option<(String, Option<String>)> {
         }
         _ => None,
     }
-}
-
-fn resolve(path: &str, dir: &Path) -> Option<PathBuf> {
-    // A variable or `~` means a search only ngspice knows.
-    if path.contains(['$', '~']) {
-        return None;
-    }
-    let path = dir.join(path);
-    path.is_file().then_some(path)
 }
 
 fn unquote(word: &str) -> &str {
