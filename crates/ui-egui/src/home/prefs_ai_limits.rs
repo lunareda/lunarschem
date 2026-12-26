@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Preferences > AI: each model's context window and longest answer.
 //!
-//! Every model a provider offers shows the two limits FerroSchem uses, with
+//! Every model a provider offers shows the two limits LunarSchem uses, with
 //! where each came from (the provider, the model's family, or a default).
 //! Changing a number keeps it as the user's own setting for that model;
 //! **Reset** goes back to the found value.
 
 use egui::{CollapsingHeader, DragValue, RichText};
-use ferroschem_assistant::{LimitSource, ModelLimits};
+use lunarschem_assistant::{LimitSource, ModelLimits};
 
-use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
+use crate::app::{LunarSchemUi, ShellLayoutSnapshot};
 use crate::style::theme::UiTheme;
 
 /// Most models given rows; a longer list shows the picked models first.
@@ -19,7 +19,7 @@ const MAX_TOKENS_FIELD: u32 = 10_000_000;
 
 /// The limits of every model provider `id` offers, folded away by default.
 pub(super) fn model_limits_field(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,

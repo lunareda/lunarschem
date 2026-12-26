@@ -6,11 +6,11 @@
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
-use ferroschem_hdl::native::{
+use lunarschem_hdl::native::{
     GhdlBackend, IcarusBackend, VerilatorBackend, collect_project_files, format_source,
     skip_live_check,
 };
-use ferroschem_hdl::{
+use lunarschem_hdl::{
     DumpFormat, HdlBackend, HdlError, HdlFile, HdlRequest, Severity, Simulator,
     check_untrusted_code, glob_match,
 };
@@ -22,7 +22,7 @@ const TB_VHD: &str = include_str!("fixtures/tb_counter.vhd");
 
 fn scratch(name: &str) -> PathBuf {
     let dir =
-        std::env::temp_dir().join(format!("ferroschem-hdl-test-{name}-{}", std::process::id()));
+        std::env::temp_dir().join(format!("lunarschem-hdl-test-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }

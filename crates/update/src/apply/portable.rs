@@ -22,7 +22,7 @@ pub(super) fn prepare(dir: &Path, exe_name: &str, archive: &Path) -> Result<Prep
         fs::remove_dir_all(&staging).map_err(|e| format!("cannot clear an earlier update: {e}"))?;
     }
     fs::create_dir_all(&staging)
-        .map_err(|e| format!("FerroSchem cannot write to {}: {e}", dir.display()))?;
+        .map_err(|e| format!("LunarSchem cannot write to {}: {e}", dir.display()))?;
     let out = tar()
         .arg(archive)
         .arg("-C")

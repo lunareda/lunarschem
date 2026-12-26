@@ -1,22 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
-use ferroschem_format::parse_document;
+use lunarschem_format::parse_document;
 
-const CELL_SYM: &str = "(ferroschem_sym (version 1)
+const CELL_SYM: &str = "(lunarschem_sym (version 1)
   (prop \"type\" \"subcircuit\") (prop \"format\" \"@name @pinlist @symname\") (prop \"template\" \"name=x1\")
   (pin \"a\" (dir inout) (at 0 0) (size 5 5)))";
-const CELL_SCH: &str = "(ferroschem_sch (version 1)
+const CELL_SCH: &str = "(lunarschem_sch (version 1)
   (wire (from 0 0) (to 50 0) (prop \"lab\" \"inner\"))
   (instance \"devices/res.sym\" (at 50 30) (rot 0) (prop \"name\" \"R1\") (prop \"value\" \"1k\")))";
-const TOP: &str = "(ferroschem_sch (version 1)
+const TOP: &str = "(lunarschem_sch (version 1)
   (wire (from 0 0) (to 50 0) (prop \"lab\" \"OUT\"))
   (wire (from 50 0) (to 50 40) (prop \"lab\" \"OUT\"))
   (wire (from 200 0) (to 250 0) (prop \"lab\" \"IN\"))
   (instance \"devices/lab_pin.sym\" (at 200 0) (rot 0) (prop \"name\" \"l1\") (prop \"lab\" \"IN\"))
-  (instance \"cells/amp.fsym\" (at 0 0) (rot 0) (prop \"name\" \"x1\"))
-  (instance \"other/amp.fsym\" (at 90 0) (rot 0) (prop \"name\" \"x2\"))
+  (instance \"cells/amp.lsym\" (at 0 0) (rot 0) (prop \"name\" \"x1\"))
+  (instance \"other/amp.lsym\" (at 90 0) (rot 0) (prop \"name\" \"x2\"))
   (instance \"ghost.sym\" (at 300 0) (rot 0) (prop \"name\" \"x3\"))
-  (instance \"empty.fsym\" (at 400 0) (rot 0) (prop \"name\" \"x4\")))";
+  (instance \"empty.lsym\" (at 400 0) (rot 0) (prop \"name\" \"x4\")))";
 
 fn sheet(out: &Value, name: &str) -> Result<Schematic, String> {
     let text = out["files"]
@@ -43,24 +43,24 @@ fn the_folder_holds_everything_the_design_uses() -> Result<(), String> {
     run(
         &mut s,
         "lib.register_symbol",
-        json!({ "name": "empty.fsym", "text": CELL_SYM }),
+        json!({ "name": "empty.lsym", "text": CELL_SYM }),
     )?;
     for folder in ["cells", "other"] {
         run(
             &mut s,
             "lib.register_symbol",
-            json!({ "name": format!("{folder}/amp.fsym"), "text": CELL_SYM }),
+            json!({ "name": format!("{folder}/amp.lsym"), "text": CELL_SYM }),
         )?;
         run(
             &mut s,
             "lib.register_schematic",
-            json!({ "name": format!("{folder}/amp.fsch"), "text": CELL_SCH }),
+            json!({ "name": format!("{folder}/amp.lsch"), "text": CELL_SCH }),
         )?;
     }
     run(
         &mut s,
         "doc.load",
-        json!({ "name": "tb.fsch", "text": TOP }),
+        json!({ "name": "tb.lsch", "text": TOP }),
     )?;
     // An edit in a child sheet that is still open counts too.
     run(&mut s, "hier.descend", json!({ "instance": "x1" }))?;
@@ -99,7 +99,7 @@ fn the_folder_holds_everything_the_design_uses() -> Result<(), String> {
     }
     let notes = out["notes"].to_string();
     assert!(
-        notes.contains("ghost.sym") && notes.contains("`empty.fsym`") && !notes.contains("amp"),
+        notes.contains("ghost.sym") && notes.contains("`empty.lsym`") && !notes.contains("amp"),
         "{notes}"
     );
     Ok(())

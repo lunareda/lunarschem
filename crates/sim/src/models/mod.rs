@@ -6,7 +6,7 @@
 pub mod foreign_osdi;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod openvaf;
-pub mod osdi_fsym;
+pub mod osdi_lsym;
 pub mod veriloga;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod xspice_cm;

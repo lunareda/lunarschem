@@ -3,7 +3,7 @@
 //! `ngspice` Binary/ASCII `.raw` parser, and native subprocess runner.
 //!
 //! Layer `L1` (`wasm32`-clean except for [`native`]). Depends only on `L0`
-//! [`ferrosignal`] so `L2 ferroschem-engine` can wire netlisting and
+//! [`lunarwave`] so `L2 lunarschem-engine` can wire netlisting and
 //! simulation cleanly without any `L1 -> L1` dependency.
 #![deny(
     clippy::unwrap_used,
@@ -30,7 +30,7 @@ pub use deck::{
 pub use models::foreign_osdi;
 #[cfg(not(target_arch = "wasm32"))]
 pub use models::{openvaf, xspice_cm};
-pub use models::{osdi_fsym, veriloga};
+pub use models::{osdi_lsym, veriloga};
 pub use run::backend;
 pub use run::install_guide;
 pub use run::live::{LivePreview, preview as preview_raw};
@@ -61,7 +61,7 @@ pub use corners::{
 pub use native::{NativeNgspiceBackend, validate_sandbox_includes};
 #[cfg(not(target_arch = "wasm32"))]
 pub use openvaf::{CompiledOsdi, OpenVafCompiler, OpenVafConfig};
-pub use osdi_fsym::{generate_osdi_fsym, sha256_hex, veriloga_cache_key};
+pub use osdi_lsym::{generate_osdi_lsym, sha256_hex, veriloga_cache_key};
 #[cfg(not(target_arch = "wasm32"))]
 pub use raw::parse_raw_file;
 pub use raw::{
@@ -109,5 +109,5 @@ pub enum SimError {
     #[error("simulation stopped")]
     Stopped,
     #[error("waveform error: {0}")]
-    Waveform(#[from] ferrosignal::WaveformError),
+    Waveform(#[from] lunarwave::WaveformError),
 }

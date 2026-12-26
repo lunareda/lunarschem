@@ -2,12 +2,12 @@
 //! The menus as plain data, for a host that draws them in the system menu
 //! bar (the Mac desktop app). Built from the same tool table as the toolbar
 //! card's menus, so both always list the same commands. The host shows
-//! [`FerroSchemUi::native_menus`] and hands clicks back through
-//! [`FerroSchemUi::run_native_command`]; they run on the next frame.
+//! [`LunarSchemUi::native_menus`] and hands clicks back through
+//! [`LunarSchemUi::run_native_command`]; they run on the next frame.
 
 use egui::Context;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tab_close::TabCloseScope;
 use crate::app::types::{AppView, HostRuntimeKind, ToolMenu};
 use crate::shell::tool_actions::{enabled, label, run, selected, toggles};
@@ -53,7 +53,7 @@ fn command(id: &str, label: &str, shortcut: &str, enabled: bool) -> NativeItem {
 }
 
 /// The rows of the File menu, for the system menu bar and for the one in the window.
-pub(crate) fn file_items(ui: &FerroSchemUi) -> Vec<NativeItem> {
+pub(crate) fn file_items(ui: &LunarSchemUi) -> Vec<NativeItem> {
     let has_doc = ui.view == AppView::Workspace;
     let ws_open = ui.workspace_ui.root.is_some();
     let web = ui.env_status.runtime == HostRuntimeKind::WebWasm;
@@ -126,7 +126,7 @@ pub(crate) fn file_items(ui: &FerroSchemUi) -> Vec<NativeItem> {
     items
 }
 
-fn tool_menu(ui: &FerroSchemUi, menu: ToolMenu, schematic: bool) -> NativeMenu {
+fn tool_menu(ui: &LunarSchemUi, menu: ToolMenu, schematic: bool) -> NativeMenu {
     let title = match menu {
         ToolMenu::Document if schematic => "Schematic",
         ToolMenu::Document => "Symbol",
@@ -153,7 +153,7 @@ fn tool_menu(ui: &FerroSchemUi, menu: ToolMenu, schematic: bool) -> NativeMenu {
     NativeMenu { title, items }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// The menus for the system menu bar: File, then the toolbar card's menus.
     #[must_use]
     pub fn native_menus(&self) -> Vec<NativeMenu> {

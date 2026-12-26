@@ -43,7 +43,7 @@ pub use status_bar::show_status_bar;
 
 use egui::{Align, CornerRadius, Frame, Layout, Margin, RichText, Stroke, Vec2};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::{
     AppView, PersistenceStatus, ShellLayoutSnapshot, primary_mod_label, shift_mod_label,
 };
@@ -58,7 +58,7 @@ use crate::style::theme::UiTheme;
 
 /// Top Application Bar: Home, File menu, Save, Undo/Redo, multi-doc tab strip, New Tab, AI, Theme.
 pub fn show_top_app_bar(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -318,7 +318,7 @@ fn top_toggle(
 /// The button at the left end of the bar that shows and hides the workspace's files. Without a
 /// workspace, the panel offers to open or make one.
 fn show_files_toggle(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -384,7 +384,7 @@ pub(crate) fn render_persistence_badge(
 
 /// The top bar's theme button opens a list of every app theme.
 fn theme_menu(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     button: &egui::Response,
     layout: &mut ShellLayoutSnapshot,

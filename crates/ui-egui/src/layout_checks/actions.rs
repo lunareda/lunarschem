@@ -4,16 +4,16 @@
 //! A check is prepared here with `Session::verify_prepare`, the same preparation the
 //! `verify.*` commands make, and run by the host on a worker of its own, so the editor keeps
 //! drawing while Magic, KLayout or Netgen works. The host hands the result back to
-//! [`FerroSchemUi::deliver_layout_check`], which keeps it in the session of the tab that started
+//! [`LunarSchemUi::deliver_layout_check`], which keeps it in the session of the tab that started
 //! the run, exactly as the command would.
 
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use ferrolayout_verify::{CellLibraries, ToolHost, VerifyError};
-use ferroschem_engine::{EngineError, RemoteRun, VerifyDone, VerifyRun};
+use lunarlayout_verify::{CellLibraries, ToolHost, VerifyError};
+use lunarschem_engine::{EngineError, RemoteRun, VerifyDone, VerifyRun};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::file_tabs::FileTab;
 use crate::app::tabs::{PlatformRequest, file_name_from_path};
 use crate::components::panel::PanelId;
@@ -26,7 +26,7 @@ use crate::layout_checks::state::{
 
 /// What a web page tells a user who asks for a layout check there without the Local Bridge.
 pub const CHECKS_NEED_BRIDGE: &str = "Layout checks run Magic, KLayout and Netgen, which a \
-     browser cannot start by itself. Run `ferroschem-cli sim-bridge` on the computer that has them, \
+     browser cannot start by itself. Run `lunarschem-cli sim-bridge` on the computer that has them, \
      then choose Local Bridge in Preferences > Simulation. The desktop app needs no bridge.";
 
 /// A prepared check, handed to the host in [`PlatformRequest::RunLayoutCheck`].
@@ -132,7 +132,7 @@ fn failure(error: &EngineError) -> CheckFailure {
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Let the panel start Magic, KLayout and Netgen through `host`, or say it cannot (`None`).
     pub fn set_layout_tool_host(&mut self, host: Option<Arc<dyn ToolHost>>) {
         self.layout_checks.runs_available = host.is_some();
@@ -462,7 +462,7 @@ impl FerroSchemUi {
             return None;
         }
         let params = serde_json::json!({
-            "data_base64": ferroschem_engine::base64::encode(bytes),
+            "data_base64": lunarschem_engine::base64::encode(bytes),
             "name": name,
         });
         match self.load_layout_tab(&params) {

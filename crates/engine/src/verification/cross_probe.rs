@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use ferrolayout::circuit::{Tree, same_device};
+use lunarlayout::circuit::{Tree, same_device};
 use serde_json::{Value, json};
 
 use crate::sheet::SimMark;
@@ -65,7 +65,7 @@ impl Session {
         };
         named(&|own| own.eq_ignore_ascii_case(name)).or_else(|| {
             named(&|own| {
-                let bits = ferroschem_netlist::expand_label(own);
+                let bits = lunarschem_netlist::expand_label(own);
                 bits.is_ok_and(|bits| bits.items.iter().any(|bit| same_device(bit, name)))
             })
         })

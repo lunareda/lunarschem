@@ -7,11 +7,11 @@
 //! and model picker.
 
 use egui::{CornerRadius, Frame, Margin, RichText, Stroke, TextEdit};
-use ferroschem_assistant::local::{AssistantFound, Runs};
-use ferroschem_assistant::{AiProvider, AiProviderKind, ProviderKind, SecretString};
-use ferroschem_engine::library::fetch::default_model_source_entries;
+use lunarschem_assistant::local::{AssistantFound, Runs};
+use lunarschem_assistant::{AiProvider, AiProviderKind, ProviderKind, SecretString};
+use lunarschem_engine::library::fetch::default_model_source_entries;
 
-use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
+use crate::app::{LunarSchemUi, ShellLayoutSnapshot};
 use crate::assistant::local_tools::{runner_status_colour, runner_status_text};
 use crate::components::select::Select;
 use crate::components::status::{Tone, badge};
@@ -21,7 +21,7 @@ use crate::style::typography::{muted_caption, section_heading};
 
 /// Draw the AI page of Preferences.
 pub(crate) fn render_prefs_ai(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -96,7 +96,7 @@ pub(crate) fn render_prefs_ai(
     ));
     ui.add_space(6.0);
     ui.label(muted_caption(
-        "Auto mode is switched on in the panel itself and is off each time FerroSchem starts, so AI edits wait for your review until you choose otherwise.",
+        "Auto mode is switched on in the panel itself and is off each time LunarSchem starts, so AI edits wait for your review until you choose otherwise.",
         theme,
     ));
 
@@ -113,7 +113,7 @@ pub(crate) fn render_prefs_ai(
 
 /// The sites the AI may download SPICE model files from, one per line.
 fn show_model_sources(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -179,7 +179,7 @@ fn show_model_sources(
     }
 }
 
-fn has_ready_assistant(ui_state: &FerroSchemUi) -> bool {
+fn has_ready_assistant(ui_state: &LunarSchemUi) -> bool {
     ui_state
         .assistant
         .settings
@@ -189,7 +189,7 @@ fn has_ready_assistant(ui_state: &FerroSchemUi) -> bool {
 }
 
 fn show_detect_row(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -216,7 +216,7 @@ fn show_detect_row(
 }
 
 fn provider_card(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -281,7 +281,7 @@ fn provider_card(
 
 /// Status words for a found tool, from the last look-up.
 fn provider_status(
-    ui_state: &FerroSchemUi,
+    ui_state: &LunarSchemUi,
     provider: &AiProvider,
     theme: &UiTheme,
 ) -> (String, egui::Color32) {
@@ -314,7 +314,7 @@ fn runs_text(runs: Runs) -> String {
 }
 
 /// A coding assistant that needs its connector cannot be offered in chat yet.
-fn provider_can_show(ui_state: &FerroSchemUi, provider: &AiProvider) -> bool {
+fn provider_can_show(ui_state: &LunarSchemUi, provider: &AiProvider) -> bool {
     match &provider.kind {
         AiProviderKind::CodingAssistant { assistant_id } => {
             ui_state.assistant.agent.supported
@@ -331,7 +331,7 @@ fn provider_can_show(ui_state: &FerroSchemUi, provider: &AiProvider) -> bool {
 }
 
 fn provider_details(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -358,7 +358,7 @@ fn provider_details(
                     ui.label(
                         RichText::new(
                             "It asks for the API key set in its own settings. Paste it here \
-                             and FerroSchem lists its models from its server.",
+                             and LunarSchem lists its models from its server.",
                         )
                         .small()
                         .color(theme.text_muted),
@@ -391,7 +391,7 @@ fn provider_details(
 }
 
 fn endpoint_fields(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -458,7 +458,7 @@ fn endpoint_fields(
 
 /// Models offered in the chat, typed as a comma-separated list.
 fn models_field(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -511,7 +511,7 @@ fn models_field(
 }
 
 fn key_field(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     layout: &mut ShellLayoutSnapshot,
     id: &str,

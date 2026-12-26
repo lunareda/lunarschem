@@ -7,10 +7,10 @@
 use serde_json::json;
 
 use crate::SimRunStatus;
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::layout_checks::state::CheckPage;
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Start the two runs of the last extraction's testbench. Errors go to the error bar.
     pub fn simulate_extraction(&mut self) {
         self.sync_document_generation();

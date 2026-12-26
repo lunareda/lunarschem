@@ -3,7 +3,7 @@
 //! migrated panel.
 
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Vec2};
-use ferroschem_ui_egui::{FerroSchemUi, NetlistExportFormat, PanelId, ScriptLang};
+use lunarschem_ui_egui::{LunarSchemUi, NetlistExportFormat, PanelId, ScriptLang};
 
 const W: f32 = 1280.0;
 const H: f32 = 800.0;
@@ -11,15 +11,15 @@ const H: f32 = 800.0;
 struct Panel {
     id: PanelId,
     prefix: &'static str,
-    open: fn(&mut FerroSchemUi),
-    rect: fn(&FerroSchemUi) -> Option<Rect>,
+    open: fn(&mut LunarSchemUi),
+    rect: fn(&LunarSchemUi) -> Option<Rect>,
 }
 
 const PANELS: [Panel; 7] = [
     Panel {
         id: PanelId::ScriptConsole,
         prefix: "script_console",
-        open: FerroSchemUi::open_script_console,
+        open: LunarSchemUi::open_script_console,
         rect: |app| app.last_layout.script_console_rect,
     },
     Panel {
@@ -31,7 +31,7 @@ const PANELS: [Panel; 7] = [
     Panel {
         id: PanelId::Waveforms,
         prefix: "waveform",
-        open: |app| app.set_waveform_mode(ferroschem_ui_egui::WaveformViewMode::Floating),
+        open: |app| app.set_waveform_mode(lunarschem_ui_egui::WaveformViewMode::Floating),
         rect: |app| app.last_layout.waveform_rect,
     },
     Panel {
@@ -65,7 +65,7 @@ const PANELS: [Panel; 7] = [
 
 struct Harness {
     ctx: egui::Context,
-    app: FerroSchemUi,
+    app: LunarSchemUi,
     size: Vec2,
 }
 
@@ -73,7 +73,7 @@ impl Harness {
     fn new() -> Self {
         Self {
             ctx: egui::Context::default(),
-            app: FerroSchemUi::new(),
+            app: LunarSchemUi::new(),
             size: Vec2::new(W, H),
         }
     }
@@ -437,7 +437,7 @@ fn netlist_on_a_symbol_is_not_offered_in_the_toolbar_and_silent_from_the_palette
         "part.sym",
         "v {xschem version=3.4.8}\nK {type=resistor template=\"name=R1\"}\n",
     )?;
-    h.app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Inspect);
+    h.app.toolbar_menu.open = Some(lunarschem_ui_egui::ToolMenu::Inspect);
     h.idle(5);
     assert!(h.control("toolbar.menu.inspect").is_ok());
     assert!(h.control("ribbon.inspect.netlist").is_err());
@@ -500,7 +500,7 @@ fn a_script_cannot_leave_the_netlist_on_the_wrong_sheet() -> Result<(), String> 
     h.app.open_script_console();
     h.app.script_console.load_code(
         ScriptLang::Lua,
-        "ferroschem.exec('hier.descend', { instance = 'x1' })",
+        "lunarschem.exec('hier.descend', { instance = 'x1' })",
     );
     h.app.run_script_console();
     h.idle(2);

@@ -4,7 +4,7 @@
 
 use egui::{RichText, Ui};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::{ActiveTool, ShellLayoutSnapshot};
 use crate::canvas::draw::show_draw_tool_options;
 use crate::components::button::UiButton;
@@ -13,7 +13,7 @@ use crate::style::theme::UiTheme;
 
 /// Whether the strip has anything to show.
 #[must_use]
-pub(super) fn has_context(ui_state: &FerroSchemUi) -> bool {
+pub(super) fn has_context(ui_state: &LunarSchemUi) -> bool {
     matches!(
         ui_state.active_tool,
         ActiveTool::Wire
@@ -32,7 +32,7 @@ pub(super) fn has_context(ui_state: &FerroSchemUi) -> bool {
 
 pub(super) fn show_context(
     ui: &mut Ui,
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {

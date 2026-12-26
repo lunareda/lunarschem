@@ -6,7 +6,7 @@
 //! font files or OS font lookups are required, keeping `crates/render` deterministic and
 //! `wasm32`-clean.
 
-use ferroschem_core::Point;
+use lunarschem_core::Point;
 
 const STROKE_BREAK: u8 = 0xFF;
 
@@ -636,18 +636,18 @@ pub const fn glyph_strokes(ch: char) -> &'static [u8] {
     }
 }
 
-pub use ferroschem_core::text_metrics::{measure_text_height, measure_text_width};
+pub use lunarschem_core::text_metrics::{measure_text_height, measure_text_width};
 
 /// Compute xschem's readable text orientation (`Deg0` or `Deg270` — never upside-down)
 /// and local `(shift_x, shift_y)` anchor offset given text block `(width, height)`.
 #[must_use]
 pub const fn readable_text_layout(
-    rot: ferroschem_core::Rotation,
+    rot: lunarschem_core::Rotation,
     flip: bool,
     width: f64,
     height: f64,
-) -> (ferroschem_core::Rotation, f64, f64) {
-    use ferroschem_core::Rotation;
+) -> (lunarschem_core::Rotation, f64, f64) {
+    use lunarschem_core::Rotation;
     let is_odd = matches!(rot, Rotation::Deg90 | Rotation::Deg270);
     let display_rot = if is_odd {
         Rotation::Deg270

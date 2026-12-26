@@ -5,7 +5,7 @@
 
 use egui::{Align2, Area, Context, Id, Key, Margin, Modifiers, Order, Pos2, Rect, RichText, Ui};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::{ShellLayoutSnapshot, ToolMenu};
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::menu::{DROPDOWN_WIDTH, dropdown, dropdown_max_height};
@@ -75,7 +75,7 @@ pub(super) fn menus(schematic: bool) -> Vec<ToolMenu> {
 
 /// Floating toolbar card anchored below the top app bar.
 pub fn show_floating_ribbon(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &Context,
     theme: &UiTheme,
     canvas_rect: Rect,
@@ -112,7 +112,7 @@ pub fn show_floating_ribbon(
 
 fn show_collapsed(
     ui: &mut Ui,
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
@@ -148,7 +148,7 @@ struct RowWidths {
 
 fn show_card(
     ui: &mut Ui,
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
     max_outer: f32,
@@ -248,7 +248,7 @@ fn set_hover_opened(ui: &Ui, menu: Option<ToolMenu>) {
 
 fn show_menu_row(
     ui: &mut Ui,
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
     anchors: &mut Anchors,
@@ -345,7 +345,7 @@ fn show_menu_row(
 }
 
 /// The quick bar's groups for the active document, in the user's order.
-fn quick_groups(ui_state: &FerroSchemUi) -> Vec<(ToolGroup, Vec<&'static Tool>)> {
+fn quick_groups(ui_state: &LunarSchemUi) -> Vec<(ToolGroup, Vec<&'static Tool>)> {
     let schematic = ui_state.session.document.as_schematic().is_some();
     let prefs = &ui_state.toolbar_prefs;
     prefs
@@ -369,7 +369,7 @@ fn quick_groups(ui_state: &FerroSchemUi) -> Vec<(ToolGroup, Vec<&'static Tool>)>
 
 fn show_quick_bar(
     ui: &mut Ui,
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
     room: f32,
@@ -446,7 +446,7 @@ fn show_quick_bar(
 
 fn quick_button(
     ui: &mut Ui,
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     t: &Tool,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -489,7 +489,7 @@ fn quick_button(
 }
 
 fn show_dropdowns(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -583,7 +583,7 @@ fn show_dropdowns(
 
 /// `F10` opens the first menu; arrows move between menus and items, Enter
 /// runs the item, Esc closes.
-fn handle_keys(ui_state: &mut FerroSchemUi, ctx: &Context) {
+fn handle_keys(ui_state: &mut LunarSchemUi, ctx: &Context) {
     let schematic = ui_state.session.document.as_schematic().is_some();
     if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F10)) {
         let menu_state = &mut ui_state.toolbar_menu;

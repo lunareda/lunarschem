@@ -7,7 +7,7 @@
 
 use egui::{Context, CursorIcon, Rect, Response, Sense, Ui, Vec2};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::file_tabs::FileTab;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::panel::{PanelId, spec};
@@ -21,7 +21,7 @@ pub(crate) const PAGE_TABS_HEIGHT: f32 = 44.0;
 const CLOSE_WIDTH: f32 = 34.0;
 
 /// The pages open for the active document, in the order the strip shows them.
-pub(crate) fn open_pages(ui_state: &FerroSchemUi) -> Vec<PanelId> {
+pub(crate) fn open_pages(ui_state: &LunarSchemUi) -> Vec<PanelId> {
     ui_state
         .panels
         .full_tabs(ui_state.has_schematic())
@@ -31,7 +31,7 @@ pub(crate) fn open_pages(ui_state: &FerroSchemUi) -> Vec<PanelId> {
 /// Draw the strip below the top bar while a page is open. Call before the
 /// page or the canvas, which take the space below it.
 pub(crate) fn show_page_tabs(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -106,7 +106,7 @@ pub(crate) fn show_page_tabs(
 }
 
 fn page_tab(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,

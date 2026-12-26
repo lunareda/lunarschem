@@ -4,8 +4,8 @@
 
 use std::path::Path;
 
-use ferroschem_core::Symbol;
-use ferroschem_sim::{OpenVafConfig, SimError};
+use lunarschem_core::Symbol;
+use lunarschem_sim::{OpenVafConfig, SimError};
 
 use crate::{EngineError, Session};
 
@@ -76,8 +76,8 @@ fn has_model_of(deck: &str, module: &str) -> bool {
 
 fn is_in(file: &Path, dir: &Path) -> bool {
     match (
-        ferroschem_files::real_path(file),
-        ferroschem_files::real_path(dir),
+        lunarschem_files::real_path(file),
+        lunarschem_files::real_path(dir),
     ) {
         (Ok(file), Ok(dir)) => file.is_file() && file.starts_with(dir),
         _ => false,

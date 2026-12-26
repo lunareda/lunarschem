@@ -20,16 +20,16 @@
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::Read as _;
 
-use ferroschem_sim::extmodel::IncludeStatus;
-use ferroschem_sim::extmodel::testbench::{
+use lunarschem_sim::extmodel::IncludeStatus;
+use lunarschem_sim::extmodel::testbench::{
     TESTBENCH_TIMEOUT_MS, TestBench, build_testbench, judge,
 };
-use ferroschem_sim::extmodel::{
+use lunarschem_sim::extmodel::{
     ArchiveLimits, LicenseClass, MAX_MODEL_FILE_BYTES, ModelError, ModelSummary, PinRole,
     apply_conversions, classify_license, inspect_model_text, pdk_mix, plan_conversions, read_zip,
 };
-use ferroschem_sim::install_guide::{NGSPICE_DOWNLOAD_PAGE, is_ngspice_missing};
-use ferroschem_sim::{SimError, SimRequest, parse_raw_bytes};
+use lunarschem_sim::install_guide::{NGSPICE_DOWNLOAD_PAGE, is_ngspice_missing};
+use lunarschem_sim::{SimError, SimRequest, parse_raw_bytes};
 use serde_json::{Value, json};
 
 use crate::{EngineError, Session, parse_bool_param};
@@ -248,7 +248,7 @@ fn inspect_one(file: &ModelFile, declared_license: Option<&str>) -> Value {
         Ok(s) => s,
         Err(e) => return json!({ "file_name": file.name, "error": e.to_string() }),
     };
-    let split = ferroschem_sim::extmodel::lines::split_logical(&file.text);
+    let split = lunarschem_sim::extmodel::lines::split_logical(&file.text);
     let plan = plan_conversions(&split, summary.dialect);
     let license = classify_license(&file.text, declared_license);
     let entries: Vec<Value> = summary
@@ -315,7 +315,7 @@ pub(super) fn prepare(file: &ModelFile, params: &Value) -> Result<Prepared, Engi
     if let Some(bad) = summary
         .issues
         .iter()
-        .find(|i| i.severity == ferroschem_sim::extmodel::Severity::Refused)
+        .find(|i| i.severity == lunarschem_sim::extmodel::Severity::Refused)
     {
         return Err(ModelError::Refused(format!("line {}: {}", bad.line, bad.message)).into());
     }
@@ -420,7 +420,7 @@ impl Session {
             working_dir: None,
             extra_files: Vec::new(),
             spiceinit: None,
-            cosim: ferroschem_sim::CosimRun::default(),
+            cosim: lunarschem_sim::CosimRun::default(),
         });
         let (dataset, log, simulator) = match output {
             Ok(out) => (

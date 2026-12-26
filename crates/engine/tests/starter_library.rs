@@ -4,8 +4,8 @@
 //! classic reference circuits (active filter, amplifier bandwidth, audio stage,
 //! oscillator, buck converter, linear regulators) behave as their textbook
 //! formulas say. Skipped when no simulator is installed.
-use ferroschem_engine::{Session, builtin_fundamentals, starter_model_text};
-use ferroschem_sim::{NativeNgspiceBackend, SimBackend, SimRequest};
+use lunarschem_engine::{Session, builtin_fundamentals, starter_model_text};
+use lunarschem_sim::{NativeNgspiceBackend, SimBackend, SimRequest};
 use serde_json::json;
 
 type R = Result<(), Box<dyn std::error::Error>>;
@@ -122,7 +122,7 @@ fn run(
 ) -> Result<Run, Box<dyn std::error::Error>> {
     let deck = format!("* {title}\n{}\n{circuit}\n.end\n", starter_model_text());
     let out = b.run(&SimRequest::new(deck))?;
-    let ds = ferroschem_sim::parse_raw_bytes(&out.raw_bytes)?;
+    let ds = lunarschem_sim::parse_raw_bytes(&out.raw_bytes)?;
     let plot = ds.plots.first().ok_or("no plot")?;
     let x = plot.x_values().ok_or("no sweep axis")?;
     let traces = plot

@@ -5,7 +5,7 @@
 mod dock_support;
 
 use dock_support::{Harness, placements};
-use ferroschem_ui_egui::{PanelId, PanelPlacement};
+use lunarschem_ui_egui::{PanelId, PanelPlacement};
 
 /// A wire with both ends loose, so ERC has something to report.
 const DANGLING: &str = "v {xschem version=3.4.8}\nN 0 0 100 0 {lab=a}\n";

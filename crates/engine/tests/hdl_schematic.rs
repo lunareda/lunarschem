@@ -3,9 +3,9 @@
 //! blocks netlisted as structural Verilog, and that schematic run with the blocks' sources.
 //! The run skips when Icarus Verilog is not installed.
 
-use ferroschem_engine::Session;
-use ferroschem_hdl::Simulator;
-use ferroschem_hdl::native::{native_backends, skip_live_check};
+use lunarschem_engine::Session;
+use lunarschem_hdl::Simulator;
+use lunarschem_hdl::native::{native_backends, skip_live_check};
 use serde_json::{Value, json};
 
 const COUNTER_V: &str = include_str!("../../hdl/tests/fixtures/counter.v");
@@ -40,10 +40,10 @@ fn schematic_session() -> Result<Session, Box<dyn std::error::Error>> {
         "hdl.symbol.generate",
         &json!({ "files": files(), "module": "counter" }),
     )?;
-    assert_eq!(counter["file_name"], "counter.fsym");
+    assert_eq!(counter["file_name"], "counter.lsym");
     assert_eq!(counter["registered"], true);
     let mut text = String::from(
-        "v {xschem version=3.4.8}\nC {stim.fsym} 0 0 0 0 {name=U1}\nC {counter.fsym} 400 0 0 0 {name=U2 WIDTH=4}\n",
+        "v {xschem version=3.4.8}\nC {stim.lsym} 0 0 0 0 {name=U1}\nC {counter.lsym} 400 0 0 0 {name=U2 WIDTH=4}\n",
     );
     for net in ["clk", "rst", "en"] {
         let (x1, y1) = pin(&stim, net)?;
@@ -107,7 +107,7 @@ fn a_schematic_of_blocks_netlists_and_stages_their_sources() -> TestResult {
         [
             "rtl/counter.v",
             "rtl/stim.v",
-            "ferroschem_netlist/count_top.v"
+            "lunarschem_netlist/count_top.v"
         ]
     );
 
@@ -168,7 +168,7 @@ fn a_schematic_of_vhdl_blocks_runs_with_ghdl() -> TestResult {
     let stim = made(&mut s, "stim")?;
     let counter = made(&mut s, "counter")?;
     let mut text = String::from(
-        "v {xschem version=3.4.8}\nC {stim.fsym} 0 0 0 0 {name=U1}\nC {counter.fsym} 400 0 0 0 {name=U2 WIDTH=4}\n",
+        "v {xschem version=3.4.8}\nC {stim.lsym} 0 0 0 0 {name=U1}\nC {counter.lsym} 400 0 0 0 {name=U2 WIDTH=4}\n",
     );
     for net in ["clk", "rst", "en"] {
         let (x1, y1) = pin(&stim, net)?;
@@ -214,12 +214,12 @@ fn a_gate_level_block_names_its_cell_models() -> TestResult {
         json!(["gl/counter_gl.v", "cells/cells.v", "cells/primitives.v"]),
         "{out}"
     );
-    let fsym = out["fsym"].as_str().unwrap_or_default();
+    let lsym = out["lsym"].as_str().unwrap_or_default();
     assert!(
-        fsym.contains(
+        lsym.contains(
             "(prop \"hdl_sources\" \"gl/counter_gl.v cells/cells.v cells/primitives.v\")"
         ),
-        "{fsym}"
+        "{lsym}"
     );
     Ok(())
 }

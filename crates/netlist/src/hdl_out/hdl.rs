@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 FerroSchem Contributors
+// Copyright (C) 2026 LunarSchem Contributors
 // Adapted from XSCHEM, Copyright (C) 1998-2026 Stefan Frederik Schippers (GPL-2.0-or-later)
 //! Shared HDL (Verilog & VHDL) bus collapsing, identifier sanitization, signal collection,
 //! SPICE engineering number normalization, and instance ignore classification.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferroschem_core::{InlineEvaluator, Schematic, Symbol, SymbolResolver, parse_template_props};
+use lunarschem_core::{InlineEvaluator, Schematic, Symbol, SymbolResolver, parse_template_props};
 
 use crate::NetlistError;
 use crate::bus::expand_label;
@@ -457,7 +457,7 @@ pub(crate) fn extract_net_hdl_attrs(
         let Some(inst) = sch.instances.get(inst_idx) else {
             continue;
         };
-        let sym = ferroschem_core::resolve_instance_symbol(inst, resolver);
+        let sym = lunarschem_core::resolve_instance_symbol(inst, resolver);
         let tmpl = sym
             .and_then(|s| s.props.get("template"))
             .map(parse_template_props)
@@ -699,7 +699,7 @@ pub fn classify_hdl_sheet_instances<'e>(
 
     let mut modes = Vec::with_capacity(schematic.instances.len());
     for (idx, inst) in schematic.instances.iter().enumerate() {
-        let Some(sym) = ferroschem_core::resolve_instance_symbol(inst, resolver) else {
+        let Some(sym) = lunarschem_core::resolve_instance_symbol(inst, resolver) else {
             modes.push(InstanceIgnoreMode::Emit);
             continue;
         };

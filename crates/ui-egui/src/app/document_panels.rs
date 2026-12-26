@@ -12,7 +12,7 @@
 
 use egui::Vec2;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::pinned::{PinnedPanel, PinnedView};
 use crate::app::types::AppView;
 use crate::components::panel::{
@@ -28,7 +28,7 @@ pub(crate) const fn document_bound(kind: PanelId) -> bool {
     spec(kind).pinnable
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// The window or tab that the document in `tab_id` has for `kind`.
     pub(crate) fn document_panel_of(&self, tab_id: u64, kind: PanelId) -> Option<&PinnedPanel> {
         self.pinned

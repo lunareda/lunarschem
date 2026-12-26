@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! External model import end to end: inspect, test circuit, import as a symbol,
 //! place it, netlist it and simulate the schematic.
-use ferroschem_engine::Session;
-use ferroschem_sim::NativeNgspiceBackend;
+use lunarschem_engine::Session;
+use lunarschem_sim::NativeNgspiceBackend;
 use serde_json::{Value, json};
 
 type R = Result<(), Box<dyn std::error::Error>>;

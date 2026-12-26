@@ -2,16 +2,16 @@
 //! Quitting the app with unsaved work: one question about all of it, saving one document after
 //! another, and the answer for the host (ADR 0040).
 //!
-//! The host asks with [`FerroSchemUi::request_quit`] and looks for the answer with
-//! [`FerroSchemUi::settle_quit`] each frame, after it has handled the requests of that frame. Only
+//! The host asks with [`LunarSchemUi::request_quit`] and looks for the answer with
+//! [`LunarSchemUi::settle_quit`] each frame, after it has handled the requests of that frame. Only
 //! the answer ends the app. A save that is cancelled, refused or fails withdraws the quit.
 
 use std::collections::VecDeque;
 
-use ferroschem_core::Document;
-use ferroschem_engine::app_update::InstallEnd;
+use lunarschem_core::Document;
+use lunarschem_engine::app_update::InstallEnd;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tabs::file_name_from_path;
 
 /// Why the app is to quit.
@@ -58,7 +58,7 @@ pub(crate) struct UnsavedDocument {
     pub(crate) kind: &'static str,
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Every schematic, symbol, layout and source with unsaved changes, in tab order.
     pub(crate) fn unsaved_documents(&self) -> Vec<UnsavedDocument> {
         let tabs = self.tab_summaries().into_iter().filter(|tab| tab.dirty);

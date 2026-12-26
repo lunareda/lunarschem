@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_render::template` through the public API.
+//! Tests for `lunarschem_render::template` through the public API.
 
-use ferroschem_core::{
+use lunarschem_core::{
     Instance, Pin, PinDirection, Point, Properties, Rotation, Symbol, parse_template_props,
 };
-use ferroschem_render::template::{TemplateContext, expand_template};
+use lunarschem_render::template::{TemplateContext, expand_template};
 
 fn sample_res_symbol() -> Symbol {
     let mut sym = Symbol::default();

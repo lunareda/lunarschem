@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use ferroschem_core::{MemoryLibrary, Schematic, Symbol, SymbolResolver};
+use lunarschem_core::{MemoryLibrary, Schematic, Symbol, SymbolResolver};
 use serde::{Deserialize, Serialize};
 
 /// Origin tier of a symbol library, ordered from highest to lowest override precedence.
@@ -269,6 +269,7 @@ pub fn symbol_display_name(sym_ref: &str) -> String {
         .unwrap_or(sym_ref)
         .to_owned();
     base.strip_suffix(".sym")
+        .or_else(|| base.strip_suffix(".lsym"))
         .or_else(|| base.strip_suffix(".fsym"))
         .unwrap_or(&base)
         .to_owned()

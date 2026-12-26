@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_netlist::expr` through the public API.
+//! Tests for `lunarschem_netlist::expr` through the public API.
 
-use ferroschem_netlist::expr::eval_expr;
+use lunarschem_netlist::expr::eval_expr;
 
 #[test]
 fn evaluates_sky130_mosfet_constant_expressions() {

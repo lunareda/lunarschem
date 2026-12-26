@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The outside programs and folders FerroSchem knows about, with the names used for them in
+//! The outside programs and folders LunarSchem knows about, with the names used for them in
 //! the workspace file, in the environment and on screen.
 
 use serde::{Deserialize, Serialize};
@@ -11,7 +11,7 @@ pub enum ToolKind {
     Folder,
 }
 
-/// An outside program or folder FerroSchem can use. The order is the order on screen.
+/// An outside program or folder LunarSchem can use. The order is the order on screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Tool {
@@ -103,8 +103,8 @@ impl Tool {
     pub const fn env_var(self) -> &'static str {
         match self {
             Self::Ngspice => "NGSPICE_BIN",
-            Self::NgspiceScripts => "FERROSCHEM_NGSPICE_SCRIPTS",
-            Self::NgspiceLibs => "FERROSCHEM_NGSPICE_LIBS",
+            Self::NgspiceScripts => "LUNARSCHEM_NGSPICE_SCRIPTS",
+            Self::NgspiceLibs => "LUNARSCHEM_NGSPICE_LIBS",
             Self::Openvaf => "OPENVAF_BIN",
             Self::Cc => "CC",
             Self::Iverilog => "IVERILOG_BIN",
@@ -119,7 +119,7 @@ impl Tool {
             Self::Yosys => "YOSYS_BIN",
             Self::Verible => "VERIBLE_BIN",
             Self::Docker => "DOCKER_BIN",
-            Self::Python => "FERROSCHEM_PYTHON_BIN",
+            Self::Python => "LUNARSCHEM_PYTHON_BIN",
             Self::Tclsh => "TCLSH_BIN",
             Self::PdkRoot => "PDK_ROOT",
         }

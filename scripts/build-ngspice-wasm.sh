@@ -116,7 +116,7 @@ fi
 # WebAssembly build ("memory access out of bounds" or an allocator abort). The fix grows
 # every loaded circuit's tables whenever devices are added.
 DEV_C="${SRC_DIR}/src/spicelib/devices/dev.c"
-if ! grep -q 'FERROSCHEM-WASM' "${DEV_C}"; then
+if ! grep -q 'LUNARSCHEM-WASM' "${DEV_C}"; then
   echo "Applying the device-table growth fix to ${DEV_C} ..."
   python3 - "${DEV_C}" <<'PY'
 import sys
@@ -130,7 +130,7 @@ old_head = """#if defined(XSPICE) || defined(OSDI)
 new_head = old_head + """#include "ngspice/ftedefs.h" /* for struct circ */
 #include <string.h>
 
-/* FERROSCHEM-WASM: circuits parsed before devices were added keep tables sized for the
+/* LUNARSCHEM-WASM: circuits parsed before devices were added keep tables sized for the
  * old device count; grow them so loops over DEVmaxnum stay inside them. */
 static void grow_circuit_tables(int old_num, int new_num)
 {
@@ -227,8 +227,8 @@ ICM_MAKEFILE="${OBJ_DIR}/src/xspice/icm/GNUmakefile"
 ICM_MAKEDEFS="${OBJ_DIR}/src/xspice/icm/makedefs"
 XSPICE_MAKEFILE="${OBJ_DIR}/src/xspice/Makefile"
 sed -i.orig -e 's|^\([[:space:]]*cmpp = \)\.\./cmpp/cmpp$|\1../cmpp/build/cmpp|' "${ICM_MAKEFILE}"
-if ! grep -q 'FERROSCHEM-WASM' "${ICM_MAKEDEFS}"; then
-  printf '\n# FERROSCHEM-WASM: code models as WebAssembly side modules\nLDFLAGS = -shared -sSIDE_MODULE=1\nEXTRA_CFLAGS = -fPIC -Wshadow\n' >> "${ICM_MAKEDEFS}"
+if ! grep -q 'LUNARSCHEM-WASM' "${ICM_MAKEDEFS}"; then
+  printf '\n# LUNARSCHEM-WASM: code models as WebAssembly side modules\nLDFLAGS = -shared -sSIDE_MODULE=1\nEXTRA_CFLAGS = -fPIC -Wshadow\n' >> "${ICM_MAKEDEFS}"
 fi
 sed -i.orig -e 's|^SUBDIRS = mif cm enh evt idn cmpp icm verilog vhdl$|SUBDIRS = mif cm enh evt idn cmpp icm|' "${XSPICE_MAKEFILE}"
 grep -q '^SUBDIRS = mif cm enh evt idn cmpp icm$' "${XSPICE_MAKEFILE}" || {

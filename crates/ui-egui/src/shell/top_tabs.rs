@@ -15,7 +15,7 @@ use crate::app::file_tabs::FileTab;
 use crate::app::tab_close::TabCloseScope;
 use crate::app::tabs::TabSummary;
 use crate::app::types::{HostRuntimeKind, ShellLayoutSnapshot, primary_mod_label};
-use crate::app::{AppView, FerroSchemUi};
+use crate::app::{AppView, LunarSchemUi};
 use crate::components::menu::{dropdown_max_height, mark_menu_open};
 use crate::components::panel::{PanelId, PanelLayout, PanelPlacement, spec as panel_spec};
 use crate::style::icons::{IconId, icon_button, icon_label_button, paint_icon};
@@ -32,7 +32,7 @@ const TABS_FLOOR: f32 = 48.0;
 
 /// Draw the tab strip into `width` points of the top bar.
 pub(crate) fn show_tab_strip(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -66,7 +66,7 @@ pub(crate) fn show_tab_strip(
 
 /// The dropdown of every open tab, for when the strip cannot show them all.
 fn show_tab_list_button(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -91,7 +91,7 @@ fn show_tab_list_button(
 /// The phone's tab list: one button that names the tab on screen and opens
 /// a list of every open document and page, with New Tab after it.
 pub(crate) fn show_tab_menu(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -146,7 +146,7 @@ pub(crate) fn show_tab_menu(
 /// The list of every open document and page, one to a row, then the close
 /// actions for the document shown, which a finger cannot reach by right-click.
 fn show_tab_list(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -214,14 +214,14 @@ fn show_tab_list(
 }
 
 /// How many page tabs are open beside the documents.
-fn page_count(ui_state: &FerroSchemUi) -> usize {
+fn page_count(ui_state: &LunarSchemUi) -> usize {
     ui_state.panels.full_tabs(ui_state.has_schematic()).count()
         + ui_state.pinned_panels().len()
         + ui_state.file_tabs().len()
 }
 
 /// The name of what is on screen: a page, the start page or the document.
-fn shown_title(ui_state: &FerroSchemUi, tabs: &[TabSummary]) -> String {
+fn shown_title(ui_state: &LunarSchemUi, tabs: &[TabSummary]) -> String {
     if ui_state.view == AppView::Home {
         return "Home".to_owned();
     }
@@ -245,7 +245,7 @@ fn shown_title(ui_state: &FerroSchemUi, tabs: &[TabSummary]) -> String {
 /// The tab in front of the document: its file, or its panel.
 type Covering = (Option<u64>, Option<&'static str>);
 
-fn covering(ui_state: &FerroSchemUi) -> Covering {
+fn covering(ui_state: &LunarSchemUi) -> Covering {
     (
         ui_state.active_file_tab().map(FileTab::id),
         ui_state
@@ -255,7 +255,7 @@ fn covering(ui_state: &FerroSchemUi) -> Covering {
 }
 
 /// What a pick in the tab list changes, to close the list after one.
-fn shown_state(ui_state: &FerroSchemUi) -> (u64, Covering, usize, usize, AppView) {
+fn shown_state(ui_state: &LunarSchemUi) -> (u64, Covering, usize, usize, AppView) {
     (
         ui_state.active_tab_id(),
         covering(ui_state),
@@ -266,7 +266,7 @@ fn shown_state(ui_state: &FerroSchemUi) -> (u64, Covering, usize, usize, AppView
 }
 
 fn show_new_tab_button(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -333,7 +333,7 @@ fn scroll_to_tab(ui: &Ui, tab: egui::Rect) {
 
 /// Draw the scrolling strip; whether its tabs are wider than `width`.
 fn show_tabs(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -373,7 +373,7 @@ fn show_tabs(
 }
 
 fn show_document_tabs(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -540,7 +540,7 @@ fn path_items(ui: &mut Ui, path: Option<&str>, web: bool, reveal: &mut Option<St
 
 /// The tabs of layouts, waveform files and sources, after all documents.
 fn show_file_tabs(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -584,7 +584,7 @@ fn show_file_tabs(
                     close_scope = Some((place, scope));
                 }
                 ui.separator();
-                if !phone && FerroSchemUi::can_be_beside(tab) {
+                if !phone && LunarSchemUi::can_be_beside(tab) {
                     let on = beside == Some(tab.id());
                     let label = if on { "Show Alone" } else { "Show Beside" };
                     if ui.button(label).clicked() {
@@ -637,7 +637,7 @@ fn show_file_tabs(
 
 /// The tabs of panels that are not bound to a document, after all documents.
 fn show_single_panel_tabs(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -663,7 +663,7 @@ struct PanelTab {
 }
 
 /// The panel tabs that stand directly after the document `tab`.
-fn document_panel_tabs(ui_state: &FerroSchemUi, tab: &TabSummary) -> Vec<PanelTab> {
+fn document_panel_tabs(ui_state: &LunarSchemUi, tab: &TabSummary) -> Vec<PanelTab> {
     PanelId::ALL
         .into_iter()
         .filter_map(|id| {
@@ -677,7 +677,7 @@ fn document_panel_tabs(ui_state: &FerroSchemUi, tab: &TabSummary) -> Vec<PanelTa
 }
 
 fn show_panel_tab_button(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,

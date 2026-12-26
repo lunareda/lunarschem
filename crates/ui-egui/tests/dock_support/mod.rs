@@ -7,8 +7,8 @@
 pub mod os_windows;
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, Vec2};
-use ferroschem_ui_egui::components::panel::spec;
-use ferroschem_ui_egui::{FerroSchemUi, NetlistExportFormat, PanelId, PanelPlacement};
+use lunarschem_ui_egui::components::panel::spec;
+use lunarschem_ui_egui::{LunarSchemUi, NetlistExportFormat, PanelId, PanelPlacement};
 
 pub const W: f32 = 1280.0;
 pub const H: f32 = 800.0;
@@ -37,7 +37,7 @@ pub const RAW: &[u8] = b"Title: test\nDate: today\nPlotname: Transient Analysis\
 
 pub struct Harness {
     pub ctx: egui::Context,
-    pub app: FerroSchemUi,
+    pub app: LunarSchemUi,
     pub size: Vec2,
 }
 
@@ -45,7 +45,7 @@ impl Harness {
     pub fn new() -> Self {
         let mut harness = Self {
             ctx: egui::Context::default(),
-            app: FerroSchemUi::new(),
+            app: LunarSchemUi::new(),
             size: Vec2::new(W, H),
         };
         harness.idle(3);

@@ -3,7 +3,7 @@
 //! flex preview grids for `Start`.
 
 use crate::app::types::RecentDocEntry;
-use crate::app::{AppView, FerroSchemUi, RecentKind, ShellLayoutSnapshot};
+use crate::app::{AppView, LunarSchemUi, RecentKind, ShellLayoutSnapshot};
 use crate::components::search_box::SearchBox;
 use crate::components::segmented::Segmented;
 use crate::home::samples::{
@@ -16,7 +16,7 @@ use crate::style::typography::{muted_caption, page_heading, section_heading};
 
 /// Render a responsive multi-column flex grid of [`BuiltinSample`] cards (shared by `Start` & `Examples`).
 pub(crate) fn render_sample_card_grid(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -75,7 +75,7 @@ pub(crate) fn render_sample_card_grid(
 /// Render a responsive multi-column flex grid of [`RecentDocEntry`] preview cards
 /// (shared by `Start` top-N recents and the dedicated `Recents` page).
 pub(crate) fn render_recent_card_grid(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -141,8 +141,8 @@ pub(crate) fn render_recent_card_grid(
                 glyph: match kind {
                     RecentKind::Symbol => IconId::EditSymbol,
                     RecentKind::Schematic => IconId::Net,
-                    RecentKind::Layout => IconId::FerroLayout,
-                    RecentKind::Waveform => IconId::FerroSignal,
+                    RecentKind::Layout => IconId::LunarLayout,
+                    RecentKind::Waveform => IconId::LunarWave,
                 },
                 scene,
                 hover_text: (entry.id != entry.name).then_some(entry.id.as_str()),
@@ -194,7 +194,7 @@ pub(crate) fn opened_ago(opened_at: u64, now: u64) -> Option<String> {
 
 /// Dedicated searchable `Recents` page using the shared multi-column [`PreviewCard`] grid.
 pub(crate) fn show_home_recents(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -223,7 +223,7 @@ pub(crate) fn show_home_recents(
         theme.card_frame().show(ui, |ui| {
             ui.label(section_heading("No recent files yet", theme));
             ui.label(muted_caption(
-                "Create a blank schematic or open an existing .sch / .fsch / .sym / .fsym file to populate Recents.",
+                "Create a blank schematic or open an existing .sch / .lsch / .sym / .lsym file to populate Recents.",
                 theme,
             ));
             ui.add_space(8.0);
@@ -277,7 +277,7 @@ pub(crate) fn show_home_recents(
 
 /// Dedicated searchable & filterable `Examples` gallery page.
 pub(crate) fn show_home_examples(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -367,7 +367,11 @@ pub(crate) fn show_home_examples(
 
 pub(crate) fn file_ext_badge(name: &str) -> &'static str {
     let lower = name.trim().to_ascii_lowercase();
-    if lower.ends_with(".fsch") {
+    if lower.ends_with(".lsch") {
+        ".lsch"
+    } else if lower.ends_with(".lsym") {
+        ".lsym"
+    } else if lower.ends_with(".fsch") {
         ".fsch"
     } else if lower.ends_with(".fsym") {
         ".fsym"

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::test_fixtures::{MockSimBackend, sample_ascii_multiplot};
 use super::*;
-use ferroschem_sim::SimRequest;
+use lunarschem_sim::SimRequest;
 
 #[test]
 fn sim_run_tracks_stale_without_mutating_history_and_reports_config()
@@ -62,7 +62,7 @@ fn sim_run_tracks_stale_without_mutating_history_and_reports_config()
 #[test]
 fn project_sim_config_and_osdi_libs_propagate_to_prepare_and_sim_request()
 -> Result<(), Box<dyn std::error::Error>> {
-    use ferroschem_sim::{SimBackend, SimOutput};
+    use lunarschem_sim::{SimBackend, SimOutput};
 
     #[derive(Debug)]
     struct CaptureSpiceInitBackend {
@@ -288,7 +288,7 @@ fn includes_outside_the_project_get_a_sharing_warning() -> Result<(), Box<dyn st
 #[test]
 fn builtin_nmos_and_pmos_inverter_simulates_without_manual_model_card()
 -> Result<(), Box<dyn std::error::Error>> {
-    let backend = ferroschem_sim::NativeNgspiceBackend::default();
+    let backend = lunarschem_sim::NativeNgspiceBackend::default();
     if backend.probe_version().is_err() {
         return Ok(());
     }

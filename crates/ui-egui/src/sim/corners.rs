@@ -5,11 +5,11 @@ use std::collections::VecDeque;
 use std::path::Path;
 
 use egui::RichText;
-use ferroschem_engine::Circuit;
-use ferroschem_sim::{CornerSpec, MAX_CORNERS, PrepareDiagnostic, default_pvt_corners};
+use lunarschem_engine::Circuit;
+use lunarschem_sim::{CornerSpec, MAX_CORNERS, PrepareDiagnostic, default_pvt_corners};
 use serde_json::{Value, json};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::{CosimPlan, ShellLayoutSnapshot, SimRunStatus};
 use crate::components::section::Section;
 use crate::components::text_access::AcceptSetValue;
@@ -51,7 +51,7 @@ pub(crate) struct ActiveCornerRun {
     pub(crate) with_layouts: bool,
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Prepare and launch a sequential multi-corner simulation across all enabled
     /// corners in `self.sim_ui.corners`.
     pub fn trigger_run_corners(&mut self) {
@@ -132,7 +132,7 @@ impl FerroSchemUi {
                 let timeout_ms = item
                     .get("timeout_ms")
                     .and_then(Value::as_u64)
-                    .unwrap_or(ferroschem_sim::DEFAULT_TIMEOUT_MS);
+                    .unwrap_or(lunarschem_sim::DEFAULT_TIMEOUT_MS);
                 let spiceinit = item
                     .get("spiceinit")
                     .and_then(Value::as_str)
@@ -179,7 +179,7 @@ impl FerroSchemUi {
 
 /// Render the collapsible Corners (PVT) configuration table inside Quick-Sim.
 pub(crate) fn show_corners_section(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,

@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Writer serializing FerroSchem's canonical [`core`] domain model into
-//! native `.fsym` / `.fsch` S-expression text.
+//! Writer serializing LunarSchem's canonical [`core`] domain model into
+//! native `.lsym` / `.lsch` S-expression text.
 //!
 //! Each electrical or graphic primitive is emitted on a single indented line
-//! inside `(ferroschem_sym ...)` or `(ferroschem_sch ...)` so schematic changes
+//! inside `(lunarschem_sym ...)` or `(lunarschem_sch ...)` so schematic changes
 //! produce clean line-by-line `git diff`s.
 
 use std::fmt::Write;
 
-use ferroschem_core::{
+use lunarschem_core::{
     Arc, Document, Graphics, Instance, LayerRole, Pin, Point, Polygon, Properties, Schematic,
     Symbol, Text, Wire,
 };
@@ -16,7 +16,7 @@ use ferroschem_core::{
 use super::NATIVE_FORMAT_VERSION;
 use super::s_exp::{is_bare_atom, write_quoted};
 
-/// Serialize a canonical [`Symbol`] into native `.fsym` S-expression text.
+/// Serialize a canonical [`Symbol`] into native `.lsym` S-expression text.
 #[must_use]
 pub fn write_symbol(sym: &Symbol) -> String {
     let mut out = String::new();
@@ -24,11 +24,11 @@ pub fn write_symbol(sym: &Symbol) -> String {
     out
 }
 
-/// Serialize a canonical [`Schematic`] into native `.fsch` S-expression text.
+/// Serialize a canonical [`Schematic`] into native `.lsch` S-expression text.
 #[must_use]
 pub fn write_schematic(sch: &Schematic) -> String {
     let mut out = String::new();
-    out.push_str("(ferroschem_sch\n  (version ");
+    out.push_str("(lunarschem_sch\n  (version ");
     out.push_str(NATIVE_FORMAT_VERSION);
     out.push_str(")\n");
 
@@ -58,7 +58,7 @@ pub fn write_schematic(sch: &Schematic) -> String {
     out
 }
 
-/// Serialize a canonical [`Document`] into native `.fsch` or `.fsym` text.
+/// Serialize a canonical [`Document`] into native `.lsch` or `.lsym` text.
 #[must_use]
 pub fn write_document(doc: &Document) -> String {
     match doc {
@@ -80,7 +80,7 @@ fn push_sep(out: &mut String, multiline: bool) {
 }
 
 fn write_symbol_form(out: &mut String, sym: &Symbol, multiline: bool) {
-    out.push_str("(ferroschem_sym");
+    out.push_str("(lunarschem_sym");
     push_sep(out, multiline);
     let _ = write!(out, "(version {NATIVE_FORMAT_VERSION})");
 

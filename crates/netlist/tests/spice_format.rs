@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_netlist::spice_format` through the public API.
+//! Tests for `lunarschem_netlist::spice_format` through the public API.
 
-use ferroschem_core::{
+use lunarschem_core::{
     EvalContext, InlineEvaluator, Instance, MemoryLibrary, Pin, PinDirection, Point, Properties,
     Rotation, Schematic, Symbol, Wire,
 };
-use ferroschem_netlist::NetlistError;
-use ferroschem_netlist::connectivity::extract_connectivity;
-use ferroschem_netlist::spice_format::format_spice_instance;
+use lunarschem_netlist::NetlistError;
+use lunarschem_netlist::connectivity::extract_connectivity;
+use lunarschem_netlist::spice_format::format_spice_instance;
 
 fn make_mos_symbol() -> Symbol {
     let mut sym = Symbol::default();
@@ -247,10 +247,10 @@ fn pin_numbers_couplings_and_odd_names_reach_the_netlist() -> Result<(), Netlist
             hidden_labels: Default::default(),
         });
     }
-    let text = ferroschem_netlist::generate_spice(
+    let text = lunarschem_netlist::generate_spice(
         &sch,
         &lib,
-        &ferroschem_netlist::SpiceOptions::default(),
+        &lunarschem_netlist::SpiceOptions::default(),
     )?
     .text;
     assert!(
@@ -327,12 +327,12 @@ fn pins_follow_the_included_file_and_simulator_names_survive() -> Result<(), Net
             hidden_labels: Default::default(),
         });
     }
-    let options = ferroschem_netlist::SpiceOptions {
+    let options = lunarschem_netlist::SpiceOptions {
         top_name: "tb.sch".to_owned(),
-        ..ferroschem_netlist::SpiceOptions::default()
+        ..lunarschem_netlist::SpiceOptions::default()
     };
     let out =
-        ferroschem_netlist::generate_spice_with_evaluator(&sch, &lib, &options, Some(&mut Files))?;
+        lunarschem_netlist::generate_spice_with_evaluator(&sch, &lib, &options, Some(&mut Files))?;
     assert!(out.text.contains("x1 gnd out in inv\n"), "{}", out.text);
     assert!(
         out.text.contains(".save @m.x1.xm1[gm] tb\n"),

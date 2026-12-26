@@ -10,9 +10,9 @@ use egui::{
     Context, Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, Vec2, ViewportCommand,
     ViewportEvent, ViewportId, ViewportInfo,
 };
-use ferroschem_ui_egui::PanelId;
-use ferroschem_ui_egui::PanelPlacement;
-use ferroschem_ui_egui::components::panel::spec;
+use lunarschem_ui_egui::PanelId;
+use lunarschem_ui_egui::PanelPlacement;
+use lunarschem_ui_egui::components::panel::spec;
 
 use super::{H, Harness, W};
 

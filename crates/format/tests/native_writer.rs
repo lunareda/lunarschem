@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_format::native::writer` through the public API.
+//! Tests for `lunarschem_format::native::writer` through the public API.
 
-use ferroschem_core::{
+use lunarschem_core::{
     Arc, Document, Graphics, Instance, LayerRole, Line, Pin, PinDirection, Point, Polygon,
     Properties, Rect, Rotation, Schematic, Symbol, Text, Wire,
 };
-use ferroschem_format::FormatError;
-use ferroschem_format::native::parse_document;
-use ferroschem_format::native::writer::write_document;
+use lunarschem_format::FormatError;
+use lunarschem_format::native::parse_document;
+use lunarschem_format::native::writer::write_document;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 
@@ -173,14 +173,14 @@ B 5 -2.5 -32.5 2.5 -27.5 {name=P dir=inout}
 ]
 "#;
 
-    let doc_xschem = ferroschem_format::xschem::parse_document(xschem_sch)?;
+    let doc_xschem = lunarschem_format::xschem::parse_document(xschem_sch)?;
     let native_text = write_document(&doc_xschem);
     let doc_native = parse_document(&native_text)?;
     assert_eq!(doc_xschem, doc_native);
 
-    let xschem_from_native = ferroschem_format::xschem::write_document(&doc_native);
+    let xschem_from_native = lunarschem_format::xschem::write_document(&doc_native);
     assert_eq!(
-        ferroschem_format::xschem::write_document(&doc_xschem),
+        lunarschem_format::xschem::write_document(&doc_xschem),
         xschem_from_native
     );
     Ok(())
@@ -208,7 +208,7 @@ fn cross_codec_round_trips_local_xschem_library_files_if_present()
     for rel in files {
         let path = lib_root.join(rel);
         let raw = std::fs::read_to_string(&path)?;
-        let doc_xschem = ferroschem_format::xschem::parse_document(&raw)?;
+        let doc_xschem = lunarschem_format::xschem::parse_document(&raw)?;
         let native_text = write_document(&doc_xschem);
         let doc_native = parse_document(&native_text)?;
         assert_eq!(
@@ -216,9 +216,9 @@ fn cross_codec_round_trips_local_xschem_library_files_if_present()
             "xschem -> native -> core mismatch for {rel}"
         );
 
-        let xschem_roundtrip = ferroschem_format::xschem::write_document(&doc_native);
+        let xschem_roundtrip = lunarschem_format::xschem::write_document(&doc_native);
         assert_eq!(
-            ferroschem_format::xschem::write_document(&doc_xschem),
+            lunarschem_format::xschem::write_document(&doc_xschem),
             xschem_roundtrip,
             "xschem -> native -> xschem mismatch for {rel}"
         );

@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Content of a layout tab, and of the Layout panel beside the schematic: the current layout,
 //! with the markers of the last DRC over it, and the tools to change it when Edit is on. The
-//! drawing itself and its tools are FerroLayout's widget.
+//! drawing itself and its tools are LunarLayout's widget.
 
 use egui::{RichText, Ui};
-use ferrolayout_egui::overlay::format_um;
-use ferrolayout_egui::{
+use lunarlayout_egui::overlay::format_um;
+use lunarlayout_egui::{
     ControlSink, LayoutCommand, LayoutDragAction, LayoutNavigation, LayoutView, LayoutViewStyle,
     cell_tools, cell_tree, edit_tools, item_panel, layer_list_with_counts, view_tools,
 };
 use serde_json::json;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::{DragAction, NavigationConfig, ShellLayoutSnapshot};
 use crate::components::button::UiButton;
 use crate::components::panel::{PanelFrame, PanelId, PanelView};
@@ -31,7 +31,7 @@ impl ControlSink for ShellLayoutSnapshot {
 const NO_MAGIC_EDITS: &str = "Magic layouts can be viewed and checked here, not changed: their \
                               layers have no GDSII numbers. Export the layout as GDSII to edit it";
 
-pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
+pub(crate) const VIEW: PanelView<LunarSchemUi> = PanelView {
     document: |_| String::new(),
     caption,
     header_lead: |_, _, _| {},
@@ -39,7 +39,7 @@ pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
     body,
 };
 
-fn caption(ui_state: &FerroSchemUi) -> String {
+fn caption(ui_state: &LunarSchemUi) -> String {
     ui_state
         .session
         .loaded_layout()
@@ -67,7 +67,7 @@ fn layout_navigation(nav: &NavigationConfig) -> LayoutNavigation {
     }
 }
 
-fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn body(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let theme = frame.theme;
     let mut open = false;
     let mut checks = false;

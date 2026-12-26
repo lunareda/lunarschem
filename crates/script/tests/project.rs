@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_script::project` through the public API.
+//! Tests for `lunarschem_script::project` through the public API.
 
-use ferroschem_script::project::ProjectConfig;
+use lunarschem_script::project::ProjectConfig;
 
 #[test]
-fn round_trips_ferroschem_toml_and_applies_overlay_precedence() {
+fn round_trips_lunarschem_toml_and_applies_overlay_precedence() {
     let mut base = ProjectConfig::default();
     base.project.start_window = Some("sky130_tests/top.sch".into());
     base.pdk
@@ -18,7 +18,7 @@ fn round_trips_ferroschem_toml_and_applies_overlay_precedence() {
     let toml_text = r#"
 [project]
 name = "sky130-bandgap"
-start_window = "tb_bandgap.fsch"
+start_window = "tb_bandgap.lsch"
 
 [pdk]
 name = "sky130A"
@@ -45,7 +45,7 @@ extra_options = ["option klu"]
     assert_eq!(base.project.name.as_deref(), Some("sky130-bandgap"));
     assert_eq!(
         base.project.start_window.as_deref(),
-        Some("tb_bandgap.fsch")
+        Some("tb_bandgap.lsch")
     );
     assert_eq!(
         base.pdk.vars.get("SKYWATER_MODELS").map(String::as_str),
@@ -73,7 +73,7 @@ fn reads_the_digital_section_and_overlays_it() {
     base.digital.sources.push("rtl/old.v".into());
     base.digital.families.insert(
         "core".into(),
-        ferroschem_script::LogicFamilyConfig {
+        lunarschem_script::LogicFamilyConfig {
             supply: Some("3.3".into()),
             rise: Some("1n".into()),
             ..Default::default()
@@ -81,7 +81,7 @@ fn reads_the_digital_section_and_overlays_it() {
     );
     base.digital
         .connect_rules
-        .push(ferroschem_script::ConnectRuleConfig {
+        .push(lunarschem_script::ConnectRuleConfig {
             name: "io".into(),
             family: "old".into(),
             ..Default::default()

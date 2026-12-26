@@ -3,8 +3,8 @@
 //! Symbol Inspector, Make Symbol workflows, and live cross-tab symbol sync.
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
-use ferroschem_core::{Document, Point, SymbolResolver};
-use ferroschem_ui_egui::{ActiveTool, AppView, FerroSchemUi};
+use lunarschem_core::{Document, Point, SymbolResolver};
+use lunarschem_ui_egui::{ActiveTool, AppView, LunarSchemUi};
 use serde_json::json;
 
 fn default_input(width: f32, height: f32) -> RawInput {
@@ -14,13 +14,13 @@ fn default_input(width: f32, height: f32) -> RawInput {
     }
 }
 
-fn run_frame(ui_state: &mut FerroSchemUi, ctx: &egui::Context, input: RawInput) {
+fn run_frame(ui_state: &mut LunarSchemUi, ctx: &egui::Context, input: RawInput) {
     let _ = ctx.run(input, |ctx| {
         ui_state.ui(ctx);
     });
 }
 
-fn click_screen(ui_state: &mut FerroSchemUi, ctx: &egui::Context, pos: Pos2) {
+fn click_screen(ui_state: &mut LunarSchemUi, ctx: &egui::Context, pos: Pos2) {
     let mut press = default_input(1280.0, 800.0);
     press.events.push(Event::PointerMoved(pos));
     press.events.push(Event::PointerButton {
@@ -42,7 +42,7 @@ fn click_screen(ui_state: &mut FerroSchemUi, ctx: &egui::Context, pos: Pos2) {
     run_frame(ui_state, ctx, release);
 }
 
-fn press_key(ui_state: &mut FerroSchemUi, ctx: &egui::Context, key: Key) {
+fn press_key(ui_state: &mut LunarSchemUi, ctx: &egui::Context, key: Key) {
     let mut input = default_input(1280.0, 800.0);
     input.events.push(Event::Key {
         key,
@@ -54,14 +54,14 @@ fn press_key(ui_state: &mut FerroSchemUi, ctx: &egui::Context, key: Key) {
     run_frame(ui_state, ctx, input);
 }
 
-fn click_world(ui_state: &mut FerroSchemUi, ctx: &egui::Context, world: Point) {
+fn click_world(ui_state: &mut LunarSchemUi, ctx: &egui::Context, world: Point) {
     let sp = ui_state.camera.world_to_screen(world);
     click_screen(ui_state, ctx, Pos2::new(sp.x as f32, sp.y as f32));
 }
 
 #[test]
 fn new_blank_symbol_opens_edit_ribbon_and_draws_pins_and_all_primitives() -> Result<(), String> {
-    let mut ui = FerroSchemUi::new_on_home();
+    let mut ui = LunarSchemUi::new_on_home();
     let ctx = egui::Context::default();
 
     // Render Home first to verify `home.new_symbol` is registered.
@@ -76,7 +76,7 @@ fn new_blank_symbol_opens_edit_ribbon_and_draws_pins_and_all_primitives() -> Res
     assert_eq!(ui.active_tab_id(), sym_tab);
     assert_eq!(ui.view, AppView::Workspace);
     assert!(ui.session.document.as_symbol().is_some());
-    assert_eq!(ui.session.document_name.as_deref(), Some("Untitled.fsym"));
+    assert_eq!(ui.session.document_name.as_deref(), Some("Untitled.lsym"));
 
     // Run one workspace frame so canvas layout, camera, and Edit ribbon populate.
     run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
@@ -219,14 +219,14 @@ fn new_blank_symbol_opens_edit_ribbon_and_draws_pins_and_all_primitives() -> Res
 
 #[test]
 fn make_symbol_classic_power_tb_and_live_cross_tab_sync_work() -> Result<(), String> {
-    let mut ui = FerroSchemUi::new_on_home();
+    let mut ui = LunarSchemUi::new_on_home();
     let ctx = egui::Context::default();
 
-    // Build a block schematic `amp.fsch` with IN, OUT, VDD, VSS ports.
+    // Build a block schematic `amp.lsch` with IN, OUT, VDD, VSS ports.
     ui.session
         .execute(
             "doc.new",
-            &json!({ "kind": "schematic", "name": "amp.fsch" }),
+            &json!({ "kind": "schematic", "name": "amp.lsch" }),
         )
         .map_err(|e| e.to_string())?;
     ui.view = AppView::Workspace;
@@ -244,10 +244,10 @@ fn make_symbol_classic_power_tb_and_live_cross_tab_sync_work() -> Result<(), Str
             .map_err(|e| e.to_string())?;
     }
 
-    // 1. Classic Make Symbol opens `amp.fsym` tab.
+    // 1. Classic Make Symbol opens `amp.lsym` tab.
     let classic_tab = ui.make_symbol_from_active_schematic("classic")?;
     assert_eq!(ui.active_tab_id(), classic_tab);
-    assert_eq!(ui.session.document_name.as_deref(), Some("amp.fsym"));
+    assert_eq!(ui.session.document_name.as_deref(), Some("amp.lsym"));
     {
         let sym = ui
             .session
@@ -285,24 +285,24 @@ fn make_symbol_classic_power_tb_and_live_cross_tab_sync_work() -> Result<(), Str
             .contains("inspector.sym.pin_up.1")
     );
 
-    // 2. Live cross-tab sync: open a parent top-level schematic placing `amp.fsym`, then edit `amp.fsym`.
+    // 2. Live cross-tab sync: open a parent top-level schematic placing `amp.lsym`, then edit `amp.lsym`.
     let parent_tab = ui.open_new_tab();
     assert_ne!(parent_tab, classic_tab);
     ui.session
         .execute(
             "sch.instance.place",
-            &json!({ "symbol": "amp.fsym", "pos": [0.0, 0.0], "snap": false }),
+            &json!({ "symbol": "amp.lsym", "pos": [0.0, 0.0], "snap": false }),
         )
         .map_err(|e| e.to_string())?;
     assert_eq!(
         ui.session
             .resolver()
-            .resolve_symbol("amp.fsym")
+            .resolve_symbol("amp.lsym")
             .map_or(0, |s| s.pins.len()),
         4
     );
 
-    // Click `Edit Symbol` on the placed instance -> jumps back to existing `amp.fsym` tab!
+    // Click `Edit Symbol` on the placed instance -> jumps back to existing `amp.lsym` tab!
     ui.session
         .execute("sel.set", &json!({ "instances": [0], "mode": "replace" }))
         .map_err(|e| e.to_string())?;
@@ -329,12 +329,12 @@ fn make_symbol_classic_power_tb_and_live_cross_tab_sync_work() -> Result<(), Str
     assert_eq!(
         ui.session
             .resolver()
-            .resolve_symbol("amp.fsym")
+            .resolve_symbol("amp.lsym")
             .map_or(0, |s| s.pins.len()),
         5
     );
 
-    // 3. Power Top/Bottom mode preserves `type=subcircuit` on existing `amp.fsym` while placing VDD/VSS top/bottom.
+    // 3. Power Top/Bottom mode preserves `type=subcircuit` on existing `amp.lsym` while placing VDD/VSS top/bottom.
     let sch_idx = 0;
     assert!(ui.switch_tab(sch_idx));
     ui.make_symbol_from_active_schematic("power_tb")?;

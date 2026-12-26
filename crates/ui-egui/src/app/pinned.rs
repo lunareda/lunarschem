@@ -2,7 +2,7 @@
 //! Panels that each stay with one document (ADR 0012): pinned copies, and the
 //! windows and tabs of [`document_panels`](super::document_panels).
 //!
-//! Such a panel is drawn by lending it the live fields of [`FerroSchemUi`]:
+//! Such a panel is drawn by lending it the live fields of [`LunarSchemUi`]:
 //! its document is swapped in like a tab switch with none of the side effects,
 //! and a copy's own view state is swapped over the document's. Panel bodies
 //! need no second code path. [`Loan`] records what to put back.
@@ -11,7 +11,7 @@ use std::mem;
 
 use egui::{Id, Pos2, Vec2};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::file_tabs::FileTabKind;
 use crate::app::types::{NetlistPreviewState, WaveformViewMode};
 use crate::components::panel::{
@@ -131,7 +131,7 @@ impl Loan {
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Pinned copies and documents' own windows and tabs, oldest first.
     #[must_use]
     pub fn pinned_panels(&self) -> &[PinnedPanel] {

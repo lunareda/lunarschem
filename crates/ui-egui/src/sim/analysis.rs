@@ -4,9 +4,9 @@
 
 use std::fmt::Write as _;
 
-use ferroschem_core::{Document, Instance, SymbolResolver, resolve_instance_symbol};
-use ferroschem_sim::extmodel::testbench::parse_spice_number;
-use ferroschem_sim::{AcSweepKind, format_spice_eng};
+use lunarschem_core::{Document, Instance, SymbolResolver, resolve_instance_symbol};
+use lunarschem_sim::extmodel::testbench::parse_spice_number;
+use lunarschem_sim::{AcSweepKind, format_spice_eng};
 
 use crate::inspector::source::{SourceKind, SourceSpec, parse_source_value};
 
@@ -282,13 +282,13 @@ pub fn is_source_instance(inst: &Instance, resolver: &dyn SymbolResolver) -> Opt
     let lower = inst.symbol.to_ascii_lowercase();
     if sym_type.as_deref() == Some("isource")
         || lower.ends_with("isource.sym")
-        || lower.ends_with("isource.fsym")
+        || lower.ends_with("isource.lsym")
     {
         return Some(true);
     }
     if sym_type.as_deref() == Some("vsource")
         || lower.ends_with("vsource.sym")
-        || lower.ends_with("vsource.fsym")
+        || lower.ends_with("vsource.lsym")
     {
         return Some(false);
     }
@@ -863,7 +863,7 @@ fn non_empty_or<'a>(raw: &'a str, fallback: &'a str) -> &'a str {
 
 #[cfg(test)]
 mod tests {
-    use ferroschem_engine::Session;
+    use lunarschem_engine::Session;
     use serde_json::json;
 
     use super::*;
@@ -886,18 +886,18 @@ mod tests {
     #[test]
     fn only_netlist_commands_with_value_text_open_the_directive_editor() {
         let with_symbol = |sym_props: &[(&str, &str)], inst_props: &[(&str, &str)]| {
-            let mut symbol = ferroschem_core::Symbol::default();
+            let mut symbol = lunarschem_core::Symbol::default();
             for (k, v) in sym_props {
                 symbol.props.set(*k, *v);
             }
-            let mut props = ferroschem_core::Properties::default();
+            let mut props = lunarschem_core::Properties::default();
             for (k, v) in inst_props {
                 props.set(*k, *v);
             }
             Instance {
                 symbol: "x.sym".to_owned(),
-                pos: ferroschem_core::Point::default(),
-                rot: ferroschem_core::Rotation::default(),
+                pos: lunarschem_core::Point::default(),
+                rot: lunarschem_core::Rotation::default(),
                 flip: false,
                 props,
                 raw_text: None,
@@ -906,7 +906,7 @@ mod tests {
                 hidden_labels: std::collections::BTreeSet::new(),
             }
         };
-        let resolver = ferroschem_core::EmptyResolver;
+        let resolver = lunarschem_core::EmptyResolver;
         let corner = with_symbol(
             &[
                 ("type", "netlist_commands"),

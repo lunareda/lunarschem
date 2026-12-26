@@ -4,11 +4,11 @@ use crate::style::theme::UiThemeId;
 
 #[test]
 fn highlighter_preserves_exact_source_text_and_wrapped_line_numbers() {
-    let theme = UiTheme::from_id(UiThemeId::FerroBlue);
+    let theme = UiTheme::from_id(UiThemeId::LunarBlue);
     let font = FontId::monospace(13.0);
 
     let lua_src =
-        "-- comment\nlocal r = 10\nferroschem.place(\"devices/res.sym\", {0, 0}) -- μΩ\nreturn r";
+        "-- comment\nlocal r = 10\nlunarschem.place(\"devices/res.sym\", {0, 0}) -- μΩ\nreturn r";
     let lua_job =
         highlight_script_layout_job(ScriptLang::Lua, lua_src, 500.0, font.clone(), &theme);
     assert_eq!(lua_job.text, lua_src);

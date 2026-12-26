@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! FerroSchem canonical domain model (layer L0).
+//! LunarSchem canonical domain model (layer L0).
 //!
 //! 100% format-agnostic, with no UI, I/O, or platform dependencies, so it compiles
 //! cleanly to `wasm32-unknown-unknown`.

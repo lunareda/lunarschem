@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The tools that ship with FerroSchem, found from where the running program is.
+//! The tools that ship with LunarSchem, found from where the running program is.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -20,7 +20,7 @@ pub fn register_bundled_tools() {
 }
 
 /// The bundled tools of the program `exe`, or of the program it links to: macOS names the link that
-/// was started, such as `~/.local/bin/ferroschem-cli`, not the program inside the app.
+/// was started, such as `~/.local/bin/lunarschem-cli`, not the program inside the app.
 #[must_use]
 pub fn bundled_with(exe: &Path) -> BTreeMap<Tool, PathBuf> {
     let beside = |exe: &Path| exe.parent().map(bundled_beside).unwrap_or_default();
@@ -41,8 +41,8 @@ pub fn bundled_beside(exe_dir: &Path) -> BTreeMap<Tool, PathBuf> {
     // portable archives (next to the program).
     let candidates = [
         exe_dir.join("../Resources/ngspice"),
-        exe_dir.join("../lib/ferroschem-desktop/ngspice"),
-        exe_dir.join("../share/ferroschem/ngspice"),
+        exe_dir.join("../lib/lunarschem-desktop/ngspice"),
+        exe_dir.join("../share/lunarschem/ngspice"),
         exe_dir.join("ngspice"),
     ];
     let mut bundled = BTreeMap::new();
@@ -69,9 +69,9 @@ pub fn bundled_beside(exe_dir: &Path) -> BTreeMap<Tool, PathBuf> {
     bundled
 }
 
-/// Where an ngspice that was moved after its build (the copy bundled with FerroSchem) finds its
+/// Where an ngspice that was moved after its build (the copy bundled with LunarSchem) finds its
 /// start-up scripts and code models: `<root>/bin/ngspice` with `<root>/share/ngspice/scripts`
-/// and `<root>/lib/ngspice`. The bundled `spinit` names `$FERROSCHEM_NGSPICE_LIB`
+/// and `<root>/lib/ngspice`. The bundled `spinit` names `$LUNARSCHEM_NGSPICE_LIB`
 /// (`scripts/build-ngspice-native.sh`); for any other ngspice these name its own folders.
 /// Everything that starts ngspice sets these.
 #[must_use]
@@ -85,6 +85,6 @@ pub fn ngspice_env(program: &Path) -> Vec<(&'static str, PathBuf)> {
     }
     vec![
         ("SPICE_SCRIPTS", scripts),
-        ("FERROSCHEM_NGSPICE_LIB", root.join("lib").join("ngspice")),
+        ("LUNARSCHEM_NGSPICE_LIB", root.join("lib").join("ngspice")),
     ]
 }

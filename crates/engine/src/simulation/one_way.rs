@@ -10,10 +10,10 @@
 
 use std::collections::BTreeMap;
 
-use ferroschem_netlist::cosim_block_lines;
-use ferroschem_script::eng::{format_sig_figs, from_eng};
-use ferrosignal::model::digital::{DigitalTrace, LogicWord};
-use ferrosignal::{DigitalLevel, WaveformDataset};
+use lunarschem_netlist::cosim_block_lines;
+use lunarschem_script::eng::{format_sig_figs, from_eng};
+use lunarwave::model::digital::{DigitalTrace, LogicWord};
+use lunarwave::{DigitalLevel, WaveformDataset};
 
 use crate::EngineError;
 
@@ -63,7 +63,7 @@ fn dac_levels(deck: &str) -> BTreeMap<String, Levels> {
         let Some((name, body)) = rest.split_once(' ') else {
             continue;
         };
-        if !name.starts_with("ferro_dac_") || !body.trim_start().starts_with("dac_bridge") {
+        if !name.starts_with("lunar_dac_") || !body.trim_start().starts_with("dac_bridge") {
             continue;
         }
         let (Some(low), Some(high), Some(rise), Some(fall)) = (
@@ -87,15 +87,15 @@ fn dac_levels(deck: &str) -> BTreeMap<String, Levels> {
     out
 }
 
-/// A generated converter line, `Aferro_<kind>N [from] [to] model`.
+/// A generated converter line, `Alunar_<kind>N [from] [to] model`.
 fn converter(line: &str) -> Option<(&str, &str, &str, &str)> {
     let mut words = line.split_whitespace();
     let name = words.next()?;
-    let kind = if name.starts_with("Aferro_dac") {
+    let kind = if name.starts_with("Alunar_dac") {
         "dac"
-    } else if name.starts_with("Aferro_adc") {
+    } else if name.starts_with("Alunar_adc") {
         "adc"
-    } else if name.starts_with("Aferro_bidi") {
+    } else if name.starts_with("Alunar_bidi") {
         "bidi"
     } else {
         return None;
@@ -281,7 +281,7 @@ pub fn one_way_deck(
         let trimmed = line.trim_start();
         if let Some(rest) = trimmed.strip_prefix(".model ") {
             let name = rest.split_whitespace().next().unwrap_or("");
-            if ["ferro_cosim_", "ferro_adc_", "ferro_dac_", "ferro_bidi_"]
+            if ["lunar_cosim_", "lunar_adc_", "lunar_dac_", "lunar_bidi_"]
                 .iter()
                 .any(|p| name.starts_with(p))
             {
@@ -312,7 +312,7 @@ pub fn one_way_deck(
                         "more than {MAX_ONE_WAY_SOURCES} outputs to replay"
                     )));
                 }
-                let name = format!("Vferro_oneway{}", report.sources.len());
+                let name = format!("Vlunar_oneway{}", report.sources.len());
                 out.push_str(&pwl_line(&name, to, &points));
                 out.push('\n');
                 report.sources.push((to.to_owned(), label.clone()));
@@ -329,7 +329,7 @@ pub fn one_way_deck(
     for (node, (_, _, label)) in &drives {
         if !used.contains(node) {
             report.warnings.push(format!(
-                "`{label}` reaches no analog net through a converter FerroSchem added, so it is not replayed"
+                "`{label}` reaches no analog net through a converter LunarSchem added, so it is not replayed"
             ));
         }
     }

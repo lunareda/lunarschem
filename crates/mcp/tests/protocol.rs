@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_mcp::protocol` through the public API.
+//! Tests for `lunarschem_mcp::protocol` through the public API.
 
-use ferroschem_engine::command_catalog;
-use ferroschem_mcp::protocol::{
+use lunarschem_engine::command_catalog;
+use lunarschem_mcp::protocol::{
     format_tool_result, mcp_tools_from_catalog, tool_name_to_command_id,
 };
 use serde_json::{Value, json};

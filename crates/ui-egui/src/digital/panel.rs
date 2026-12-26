@@ -4,9 +4,9 @@
 //! ([`crate::digital::editor`]).
 
 use egui::{RichText, TextEdit, Ui};
-use ferroschem_hdl::{DumpFormat, Severity};
+use lunarschem_hdl::{DumpFormat, Severity};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::code_view::CodeView;
 use crate::components::panel::{PanelFrame, PanelView};
@@ -21,7 +21,7 @@ use crate::shell::phone::is_phone;
 use crate::style::icons::IconId;
 use crate::style::text_roles::small_mono_font_id;
 
-pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
+pub(crate) const VIEW: PanelView<LunarSchemUi> = PanelView {
     document: |_| String::new(),
     caption,
     header_lead: |_, _, _| {},
@@ -29,7 +29,7 @@ pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
     body,
 };
 
-fn caption(ui_state: &FerroSchemUi) -> String {
+fn caption(ui_state: &LunarSchemUi) -> String {
     let digital = &ui_state.digital;
     match &digital.status {
         DigitalRunStatus::Running { lint: true, .. } => "Checking".to_owned(),
@@ -54,7 +54,7 @@ struct Pressed {
     make_symbol: Option<String>,
 }
 
-fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn body(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     ui_state.refresh_hdl_modules();
     let theme = frame.theme;
     let phone = is_phone(ui.ctx());
@@ -102,7 +102,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
 }
 
 fn file_toolbar(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     frame: &mut PanelFrame<'_>,
     phone: bool,
@@ -142,7 +142,7 @@ fn file_toolbar(
     });
 }
 
-fn setup_rows(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn setup_rows(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let theme = frame.theme;
     let include_schematic = ui_state.hdl_includes_schematic();
     let schematic_module = ui_state.session.schematic_module_name();
@@ -216,7 +216,7 @@ fn setup_rows(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'
 
 /// Make a symbol from a module, and choose whether runs compile the schematic.
 fn block_row(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     frame: &mut PanelFrame<'_>,
     blocks: bool,
@@ -271,7 +271,7 @@ fn block_row(
 }
 
 fn run_row(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     frame: &mut PanelFrame<'_>,
     pressed: &mut Pressed,
@@ -320,7 +320,7 @@ fn run_row(
 }
 
 fn message_list(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     frame: &mut PanelFrame<'_>,
     height: f32,
@@ -392,7 +392,7 @@ fn message_list(
     }
 }
 
-fn apply(ui_state: &mut FerroSchemUi, pressed: Pressed) {
+fn apply(ui_state: &mut LunarSchemUi, pressed: Pressed) {
     if pressed.open {
         ui_state.request_open_hdl_files();
     }

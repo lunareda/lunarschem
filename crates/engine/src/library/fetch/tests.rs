@@ -119,7 +119,7 @@ fn a_download_waits_for_approval_and_shows_no_file_text() -> TestResult {
         path: "/q/abc/op07.lib".into(),
         kind: DownloadKind::Text,
         bytes: 92,
-        sha256: ferroschem_core::sha256_hex(text),
+        sha256: lunarschem_core::sha256_hex(text),
     };
     s.finish_model_download(id, Ok((file, text.to_vec())));
     assert!(!s.model_downloads_pending(&[id]));

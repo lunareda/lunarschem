@@ -39,7 +39,7 @@ pub fn collect_project_files(
     include_dirs: &[String],
     data_patterns: &[String],
 ) -> Result<ProjectFiles, HdlError> {
-    let root = ferroschem_files::real_path(root)
+    let root = lunarschem_files::real_path(root)
         .map_err(|e| HdlError::Invalid(format!("project folder {}: {e}", root.display())))?;
     let all = walk(&root)?;
     let mut found = ProjectFiles::default();
@@ -110,7 +110,7 @@ fn add(
             "more than {MAX_RUN_FILES} files to stage"
         )));
     }
-    let real = ferroschem_files::real_path(root.join(rel))
+    let real = lunarschem_files::real_path(root.join(rel))
         .map_err(|e| HdlError::Invalid(format!("{rel}: {e}")))?;
     if !real.starts_with(root) {
         return Err(HdlError::Invalid(format!(

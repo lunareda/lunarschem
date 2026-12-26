@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use std::collections::BTreeMap;
 
-use ferroschem_hdl::read_rtl;
+use lunarschem_hdl::read_rtl;
 use serde_json::json;
 
 use super::place::{At, Net, Part, Pin, Side, Stand, place};
@@ -19,9 +19,9 @@ fn a_drawn_schematic_is_the_module_again() -> TestResult {
     let homes = BTreeMap::from([("parts", "rtl/parts.v")]);
     let drawn = super::draw(&module, "rtl/parts.v", &homes, &session.resolver())?;
     assert!(drawn.only_shown.is_empty());
-    let sheet = ferroschem_core::Document::Schematic(drawn.sheet);
-    let text = ferroschem_format::native::write_document(&sheet);
-    session.execute("doc.load", &json!({ "name": "parts.fsch", "text": text }))?;
+    let sheet = lunarschem_core::Document::Schematic(drawn.sheet);
+    let text = lunarschem_format::native::write_document(&sheet);
+    session.execute("doc.load", &json!({ "name": "parts.lsch", "text": text }))?;
     let made = session.execute("netlist.verilog", &json!({}))?;
     let words: String = made.to_string().split_whitespace().collect();
     for part in [

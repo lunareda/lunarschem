@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! External model import: read, convert, build the test circuit, and (where
 //! ngspice is installed) run it and judge the result.
-use ferroschem_sim::extmodel::testbench::{TESTBENCH_TIMEOUT_MS, build_testbench, judge};
-use ferroschem_sim::extmodel::{
+use lunarschem_sim::extmodel::testbench::{TESTBENCH_TIMEOUT_MS, build_testbench, judge};
+use lunarschem_sim::extmodel::{
     ArchiveLimits, PartKind, apply_conversions, inspect_model_text, read_zip,
 };
-use ferroschem_sim::{NativeNgspiceBackend, SimBackend, SimRequest, parse_raw_bytes};
+use lunarschem_sim::{NativeNgspiceBackend, SimBackend, SimRequest, parse_raw_bytes};
 
 type R = Result<(), Box<dyn std::error::Error>>;
 

@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use ferroschem_core::{Instance, Symbol};
+use lunarschem_core::{Instance, Symbol};
 
 use crate::cosim::{block_module, is_cosim_block};
 use crate::spice_out::spice_format::append_all_symbol_pins;

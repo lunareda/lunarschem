@@ -6,11 +6,11 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use ferroschem_hdl::{
+use lunarschem_hdl::{
     DumpFormat, HdlBackend, HdlOutput, HdlRequest, Severity, Simulator, backend_for,
 };
-use ferroschem_sim::RawLoadOptions;
-use ferrosignal::WaveformDataset;
+use lunarschem_sim::RawLoadOptions;
+use lunarwave::WaveformDataset;
 use serde_json::{Value, json};
 
 use super::hdl::{invalid, python_tests, string_list};
@@ -40,7 +40,7 @@ fn output_json(output: &HdlOutput, request: &HdlRequest) -> Value {
             .filter(|d| d.severity == severity)
             .count()
     };
-    let listed: Vec<&ferroschem_hdl::Diagnostic> = output
+    let listed: Vec<&lunarschem_hdl::Diagnostic> = output
         .diagnostics
         .iter()
         .take(MAX_LISTED_DIAGNOSTICS)
@@ -110,7 +110,7 @@ fn run_tests(tests: Vec<(String, ReadyRun)>, stop: &AtomicBool) -> Value {
 
 impl Session {
     /// Attach the digital simulators `hdl.lint` and `hdl.sim.run` use, such as
-    /// `ferroschem_hdl::native::native_backends()` on the desktop. None by default.
+    /// `lunarschem_hdl::native::native_backends()` on the desktop. None by default.
     pub fn set_hdl_backends(&mut self, backends: Vec<Arc<dyn HdlBackend>>) {
         self.hdl_backends = backends;
     }

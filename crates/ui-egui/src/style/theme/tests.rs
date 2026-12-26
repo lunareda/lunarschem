@@ -25,8 +25,8 @@ fn all_themes_apply_distinct_visuals_to_egui_context() {
         assert!(!bases.contains(&theme.surface_base));
         bases.push(theme.surface_base);
     }
-    assert!(!UiTheme::from_id(UiThemeId::FerroLight).is_dark);
-    assert!(UiTheme::from_id(UiThemeId::FerroBlue).is_dark);
+    assert!(!UiTheme::from_id(UiThemeId::LunarLight).is_dark);
+    assert!(UiTheme::from_id(UiThemeId::LunarBlue).is_dark);
 }
 
 /// `top` (premultiplied, as egui blends it) over an opaque `under`.

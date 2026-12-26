@@ -7,7 +7,7 @@
 
 use egui::Ui;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::{AppView, HomeSection, ShellLayoutSnapshot};
 use crate::components::menu::menu_button;
 use crate::components::panel::PanelId;
@@ -21,7 +21,7 @@ const MENU_MIN_HEIGHT: f32 = 160.0;
 
 /// Draw the More menu and register its button as `top.more`.
 pub(crate) fn show_more_menu(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     layout: &mut ShellLayoutSnapshot,
     on_home: bool,

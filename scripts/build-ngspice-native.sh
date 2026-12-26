@@ -76,11 +76,11 @@ make -j"${JOBS}"
 make install
 
 # The bundle is moved after the build, so spinit may not name the build folder: it loads the
-# code models from $FERROSCHEM_NGSPICE_LIB, which FerroSchem sets when it runs this ngspice
+# code models from $LUNARSCHEM_NGSPICE_LIB, which LunarSchem sets when it runs this ngspice
 # (ngspice reads an unknown $variable from the environment). fftw3 and OpenMP stay off so the
 # binary needs only the system C library on the user's machine.
 SPINIT="${STAGE_DIR}/share/ngspice/scripts/spinit"
-STAGE_LIB="${STAGE_DIR}/lib/ngspice" perl -pi -e 's/\Q$ENV{STAGE_LIB}\E/\$FERROSCHEM_NGSPICE_LIB/g' "${SPINIT}"
+STAGE_LIB="${STAGE_DIR}/lib/ngspice" perl -pi -e 's/\Q$ENV{STAGE_LIB}\E/\$LUNARSCHEM_NGSPICE_LIB/g' "${SPINIT}"
 if grep -q "${STAGE_DIR}" "${SPINIT}"; then
   echo "error: ${SPINIT} still names the build folder" >&2
   exit 1

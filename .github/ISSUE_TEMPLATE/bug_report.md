@@ -9,7 +9,7 @@ labels: bug
 A clear description of what went wrong.
 
 ## Environment
-- FerroSchem version / commit:
+- LunarSchem version / commit:
 - Target: Desktop (macOS / Windows / Linux) | Web / PWA (Mobile / Desktop) | CLI
 - OS & architecture:
 - External tools installed (if applicable, e.g. `ngspice` version, PDK):
@@ -22,4 +22,4 @@ A clear description of what went wrong.
 What should have happened instead.
 
 ## Attachments
-If possible, attach a minimal `.fsch` or `.sch` file, ERC/netlist snippet, or screenshot.
+If possible, attach a minimal `.lsch` or `.sch` file, ERC/netlist snippet, or screenshot.

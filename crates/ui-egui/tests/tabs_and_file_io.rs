@@ -6,15 +6,15 @@ mod dock_support;
 
 use dock_support::{Harness, RAW};
 use egui::{Event, Key, Modifiers, Pos2, RawInput, Rect, Vec2};
-use ferroschem_core::Document;
-use ferroschem_core::Point;
-use ferroschem_ui_egui::{
-    AppView, BuiltinSample, FerroSchemUi, NetlistExportFormat, PanelId, PanelPlacement,
+use lunarschem_core::Document;
+use lunarschem_core::Point;
+use lunarschem_ui_egui::{
+    AppView, BuiltinSample, LunarSchemUi, NetlistExportFormat, PanelId, PanelPlacement,
     PersistenceStatus, PlatformRequest, WireElbowMode, builtin_samples,
 };
 
 fn run_frame(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     input: RawInput,
 ) -> egui::FullOutput {
@@ -30,7 +30,7 @@ fn default_input(width: f32, height: f32) -> RawInput {
     }
 }
 
-fn press_shortcut(ui_state: &mut FerroSchemUi, ctx: &egui::Context, key: Key, mods: Modifiers) {
+fn press_shortcut(ui_state: &mut LunarSchemUi, ctx: &egui::Context, key: Key, mods: Modifiers) {
     let mut input = default_input(1280.0, 800.0);
     input.modifiers = mods;
     input.events.push(Event::Key {
@@ -46,7 +46,7 @@ fn press_shortcut(ui_state: &mut FerroSchemUi, ctx: &egui::Context, key: Key, mo
 #[test]
 fn top_bar_registers_file_menu_save_and_multi_doc_tabs() {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
     for control in [
@@ -100,7 +100,7 @@ fn top_bar_registers_file_menu_save_and_multi_doc_tabs() {
 #[test]
 fn file_shortcuts_and_export_spice_emit_platform_requests_without_dialogs() -> Result<(), String> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     let tab1_id = app.active_tab_id();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
@@ -170,9 +170,9 @@ fn file_shortcuts_and_export_spice_emit_platform_requests_without_dialogs() -> R
 
     // Open a second document in a new tab, then close it with Cmd/Ctrl+W -> returns to tab 1.
     let tab2_id = app.open_document_in_new_tab(
-        "second.fsch",
-        "(ferroschem_sch (version 1))\n",
-        Some("/tmp/second.fsch".to_owned()),
+        "second.lsch",
+        "(lunarschem_sch (version 1))\n",
+        Some("/tmp/second.lsch".to_owned()),
     )?;
     assert_eq!(app.tab_count(), 2);
     assert_eq!(app.active_tab_id(), tab2_id);
@@ -202,8 +202,8 @@ fn file_shortcuts_and_export_spice_emit_platform_requests_without_dialogs() -> R
 #[test]
 fn clicking_recent_item_on_home_page_emits_open_recent_platform_request() -> Result<(), String> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new_on_home();
-    app.record_recent("designs/amp.fsch", "amp.fsch");
+    let mut app = LunarSchemUi::new_on_home();
+    app.record_recent("designs/amp.lsch", "amp.lsch");
 
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     let rect = app
@@ -237,7 +237,7 @@ fn clicking_recent_item_on_home_page_emits_open_recent_platform_request() -> Res
     assert_eq!(
         app.drain_platform_requests(),
         vec![PlatformRequest::OpenRecent {
-            id: "designs/amp.fsch".to_owned(),
+            id: "designs/amp.lsch".to_owned(),
         }]
     );
     Ok(())
@@ -246,7 +246,7 @@ fn clicking_recent_item_on_home_page_emits_open_recent_platform_request() -> Res
 #[test]
 fn the_save_state_takes_room_in_the_top_bar_only_when_something_is_not_kept() {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
 
     // Desktop default leaves `persistence_status` as `None`.
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
@@ -296,11 +296,11 @@ fn sample(id: &str) -> Result<&'static BuiltinSample, String> {
 
 #[test]
 fn opening_an_example_keeps_the_open_schematic_and_reopening_switches() -> Result<(), String> {
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     let first = app.active_tab_id();
     let title = app.tab_summaries()[0].title.clone();
 
-    app.open_sample(sample("divider_fsch")?);
+    app.open_sample(sample("divider_lsch")?);
     let second = app.active_tab_id();
     assert_eq!(app.tab_count(), 2);
     assert_eq!(app.tab_summaries()[0].id, first);
@@ -312,7 +312,7 @@ fn opening_an_example_keeps_the_open_schematic_and_reopening_switches() -> Resul
         WireElbowMode::HorizontalFirst,
     );
     assert!(app.switch_tab(0));
-    app.open_sample(sample("divider_fsch")?);
+    app.open_sample(sample("divider_lsch")?);
     assert_eq!(app.tab_count(), 2);
     assert_eq!(app.active_tab_id(), second);
     assert!(app.is_active_dirty(), "edits of the open sample were lost");
@@ -321,9 +321,9 @@ fn opening_an_example_keeps_the_open_schematic_and_reopening_switches() -> Resul
 
 #[test]
 fn only_a_blank_untitled_tab_is_reused() -> Result<(), String> {
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.open_new_tab();
-    app.open_sample(sample("divider_fsch")?);
+    app.open_sample(sample("divider_lsch")?);
     assert_eq!(app.tab_count(), 2, "blank tab not reused by an example");
 
     app.open_new_tab();
@@ -345,16 +345,16 @@ fn only_a_blank_untitled_tab_is_reused() -> Result<(), String> {
 
     // A parse error leaves a blank tab as it was.
     let blank = app.open_new_tab();
-    assert!(app.open_document("bad.fsch", "(nonsense", None).is_err());
+    assert!(app.open_document("bad.lsch", "(nonsense", None).is_err());
     assert_eq!((app.tab_count(), app.active_tab_id()), (6, blank));
     Ok(())
 }
 
 #[test]
 fn a_user_file_named_like_a_sample_is_not_the_sample() -> Result<(), String> {
-    let divider = sample("divider_fsch")?;
-    let mut app = FerroSchemUi::new();
-    let path = "/home/me/divider.fsch".to_owned();
+    let divider = sample("divider_lsch")?;
+    let mut app = LunarSchemUi::new();
+    let path = "/home/me/divider.lsch".to_owned();
     app.open_document(divider.doc_name, divider.text, Some(path.clone()))?;
     let user = app.active_tab_id();
     app.open_sample(divider);
@@ -371,7 +371,7 @@ fn a_user_file_named_like_a_sample_is_not_the_sample() -> Result<(), String> {
 #[test]
 fn an_untitled_tab_with_only_properties_or_text_is_not_blank() -> Result<(), String> {
     for part in ["props", "netlist_blocks", "comment"] {
-        let mut app = FerroSchemUi::new();
+        let mut app = LunarSchemUi::new();
         app.open_new_tab();
         let Document::Schematic(sch) = &mut app.session.document else {
             return Err("not a schematic".to_owned());
@@ -382,7 +382,7 @@ fn an_untitled_tab_with_only_properties_or_text_is_not_blank() -> Result<(), Str
             _ => sch.netlist_blocks.set("spice", ".op"),
         }
         let before = app.tab_count();
-        app.open_sample(sample("divider_fsch")?);
+        app.open_sample(sample("divider_lsch")?);
         assert_eq!(app.tab_count(), before + 1, "{part} was lost");
     }
     Ok(())

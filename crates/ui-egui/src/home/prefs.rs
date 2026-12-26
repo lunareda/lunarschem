@@ -5,9 +5,9 @@ use crate::style::typography::CANVAS_TEXT_STEP;
 use egui::{
     CornerRadius, CursorIcon, Frame, Margin, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2,
 };
-use ferroschem_render::PalettePreset;
+use lunarschem_render::PalettePreset;
 
-use crate::app::{FerroSchemUi, NavigationPreset, ShellLayoutSnapshot};
+use crate::app::{LunarSchemUi, NavigationPreset, ShellLayoutSnapshot};
 use crate::components::form::Form;
 use crate::components::segmented::Segmented;
 use crate::components::select::Select;
@@ -21,7 +21,7 @@ use crate::style::typography::{
 
 /// Categorized 2-pane `Preferences` view (`LOOK` / `WORK` / `RUNTIME`).
 pub(crate) fn show_home_preferences(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -41,7 +41,7 @@ pub(crate) fn show_home_preferences(
 /// With `detail_height`, the settings scroll on their own in that height and
 /// the category list stays put.
 pub(crate) fn preferences_body(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -155,7 +155,7 @@ pub(crate) fn preferences_body(
 }
 
 fn render_prefs_detail(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -188,7 +188,7 @@ fn render_prefs_detail(
 }
 
 fn render_prefs_appearance(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -274,7 +274,7 @@ fn render_prefs_appearance(
 }
 
 fn render_prefs_typography(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -375,7 +375,7 @@ fn render_prefs_typography(
         form.row("Schematic Text:", |ui| {
             // How big schematic and symbol text is drawn, whatever size the file gives it.
             let mut percent = ui_state.typography.sanitized().canvas_text_percent;
-            let range = ferroschem_render::TEXT_SCALE_PERCENT_RANGE;
+            let range = lunarschem_render::TEXT_SCALE_PERCENT_RANGE;
             let slider = ui.add(
                 egui::Slider::new(&mut percent, *range.start()..=*range.end())
                     .step_by(f64::from(CANVAS_TEXT_STEP))
@@ -428,7 +428,7 @@ fn render_prefs_typography(
 }
 
 fn render_prefs_navigation(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -463,7 +463,7 @@ fn render_prefs_navigation(
 }
 
 fn render_prefs_editing(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -494,7 +494,7 @@ fn render_prefs_editing(
 }
 
 fn render_prefs_simulation(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -524,7 +524,7 @@ fn render_prefs_simulation(
 }
 
 fn reset_layout_button(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     layout: &mut ShellLayoutSnapshot,
 ) {
@@ -538,7 +538,7 @@ fn reset_layout_button(
     layout.register_rect("prefs.reset_layout", response.rect);
 }
 
-fn restore_preference_defaults(ui_state: &mut FerroSchemUi) {
+fn restore_preference_defaults(ui_state: &mut LunarSchemUi) {
     ui_state.set_theme(UiThemeId::default());
     ui_state.set_palette_choice(None);
     ui_state.reset_typography();
@@ -620,7 +620,7 @@ fn prefs_cat_row(
 
 /// The canvas palette dropdown: "Match app theme" first, then every palette.
 pub(crate) fn palette_select(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     id_salt: &str,
     width: f32,

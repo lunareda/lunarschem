@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_netlist::bus` through the public API.
+//! Tests for `lunarschem_netlist::bus` through the public API.
 
-use ferroschem_netlist::NetlistError;
-use ferroschem_netlist::bus::{
+use lunarschem_netlist::NetlistError;
+use lunarschem_netlist::bus::{
     InstanceBusPin, MAX_BUS_WIDTH, derive_bus_tap_label, expand_label, map_pin_bus_to_instances,
 };
 

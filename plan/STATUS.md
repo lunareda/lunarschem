@@ -8,13 +8,17 @@
 - **Current milestone:** v0.1.0 release preparation (target 2026-12-29), tracked in
   [`plan/release-readiness.md`](./release-readiness.md).
 - **Public start (2026-12-26 to 27):** a fresh public repository with one first commit from
-  `main` (the private repository is never made public), with FerroSignal; then CI `check`,
+  `main` (the private repository is never made public), with LunarWave; then CI `check`,
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
-- **Layout canvas navigation & Layout Checks tool sync (2026-12-26, FerroLayout 0.4.7):** wired
+- **The Lunar names (2026-12-26):** the family is LunarEDA, with LunarSchem, LunarLayout and LunarWave
+  ([ADR 0046](./adr/0046-lunareda.md)). New native files end in `.lsch` and `.lsym`; files, workspaces and settings with the older
+  names still open. The app draws the new full-moon marks. Needs LunarWave `v0.6.0` and LunarLayout `v0.5.0`.
+  - *Before the release:* the two repository secrets need their new names.
+- **Layout canvas navigation & Layout Checks tool sync (2026-12-26, LunarLayout 0.4.7):** wired
   Preferences Canvas Navigation presets (Classic CAD, Pan-First Trackpad, Pan-First Mouse) and
-  `scroll_zooms` into `LayoutView` via FerroLayout `v0.4.7`. Synced Layout Checks tool availability
+  `scroll_zooms` into `LayoutView` via LunarLayout `v0.4.7`. Synced Layout Checks tool availability
   from `HostEnvironmentStatus.tools` in `set_environment_status` and removed the premature startup
   probe before `init_search_dirs()`, eliminating false "Not found" warnings for Magic and KLayout.
   - *Checked:* `cargo fmt --check`, `cargo clippy --workspace --all-targets`, `cargo test` (including
@@ -22,7 +26,7 @@
     `ui-components`, `third-party`, and manual verification in the desktop app on macOS.
   - *Not checked:* Linux, Windows, and web builds with `v0.4.7`.
 - **Checks over every PDK cell (2026-12-26):** LVS takes the netlist circuit named after the
-  layout file when no cell is given. FerroLayout 0.4.6 has matching fixes (GDS-only `.mag` cells,
+  layout file when no cell is given. LunarLayout 0.4.6 has matching fixes (GDS-only `.mag` cells,
   cells named with a digit, LVS of cells without devices). LVS ran on 2,062 cells: 1,209 match; the GF180 OCD
   SRAM control blocks are not yet explained.
 - **Next, after the rename:** write the docs page `reference/pdk-compatibility` from a new
@@ -33,7 +37,7 @@
   Commands outside the run list are still left out with a warning. `shell rm` of files by plain name is
   skipped; `+` lines join their command; `pre_set auto_bridge_*` is allowed; PDK `.osdi` files built for
   another system are compiled from the PDK's sources into the cache; `m=1` is also left off instances of
-  subcircuits with a `.param` of their own. FerroSignal 0.5.2 raises the result limits (4 GiB, 65,536 plots).
+  subcircuits with a `.param` of their own. LunarWave 0.5.2 raises the result limits (4 GiB, 65,536 plots).
   145 of 156 PDK testbenches run, and all 47 example benches. `cargo xtask verify` checks all of it against
   `scripts/pdk-checks/parity-baseline.json`.
 - **The 11 that do not run**, each the same in xschem + ngspice: xschem stimulus files are not translated
@@ -57,20 +61,20 @@
   - *Checked:* tests, and the buck load step in the desktop app with a local agent.
   - *Not covered:* corner sweeps, runs with layouts, digital blocks, the browser.
 - **Only the device definitions a circuit uses (2026-12-26):** the native ngspice run writes the
-  included files into one deck without the unused `.subckt` and `.model` definitions (`ferroschem_sim::trim`), for
-  any PDK; it falls back to the full files when an include cannot be resolved, and `FERROSCHEM_FULL_MODELS=1` turns
+  included files into one deck without the unused `.subckt` and `.model` definitions (`lunarschem_sim::trim`), for
+  any PDK; it falls back to the full files when an include cannot be resolved, and `LUNARSCHEM_FULL_MODELS=1` turns
   it off. 47 sky130 example testbenches: 579 s to 151 s in all (with the side-by-side runs), results identical.
   GF180 (50 runs) and IHP (16 runs) testbenches shipped with the PDKs: identical.
   - *Measured, not built:* ngspice with OpenMP is 35% slower on the examples at 8 threads and 18% faster on a 4,000
     transistor circuit; `-O3`, LTO and profile-guided builds gain 0 to 10%.
   - *Not covered:* the browser simulator; IHP transistor testbenches (this Mac's OSDI files are Linux binaries).
-- **Runs side by side (2026-12-25):** corners in the CLI and engine, and `ferroschem-cli test`, run
-  up to 8 ngspice processes at once (`ferroschem_sim::run_each`). Measured on the examples with sky130: six corners
+- **Runs side by side (2026-12-25):** corners in the CLI and engine, and `lunarschem-cli test`, run
+  up to 8 ngspice processes at once (`lunarschem_sim::run_each`). Measured on the examples with sky130: six corners
   55.1 s to 11.2 s, a workspace's two testbenches 19.1 s to 10.3 s, results identical.
   - *Not yet:* corners started from the app's Corners panel still run one at a time (the host runs one at a time).
-- **Live check of the first-round fixes (2026-12-25), FerroSignal 0.5.1 and FerroLayout 0.4.5:** the waveform and layout
+- **Live check of the first-round fixes (2026-12-25), LunarWave 0.5.1 and LunarLayout 0.4.5:** the waveform and layout
   fixes of issue 36 are in the app with these tags. Fixed on the way: `U` now says which rubberband mode is set, the
-  context menu label fits on one line, and (in FerroLayout) drawing by clicks picks a layer as dragging does.
+  context menu label fits on one line, and (in LunarLayout) drawing by clicks picks a layer as dragging does.
   - *Checked:* all tests and the web build on macOS, the desktop app with a local agent, and the web app at laptop and
     phone sizes.
   - *Not checked:* the adaptive Light/Dark icon (needs a build made with Xcode), trackpad gestures, DRC marker stepping
@@ -96,7 +100,7 @@
     (85 cells, no violations, setup slack 13.877 ns, as on macOS) and with its container. `pdk_checks.py --suite full`: 32 of 32. The web app
     with the Local Bridge, with ngspice in the browser, and offline. A coding assistant after a restart, with a stand-in program.
   - *Not checked:* the mouse on Wayland, updating (there is no release yet), arm64, installing the web app as an app.
-  - *For the next FerroLayout tag:* Ctrl+S on a layout could also pick the Device tool. The fix is on FerroLayout's `main`; it reaches the
+  - *For the next LunarLayout tag:* Ctrl+S on a layout could also pick the Device tool. The fix is on LunarLayout's `main`; it reaches the
     app with a new tag and pin.
   - *Noticed, not changed:* a Verilog file opened by itself does not open its workspace, as a schematic does. A project with both Verilog and
     VHDL testbenches cannot run either.
@@ -123,21 +127,21 @@
     waveform panel instead of deleting schematic selections; wired `Properties` in the canvas context menu
     and guarded `ProbeCurrentOrPower` away from hierarchical blocks; added `Settings...` to the
     macOS app menu; fixed `trtol` / timeout validation in Sim Setup. (Issue 36 waveform panning
-    lives in the `ferrosignal` repo, ready for the next tag bump.)
+    lives in the `lunarwave` repo, ready for the next tag bump.)
   - *Checked:* `cargo fmt`, `cargo clippy --workspace --all-targets -D warnings`,
-    `cargo test -p ferroschem-ui-egui -p xtask`, `cargo xtask icons --no-window`, `cargo xtask layers`,
+    `cargo test -p lunarschem-ui-egui -p xtask`, `cargo xtask icons --no-window`, `cargo xtask layers`,
     `cargo xtask brand-check`, `cargo xtask ui-components`, `wasm32-unknown-unknown` check, and
     packaged macOS `.app`/`.dmg` verified on macOS 27 Dark Mode.
 - **macOS from scratch (2026-12-25):** every tool on the docs' macOS page was installed on a new macOS 27 (virtual Mac, Apple silicon) with the
   packaged app, and used on real designs. Fixed on the way:
   - The signature of the `.app` forbade the bundled ngspice to load its code models, so every run with a digital block or an A/D bridge
-    failed in a fresh install. `apps/ferroschem-desktop/macos/entitlements.plist` allows it, and `release.yml` runs such a circuit in the packaged app.
-  - `ferroschem-cli` started through a link did not find the bundled ngspice (`bundled_with`).
-  - The checks and builds of digital blocks started the bundled ngspice without its folders; `ferroschem_toolpaths::ngspice_env` is now used
+    failed in a fresh install. `apps/lunarschem-desktop/macos/entitlements.plist` allows it, and `release.yml` runs such a circuit in the packaged app.
+  - `lunarschem-cli` started through a link did not find the bundled ngspice (`bundled_with`).
+  - The checks and builds of digital blocks started the bundled ngspice without its folders; `lunarschem_toolpaths::ngspice_env` is now used
     everywhere that starts ngspice.
-  - Compilers started by FerroSchem on macOS look in Homebrew's folders too (`launch.rs`): Verilator's FST waveforms need `lz4`.
+  - Compilers started by LunarSchem on macOS look in Homebrew's folders too (`launch.rs`): Verilator's FST waveforms need `lz4`.
   - Without Apple's developer tools, `/usr/bin/cc` and `python3` no longer count as found; KLayout is found in Applications.
-  - `ferroschem-cli hdl` uses the workspace's own tool paths, as the other commands do. cocotb's Python comes first on the `PATH` of its run:
+  - `lunarschem-cli hdl` uses the workspace's own tool paths, as the other commands do. cocotb's Python comes first on the `PATH` of its run:
     Verilator's build starts `python3`, and another version refused cocotb's settings.
   - Verible, Yosys, cocotb and LibreLane (Nix, and its container) were tested as well, LibreLane also from the desktop app.
   - *Not checked:* Linux and Windows. The bundled ngspice is used there too, so the block checks there may change from "not inside
@@ -163,16 +167,14 @@
   it, and sending said "model name must not be empty". Picking it again did nothing. The first message starts it now
   (`send_prompt_draft` in `assistant/panel.rs`), and a failed start keeps its first reason. Tried on screen in the macOS app; not on
   Windows and Linux.
-- **Bright product icons (2026-12-25, chosen by the owner):** FerroSchem has an aqua tile and FerroLayout a pink one, with a dark F, like
-  FerroMicro (orange) and FerroSignal (yellow). The sources are in the website's `public/brand/`. Up to 32 px, `cargo xtask icons` draws
+- **Bright product icons (2026-12-25, chosen by the owner):** LunarSchem has an aqua tile and LunarLayout a pink one, with a dark F, like
+  LunarEDA (orange) and LunarWave (yellow). The sources are in the website's `public/brand/`. Up to 32 px, `cargo xtask icons` draws
   from the bolder `<name>-favicon.svg` beside the mark; the web app's tab icon uses it too.
 - **Workspace files one click away (2026-12-25):** a button left of Home shows and hides the Workspace files panel
   (`show_files_toggle` in `shell/mod.rs`). From Home it leads to the panel; with no workspace open, the panel offers Open, New and
   the recent ones. A phone keeps it in the More menu.
-- **New names (2026-12-25):** FerroEDA is FerroMicro and FerroWave is FerroSignal,
-  [ADR 0045](./adr/0045-ferromicro-and-ferrosignal.md). FerroSignal is pinned to tag `v0.5.0`.
-  - *Before the release:* `ferromicro.org` has to be registered. The Local Bridge trusts `https://schem.ferromicro.org`, so a build
-    must not go out while someone else could take that domain.
+- **New names (2026-12-25):** replaced a day later by the Lunar names,
+  [ADR 0045](./adr/0045-ferromicro-and-ferrosignal.md).
 - **A top bar with room for the open files (2026-12-25):** at a width of 1024 the tabs get about 540 points in place of 150.
   - Home, Console, Theme and the assistant are icons with their name as tooltip. The assistant still counts the edits that wait. The
     workspace button is an icon until a workspace is open, and then shows its name.
@@ -190,7 +192,7 @@
     engine `simulation/with_layouts.rs`). For a layout in front: DRC, LVS or Extraction. With nothing to run, Run is grey.
   - Command line: `sim` and `test` take `--circuit`. Workspace file: `circuit` in a testbench.
   - *Fixed with it:* parts with `lvs_ignore` and Verilog blocks were lost when a layout was simulated.
-  - FerroLayout is pinned to its tag `v0.4.4`.
+  - LunarLayout is pinned to its tag `v0.4.4`.
   - *Found while trying it:* starting values (`.nodeset`) of nets inside a cell were lost, and the regulator settled at 3.3 V. They go to the
     net's name in the layout now, and those without one are listed with the results. The currents of each device inside a layout made
     74 MB, too much for the Local Bridge; they are left out (`crates/sim/src/run/raw_columns.rs`).
@@ -201,12 +203,12 @@
     passed 44 times after that.
 - **Five reported bugs (2026-12-25), issues 23, 24, 29, 30 and 31:**
   - *24:* a simulation started over the control channel shows as running in its document, and Stop ends it
-    (`FerroSchemUi::begin_outside_run`). The freeze itself was fixed before.
+    (`LunarSchemUi::begin_outside_run`). The freeze itself was fixed before.
   - *31:* a run at its time limit says that `--timeout <secs>` raises it, in `sim`, `test`, `pex`, `hdl sim`, `hdl test` and `hdl layout`.
     `test` takes `--timeout`, which goes before the testbench's own. `hdl test` and `hdl layout` did not say at all that they were stopped.
   - *30:* when more than one PDK suits a layout, the Layout Checks panel offers them as buttons and runs again with the one clicked, also over
     the Local Bridge. The command line names `--pdk`.
-  - *29:* in FerroLayout: a report of Netgen before 1.5.230 is understood. It is a match only when the pins of the top cells are the same.
+  - *29:* in LunarLayout: a report of Netgen before 1.5.230 is understood. It is a match only when the pins of the top cells are the same.
   - *23:* file dialogs open on the main thread on macOS (done earlier, in `platform_io.rs`).
   - *Checked:* all tests; on screen in the macOS app (a run from outside with Stop, the PDK buttons) and in the web app with the Local Bridge.
   - *Not checked:* clicking in a macOS file dialog with a real mouse (issue 23): the test driver cannot click there, not even in TextEdit.
@@ -226,16 +228,16 @@
     closing the app, left ngspice running: `SimBackend::run_until` ends it. The window has the id of the menu entry, which Wayland
     needs for its icon, and the `.deb` names a maintainer.
   - *Not checked:* installing and removing the `.deb`, LibreLane, Yosys and Verible (not installed), mouse input on Wayland, ngspice inside the browser, arm64.
-- **Unsaved layouts are kept safely (2026-12-24, from the review of FerroLayout `v0.4.2`):** the last good copy of an
+- **Unsaved layouts are kept safely (2026-12-24, from the review of LunarLayout `v0.4.2`):** the last good copy of an
   unsaved layout stays until a newer one is written and recorded. If no copy can be kept, the app says so once and tries again.
   Save As offers `chip.gds` for `chip.GDS`, no longer `chip.GDS.gds`.
-  - FerroLayout is `v0.4.3` now, with the fixes from that review. DRC, LVS and extraction refuse blocks from DEF and LEF, also after an
+  - LunarLayout is `v0.4.3` now, with the fixes from that review. DRC, LVS and extraction refuse blocks from DEF and LEF, also after an
     edit, and the cells of a DEF block come from the workspace's PDK folder.
   - *Checked:* all tests, and on screen in the macOS app and the web app.
   - *Not checked:* Linux and Windows.
 - **Fixes from the first hands-on try (2026-12-24):**
   - A workspace inside a bigger one did not find its own `[digital]` sources: Run, the mixed simulation and Make Symbol failed in
-    `ferroschem-examples/pwm-led-driver`. They start from `Session::digital_folder` now (ADR 0042 point 15).
+    `lunarschem-examples/pwm-led-driver`. They start from `Session::digital_folder` now (ADR 0042 point 15).
   - The file tree marks the file in front, whatever it is, and opens its folder. SPICE files open as text, apart from the sources.
   - One File menu for the system menu bar and the window (`shell/native_menu.rs`), with New Verilog File. File tabs have the same
     close commands as documents, and both kinds are closed together.
@@ -245,10 +247,10 @@
   - *Checked:* each on screen in the macOS app. *Not checked:* Linux, Windows, and these changes in the web app by hand.
 - **Digital design finished for 0.1.0 (2026-12-24):** the rest of target 11 of
   [`digital-plan.md`](./digital-plan.md). Assistants in the desktop app can check and test sources: `hdl.lint` and `hdl.test.run` asked over
-  the control channel run beside the window, not in it. The guide (`docs.ferromicro.org`) and the worked
-  example `pwm-led-driver` (`ferroschem-examples`) are written.
+  the control channel run beside the window, not in it. The guide (`docs.lunareda.org`) and the worked
+  example `pwm-led-driver` (`lunarschem-examples`) are written.
   - *Fixed with it:* Undo after a change from outside the text (an approved edit, Format, Rename, Replace All) in a tab that was never
-    clicked; ERC judged `d[2]` and `0,VDD` apart from the nets they are made of and warned about driven ones; `ferroschem-cli test`
+    clicked; ERC judged `d[2]` and `0,VDD` apart from the nets they are made of and warned about driven ones; `lunarschem-cli test`
     printed times as 0.
   - *Checked:* the example from Verilog to a chip that is clean in Magic's and KLayout's DRC and matches in Netgen, with a mixed run at
     seven corners. On screen in the macOS app: an assistant's edits reviewed, approved, undone and brought back.
@@ -263,7 +265,7 @@
   - *Known limits:* KLayout's LVS does not match such a chip: it leaves out cells without devices, such as fill and tap cells.
     A symbol made before the layout has no supply pins; LVS says to make it again.
 - **A schematic drawn from Verilog (2026-12-24, [ADR 0042](./adr/0042-digital-design-in-ferroschem.md) point 12):** target 9 of [`digital-plan.md`](./digital-plan.md). Schematic in the editor's toolbar,
-  `hdl.schematic.make` and `ferroschem-cli hdl draw` draw a module as Yosys reads it. Show in Source on a part goes to its line.
+  `hdl.schematic.make` and `lunarschem-cli hdl draw` draw a module as Yosys reads it. Show in Source on a part goes to its line.
   - *Fixed with it, in the Verilog netlister:* a label on one bit of a port declared that bit again, which no simulator reads.
   - *Checked:* the netlist of the drawing is the same circuit as the source for ten own modules and 51 test designs of
     Icarus Verilog (Yosys, `sat`); on screen in the macOS app.
@@ -274,24 +276,24 @@
   the source; so does a list above the waveforms. New commands: `hdl.path.find`, `hdl.path.list`, `hdl.layout.find`,
   `hdl.layout.at`. `.def` and `.lef` files open as layouts and are saved as GDSII. The Digital panel is smaller: the files are in
   the Browser only, and the run settings are folded.
-  - Needs FerroLayout `v0.4.2`, which reads LEF and DEF.
+  - Needs LunarLayout `v0.4.2`, which reads LEF and DEF.
   - *Checked* on screen in the macOS app: source to layout and back, source to waveform and back, the smaller Digital panel.
   - *Known limits:* names come from the `.def` beside the layout, so a layout of another tool needs one. Wires that synthesis
     merged into other logic cannot be shown.
 - **Tests, side by side and formatting for digital design (2026-12-24, [ADR 0042](./adr/0042-digital-design-in-ferroschem.md)):** targets 2, 3 and 5 of [`digital-plan.md`](./digital-plan.md) are complete. The Digital
-  panel lists the testbenches and runs one or all (`hdl.test.run`, `ferroschem-cli hdl test`), also Python tests through
+  panel lists the testbenches and runs one or all (`hdl.test.run`, `lunarschem-cli hdl test`), also Python tests through
   cocotb's own runner. A run's waveform opens in its own tab. A source or waveform can be shown beside another tab or the
   schematic. Format lays Verilog out with Verible (`hdl.format`, `hdl format`) and refuses a result that differs in more than
   white space. Find in Files opens a source at its line and searches unsaved text.
   - *Fixed with it, in the simulator reader:* with Icarus a testbench's `$error` was not read, so a failing test counted as
     passed. New Workspace offered PDK names that no installed PDK has. The command search did not open on the Home page.
   - *Checked* on screen in the macOS app. *Not tried:* cocotb with Verilator and GHDL, Linux and Windows.
-  - *Next:* target 6, LEF and DEF, in FerroLayout.
+  - *Next:* target 6, LEF and DEF, in LunarLayout.
 - **Verilog to layout, and digital workspaces (2026-12-24, [ADR 0042](./adr/0042-digital-design-in-ferroschem.md)):** targets 4 and 7 of [`digital-plan.md`](./digital-plan.md). The Layout part of the Digital
-  panel (and `hdl.layout.run`, `ferroschem-cli hdl layout`) runs LibreLane: it picks the top, its clock and the sources it
+  panel (and `hdl.layout.run`, `lunarschem-cli hdl layout`) runs LibreLane: it picks the top, its clock and the sources it
   needs, sizes the die from the synthesized cells, tells the step it is at, can be stopped, and shows timing, area, power,
   DRC, LVS and antennas. The files go to `layout/<top>`, and the layout opens in its tab. New Workspace and
-  `ferroschem-cli new --kind` make analog, digital or mixed workspaces from one starter (`crates/script`,
+  `lunarschem-cli new --kind` make analog, digital or mixed workspaces from one starter (`crates/script`,
   `config/starter.rs`). The Browser shows which module uses which.
   - *Tried:* counters on sky130A, gf180mcuD and ihp-sg13g2 (clean, about 45 s); an adder without a clock; a multiplier of
     8,938 cells (7 minutes, reported as too slow for the 3 ns asked for); a source with mistakes. On screen in the macOS app.
@@ -326,74 +328,74 @@
     sheets of that name from.
   - *Known limits:* a file that was deleted meanwhile is written again without a question. Two tabs of
     the app that change the same sheet still overwrite each other's saves unasked.
-- **More for drawing layouts, by hand, script or assistant (2026-12-23, ADR 0039):** pinned to FerroLayout
-  `v0.4.1`. What is new in the editor itself is in FerroLayout's `plan/STATUS.md`.
+- **More for drawing layouts, by hand, script or assistant (2026-12-23, ADR 0039):** pinned to LunarLayout
+  `v0.4.1`. What is new in the editor itself is in LunarLayout's `plan/STATUS.md`.
   - *Beside the schematic:* missing devices also come from the PDK's libraries, lines show what is still to be
     wired, a mark shows where two nets touch, and devices whose size changed in the schematic are marked and
     updated with one click.
   - *LVS differences* are shown on the layout and on the schematic, with a click in the list.
-  - *Batches, scripts and the assistant can edit layouts* (`ferroschem.layout("shape.add", {...})` in Lua). It is one undo
+  - *Batches, scripts and the assistant can edit layouts* (`lunarschem.layout("shape.add", {...})` in Lua). It is one undo
     step, an assistant's change waits for approval, and an assistant cannot open files by path.
 - **Cells from the PDK in layouts (2026-12-23, ADR 0039 and 0037):** the Cell tool of a layout tab finds the cells of
   the PDK's libraries and of any GDSII file, on the desktop and in the browser (libraries over
   `sim-bridge`, files always).
 - **Windows, tested and fixed on Windows 11 (2026-12-23):** every tool was installed from official builds or
   built from source, and used from the CLI, the desktop app and the web app with `sim-bridge`. Steps for users:
-  `toolchains/windows.md` in `docs.ferromicro.org`. FerroLayout's own fixes are in its `v0.4.1`.
-  - *Paths:* `ferroschem_files::real_path` replaces `canonicalize`, whose `\\?\C:\` form broke library folders,
+  `toolchains/windows.md` in `docs.lunareda.org`. LunarLayout's own fixes are in its `v0.4.1`.
+  - *Paths:* `lunarschem_files::real_path` replaces `canonicalize`, whose `\\?\C:\` form broke library folders,
     layout checks, C code models and VHDL blocks.
   - *Tools:* `ngspice_con.exe` before `ngspice.exe` (whose window made `sim-bridge` hang), `openvaf-r.exe`,
     `klayout_app.exe`, `C:\Spice64`, MSYS2 and the usual install folders; not the store's Python placeholder.
-    `ferroschem-cli connect` finds the open desktop app from Git Bash too. Tools start without a console window.
+    `lunarschem-cli connect` finds the open desktop app from Git Bash too. Tools start without a console window.
     Verilator runs its own script through MSYS2, and its messages lead to their file (`rtl/x.v`, not `rtl\x.v`).
   - *For every system:* the RPC, MCP and `exec` servers load the sheets below the open one before a layout, LVS or
     corner command; a picture without `--signals` shows the nets the waveform viewer would; building a Verilog or
     VHDL block may take 10 minutes (was 60 s); Verilog and VHDL files of a workspace open in the web app; GHDL's
-    gzip-packed FST waveforms are read; `ferroschem-cli` finds the ngspice that comes in its package, as the
+    gzip-packed FST waveforms are read; `lunarschem-cli` finds the ngspice that comes in its package, as the
     desktop app does.
   - *Installer:* the `.msi` leaves out ngspice's `examples`, whose Russian and Korean file names WiX refuses.
   - *CI:* `check.yml` has a `windows` job.
   - *Not checked:* these changes on macOS and Linux.
   - *Known limits:* `connect` runs a simulation on the app's own thread, so its window stands still until the end;
     Magic reports `rpm.1` on single 0.35 um high-resistance poly resistors, also on its own.
-- **Stopped checks and LVS supplies (2026-12-24, issues 26 to 28):** parts are in FerroLayout `v0.4.1`.
+- **Stopped checks and LVS supplies (2026-12-24, issues 26 to 28):** parts are in LunarLayout `v0.4.1`.
   - *Windows:* a stopped or timed-out Verilog or VHDL run ends every program it started (`toolpaths::group`); Stop
-    waited for the leftover compilers. The same for Magic, KLayout and Netgen is in FerroLayout.
-  - *Time limit:* `ferroschem-cli drc`, `lvs` and `pex` say how to raise it.
+    waited for the leftover compilers. The same for Magic, KLayout and Netgen is in LunarLayout.
+  - *Time limit:* `lunarschem-cli drc`, `lvs` and `pex` say how to raise it.
   - *LVS* of a cell opened from its testbench keeps the nets the testbench makes global, such as `VDD`.
 - **Integration method, and four limits (2026-12-24, every system):**
   - *Setup & Log > Integration method:* Trapezoidal (ngspice's default) or Gear, with `trtol`. Saved as `[sim] method`
     and `trtol` in the workspace file; without a workspace, and in the web app, kept with the open schematic. The
-    schematic's own `.options` goes first. `ferroschem-cli netlist` does not write them.
+    schematic's own `.options` goes first. `lunarschem-cli netlist` does not write them.
   - *Time limits:* a simulation may take 5 minutes unless set (was 30 s), and at most an hour (was 5 minutes).
   - *Test Health* checks the token: `GET /health` still needs none, but answers 401 to a wrong one.
   - *Blocks in an analog run* use the workspace's `[digital] simulator` first, then the other one.
-  - *`ferroschem-cli test`* saves every device's current only when a limit looks at a current, so long runs fit.
-  - *`ferroschem-cli sim --corner <name>`* runs the workspace's corner of that name; it ran the nominal circuit under
+  - *`lunarschem-cli test`* saves every device's current only when a limit looks at a current, so long runs fit.
+  - *`lunarschem-cli sim --corner <name>`* runs the workspace's corner of that name; it ran the nominal circuit under
     that name before.
   - *Web app:* a page that a new version overtakes while it loads starts again, instead of staying on the splash.
-  - *`ferroschem-cli connect`* and `mcp --connect` wait until the app has finished a command it started on.
+  - *`lunarschem-cli connect`* and `mcp --connect` wait until the app has finished a command it started on.
 - **Unsaved work is asked about and kept (2026-12-23, ADR 0040 and ADR 0039):**
   - *Quitting the desktop app asks first,* whether the window is closed or Quit or Cmd+Q is used: one question
     names every unsaved schematic, symbol and layout. Save goes through them one by one, and a cancelled or
     failed save keeps the app open. Quit Without Saving also deletes the recovery record. An update asks before
-    it is installed, and Cancel leaves it ready. FerroLayout asks on Quit and Cmd+Q too.
+    it is installed, and Cancel leaves it ready. LunarLayout asks on Quit and Cmd+Q too.
   - *Unsaved layouts survive a reload, a crash or a closed page in the browser,* as schematics do.
   - *Known limits:* the Dock's Quit, logging out and shutting down on macOS do not ask, because catching them
     needs `unsafe` code; the work is offered at the next start. In the browser, a layout above 16 MiB is not
     kept, which the app says. Undo does not survive, and a PDK chosen by hand for a layout with few layers has
     to be chosen again (as after recovery on the desktop: GDSII does not name it).
-- **Layout editor in FerroSchem (2026-12-23, ADR 0039):** layouts are drawn and
-  changed in their tab with FerroLayout's editor, undone beside the schematic's history, saved as
+- **Layout editor in LunarSchem (2026-12-23, ADR 0039):** layouts are drawn and
+  changed in their tab with LunarLayout's editor, undone beside the schematic's history, saved as
   GDSII, asked about before they close and recovered after a stop. DRC, LVS and extraction run on what
-  is on screen, saved or not, with FerroLayout's `ferrolayout-verify` (once `crates/verify` here).
+  is on screen, saved or not, with LunarLayout's `lunarlayout-verify` (once `crates/verify` here).
   New Layout is in the File menu and on the empty Layout panel. A new
   or opened layout has the via and wire rules of its PDK (sky130, gf180mcu, ihp-sg13g2): wires change
   layers with a via, and shapes can be painted, erased, merged, grown and aligned. Width, spacing, area
   and enclosure errors are marked while drawing (Live DRC); the full DRC finds more. What is
   selected in the schematic is marked in the layout and the other way round, also inside subcircuits, and
   the transistors of the schematic can be placed in the layout (the Schematic list beside it). How to use
-  it: FerroLayout's `docs/guide.md`.
+  it: LunarLayout's `docs/guide.md`.
   - *Saving asks first* when another program changed the layout file since it was opened, also for work
     recovered after a stop.
   - *Fixed with it:* on the desktop, Save As wrote the file but left the tab unsaved and without its
@@ -402,7 +404,7 @@
 - **Live test of kits, Verilog, models, assistant, recovery and dialogs (2026-12-22):** what broke
   was fixed.
   - *Layout checks could use the wrong PDK:* with `$PDK=sky130A`, a GF180 layout was called clean. The
-    PDK is found from the layout (`inputs/choose.rs` of `ferrolayout-verify`), a wrong named one is refused.
+    PDK is found from the layout (`inputs/choose.rs` of `lunarlayout-verify`), a wrong named one is refused.
   - *Verilog-A models never loaded:* the start-up file used `pre_osdi`, which ngspice knows only in a
     deck. A saved design finds its compiled model again (`simulation/osdi_libs.rs`; only libraries
     this computer compiled are loaded), included files are found and are part of the cache key, and
@@ -429,7 +431,7 @@
   schematics, so a check could run on another schematic's layout; dropping a layout or waveform file
   was refused, and of several dropped files the desktop app opened only the first. Layout Checks, the
   file list and the consoles dock beside a layout or waveform tab too; docking used to go to the
-  schematic behind it. FerroLayout `v0.1.1` fits a layout again when its space changes.
+  schematic behind it. LunarLayout `v0.1.1` fits a layout again when its space changes.
 - **Pre-release live test, browser and desktop (2026-12-22):** the design and simulation flows
   were run by hand in the browser (1280x800, phone upright and sideways) and in the desktop
   app, and what broke was fixed. The larger ones:
@@ -444,7 +446,7 @@
     the PDK's own `xschemrc` names, and the Apache-2.0 text. Built again (2026-12-22,
     `dist/pdks`, not in git); the build is repeatable, both apps check its SHA-256, and
     `cargo xtask web` ships it. Two example projects pass with nothing but the pack.
-  - *Agents could simulate only in the first tab:* `FerroSchemUi::set_sim_backend` gives every
+  - *Agents could simulate only in the first tab:* `LunarSchemUi::set_sim_backend` gives every
     tab a simulator. A file named with `--workspace` through a symlink stays in front.
   - *555 timer model* rebuilt on an XSPICE latch (the old one stopped at some time steps).
     Example sheets laid out again; the regulator example is now a start-up.
@@ -461,12 +463,12 @@
     with a script, not from the browser.
   - *Export for xschem* (`doc.export_xschem`, File menu, `export --format xschem-project`): the
     whole design in one folder. All 61 example sheets and testbenches give the netlist of
-    FerroSchem in xschem 3.4.7. Before, only sheets without own symbols did.
+    LunarSchem in xschem 3.4.7. Before, only sheets without own symbols did.
   - Text of a PDK symbol that waits for a simulated value (`vgs=expr( - )`) is left out; results
     of an earlier layout go when another is opened, and each result names its file.
   - The trace expression dialog takes the keys when it opens (they used to reach the canvas);
     "+N more in Cursors" is a link; probing ground says that it is 0 V.
-  - FerroSignal `v0.4.3` holds its fixes of the same day; the pin in `Cargo.toml` is on it.
+  - LunarWave `v0.4.3` holds its fixes of the same day; the pin in `Cargo.toml` is on it.
   - *The downloaded pack did not simulate on the desktop:* it was listed as a plain library, so
     `$PDK_ROOT` was not known. A library folder that holds PDKs now stands in for a `$PDK_ROOT`
     that is not set (`native_pdk.rs`). Importing a library no longer drops the pack. With a
@@ -492,7 +494,7 @@
 - **AI Assistant: New chat and assistant questions (2026-12-22):** New chat only cleared the
   panel, so a coding assistant (OpenCode) kept its session, its memory of the old chat and
   the folder of the schematic open at start. `clear_assistant_chat` now restarts an open
-  assistant in the current schematic's folder. FerroSchem now announces ACP form
+  assistant in the current schematic's folder. LunarSchem now announces ACP form
   elicitation and answers `elicitation/create` (mode `form`; `acp/forms.rs`), so a
   question with choices (OpenCode's `question` tool) is shown under the conversation
   (`assistant/agent_form.rs`: pick one or several, type, tick; Send answer / Skip; a stopped
@@ -502,9 +504,9 @@
   until Detect was pressed in Preferences; the panel now runs that look-up once per launch
   by itself (`ensure_runner_models_requested`) and shows "Looking for models..." meanwhile.
   And: a coding assistant got only the user's words, so "explain this circuit" did not lead
-  a small model to the `ferroschem` tools. The first prompt of a session, and the first after
+  a small model to the `lunarschem` tools. The first prompt of a session, and the first after
   another document is opened, now starts with a short note naming the open schematic and
-  those tools (`FerroSchemUi::schematic_note`); the conversation shows only the user's text.
+  those tools (`LunarSchemUi::schematic_note`); the conversation shows only the user's text.
 - **Schematic text size (2026-12-21, branch `feat/canvas-text-size`):** a view setting draws
   schematic and symbol text at 50-300 % of the size the file gives it; files, netlists and
   exports at 100 % are untouched. `SceneOptions::text_scale_percent` scales every text item
@@ -529,23 +531,23 @@
   with an ellipsis, then left out (`RowWidths::fit` in `components/select_list.rs`).
   Live-tested on desktop.
 - **Child sheet named by its own file (2026-12-21):** descending into a native subcircuit
-  (`opamp_buffer.fsym`) named the child `opamp_buffer.sch`, because the `.sch` guess found the
-  `.fsch` sheet through the extension fallback. The tab showed `.sch`, and the child's edits
+  (`opamp_buffer.lsym`) named the child `opamp_buffer.sch`, because the `.sch` guess found the
+  `.lsch` sheet through the extension fallback. The tab showed `.sch`, and the child's edits
   were saved to a new xschem-format `.sch` file. `resolve_subcircuit_sheet` now names a sibling
   sheet by the key it is stored under (`SymbolResolver::subcircuit_key`).
 - **Two fixes from the examples workspaces (2026-12-21):** a symbol inside a child sheet
-  that shares its name with a built-in (a workspace `nand2.fsym`) is now loaded from the
+  that shares its name with a built-in (a workspace `nand2.lsym`) is now loaded from the
   design's folders on desktop, as on the top sheet and in the CLI: `doc.subcircuit_refs`
   lists a symbol that only a built-in answers. A deck's own `.meas` results now reach the
   CLI: ngspice skips every `.meas` in batch mode when `-r` names the raw file, so a deck with
   `.meas`, one analysis and no control block runs with a small control block that writes
-  the raw file and quits (`ferroschem_sim::measure`), and `sim --measure` and `test` limits
+  the raw file and quits (`lunarschem_sim::measure`), and `sim --measure` and `test` limits
   read the results from the log at each corner (a failed measurement fails its limit).
 - **ngspice in every installer (2026-12-20):** the release workflow stages ngspice 47 for every
   desktop job (no longer best effort) and packs it into the `.dmg`/`.app`, `.msi`, `.deb` and
   AppImage as well as the portable archives. The native build (`scripts/build-ngspice-native.sh`)
   now really turns X off (`--without-x`; `--disable-x` was ignored), drops fftw3 and OpenMP so it
-  needs only system libraries, and its `spinit` loads code models from `$FERROSCHEM_NGSPICE_LIB`,
+  needs only system libraries, and its `spinit` loads code models from `$LUNARSCHEM_NGSPICE_LIB`,
   which the native run sets with `SPICE_SCRIPTS` for an ngspice moved after its build. Tried on
   macOS with a moved copy and an XSPICE deck; the installers themselves are proven in the public
   rehearsal run.
@@ -574,15 +576,15 @@
 0d. **Digital design:** all targets of [`digital-plan.md`](./digital-plan.md) are built. Left: check it on Linux and
    Windows.
 0u. **Updater follow-ups:** look at the update notice and Preferences > Updates on desktop and a
-   phone width; add `FERROSCHEM_UPDATE_KEY` to the public repository before the first tag. The
+   phone width; add `LUNARSCHEM_UPDATE_KEY` to the public repository before the first tag. The
    release now builds `windows-arm64` (portable zip only: WiX 3 cannot build an ARM64 `.msi`) and
    `linux-arm64` (on `ubuntu-22.04-arm`, AppRun picked by `uname -m`) by default; first proven
    in the public rehearsal run. `rust-version` is 1.88 (let chains).
 0a. **History persistence follow-up:** histories spanning several sheet files (ADR 0035
    consequences).
-00. **FerroLayout follow-ups** (in `ferromicro/ferrolayout`, then a tag bump here): stippled
+00. **LunarLayout follow-ups** (in `lunareda/lunarlayout`, then a tag bump here): stippled
     SVG/PNG export, `.lyp` `transparent`/`width`/`marked`; 2.5D and 3D (G1, G2) after the release.
-    Move the FerroLayout mark to `ferromicro.org/public/brand/` and update the site wording.
+    Move the LunarLayout mark to `lunareda.org/public/brand/` and update the site wording.
     **Fixed 2026-12-20, blocks vanishing on zoom:** a full display list (80k items) dropped whole
     blocks a depth-first walk had not reached. `build_display` now opens the biggest cell copies
     first and outlines what a limit left out (`CellBox`, up to `max_items/4`), and the widget lists
@@ -591,9 +593,9 @@
     tool's background clicks do not reach macOS's file dialogs (the same in TextEdit); a real mouse
     works. Dialogs are now also *started* on the main thread, as AppKit asks (`PickAndWait`).
 0. **Close the fixed issues** (#8, #9-#15, #17-#22) once `feat/compact-helper-symbols` is merged.
-1. **Dec 19–20 — 5-Machine Hardware & Toolchain Setup Pass:** Run local end-to-end builds, `ngspice`/PDK detection, and desktop QA across macOS ARM, Windows ARM64 (VM), Windows x86_64, Ubuntu x86_64, and Ubuntu ARM64 (Raspberry Pi), capturing setup guides for `ferromicro/docs.ferromicro.org`.
+1. **Dec 19–20 — 5-Machine Hardware & Toolchain Setup Pass:** Run local end-to-end builds, `ngspice`/PDK detection, and desktop QA across macOS ARM, Windows ARM64 (VM), Windows x86_64, Ubuntu x86_64, and Ubuntu ARM64 (Raspberry Pi), capturing setup guides for `lunareda/docs.lunareda.org`.
 2. **`books/`:** extract it into its own repository in the organisation.
-3. **Before the cut:** publish `docs.ferromicro.org` (Item B) and settle the FerroLayout wording
+3. **Before the cut:** publish `docs.lunareda.org` (Item B) and settle the LunarLayout wording
    (Item C).
 4. **Dec 26–27 — Fresh-Repo Public CI Rehearsal & `v0.1.0` Release:** Publish the fresh single-commit public repo, upload `sky130-core-v1.zip` + `sky130-core-v1.json` release asset (and lock `sha256`), verify CI `check`/`pdk-smoke`/`release` installers + GitHub Pages live tests, and tag `v0.1.0` (target Dec 29).
 

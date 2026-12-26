@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Shared Web simulation backend controls (`ngspice-wasm`, `sim-bridge`, `.raw`)
 //! rendered in both Home → Preferences and the Workspace Setup & Log drawer when
-//! `FerroSchemUi::web_sim` is enabled (hidden on Desktop).
+//! `LunarSchemUi::web_sim` is enabled (hidden on Desktop).
 
 use egui::RichText;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::{ShellLayoutSnapshot, WebBridgeHealth, WebSimBackendMode};
 use crate::components::segmented::Segmented;
 use crate::components::text_access::AcceptSetValue;
@@ -13,7 +13,7 @@ use crate::style::theme::UiTheme;
 
 /// Render Web simulation backend selector + Local Bridge health/token controls.
 pub(crate) fn show_web_sim_backend_controls(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -114,7 +114,7 @@ pub(crate) fn show_web_sim_backend_controls(
         });
         ui.label(
             RichText::new(
-                "Run `ferroschem-cli sim-bridge` locally and paste its printed token. Token stays in tab RAM only.",
+                "Run `lunarschem-cli sim-bridge` locally and paste its printed token. Token stays in tab RAM only.",
             )
             .small()
             .color(theme.text_muted),

@@ -4,13 +4,13 @@
 //! parameterized multi-pin equation summaries.
 
 use egui::RichText;
-use ferroschem_sim::{
+use lunarschem_sim::{
     BehavioralKind, BehavioralSeverity, behavioral_presets, format_behavioral_summary,
     validate_bsource_expr,
 };
 use serde_json::json;
 
-use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
+use crate::app::{LunarSchemUi, ShellLayoutSnapshot};
 use crate::components::select::Select;
 use crate::style::theme::UiTheme;
 
@@ -30,7 +30,7 @@ pub(crate) fn is_behavioral_instance(symbol: &str, props: &[(String, String)]) -
 
 /// Render the Behavioral Block inspector card when `is_behavioral_instance` is `true`.
 pub(crate) fn show_behavioral_inspector_section(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -57,7 +57,7 @@ pub(crate) fn show_behavioral_inspector_section(
 
     let lower = symbol.to_ascii_lowercase();
     let is_equation_bsource = lower.ends_with("bsource.sym")
-        || lower.ends_with("bsource.fsym")
+        || lower.ends_with("bsource.lsym")
         || prop_pairs.iter().any(|(k, _)| k == "func");
 
     if is_equation_bsource {

@@ -8,9 +8,9 @@ use egui::{
     Align, CornerRadius, CursorIcon, Frame, Key, Margin, Pos2, Rect, Response, RichText,
     ScrollArea, Sense, Stroke, TextEdit, Ui, Vec2,
 };
-use ferroschem_engine::EntryId;
+use lunarschem_engine::EntryId;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::panel::{PanelFrame, PanelView, SlotRoom, slots_fit_header};
 use crate::components::search_box::SearchBox;
@@ -48,15 +48,15 @@ pub struct HistoryUiState {
     pub(crate) diff_cache: Option<CachedHistoryDiff>,
 }
 
-pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
+pub(crate) const VIEW: PanelView<LunarSchemUi> = PanelView {
     caption,
-    document: FerroSchemUi::active_document_title,
+    document: LunarSchemUi::active_document_title,
     header_lead,
     header_actions,
     body,
 };
 
-fn caption(ui_state: &FerroSchemUi) -> String {
+fn caption(ui_state: &LunarSchemUi) -> String {
     let hist = ui_state.session.history();
     format!("Step {}/{}", hist.cursor() + 1, hist.len().max(1))
 }
@@ -67,7 +67,7 @@ const SLOT_ROOM: SlotRoom = SlotRoom {
     points: 60.0,
 };
 
-fn header_lead(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn header_lead(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     if !slots_fit_header(ui, frame.width, SLOT_ROOM) {
         return;
     }
@@ -81,7 +81,7 @@ fn header_lead(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<
     badge(ui, &label, tone, frame.theme);
 }
 
-fn header_actions(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn header_actions(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     if !slots_fit_header(ui, frame.width, SLOT_ROOM) {
         return;
     }
@@ -243,7 +243,7 @@ struct RowSummary {
     has_library_deltas: bool,
 }
 
-fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn body(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let theme = frame.theme;
     let phone = is_phone(ui.ctx());
     let hier_path = ui_state.session.hier_path();
@@ -835,7 +835,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
 
 /// The question asked before every step but the current one is dropped.
 fn show_clear_confirm(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     frame: &mut PanelFrame<'_>,

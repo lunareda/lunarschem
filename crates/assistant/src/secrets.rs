@@ -43,7 +43,7 @@ impl fmt::Debug for SecretString {
 
 /// Platform-agnostic trait for storing and retrieving assistant API keys.
 ///
-/// Desktop runners implement this over the OS keychain (`apps/ferroschem-desktop`);
+/// Desktop runners implement this over the OS keychain (`apps/lunarschem-desktop`);
 /// tests and `wasm32` use [`MemorySecretStore`].
 pub trait SecretStore {
     fn get_secret(&self, slot: &str) -> Result<Option<SecretString>, AssistantError>;

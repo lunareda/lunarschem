@@ -9,14 +9,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferroschem_sim::extmodel::inspect::{EntryKind, ModelEntry};
-use ferroschem_sim::extmodel::lines::{split_logical, words};
-use ferroschem_sim::extmodel::{LicenseClass, PinRole, inspect_model_text, pdk_mix, symbol};
+use lunarschem_sim::extmodel::inspect::{EntryKind, ModelEntry};
+use lunarschem_sim::extmodel::lines::{split_logical, words};
+use lunarschem_sim::extmodel::{LicenseClass, PinRole, inspect_model_text, pdk_mix, symbol};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{ModelFile, model_files, prepare, str_param};
-use crate::library::builtin_fsym_text;
+use crate::library::builtin_lsym_text;
 use crate::{EngineError, Session, parse_bool_param};
 
 /// Folder of the library tree that holds imported models.
@@ -171,7 +171,7 @@ pub(crate) fn entry_symbol_text_with_builtin(
         EntryKind::Model => {
             let builtin = builtin_override
                 .or_else(|| entry.part_kind.builtin_symbol())
-                .and_then(builtin_fsym_text)?;
+                .and_then(builtin_lsym_text)?;
             Some(symbol::primitive_symbol(
                 builtin,
                 &entry.name,
@@ -304,7 +304,7 @@ impl Session {
                 }
                 EntryKind::Model => Vec::new(),
             };
-            let Some(fsym) = entry_symbol_text(&text, &summary.entries, entry, &r, &description)
+            let Some(lsym) = entry_symbol_text(&text, &summary.entries, entry, &r, &description)
             else {
                 notes.push(format!("`{}` is a {} model, which has no symbol yet; it stays usable from other imported parts", entry.name, entry.device_type.as_deref().unwrap_or("?")));
                 continue;
@@ -333,11 +333,11 @@ impl Session {
                     included: file
                         .includes
                         .iter()
-                        .filter(|s| s.state == ferroschem_sim::extmodel::IncludeState::Included)
+                        .filter(|s| s.state == lunarschem_sim::extmodel::IncludeState::Included)
                         .filter_map(|s| s.found_at.clone())
                         .collect(),
                 },
-                fsym,
+                lsym,
             ));
         }
         let why = match p.license {
@@ -381,19 +381,19 @@ impl Session {
             )));
         }
         let mut symbols = Vec::new();
-        for (record, fsym) in &planned {
-            let sym = ferroschem_format::parse_symbol(fsym)?;
+        for (record, lsym) in &planned {
+            let sym = lunarschem_format::parse_symbol(lsym)?;
             symbols.push(json!({
                 "id": record.id,
                 "model_name": record.model_name,
                 "pins": sym.pins.iter().map(|p| p.name.clone()).collect::<Vec<_>>(),
-                "fsym": fsym,
+                "lsym": lsym,
             }));
         }
         let apply = parse_bool_param(params, "apply", false)?;
         if apply {
-            for (record, fsym) in planned.iter() {
-                let sym = ferroschem_format::parse_symbol(fsym)?;
+            for (record, lsym) in planned.iter() {
+                let sym = lunarschem_format::parse_symbol(lsym)?;
                 self.library.insert_symbol(&record.id, sym);
                 self.imported_models
                     .insert(record.id.clone(), record.clone());

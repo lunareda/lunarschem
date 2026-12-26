@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_render::bbox` through the public API.
+//! Tests for `lunarschem_render::bbox` through the public API.
 
-use ferroschem_core::{
+use lunarschem_core::{
     Arc, Document, Instance, LayerRole, Line, Pin, PinDirection, Point, Polygon, Properties, Rect,
     Rotation, Schematic, Symbol, Text, Wire, transform_symbol_point,
 };
-use ferroschem_render::bbox::{BoundingBox, HasBounds, symbol_body_bounds};
+use lunarschem_render::bbox::{BoundingBox, HasBounds, symbol_body_bounds};
 
 fn approx_eq(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-9

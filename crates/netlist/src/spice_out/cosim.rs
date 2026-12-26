@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 FerroSchem Contributors
+// Copyright (C) 2026 LunarSchem Contributors
 //! Verilog and VHDL blocks in a SPICE netlist.
 //!
 //! A schematic block made from a module header (symbol `type=hdl`, no `format`) becomes one
@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use ferroschem_core::{Instance, PinDirection, Schematic, Symbol, SymbolResolver};
+use lunarschem_core::{Instance, PinDirection, Schematic, Symbol, SymbolResolver};
 
 use crate::NetlistError;
 use crate::bus::expand_label;
@@ -30,7 +30,7 @@ use crate::spice_format::is_pin_spice_ignored;
 use crate::verilog_format::is_pin_verilog_ignored;
 
 /// The text a `d_cosim` model carries in place of its library until the host builds it.
-pub const COSIM_PLACEHOLDER: &str = "ferro-cosim:";
+pub const COSIM_PLACEHOLDER: &str = "lunar-cosim:";
 
 /// The family used when a block names none, or names one the project does not define.
 pub const DEFAULT_LOGIC_FAMILY: &str = "default";
@@ -246,7 +246,7 @@ pub(crate) fn plan_sheet(
     // Most sheets have no blocks; leave them exactly as they were.
     let any_block = schematic.instances.iter().enumerate().any(|(idx, inst)| {
         ignore_modes.get(idx).copied().unwrap_or_default() == InstanceIgnoreMode::Emit
-            && ferroschem_core::resolve_instance_symbol(inst, resolver)
+            && lunarschem_core::resolve_instance_symbol(inst, resolver)
                 .is_some_and(|sym| is_cosim_block(inst, sym))
     });
     if !any_block {
@@ -257,7 +257,7 @@ pub(crate) fn plan_sheet(
         if ignore_modes.get(idx).copied().unwrap_or_default() != InstanceIgnoreMode::Emit {
             continue;
         }
-        let Some(sym) = ferroschem_core::resolve_instance_symbol(inst, resolver) else {
+        let Some(sym) = lunarschem_core::resolve_instance_symbol(inst, resolver) else {
             continue;
         };
         if SymbolRole::classify(sym) != SymbolRole::Device {
@@ -348,7 +348,7 @@ pub(crate) fn plan_sheet(
                 .to_owned();
             let raw_name = inst.instance_name().unwrap_or("").trim();
             let name = if raw_name.is_empty() {
-                format!("ferro_block{idx}")
+                format!("lunar_block{idx}")
             } else {
                 raw_name.to_owned()
             };
@@ -362,7 +362,7 @@ pub(crate) fn plan_sheet(
             let sources = sym
                 .props
                 .get("hdl_sources")
-                .map(ferroschem_core::file_list)
+                .map(lunarschem_core::file_list)
                 .unwrap_or_default();
             let rule = inst
                 .props
@@ -466,7 +466,7 @@ pub(crate) fn plan_sheet(
             bit.clone()
         } else {
             let alias = unique(&format!("{}_a", safe_node(bit)), &mut taken, bit);
-            lines.push(format!("Vferro_link{bridge_no} {bit} {alias} 0"));
+            lines.push(format!("Vlunar_link{bridge_no} {bit} {alias} 0"));
             alias
         };
         let (first_use, _) = touches.first().copied().unwrap_or((0, 0));
@@ -513,7 +513,7 @@ pub(crate) fn plan_sheet(
             (
                 "bidi_bridge",
                 format!(
-                    "Aferro_bidi{bridge_no} [{analog_node}] [{node}] null ferro_bidi_{}",
+                    "Alunar_bidi{bridge_no} [{analog_node}] [{node}] null lunar_bidi_{}",
                     safe_ident(&family_name)
                 ),
             )
@@ -521,7 +521,7 @@ pub(crate) fn plan_sheet(
             (
                 "dac_bridge",
                 format!(
-                    "Aferro_dac{bridge_no} [{node}] [{analog_node}] ferro_dac_{}",
+                    "Alunar_dac{bridge_no} [{node}] [{analog_node}] lunar_dac_{}",
                     safe_ident(&family_name)
                 ),
             )
@@ -529,7 +529,7 @@ pub(crate) fn plan_sheet(
             (
                 "adc_bridge",
                 format!(
-                    "Aferro_adc{bridge_no} [{analog_node}] [{node}] ferro_adc_{}",
+                    "Alunar_adc{bridge_no} [{analog_node}] [{node}] lunar_adc_{}",
                     safe_ident(&family_name)
                 ),
             )
@@ -573,7 +573,7 @@ pub(crate) fn plan_sheet(
                             pin_use.pin, block.name
                         ));
                         let stub = format!(
-                            "ferro_nc_{}_{}_{bit_index}",
+                            "lunar_nc_{}_{}_{bit_index}",
                             safe_ident(&block.name),
                             safe_ident(&pin_use.pin)
                         );
@@ -614,7 +614,7 @@ pub(crate) fn plan_sheet(
             "A"
         };
         lines.push(format!(
-            "{prefix}{} {} {} {} ferro_cosim_{}",
+            "{prefix}{} {} {} {} lunar_cosim_{}",
             block.name,
             render(ins),
             render(outs),
@@ -638,7 +638,7 @@ pub(crate) fn plan_sheet(
 
     for module in &modules_here {
         lines.push(format!(
-            ".model ferro_cosim_{} d_cosim simulation=\"{COSIM_PLACEHOLDER}{module}\"",
+            ".model lunar_cosim_{} d_cosim simulation=\"{COSIM_PLACEHOLDER}{module}\"",
             safe_ident(module)
         ));
     }
@@ -647,15 +647,15 @@ pub(crate) fn plan_sheet(
         let ident = safe_ident(family_name);
         lines.push(match *element {
             "adc_bridge" => format!(
-                ".model ferro_adc_{ident} adc_bridge(in_low={} in_high={})",
+                ".model lunar_adc_{ident} adc_bridge(in_low={} in_high={})",
                 levels.in_low, levels.in_high
             ),
             "dac_bridge" => format!(
-                ".model ferro_dac_{ident} dac_bridge(out_low={} out_high={} t_rise={} t_fall={})",
+                ".model lunar_dac_{ident} dac_bridge(out_low={} out_high={} t_rise={} t_fall={})",
                 levels.out_low, levels.out_high, levels.rise, levels.fall
             ),
             _ => format!(
-                ".model ferro_bidi_{ident} bidi_bridge(in_low={} in_high={} out_low={} out_high={} t_rise={} t_fall={})",
+                ".model lunar_bidi_{ident} bidi_bridge(in_low={} in_high={} out_low={} out_high={} t_rise={} t_fall={})",
                 levels.in_low,
                 levels.in_high,
                 levels.out_low,
@@ -673,7 +673,7 @@ pub(crate) fn plan_sheet(
                 .collect()
         };
         let mut summary = vec![format!(
-            "* Converters FerroSchem added here ({}): net, block pin, direction, family, element",
+            "* Converters LunarSchem added here ({}): net, block pin, direction, family, element",
             added.len()
         )];
         for bridge in added {
@@ -777,8 +777,8 @@ mod tests {
 
     #[test]
     fn placeholders_are_found_and_replaced() {
-        let deck = ".model a d_cosim simulation=\"ferro-cosim:counter\"\n\
-                    .model b d_cosim simulation=\"ferro-cosim:ram\"\n";
+        let deck = ".model a d_cosim simulation=\"lunar-cosim:counter\"\n\
+                    .model b d_cosim simulation=\"lunar-cosim:ram\"\n";
         assert_eq!(cosim_placeholder_modules(deck), vec!["counter", "ram"]);
         let done = replace_cosim_placeholders(deck, |m| {
             (m == "counter" || m == "ram").then(|| format!("simulation=\"/c/{m}.so\""))

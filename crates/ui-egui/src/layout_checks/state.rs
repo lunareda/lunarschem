@@ -6,7 +6,7 @@
 //! small structs the panel can draw. Anything the JSON does not say plainly is treated as "did not
 //! finish", never as clean or matching.
 
-use ferrolayout_egui::DifferencePlace;
+use lunarlayout_egui::DifferencePlace;
 use serde::Deserialize as _;
 use serde_json::{Map, Value, json};
 
@@ -79,7 +79,7 @@ impl LayoutTool {
         }
     }
 
-    /// The key in [`ferroschem_toolpaths`] and Preferences > Tools.
+    /// The key in [`lunarschem_toolpaths`] and Preferences > Tools.
     #[must_use]
     pub const fn key(self) -> &'static str {
         match self {
@@ -351,7 +351,7 @@ pub struct LayoutChecksState {
     pub lvs: Option<LvsResult>,
     pub pex: Option<PexResult>,
     /// The extraction itself, for the testbench that simulates with it.
-    pub(crate) pex_report: Option<ferrolayout_verify::PexReport>,
+    pub(crate) pex_report: Option<lunarlayout_verify::PexReport>,
     /// The tool's complete log of the last run.
     pub log: String,
     pub show_log: bool,
@@ -362,7 +362,7 @@ pub struct LayoutChecksState {
     /// there for it to stand on.
     pub focus: Option<([f64; 4], Option<usize>)>,
     /// The Layout panel's view.
-    pub view: ferrolayout_egui::LayoutViewState,
+    pub view: lunarlayout_egui::LayoutViewState,
     /// The schematic that goes with the layout, for finding parts of one in the other.
     pub(crate) schematic: super::cross_probe::SchematicBeside,
     /// The Layout panel lists the layers beside the view.
@@ -398,7 +398,7 @@ impl Default for LayoutChecksState {
             next_run_id: 0,
             lvs_sheet: String::new(),
             focus: None,
-            view: ferrolayout_egui::LayoutViewState::new(),
+            view: lunarlayout_egui::LayoutViewState::new(),
             schematic: super::cross_probe::SchematicBeside::default(),
             show_layers: false,
             editing: false,

@@ -2,12 +2,12 @@
 //! What each toolbar tool does, and when it is on, chosen or named otherwise.
 
 use crate::style::typography::CANVAS_TEXT_STEP;
-use ferroschem_render::TEXT_SCALE_PERCENT_RANGE;
+use lunarschem_render::TEXT_SCALE_PERCENT_RANGE;
 use std::borrow::Cow;
 
 use egui::Context;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::{ActiveTool, NetlistExportFormat};
 use crate::canvas::probe::is_hierarchical_block;
 use crate::components::panel::PanelId;
@@ -68,7 +68,7 @@ fn panel(id: &str) -> Option<PanelId> {
 }
 
 /// The name of the selected part, when it is a block with a sheet or HDL source to go into.
-fn selected_block(ui: &FerroSchemUi) -> Option<String> {
+fn selected_block(ui: &LunarSchemUi) -> Option<String> {
     let mut selected = ui.session.selection.instances.iter();
     let (Some(&idx), None) = (selected.next(), selected.next()) else {
         return None;
@@ -79,13 +79,13 @@ fn selected_block(ui: &FerroSchemUi) -> Option<String> {
         .flatten()
 }
 
-fn is_running(ui: &FerroSchemUi) -> bool {
+fn is_running(ui: &LunarSchemUi) -> bool {
     ui.run_target_running()
 }
 
 /// The label to show now: some tools name their state.
 #[must_use]
-pub fn label(ui: &FerroSchemUi, tool: &Tool) -> Cow<'static, str> {
+pub fn label(ui: &LunarSchemUi, tool: &Tool) -> Cow<'static, str> {
     match tool.id {
         "edit.undo" => crate::shell::history_bar::undo_menu_label(ui),
         "edit.redo" => crate::shell::history_bar::redo_menu_label(ui),
@@ -107,7 +107,7 @@ pub fn label(ui: &FerroSchemUi, tool: &Tool) -> Cow<'static, str> {
 }
 
 /// `Err(reason)` while a tool cannot run.
-pub fn enabled(ui: &FerroSchemUi, tool: &Tool) -> Result<(), &'static str> {
+pub fn enabled(ui: &LunarSchemUi, tool: &Tool) -> Result<(), &'static str> {
     let has_sel = !ui.session.selection.is_empty();
     let modal = matches!(
         ui.active_tool,
@@ -157,7 +157,7 @@ pub fn enabled(ui: &FerroSchemUi, tool: &Tool) -> Result<(), &'static str> {
 
 /// Whether the tool shows as chosen.
 #[must_use]
-pub fn selected(ui: &FerroSchemUi, tool: &Tool) -> bool {
+pub fn selected(ui: &LunarSchemUi, tool: &Tool) -> bool {
     if let Some(sym) = preset_symbol(tool.id) {
         return ui.active_tool == ActiveTool::Place && ui.place_tool.symbol == sym;
     }
@@ -212,7 +212,7 @@ pub fn toggles(tool: &Tool) -> bool {
 }
 
 /// Run the tool. Disabled tools do nothing.
-pub fn run(ui: &mut FerroSchemUi, ctx: &Context, tool: &Tool) {
+pub fn run(ui: &mut LunarSchemUi, ctx: &Context, tool: &Tool) {
     if enabled(ui, tool).is_err() {
         return;
     }

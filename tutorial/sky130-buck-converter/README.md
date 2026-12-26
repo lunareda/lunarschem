@@ -1,12 +1,12 @@
 # Sky130A Mixed-Signal Synchronous Buck Converter — Tutorial & Progress Log
 
-A complete, from-scratch mixed-signal PMIC design built in **FerroSchem** using the open-source
+A complete, from-scratch mixed-signal PMIC design built in **LunarSchem** using the open-source
 **SkyWater `sky130A`** PDK (`ciel` snapshot `354ca965b3ea7bc881dc849e27f00d1e1d7a2376`),
 `ngspice-47`, and **XSPICE / Icarus Verilog** for digital control blocks.
 
 Designed as both:
-1. A **pro-level end-to-end verification** of FerroSchem (PDK loading, hierarchy, DC/AC/tran
-   sweeps, corners, FerroSignal probing, and mixed-signal co-simulation).
+1. A **pro-level end-to-end verification** of LunarSchem (PDK loading, hierarchy, DC/AC/tran
+   sweeps, corners, LunarWave probing, and mixed-signal co-simulation).
 2. A structured **YouTube tutorial series** — from bare transistor characterization to a
    closed-loop Peak Current-Mode Control (PCMC) buck converter.
 
@@ -92,11 +92,11 @@ flowchart LR
     LS --> LC
 ```
 
-**Why this split is awesome for both learning and testing FerroSchem:**
+**Why this split is awesome for both learning and testing LunarSchem:**
 - **Transistor-level `sky130A`:** Power FETs, gate drivers, `1.8 V → 5.0 V` up level shifter (+ matched dummy), UVLO, error amp/comparator (and an optional transistor-level `1.8 V` INV/NAND/NOR reference check).
-- **XSPICE / Icarus Verilog digital blocks:** SR latch, dead-time state machine, configurable delay counter, and enable/UVLO gating logic — exercising `iverilog`, `vvp`, `ivlng`, and XSPICE bridges (`adc_bridge` / `dac_bridge`) inside FerroSchem!
+- **XSPICE / Icarus Verilog digital blocks:** SR latch, dead-time state machine, configurable delay counter, and enable/UVLO gating logic — exercising `iverilog`, `vvp`, `ivlng`, and XSPICE bridges (`adc_bridge` / `dac_bridge`) inside LunarSchem!
 
-*(Note: verify `iverilog` + `vvp` installation when we reach Phase 4 (see the toolchain pages at https://docs.ferromicro.org/toolchains/).)*
+*(Note: verify `iverilog` + `vvp` installation when we reach Phase 4 (see the toolchain pages at https://docs.lunareda.org/toolchains/).)*
 
 ---
 
@@ -104,7 +104,7 @@ flowchart LR
 
 | Phase | Guide | Goal | Digital / Analog Split | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **Phase 0** | [Install and toolchains](https://docs.ferromicro.org/install/) | Fresh FerroSchem + `ngspice` + `sky130A` (`ciel`) | Tool setup | **Done** |
+| **Phase 0** | [Install and toolchains](https://docs.lunareda.org/install/) | Fresh LunarSchem + `ngspice` + `sky130A` (`ciel`) | Tool setup | **Done** |
 | **Phase 1** | [docs/phase-01-characterization.md](./docs/phase-01-characterization.md) | Characterize `01v8` & `g5v0d10v5` FETs (`V_th`, `I_D`, `R_on`, `Q_g`) across `tt`/`ss`/`ff` | Analog PDK | **In progress** |
 | **Phase 2** | *phase-02-power-stage.md (to create)* | Ideal buck → real PMOS/NMOS `sky130A` power stage, `L`/`C` + ESR, efficiency | Analog PDK | Pending |
 | **Phase 3** | *phase-03-gate-drivers.md (to create)* | Tapered/skewed `5 V` gate drivers sized from Phase 1 `Q_g` & `t_r`/`t_f` | Analog PDK | Pending |
@@ -115,7 +115,7 @@ flowchart LR
 
 ## YouTube Tutorial Episode Outline
 
-1. **Ep 1 — Zero to `sky130A` in FerroSchem:** Installing FerroSchem, `ngspice`, and `sky130A` via `ciel`; exploring `g5v0d10v5` vs `01v8`.
+1. **Ep 1 — Zero to `sky130A` in LunarSchem:** Installing LunarSchem, `ngspice`, and `sky130A` via `ciel`; exploring `g5v0d10v5` vs `01v8`.
 2. **Ep 2 — Sizing Real Silicon Switches (Phase 1):** DC curves, `R_on` vs. width, `Q_g` trade-off, and PVT corners (`tt`/`ss`/`ff`).
 3. **Ep 3 — Building the 5 V → 3.3 V Synchronous Power Stage (Phase 2):** Ideal vs. real FETs, switching node dead-time, ripple, and efficiency.
 4. **Ep 4 — Gate Drivers Without Shoot-Through (Phase 3):** Sizing tapered inverter chains for fast edges and minimal switching loss.
@@ -126,9 +126,9 @@ flowchart LR
 
 ## Workspace & Golden-File Discipline
 
-- Keep your design workspace in its own folder (e.g. `~/ferroschem-projects/sky130_buck/`).
+- Keep your design workspace in its own folder (e.g. `~/lunarschem-projects/sky130_buck/`).
 - Organize sheets cleanly:
-  - `char/` — Phase 1 testbenches (`char_nmos_01v8.fsch`, `char_pmos_g5v0.fsch`, etc.)
-  - `blocks/` — reusable subcircuits & symbols (`power_stage.fsch`, `gate_driver.fsch`, `up_ls.fsch`, `uvlo.fsch`, `digital_ctrl.v`)
-  - `tb/` — block testbenches and `top_buck_pcmc_tb.fsch`
+  - `char/` — Phase 1 testbenches (`char_nmos_01v8.lsch`, `char_pmos_g5v0.lsch`, etc.)
+  - `blocks/` — reusable subcircuits & symbols (`power_stage.lsch`, `gate_driver.lsch`, `up_ls.lsch`, `uvlo.lsch`, `digital_ctrl.v`)
+  - `tb/` — block testbenches and `top_buck_pcmc_tb.lsch`
 - Record every measured value in the corresponding `phase-XX-*.md` file so the tutorial numbers stay 100% real and reproducible.

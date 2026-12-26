@@ -5,7 +5,7 @@ mod dock_support;
 
 use dock_support::Harness;
 use egui::{Event, Modifiers, MouseWheelUnit, Vec2};
-use ferroschem_ui_egui::{PanelId, PanelPlacement, WebSimConfig};
+use lunarschem_ui_egui::{PanelId, PanelPlacement, WebSimConfig};
 
 #[test]
 fn the_wheel_brings_the_log_into_view() -> Result<(), String> {
@@ -37,7 +37,7 @@ fn the_wheel_brings_the_log_into_view() -> Result<(), String> {
                         h.app.deliver_sim_result(
                             run,
                             tab,
-                            Ok(ferroschem_ui_egui::SimDelivery {
+                            Ok(lunarschem_ui_egui::SimDelivery {
                                 raw_bytes: dock_support::RAW.to_vec(),
                                 log: "a line of the ngspice log\n".repeat(200),
                                 simulator_version: None,

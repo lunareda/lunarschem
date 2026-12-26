@@ -7,7 +7,7 @@
 
 use std::collections::BTreeSet;
 
-use ferroschem_hdl::{HdlFile, HdlLanguage, MAX_SOURCE_BYTES, check_relative_path, is_python};
+use lunarschem_hdl::{HdlFile, HdlLanguage, MAX_SOURCE_BYTES, check_relative_path, is_python};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -421,7 +421,7 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
-    use ferroschem_hdl::HdlFile;
+    use lunarschem_hdl::HdlFile;
     use serde_json::json;
 
     use super::line_diff;

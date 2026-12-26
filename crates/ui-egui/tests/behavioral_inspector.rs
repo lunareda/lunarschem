@@ -2,7 +2,7 @@
 //! Tier 2 headless `egui::Context` tests for the Behavioral Block Inspector section.
 
 use egui::{Pos2, RawInput, Rect};
-use ferroschem_ui_egui::FerroSchemUi;
+use lunarschem_ui_egui::LunarSchemUi;
 use serde_json::{Value, json};
 
 fn default_input(width: f32, height: f32) -> RawInput {
@@ -13,7 +13,7 @@ fn default_input(width: f32, height: f32) -> RawInput {
 }
 
 fn run_frame(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     input: RawInput,
 ) -> egui::FullOutput {
@@ -26,8 +26,8 @@ fn run_frame(
 fn behavioral_inspector_validates_live_func_and_applies_presets_with_undo()
 -> Result<(), Box<dyn std::error::Error>> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
-    app.view = ferroschem_ui_egui::AppView::Workspace;
+    let mut app = LunarSchemUi::new();
+    app.view = lunarschem_ui_egui::AppView::Workspace;
 
     let placed = app
         .session

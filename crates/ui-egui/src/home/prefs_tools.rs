@@ -7,7 +7,7 @@
 
 use egui::RichText;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::{HostRuntimeKind, ShellLayoutSnapshot};
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::form::DraftField;
@@ -17,7 +17,7 @@ use crate::style::typography::{muted_caption, section_heading, small_mono_font_i
 
 /// The Tools page body.
 pub(crate) fn render_prefs_tools(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,

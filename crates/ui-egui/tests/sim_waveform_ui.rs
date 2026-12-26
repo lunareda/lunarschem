@@ -7,16 +7,16 @@
 use std::error::Error;
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
-use ferroschem_core::LayerRole;
-use ferroschem_sim::{
+use lunarschem_core::LayerRole;
+use lunarschem_sim::{
     AnalysisMode, NativeNgspiceBackend, SimBackend, SimError, SimOutput, SimRequest,
 };
-use ferroschem_ui_egui::{
-    ActiveTool, AppView, BodeDisplayMode, FerroSchemUi, HomeSection, PlatformRequest, Severity,
+use lunarschem_ui_egui::{
+    ActiveTool, AppView, BodeDisplayMode, HomeSection, LunarSchemUi, PlatformRequest, Severity,
     SimDelivery, SimRunStatus, WaveformThemeChoice, WaveformViewMode, WebBridgeHealth,
     WebSimBackendMode, builtin_samples,
 };
-use ferrosignal::{PlotTheme, render_plot_png, render_plot_svg};
+use lunarwave::{PlotTheme, render_plot_png, render_plot_svg};
 
 fn default_input(width: f32, height: f32) -> RawInput {
     RawInput {
@@ -26,7 +26,7 @@ fn default_input(width: f32, height: f32) -> RawInput {
 }
 
 fn run_frame(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     input: RawInput,
 ) -> egui::FullOutput {
@@ -35,7 +35,7 @@ fn run_frame(
     })
 }
 
-fn press_key(ui_state: &mut FerroSchemUi, ctx: &egui::Context, key: Key) {
+fn press_key(ui_state: &mut LunarSchemUi, ctx: &egui::Context, key: Key) {
     let mut input = default_input(1280.0, 800.0);
     input.events.push(Event::Key {
         key,
@@ -47,7 +47,7 @@ fn press_key(ui_state: &mut FerroSchemUi, ctx: &egui::Context, key: Key) {
     run_frame(ui_state, ctx, input);
 }
 
-fn click_at(ui_state: &mut FerroSchemUi, ctx: &egui::Context, pos: Pos2, shift: bool) {
+fn click_at(ui_state: &mut LunarSchemUi, ctx: &egui::Context, pos: Pos2, shift: bool) {
     let modifiers = if shift {
         Modifiers::SHIFT
     } else {
@@ -76,7 +76,7 @@ fn click_at(ui_state: &mut FerroSchemUi, ctx: &egui::Context, pos: Pos2, shift: 
     run_frame(ui_state, ctx, release);
 }
 
-fn alt_click_at(ui_state: &mut FerroSchemUi, ctx: &egui::Context, pos: Pos2) {
+fn alt_click_at(ui_state: &mut LunarSchemUi, ctx: &egui::Context, pos: Pos2) {
     let mut press = default_input(1280.0, 800.0);
     press.modifiers = Modifiers::ALT;
     press.events.push(Event::PointerMoved(pos));
@@ -100,7 +100,7 @@ fn alt_click_at(ui_state: &mut FerroSchemUi, ctx: &egui::Context, pos: Pos2) {
     run_frame(ui_state, ctx, release);
 }
 
-fn drag_between(ui_state: &mut FerroSchemUi, ctx: &egui::Context, from: Pos2, to: Pos2) {
+fn drag_between(ui_state: &mut LunarSchemUi, ctx: &egui::Context, from: Pos2, to: Pos2) {
     let mid = Pos2::new((from.x + to.x) * 0.5, (from.y + to.y) * 0.5);
     let mut press = default_input(1280.0, 800.0);
     press.events.push(Event::PointerMoved(from));
@@ -209,9 +209,9 @@ Values:
 #[test]
 fn simulate_ribbon_drawer_and_f5_run_cancel_flow() -> Result<(), Box<dyn Error>> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
-    app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Simulate);
-    app.open_panel(ferroschem_ui_egui::PanelId::SimSetup);
+    let mut app = LunarSchemUi::new();
+    app.toolbar_menu.open = Some(lunarschem_ui_egui::ToolMenu::Simulate);
+    app.open_panel(lunarschem_ui_egui::PanelId::SimSetup);
     app.sim_ui.mode = AnalysisMode::Tran;
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
@@ -286,11 +286,11 @@ impl SimBackend for FakeSimulator {
 /// Issue 24: a simulation that another program asked for shows as running, and Stop ends it.
 #[test]
 fn a_simulation_for_another_program_shows_in_the_window() -> Result<(), Box<dyn Error>> {
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.session.set_sim_backend(Some(Box::new(FakeSimulator)));
     let tab = app.active_tab_id();
     let params = serde_json::json!({ "analysis": "op" });
-    let start = |app: &mut FerroSchemUi| -> Result<_, Box<dyn Error>> {
+    let start = |app: &mut LunarSchemUi| -> Result<_, Box<dyn Error>> {
         let run = app.session.prepare_long("sim.run", &params);
         let run = run.ok_or("no long run")??;
         Ok((app.begin_outside_run("sim.run"), run))
@@ -324,7 +324,7 @@ fn a_simulation_for_another_program_shows_in_the_window() -> Result<(), Box<dyn 
 fn waveform_viewer_switches_docked_floating_fullpage_and_adjusts_layout_rects()
 -> Result<(), Box<dyn Error>> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     let canvas_before = app.last_layout.canvas_rect.ok_or("missing canvas rect")?;
 
@@ -428,7 +428,7 @@ fn waveform_viewer_switches_docked_floating_fullpage_and_adjusts_layout_rects()
 #[test]
 fn ac_bode_dual_pane_cursors_measurements_and_svg_png_export() -> Result<(), Box<dyn Error>> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.deliver_raw_import("rc_ac.raw", &sample_ac_bode_raw());
     app.waveform_ui.cursors_enabled = true;
     app.waveform_ui.show_sidebar = true;
@@ -438,7 +438,7 @@ fn ac_bode_dual_pane_cursors_measurements_and_svg_png_export() -> Result<(), Box
 
     let ds = app.session.sim_dataset().ok_or("missing ac dataset")?;
     let plot = &ds.plots[0];
-    let overlay_spec = ferroschem_ui_egui::waveform::paint::build_active_plot_spec(
+    let overlay_spec = lunarschem_ui_egui::waveform::paint::build_active_plot_spec(
         ds,
         &app.waveform_ui,
         1024,
@@ -457,7 +457,7 @@ fn ac_bode_dual_pane_cursors_measurements_and_svg_png_export() -> Result<(), Box
 
     // Stacked mode splits into 2 panes (Mag + Phase).
     app.waveform_ui.panes[0].bode_mode = BodeDisplayMode::Stacked;
-    let spec = ferroschem_ui_egui::waveform::paint::build_active_plot_spec(
+    let spec = lunarschem_ui_egui::waveform::paint::build_active_plot_spec(
         ds,
         &app.waveform_ui,
         1024,
@@ -492,10 +492,10 @@ fn ac_bode_dual_pane_cursors_measurements_and_svg_png_export() -> Result<(), Box
 #[test]
 fn probe_tool_clicks_wire_on_divider_and_shift_adds_stacked_pane() -> Result<(), Box<dyn Error>> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     let divider = builtin_samples()
         .iter()
-        .find(|s| s.id == "divider_fsch")
+        .find(|s| s.id == "divider_lsch")
         .ok_or("missing divider sample")?;
     app.load_sample(divider);
     app.deliver_raw_import("divider.raw", &sample_tran_raw());
@@ -507,7 +507,7 @@ fn probe_tool_clicks_wire_on_divider_and_shift_adds_stacked_pane() -> Result<(),
     assert_eq!(app.active_tool, ActiveTool::Probe);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
-    let net_screen_pos = |app: &FerroSchemUi, net_name: &str| -> Result<Pos2, Box<dyn Error>> {
+    let net_screen_pos = |app: &LunarSchemUi, net_name: &str| -> Result<Pos2, Box<dyn Error>> {
         let conn = app.connectivity.as_ref().ok_or("missing connectivity")?;
         let sch = app
             .session
@@ -522,7 +522,7 @@ fn probe_tool_clicks_wire_on_divider_and_shift_adds_stacked_pane() -> Result<(),
             .ok_or("missing net wire")?;
         let wire = &sch.wires[wire_idx];
         let mid_world =
-            ferroschem_core::Point::new((wire.a.x + wire.b.x) * 0.5, (wire.a.y + wire.b.y) * 0.5);
+            lunarschem_core::Point::new((wire.a.x + wire.b.x) * 0.5, (wire.a.y + wire.b.y) * 0.5);
         let sp = app.camera.world_to_screen(mid_world);
         Ok(Pos2::new(sp.x as f32, sp.y as f32))
     };
@@ -546,10 +546,10 @@ fn probe_tool_clicks_wire_on_divider_and_shift_adds_stacked_pane() -> Result<(),
 fn dc_op_badges_render_si_labels_respect_layer_toggle_and_mark_stale_on_edit()
 -> Result<(), Box<dyn Error>> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     let divider = builtin_samples()
         .iter()
-        .find(|s| s.id == "divider_fsch")
+        .find(|s| s.id == "divider_lsch")
         .ok_or("missing divider sample")?;
     app.load_sample(divider);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
@@ -596,7 +596,7 @@ fn live_ngspice_end_to_end_into_waveform_viewer_and_op_badges() -> Result<(), Bo
     }
 
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     let rc = builtin_samples()
         .iter()
         .find(|s| s.id == "rc_lowpass")
@@ -654,7 +654,7 @@ fn live_ngspice_end_to_end_into_waveform_viewer_and_op_badges() -> Result<(), Bo
 fn split_right_and_floating_do_not_shrink_on_click_or_repeated_frames() -> Result<(), Box<dyn Error>>
 {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.deliver_raw_import("rc_tran.raw", &sample_tran_raw());
     app.waveform_ui.cursors_enabled = true;
 
@@ -700,7 +700,7 @@ fn split_right_and_floating_do_not_shrink_on_click_or_repeated_frames() -> Resul
 fn waveforms_tab_group_prefer_tab_probing_op_table_and_zoom_pane_controls()
 -> Result<(), Box<dyn Error>> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.deliver_raw_import("rc_tran.raw", &sample_tran_raw());
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     // Results alone open no top bar tab.
@@ -758,9 +758,9 @@ fn waveforms_tab_group_prefer_tab_probing_op_table_and_zoom_pane_controls()
 #[test]
 fn empty_pane_ribbon_bounds_and_auto_fit_on_simulate() -> Result<(), Box<dyn Error>> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.deliver_raw_import("rc_tran.raw", &sample_tran_raw());
-    app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Simulate);
+    app.toolbar_menu.open = Some(lunarschem_ui_egui::ToolMenu::Simulate);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
     // 1. `+ Pane` adds an empty pane, selects it, renders cleanly, and accepts the next trace click.
@@ -778,7 +778,7 @@ fn empty_pane_ribbon_bounds_and_auto_fit_on_simulate() -> Result<(), Box<dyn Err
     assert_eq!(app.waveform_ui.panes[1].traces[0].expr, "v(vout)");
 
     // 2. Floating Simulate ribbon stays strictly inside schematic canvas in SplitRight (no overlap),
-    // and FerroSignal toolbar renders cleanly even at narrower widths.
+    // and LunarWave toolbar renders cleanly even at narrower widths.
     let canvas_rect = app.last_layout.canvas_rect.ok_or("missing canvas rect")?;
     let ribbon_rect = app.last_layout.ribbon_rect.ok_or("missing ribbon rect")?;
     assert!(
@@ -826,7 +826,7 @@ fn probe_tool_current_clamp_differential_drag_and_alt_power_live_ngspice()
     }
 
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     let rc = builtin_samples()
         .iter()
         .find(|s| s.id == "rc_lowpass")
@@ -903,7 +903,7 @@ fn probe_tool_current_clamp_differential_drag_and_alt_power_live_ngspice()
                 .and_then(|(idx, _)| idx.parse::<usize>().ok())
                 .ok_or_else(|| format!("missing wire for {net_name}"))?;
             let w = &sch.wires[wire_idx];
-            let mid = ferroschem_core::Point::new((w.a.x + w.b.x) * 0.5, (w.a.y + w.b.y) * 0.5);
+            let mid = lunarschem_core::Point::new((w.a.x + w.b.x) * 0.5, (w.a.y + w.b.y) * 0.5);
             let sp = app.camera.world_to_screen(mid);
             Ok(Pos2::new(sp.x as f32, sp.y as f32))
         };
@@ -954,7 +954,7 @@ fn probe_tool_current_clamp_differential_drag_and_alt_power_live_ngspice()
         .flat_map(|p| p.traces.iter())
         .find(|t| t.label.as_deref() == Some("P(R1)"))
         .ok_or("missing P(R1) trace")?;
-    let eval_sig = ferrosignal::resolve_trace_signal(&ds.plots[0], &pwr_trace.expr)?;
+    let eval_sig = lunarwave::resolve_trace_signal(&ds.plots[0], &pwr_trace.expr)?;
     assert_eq!(eval_sig.unit, "W");
     Ok(())
 }
@@ -962,13 +962,13 @@ fn probe_tool_current_clamp_differential_drag_and_alt_power_live_ngspice()
 #[test]
 fn web_sim_backend_controls_hidden_on_desktop_and_wired_on_web() -> Result<(), Box<dyn Error>> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     assert!(app.web_sim.is_none());
 
     // Desktop Home Preferences + Setup & Log drawer must not register Web-only backend controls.
     app.view = AppView::Home;
     app.home_section = HomeSection::Preferences;
-    app.set_prefs_category(ferroschem_ui_egui::PrefsCategory::Simulation);
+    app.set_prefs_category(lunarschem_ui_egui::PrefsCategory::Simulation);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(
         !app.last_layout
@@ -977,8 +977,8 @@ fn web_sim_backend_controls_hidden_on_desktop_and_wired_on_web() -> Result<(), B
     );
 
     app.view = AppView::Workspace;
-    app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Simulate);
-    app.open_panel(ferroschem_ui_egui::PanelId::SimSetup);
+    app.toolbar_menu.open = Some(lunarschem_ui_egui::ToolMenu::Simulate);
+    app.open_panel(lunarschem_ui_egui::PanelId::SimSetup);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(
         !app.last_layout
@@ -990,7 +990,7 @@ fn web_sim_backend_controls_hidden_on_desktop_and_wired_on_web() -> Result<(), B
     app.enable_web_sim();
     app.view = AppView::Home;
     app.home_section = HomeSection::Preferences;
-    app.set_prefs_category(ferroschem_ui_egui::PrefsCategory::Simulation);
+    app.set_prefs_category(lunarschem_ui_egui::PrefsCategory::Simulation);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(
         app.last_layout
@@ -1018,7 +1018,7 @@ fn web_sim_backend_controls_hidden_on_desktop_and_wired_on_web() -> Result<(), B
     assert!(dbg_str.contains("[REDACTED]"));
 
     app.view = AppView::Workspace;
-    app.open_panel(ferroschem_ui_egui::PanelId::SimSetup);
+    app.open_panel(lunarschem_ui_egui::PanelId::SimSetup);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(
         app.last_layout
@@ -1059,7 +1059,7 @@ fn web_sim_backend_controls_hidden_on_desktop_and_wired_on_web() -> Result<(), B
 }
 
 fn press_key_with_modifiers(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     key: Key,
     modifiers: Modifiers,
@@ -1079,7 +1079,7 @@ fn press_key_with_modifiers(
 #[test]
 fn shift_w_toggles_waveforms_tab_without_activating_wire() -> Result<(), Box<dyn Error>> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.deliver_raw_import("rc_tran.raw", &sample_tran_raw());
     app.set_waveform_mode(WaveformViewMode::SplitRight);
     app.active_tool = ActiveTool::Select;
@@ -1112,7 +1112,7 @@ fn shift_w_toggles_waveforms_tab_without_activating_wire() -> Result<(), Box<dyn
 fn split_right_divider_drag_resizes_panel_without_panning_schematic() -> Result<(), Box<dyn Error>>
 {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.deliver_raw_import("rc_tran.raw", &sample_tran_raw());
     app.set_waveform_mode(WaveformViewMode::SplitRight);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
@@ -1127,7 +1127,7 @@ fn split_right_divider_drag_resizes_panel_without_panning_schematic() -> Result<
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     let initial_offset_x = app.camera.offset.x;
 
-    // Drag leftward right at the SplitRight left divider edge to widen FerroSignal.
+    // Drag leftward right at the SplitRight left divider edge to widen LunarWave.
     drag_between(
         &mut app,
         &ctx,
@@ -1158,9 +1158,9 @@ fn split_right_divider_drag_resizes_panel_without_panning_schematic() -> Result<
 #[test]
 fn setup_drawer_log_and_deck_tabs_are_mutually_exclusive() -> Result<(), Box<dyn Error>> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.view = AppView::Workspace;
-    app.open_panel(ferroschem_ui_egui::PanelId::SimSetup);
+    app.open_panel(lunarschem_ui_egui::PanelId::SimSetup);
     app.sim_ui.last_prepared_deck = Some("* test deck\n.op\n.end\n".to_owned());
     // Any id will do: the run is delivered by hand.
     let run_id = 1;
@@ -1213,13 +1213,13 @@ fn setup_drawer_log_and_deck_tabs_are_mutually_exclusive() -> Result<(), Box<dyn
 fn raw_only_error_clears_on_backend_switch_and_never_overlaps_probe_toast()
 -> Result<(), Box<dyn Error>> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.enable_web_sim();
     if let Some(cfg) = app.web_sim.as_mut() {
         cfg.mode = WebSimBackendMode::RawOnly;
     }
     app.view = AppView::Workspace;
-    app.open_panel(ferroschem_ui_egui::PanelId::SimSetup);
+    app.open_panel(lunarschem_ui_egui::PanelId::SimSetup);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
@@ -1292,7 +1292,7 @@ fn raw_only_error_clears_on_backend_switch_and_never_overlaps_probe_toast()
 #[test]
 fn narrow_split_right_stacks_signals_drawer_below_full_width_plot() -> Result<(), Box<dyn Error>> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.deliver_raw_import("rc_tran.raw", &sample_tran_raw());
     app.set_waveform_mode(WaveformViewMode::SplitRight);
     app.waveform_ui.show_sidebar = true;
@@ -1334,8 +1334,8 @@ fn narrow_split_right_stacks_signals_drawer_below_full_width_plot() -> Result<()
 fn shortcut_s_opens_directive_dialog_places_code_shown_and_resets_override()
 -> Result<(), Box<dyn Error>> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
-    app.sim_ui.mode = ferroschem_sim::AnalysisMode::Tran;
+    let mut app = LunarSchemUi::new();
+    app.sim_ui.mode = lunarschem_sim::AnalysisMode::Tran;
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
     // Press S to open the Simulation Command / SPICE Directive popup.
@@ -1361,7 +1361,7 @@ fn shortcut_s_opens_directive_dialog_places_code_shown_and_resets_override()
     click_at(&mut app, &ctx, save_btn.center(), false);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(app.directive_dialog.is_none());
-    assert_eq!(app.sim_ui.mode, ferroschem_sim::AnalysisMode::Auto);
+    assert_eq!(app.sim_ui.mode, lunarschem_sim::AnalysisMode::Auto);
 
     // Re-open with `.` and dismiss cleanly with Esc.
     let mut dot_input = default_input(1280.0, 800.0);
@@ -1390,8 +1390,8 @@ fn shortcut_s_opens_directive_dialog_places_code_shown_and_resets_override()
 #[test]
 fn source_popup_edits_vsource_and_commits_single_undo() -> Result<(), Box<dyn Error>> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
-    let cmos = ferroschem_ui_egui::builtin_samples()
+    let mut app = LunarSchemUi::new();
+    let cmos = lunarschem_ui_egui::builtin_samples()
         .iter()
         .find(|s| s.id == "cmos_inverter")
         .copied()
@@ -1452,8 +1452,8 @@ fn source_popup_edits_vsource_and_commits_single_undo() -> Result<(), Box<dyn Er
 #[test]
 fn component_popup_edits_resistor_and_commits_single_undo() -> Result<(), Box<dyn Error>> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
-    app.set_panel_collapsed(ferroschem_ui_egui::PanelId::Inspector, true);
+    let mut app = LunarSchemUi::new();
+    app.set_panel_collapsed(lunarschem_ui_egui::PanelId::Inspector, true);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
     let r1_idx = app
@@ -1468,11 +1468,11 @@ fn component_popup_edits_resistor_and_commits_single_undo() -> Result<(), Box<dy
         .ok_or("missing R1 instance")?;
 
     // Single-click updates selection while collapsed Inspector stays collapsed.
-    app.select_hit(ferroschem_ui_egui::HitTarget::Instance(r1_idx), false);
+    app.select_hit(lunarschem_ui_egui::HitTarget::Instance(r1_idx), false);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(
         !app.panels
-            .is_expanded(ferroschem_ui_egui::PanelId::Inspector, true)
+            .is_expanded(lunarschem_ui_egui::PanelId::Inspector, true)
     );
 
     // Double-click opens generic Edit Component popup (not source/directive popups).
@@ -1524,16 +1524,16 @@ fn component_popup_edits_resistor_and_commits_single_undo() -> Result<(), Box<dy
 
     // Re-open, remove a property (it asks first), then press Esc: closes cleanly
     // without mutating R1.
-    app.select_hit(ferroschem_ui_egui::HitTarget::Instance(r1_idx), false);
+    app.select_hit(lunarschem_ui_egui::HitTarget::Instance(r1_idx), false);
     app.open_properties_for_selection();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(app.component_dialog.is_some());
-    let has_value = |app: &FerroSchemUi| {
+    let has_value = |app: &LunarSchemUi| {
         app.component_dialog
             .as_ref()
             .is_some_and(|d| d.rows.iter().any(|(k, _)| k == "value"))
     };
-    let control = |app: &FerroSchemUi, name: &str| {
+    let control = |app: &LunarSchemUi, name: &str| {
         app.last_layout
             .control_rects
             .get(name)
@@ -1577,7 +1577,7 @@ fn component_popup_edits_resistor_and_commits_single_undo() -> Result<(), Box<dy
 #[test]
 fn probing_a_subcircuit_block_selects_it_for_descending() -> Result<(), Box<dyn Error>> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     let pin = |x: f64, name: &str| {
         let (l, r) = (x - 2.5, x + 2.5);
         format!("B 5 {l} -2.5 {r} 2.5 {{name={name} dir=inout}}\n")
@@ -1612,7 +1612,7 @@ fn probing_a_subcircuit_block_selects_it_for_descending() -> Result<(), Box<dyn 
     app.set_tool(ActiveTool::Probe);
     let at = app
         .camera
-        .world_to_screen(ferroschem_core::Point::new(0.0, 0.0));
+        .world_to_screen(lunarschem_core::Point::new(0.0, 0.0));
     click_at(&mut app, &ctx, Pos2::new(at.x as f32, at.y as f32), false);
     assert_eq!(app.session.selection.instances.len(), 1);
     assert_eq!(app.last_error(), None);
@@ -1626,7 +1626,7 @@ fn probing_a_subcircuit_block_selects_it_for_descending() -> Result<(), Box<dyn 
 fn directive_dialog_enter_saves_without_running_and_resolves_auto_tstep()
 -> Result<(), Box<dyn Error>> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.sim_ui.mode = AnalysisMode::Tran;
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 

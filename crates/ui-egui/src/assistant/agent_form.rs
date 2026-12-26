@@ -8,9 +8,9 @@
 //! form works the same in a narrow phone sheet as on the desktop.
 
 use egui::RichText;
-use ferroschem_assistant::acp::{FormField, FormFieldKind, FormReply, FormValue};
+use lunarschem_assistant::acp::{FormField, FormFieldKind, FormReply, FormValue};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::assistant::agent::AgentLine;
@@ -130,7 +130,7 @@ fn label_of(field: &FormField, value: &str) -> String {
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Answer the oldest open form question: send what was entered
     /// (`submit`), or skip it. An answer that is not complete stays open with
     /// the reason, which is also returned.
@@ -166,7 +166,7 @@ impl FerroSchemUi {
 
 /// The oldest open form question, with its controls, under the conversation.
 pub(crate) fn show_agent_form(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -275,7 +275,7 @@ fn show_field(ui: &mut egui::Ui, theme: &UiTheme, field: &FormField, draft: &mut
 /// several keep the assistant's order.
 fn pick(
     draft: &mut FieldDraft,
-    options: &[ferroschem_assistant::acp::FormOption],
+    options: &[lunarschem_assistant::acp::FormOption],
     value: &str,
     multiple: bool,
 ) {

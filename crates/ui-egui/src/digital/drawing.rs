@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A schematic drawn from the module in the editor.
 
-use ferroschem_hdl::SymbolKind;
+use lunarschem_hdl::SymbolKind;
 use serde_json::json;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::components::toast::Severity;
 use crate::digital::assist::byte_index;
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// The module of the source `tab` that the cursor is in, or its first one.
     fn module_in_front(&self, tab: u64) -> Option<String> {
         self.module_at(tab, self.digital.selected.end)
@@ -72,7 +72,7 @@ impl FerroSchemUi {
             }
         };
         let name = made["file_name"].as_str().unwrap_or_default().to_owned();
-        let text = made["fsch"].as_str().unwrap_or_default();
+        let text = made["lsch"].as_str().unwrap_or_default();
         if let Err(e) = self.open_document(&name, text, None) {
             self.digital.editor_note = e;
             return;

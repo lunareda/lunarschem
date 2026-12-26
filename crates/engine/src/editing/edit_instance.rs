@@ -4,11 +4,11 @@
 
 use std::collections::BTreeSet;
 
-use ferroschem_core::{
+use lunarschem_core::{
     Instance, Point, Properties, Rotation, Schematic, Symbol, SymbolResolver, Wire,
     inverse_symbol_delta, parse_template_props, resolve_instance_symbol,
 };
-use ferroschem_netlist::SymbolRole;
+use lunarschem_netlist::SymbolRole;
 use serde_json::{Value, json};
 
 use super::placement::auto_place;
@@ -784,7 +784,7 @@ impl Session {
 
 fn instance_targets_label(
     verb: &str,
-    sch: Option<&ferroschem_core::Schematic>,
+    sch: Option<&lunarschem_core::Schematic>,
     targets: &std::collections::BTreeSet<usize>,
 ) -> String {
     if targets.len() == 1

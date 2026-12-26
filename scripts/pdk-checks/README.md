@@ -1,6 +1,6 @@
 # PDK checks in CI
 
-`pdk_checks.py` runs `ferroschem-cli` on real designs with the open PDKs and checks every result. It
+`pdk_checks.py` runs `lunarschem-cli` on real designs with the open PDKs and checks every result. It
 uses only the Python standard library.
 
 | Workflow | When | What |
@@ -35,15 +35,15 @@ summary and does not fail the run.
 To run it locally, with the tools on `PATH` and the PDKs under `PDK_ROOT`:
 
 ```sh
-cargo build --release -p ferroschem-cli
-FERROSCHEM_CLI=target/release/ferroschem-cli python3 scripts/pdk-checks/pdk_checks.py --suite smoke
+cargo build --release -p lunarschem-cli
+LUNARSCHEM_CLI=target/release/lunarschem-cli python3 scripts/pdk-checks/pdk_checks.py --suite smoke
 python3 scripts/pdk-checks/pdk_checks.py --suite full --only "IHP"
 ```
 
 ## Testbench results against xschem
 
 `parity.py` simulates every testbench the three PDKs ship, and the example projects, with
-`ferroschem-cli` and with xschem and ngspice, and fails when one does worse than
+`lunarschem-cli` and with xschem and ngspice, and fails when one does worse than
 `parity-baseline.json` records. After a change that is meant to move a result, run it with
 `--update` and review the difference in the baseline.
 

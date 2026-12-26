@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use ferroschem_core::transform_symbol_point;
+use lunarschem_core::transform_symbol_point;
 
 use super::*;
 

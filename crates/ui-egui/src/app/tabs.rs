@@ -1,23 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Multi-document workspace tabs (`WorkspaceTab`) and platform-agnostic file I/O
-//! intent queue (`PlatformRequest`) for [`FerroSchemUi`] (ADR 0006).
+//! intent queue (`PlatformRequest`) for [`LunarSchemUi`] (ADR 0006).
 //!
 //! Keeping file dialogs, filesystem reads/writes, assistant HTTP transport, and
-//! secret storage behind [`PlatformRequest`] lets `L4 ferroschem-ui-egui` stay
+//! secret storage behind [`PlatformRequest`] lets `L4 lunarschem-ui-egui` stay
 //! 100% `wasm32`-clean and headlessly testable while host runners supply native or
 //! browser implementations.
 
 use std::mem;
 
-use ferroschem_assistant::chats::ChatStoreRequest;
-use ferroschem_assistant::{HttpRequest, SecretString};
-use ferroschem_core::{Document, Symbol, SymbolResolver};
-use ferroschem_engine::{EntryId, Session};
-use ferroschem_hdl::HdlRequest;
-use ferroschem_render::Camera2d;
+use lunarschem_assistant::chats::ChatStoreRequest;
+use lunarschem_assistant::{HttpRequest, SecretString};
+use lunarschem_core::{Document, Symbol, SymbolResolver};
+use lunarschem_engine::{EntryId, Session};
+use lunarschem_hdl::HdlRequest;
+use lunarschem_render::Camera2d;
 use serde_json::{Value, json};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::saving::{SheetFile, restore_sheet};
 use crate::app::types::{
     AppView, CosimPlan, NetlistExportFormat, NetlistPreviewState, UiConnectivityCache, UiNetDetails,
@@ -29,11 +29,11 @@ use crate::sim::panel::SimUiState;
 use crate::waveform::state::WaveformUiState;
 use crate::workspace::NewFileKind;
 
-/// Platform-agnostic file I/O intent emitted by [`FerroSchemUi`] and drained by the host runner
-/// (`apps/ferroschem-desktop` via `rfd` + `std::fs`, or `apps/ferroschem-web` via browser APIs).
+/// Platform-agnostic file I/O intent emitted by [`LunarSchemUi`] and drained by the host runner
+/// (`apps/lunarschem-desktop` via `rfd` + `std::fs`, or `apps/lunarschem-web` via browser APIs).
 #[derive(Debug, Clone, PartialEq)]
 pub enum PlatformRequest {
-    /// Prompt the user to pick a `.sch`, `.sym`, `.fsch`, or `.fsym` file to open in a tab.
+    /// Prompt the user to pick a `.sch`, `.sym`, `.lsch`, or `.lsym` file to open in a tab.
     OpenFileDialog,
     /// Prompt the user to pick a symbol / PDK folder (or bundle) to import into the library.
     ImportLibraryFolder,
@@ -43,9 +43,9 @@ pub enum PlatformRequest {
     /// and each edited subcircuit sheet in `sheets` to its own file.
     ///
     /// The host answers this and [`Self::SaveFileAsDialog`] with
-    /// [`FerroSchemUi::finish_save`] or [`FerroSchemUi::abandon_save`], and
+    /// [`LunarSchemUi::finish_save`] or [`LunarSchemUi::abandon_save`], and
     /// reports it written only once every file in it is. Before it writes over a file that
-    /// another program changed, it answers with [`FerroSchemUi::ask_to_replace`] instead;
+    /// another program changed, it answers with [`LunarSchemUi::ask_to_replace`] instead;
     /// `replace` is set once the user agreed.
     SaveFile {
         save_id: u64,
@@ -57,7 +57,7 @@ pub enum PlatformRequest {
         replace: bool,
     },
     /// Prompt the user for a destination path for `tab_id`; the host resolves the format from
-    /// the chosen extension and calls [`FerroSchemUi::export_tab_text`] before writing. Each
+    /// the chosen extension and calls [`LunarSchemUi::export_tab_text`] before writing. Each
     /// edited subcircuit sheet in `sheets` is saved to its own file, as for [`Self::SaveFile`].
     SaveFileAsDialog {
         save_id: u64,
@@ -80,28 +80,28 @@ pub enum PlatformRequest {
         request: HttpRequest,
     },
     /// Run a program that the built-in assistant started, such as a simulation, on a worker. The host
-    /// takes the run out of `run` and answers with [`FerroSchemUi::handle_assistant_run`].
+    /// takes the run out of `run` and answers with [`LunarSchemUi::handle_assistant_run`].
     AssistantRun {
         request_id: u64,
         run: crate::assistant::runs::PreparedRun,
     },
     /// End the program started with [`Self::AssistantRun`]: the user stopped the assistant.
     AssistantRunStop,
-    /// Load a stored assistant API key from the host's [`ferroschem_assistant::SecretStore`].
+    /// Load a stored assistant API key from the host's [`lunarschem_assistant::SecretStore`].
     AssistantSecretLoad { slot: String },
-    /// Persist an assistant API key into the host's [`ferroschem_assistant::SecretStore`].
+    /// Persist an assistant API key into the host's [`lunarschem_assistant::SecretStore`].
     AssistantSecretSave { slot: String, secret: SecretString },
-    /// Remove an assistant API key from the host's [`ferroschem_assistant::SecretStore`].
+    /// Remove an assistant API key from the host's [`lunarschem_assistant::SecretStore`].
     AssistantSecretDelete { slot: String },
     /// Look for local model runners (one `GET` each on `127.0.0.1`) and coding
     /// assistant programs, then answer with
-    /// [`FerroSchemUi::handle_local_detection`](crate::FerroSchemUi::handle_local_detection).
+    /// [`LunarSchemUi::handle_local_detection`](crate::LunarSchemUi::handle_local_detection).
     /// Nothing is started or installed.
     AssistantDetectLocal { request_id: u64 },
     /// Start a found coding assistant over the Agent Client Protocol, working
     /// in `working_dir` (the open schematic's folder, if any). Desktop only.
     /// What it sends back reaches
-    /// [`FerroSchemUi::handle_agent_events`](crate::FerroSchemUi::handle_agent_events).
+    /// [`LunarSchemUi::handle_agent_events`](crate::LunarSchemUi::handle_agent_events).
     AssistantAgentStart {
         assistant_id: String,
         working_dir: Option<String>,
@@ -122,14 +122,14 @@ pub enum PlatformRequest {
     /// Answer the coding assistant's form question (`elicitation/create`).
     AssistantAgentFormAnswer {
         request_key: String,
-        reply: ferroschem_assistant::acp::FormReply,
+        reply: lunarschem_assistant::acp::FormReply,
     },
     /// End the coding assistant session and stop its process.
     AssistantAgentStop,
     /// Save, list, read or delete saved AI chats. The host answers a list with
-    /// [`FerroSchemUi::deliver_chat_list`], a read with
-    /// [`FerroSchemUi::deliver_saved_chat`] and a failure with
-    /// [`FerroSchemUi::chat_store_failed`].
+    /// [`LunarSchemUi::deliver_chat_list`], a read with
+    /// [`LunarSchemUi::deliver_saved_chat`] and a failure with
+    /// [`LunarSchemUi::chat_store_failed`].
     ChatStore(ChatStoreRequest),
     /// Save or download a saved chat exported as Markdown.
     ExportChatMarkdown {
@@ -150,13 +150,13 @@ pub enum PlatformRequest {
     },
     /// Cancel an in-flight asynchronous simulation run.
     CancelSimulation { run_id: u64 },
-    /// Probe `GET <url>/health` on a local `ferroschem-cli sim-bridge` instance (Web only).
+    /// Probe `GET <url>/health` on a local `lunarschem-cli sim-bridge` instance (Web only).
     TestSimBridge { url: String },
     /// Prompt the user to import an external waveform file: SPICE `.raw`, VCD or FST
     /// (`append = true` overlays onto existing plots).
     ///
-    /// The host answers with [`FerroSchemUi::deliver_raw_import_to`],
-    /// [`FerroSchemUi::deliver_raw_stream_to`] or [`FerroSchemUi::deliver_wave_path_to`],
+    /// The host answers with [`LunarSchemUi::deliver_raw_import_to`],
+    /// [`LunarSchemUi::deliver_raw_stream_to`] or [`LunarSchemUi::deliver_wave_path_to`],
     /// naming `tab_id`.
     ImportRawFile { tab_id: u64, append: bool },
     /// Save or download raw `.raw` waveform bytes.
@@ -187,13 +187,13 @@ pub enum PlatformRequest {
     /// The host first applies [`crate::app::workspace_ui::WorkspaceUi::tool_overrides`].
     RefreshEnvironmentStatus,
     /// Prompt for a folder and open it as the window's workspace. The host answers with
-    /// [`FerroSchemUi::workspace_opened`].
+    /// [`LunarSchemUi::workspace_opened`].
     OpenWorkspaceDialog,
     /// Open the folder `root` as the window's workspace (Recent workspaces).
     OpenWorkspace { root: String },
     /// Prompt for the program or folder to use for the tool named `tool` (a
-    /// [`ferroschem_toolpaths::Tool`] key). The host answers with
-    /// [`FerroSchemUi::set_tool_override`].
+    /// [`lunarschem_toolpaths::Tool`] key). The host answers with
+    /// [`LunarSchemUi::set_tool_override`].
     BrowseToolPath { tool: String },
     /// Write `key = value` (or remove `key` when `value` is `None`) into the open
     /// workspace's shared or local file, then reopen it.
@@ -204,15 +204,15 @@ pub enum PlatformRequest {
         local: bool,
     },
     /// Search inside the workspace's files for `query`; answered with
-    /// [`FerroSchemUi::set_workspace_search`].
+    /// [`LunarSchemUi::set_workspace_search`].
     SearchWorkspace { root: String, query: String },
     /// Remember which of the workspace's files were open, in its local file.
     SaveWorkspaceSession {
         root: String,
-        state: ferroschem_script::SessionState,
+        state: lunarschem_script::SessionState,
     },
     /// Check (`lint`) or run Verilog or VHDL with the host's digital simulators, for the
-    /// Digital panel. The host answers with [`FerroSchemUi::deliver_hdl_result`].
+    /// Digital panel. The host answers with [`LunarSchemUi::deliver_hdl_result`].
     RunHdl {
         run_id: u64,
         tab_id: u64,
@@ -222,22 +222,22 @@ pub enum PlatformRequest {
     /// Stop a check or run started with [`Self::RunHdl`].
     CancelHdl { run_id: u64 },
     /// Make a layout from Verilog on a thread of its own. The host answers with
-    /// [`FerroSchemUi::deliver_layout_flow`], and tells how far it is with
-    /// [`FerroSchemUi::deliver_layout_flow_step`]. Desktop only.
+    /// [`LunarSchemUi::deliver_layout_flow`], and tells how far it is with
+    /// [`LunarSchemUi::deliver_layout_flow_step`]. Desktop only.
     RunLayoutFlow {
         run_id: u64,
-        request: Box<ferroschem_hdl::LayoutRequest>,
+        request: Box<lunarschem_hdl::LayoutRequest>,
     },
     /// Stop a run started with [`Self::RunLayoutFlow`].
     CancelLayoutFlow { run_id: u64 },
     /// Download a model file the user allowed on its card into the app's
     /// quarantine folder. The app checks every redirect against
-    /// `job.sources` and answers with [`FerroSchemUi::deliver_model_download`].
+    /// `job.sources` and answers with [`LunarSchemUi::deliver_model_download`].
     ModelFetch {
-        job: Box<ferroschem_engine::library::fetch::ModelDownloadJob>,
+        job: Box<lunarschem_engine::library::fetch::ModelDownloadJob>,
     },
     /// Run a prepared DRC, LVS or extraction on a worker. The host takes the run out of `check`,
-    /// lets it use the layout programs, and answers with [`FerroSchemUi::deliver_layout_check`].
+    /// lets it use the layout programs, and answers with [`LunarSchemUi::deliver_layout_check`].
     RunLayoutCheck {
         run_id: u64,
         tab_id: u64,
@@ -246,23 +246,23 @@ pub enum PlatformRequest {
     /// Stop a check started with [`Self::RunLayoutCheck`].
     CancelLayoutCheck { run_id: u64 },
     /// Prompt for `.gds` or `.mag` layouts, each to open in a tab of its own. The host answers
-    /// with [`FerroSchemUi::open_picked_layouts`] (desktop) or
-    /// [`FerroSchemUi::open_picked_layout_bytes`] (web).
+    /// with [`LunarSchemUi::open_picked_layouts`] (desktop) or
+    /// [`LunarSchemUi::open_picked_layout_bytes`] (web).
     OpenLayoutDialog,
     /// Prompt for a GDSII file whose cells go on the list of the Cell tool of layout tab `tab_id`.
-    /// The host answers with [`FerroSchemUi::pick_cell_file`] (desktop) or
-    /// [`FerroSchemUi::pick_cell_file_bytes`] (web).
+    /// The host answers with [`LunarSchemUi::pick_cell_file`] (desktop) or
+    /// [`LunarSchemUi::pick_cell_file_bytes`] (web).
     OpenCellFileDialog { tab_id: u64 },
     /// Read cells of a PDK library or a file for the Cell tool of layout tab `tab_id`, away from the
-    /// window. The host answers with [`FerroSchemUi::deliver_cells`].
+    /// window. The host answers with [`LunarSchemUi::deliver_cells`].
     ReadCells {
         tab_id: u64,
         read: crate::layout_checks::cells::CellRead,
     },
     /// Save layout tab `tab_id` to `path`, or to a file the user picks when there is none. The host
-    /// takes the contents from [`FerroSchemUi::layout_to_write`] once it knows the file, and
-    /// answers with [`FerroSchemUi::finish_layout_save`] or
-    /// [`FerroSchemUi::abandon_layout_save`].
+    /// takes the contents from [`LunarSchemUi::layout_to_write`] once it knows the file, and
+    /// answers with [`LunarSchemUi::finish_layout_save`] or
+    /// [`LunarSchemUi::abandon_layout_save`].
     SaveLayout {
         save_id: u64,
         tab_id: u64,
@@ -270,32 +270,32 @@ pub enum PlatformRequest {
         suggested_name: String,
     },
     /// Prompt for waveform files (`.raw`, VCD or FST), each to open in a tab of its own. The host
-    /// answers with [`FerroSchemUi::open_waveform_file`] (desktop) or
-    /// [`FerroSchemUi::open_waveform_bytes`] (web).
+    /// answers with [`LunarSchemUi::open_waveform_file`] (desktop) or
+    /// [`LunarSchemUi::open_waveform_bytes`] (web).
     OpenWaveformsDialog,
     /// Prompt for a component model file (text or zip) to import. The host answers
-    /// with [`FerroSchemUi::deliver_model_file`].
+    /// with [`LunarSchemUi::deliver_model_file`].
     OpenModelFileDialog,
     /// Keep these model files for the Downloaded library, replacing what was kept.
     /// The host gives them back at start-up with
-    /// [`FerroSchemUi::restore_downloaded_models`].
+    /// [`LunarSchemUi::restore_downloaded_models`].
     StoreDownloadedModels {
         models: Vec<crate::library::model_import::SavedModelImport>,
     },
     /// Prompt for Verilog or VHDL files to open in the Digital panel. The host answers
-    /// with [`FerroSchemUi::deliver_hdl_files`].
+    /// with [`LunarSchemUi::deliver_hdl_files`].
     OpenHdlFilesDialog,
     /// Read the project's sources under `dir` that the `[digital]` patterns pick, with
     /// the headers in `include_dirs`. Desktop only; answered with
-    /// [`FerroSchemUi::deliver_hdl_project`].
+    /// [`LunarSchemUi::deliver_hdl_project`].
     LoadHdlProject {
         dir: String,
         sources: Vec<String>,
         include_dirs: Vec<String>,
     },
     /// Write a source to `path`, or ask where when it has none. In the browser it is a download.
-    /// The host answers with [`FerroSchemUi::finish_source_save`],
-    /// [`FerroSchemUi::finish_source_download`] or [`FerroSchemUi::abandon_source_save`].
+    /// The host answers with [`LunarSchemUi::finish_source_save`],
+    /// [`LunarSchemUi::finish_source_download`] or [`LunarSchemUi::abandon_source_save`].
     SaveSource {
         save_id: u64,
         tab_id: u64,
@@ -321,10 +321,10 @@ pub enum PlatformRequest {
     CreateNewWorkspace {
         parent_dir: Option<String>,
         /// Without a name, `parent_dir` itself becomes the workspace.
-        starter: ferroschem_script::starter::Starter,
+        starter: lunarschem_script::starter::Starter,
         init_git: bool,
     },
-    /// Initialize an open plain folder as a workspace (`ferroschem.toml` / `.yaml`), converting
+    /// Initialize an open plain folder as a workspace (`lunarschem.toml` / `.yaml`), converting
     /// an existing `xschemrc` when present.
     InitWorkspace { root: String, yaml: bool },
     /// Re-scan the file tree of `root` (or all open workspace folders when `None`).
@@ -359,7 +359,7 @@ pub enum PlatformRequest {
     OpenWorkspaceFile { root: String, rel_path: String },
     /// Remove generated `simulation/` and `netlist/` directories inside `root`.
     WorkspaceClean { root: String },
-    /// Write `ferroschem.lock` inside `root` recording current tool and PDK versions.
+    /// Write `lunarschem.lock` inside `root` recording current tool and PDK versions.
     WorkspaceWriteLock { root: String },
     /// Reveal `path` in the OS file manager.
     RevealInFileManager { path: String },
@@ -379,21 +379,21 @@ pub enum PlatformRequest {
     RemoveLibrary { name: String },
     /// Keep `history` (from `edit.history.export`) for the file at `path`, or forget
     /// what is kept for it when `None` (ADR 0035). Sent only to a host that called
-    /// [`FerroSchemUi::set_history_store_available`].
+    /// [`LunarSchemUi::set_history_store_available`].
     KeepHistory {
         path: String,
         history: Option<Value>,
     },
     /// Look up the history kept for the file at `path`, just opened in `tab_id`, and
-    /// answer with [`FerroSchemUi::deliver_kept_history`] when there is one.
+    /// answer with [`LunarSchemUi::deliver_kept_history`] when there is one.
     LoadKeptHistory { tab_id: u64, path: String },
     /// Delete every kept history.
     ForgetKeptHistories,
 }
 
-/// Complete per-document state parked for an inactive tab in [`FerroSchemUi`].
+/// Complete per-document state parked for an inactive tab in [`LunarSchemUi`].
 ///
-/// The active tab's fields live directly on [`FerroSchemUi`] (using an active-slot zipper
+/// The active tab's fields live directly on [`LunarSchemUi`] (using an active-slot zipper
 /// pattern) and swap in/out via [`std::mem::replace`] with zero cloning of `Session`.
 pub struct WorkspaceTab {
     pub id: u64,
@@ -434,9 +434,9 @@ impl WorkspaceTab {
 /// The name shown for a document that has none yet.
 fn untitled_name(document: &Document) -> &'static str {
     if matches!(document, Document::Symbol(_)) {
-        "Untitled.fsym"
+        "Untitled.lsym"
     } else {
-        "Untitled.fsch"
+        "Untitled.lsch"
     }
 }
 
@@ -464,18 +464,18 @@ pub struct TabSummary {
     pub revision: u64,
 }
 
-/// Input payload describing one persisted tab to restore into [`FerroSchemUi`].
+/// Input payload describing one persisted tab to restore into [`LunarSchemUi`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RestoredTabInput {
     pub title: String,
     pub source_path: Option<String>,
     pub text: String,
     pub dirty: bool,
-    /// Subcircuit sheets with edits in no file, as [`FerroSchemUi::unsaved_sheets`]
+    /// Subcircuit sheets with edits in no file, as [`LunarSchemUi::unsaved_sheets`]
     /// listed them when the tab was stored. They are loaded back as changed.
     pub unsaved_sheets: Vec<SheetFile>,
     /// The tab's history, exported against `text` with
-    /// [`FerroSchemUi::tab_history_for_text`]; refused if it does not match.
+    /// [`LunarSchemUi::tab_history_for_text`]; refused if it does not match.
     pub history: Option<Value>,
 }
 
@@ -491,8 +491,8 @@ fn differs_from_saved(session: &Session, saved: Option<EntryId>) -> bool {
     !saved.is_some_and(|id| session.matches_history_entry(id))
 }
 
-/// Slot inside [`FerroSchemUi`]'s tab vector: exactly one slot is [`TabSlot::Active`],
-/// whose live fields sit directly on [`FerroSchemUi`].
+/// Slot inside [`LunarSchemUi`]'s tab vector: exactly one slot is [`TabSlot::Active`],
+/// whose live fields sit directly on [`LunarSchemUi`].
 pub(crate) enum TabSlot {
     Active { id: u64 },
     Inactive(Box<WorkspaceTab>),
@@ -507,6 +507,17 @@ pub fn infer_export_format(path_or_name: &str) -> &'static str {
     } else {
         "native"
     }
+}
+
+/// `name` with the native ending of today: a FerroSchem `amp.fsch` is suggested as `amp.lsch`.
+#[must_use]
+pub fn current_native_name(name: &str) -> String {
+    for (old, new) in [(".fsch", ".lsch"), (".fsym", ".lsym")] {
+        if let Some(stem) = name.strip_suffix(old) {
+            return format!("{stem}{new}");
+        }
+    }
+    name.to_owned()
 }
 
 /// Suggest a netlist export filename (`<stem>.cir`, `<stem>.v`, or `<stem>.vhdl`) from the
@@ -534,7 +545,7 @@ fn normalize_symbol_key(raw: &str) -> String {
     raw.trim().replace('\\', "/")
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Stable identifier of the currently active workspace tab.
     #[must_use]
     pub const fn active_tab_id(&self) -> u64 {
@@ -628,7 +639,7 @@ impl FerroSchemUi {
         self.seed_edited_symbols(&mut session);
         let _ = session.execute(
             "doc.load",
-            &json!({ "name": "Untitled.fsch", "text": "(ferroschem_sch (version 1))\n" }),
+            &json!({ "name": "Untitled.lsch", "text": "(lunarschem_sch (version 1))\n" }),
         );
         self.activate_fresh_session(session, None)
     }
@@ -639,7 +650,7 @@ impl FerroSchemUi {
         self.seed_edited_symbols(&mut session);
         let _ = session.execute(
             "doc.new",
-            &json!({ "kind": "symbol", "name": "Untitled.fsym" }),
+            &json!({ "kind": "symbol", "name": "Untitled.lsym" }),
         );
         let id = self.activate_fresh_session(session, None);
         self.view = AppView::Workspace;
@@ -777,7 +788,7 @@ impl FerroSchemUi {
     ///
     /// Each tab is parsed independently so a corrupt entry is skipped without losing other valid
     /// tabs. Built-in sample symbols are seeded first and `companion_symbols` overlay them so
-    /// user-supplied `.sym`/`.fsym` definitions always take precedence.
+    /// user-supplied `.sym`/`.lsym` definitions always take precedence.
     ///
     /// Returns the number of tabs restored (`0` leaves existing tabs untouched).
     pub fn replace_workspace_tabs(
@@ -822,7 +833,7 @@ impl FerroSchemUi {
             if self.keep_history
                 && let Some(history) = &item.history
             {
-                let fingerprint = ferroschem_engine::text_fingerprint(&item.text);
+                let fingerprint = lunarschem_engine::text_fingerprint(&item.text);
                 let _ = session.execute(
                     "edit.history.import",
                     &json!({ "history": history, "fingerprint": fingerprint }),
@@ -978,7 +989,7 @@ impl FerroSchemUi {
         false
     }
 
-    /// Confirm discarding unsaved edits for [`FerroSchemUi::pending_tab_close`].
+    /// Confirm discarding unsaved edits for [`LunarSchemUi::pending_tab_close`].
     pub fn confirm_discard_pending_tab_close(&mut self) -> bool {
         let Some(pending) = self.pending_tab_close.take() else {
             return false;
@@ -992,7 +1003,7 @@ impl FerroSchemUi {
             .is_some_and(|index| self.close_tab(index))
     }
 
-    /// Cancel [`FerroSchemUi::pending_tab_close`] without closing any tab.
+    /// Cancel [`LunarSchemUi::pending_tab_close`] without closing any tab.
     pub fn cancel_pending_tab_close(&mut self) {
         // Refusing to close also withdraws an earlier Save that was to close it.
         if let Some(pending) = self.pending_tab_close.take()

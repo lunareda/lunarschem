@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use ferroschem_core::{Instance, Properties, Rotation, Schematic, Symbol, Wire};
+use lunarschem_core::{Instance, Properties, Rotation, Schematic, Symbol, Wire};
 
 use super::*;
 

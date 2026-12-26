@@ -13,11 +13,11 @@
 
 mod search;
 
-use ferroschem_core::{
+use lunarschem_core::{
     Document, Instance, Point, Rotation, Schematic, Symbol, SymbolResolver, Wire,
     resolve_instance_symbol, transform_symbol_point,
 };
-use ferroschem_render::BoundingBox;
+use lunarschem_render::BoundingBox;
 
 /// How far a path around a part keeps from its body, in world units.
 const CLEARANCE: f64 = 10.0;

@@ -3,7 +3,7 @@
 
 use egui::{Align, Layout, RichText, Ui};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::NetlistExportFormat;
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::code_view::CodeView;
@@ -12,15 +12,15 @@ use crate::components::segmented::Segmented;
 use crate::netlist::highlight::highlight_netlist_layout_job;
 use crate::style::typography::code_font_id;
 
-pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
-    document: FerroSchemUi::active_document_title,
+pub(crate) const VIEW: PanelView<LunarSchemUi> = PanelView {
+    document: LunarSchemUi::active_document_title,
     caption,
     header_lead: |_, _, _| {},
     header_actions,
     body,
 };
 
-fn caption(ui_state: &FerroSchemUi) -> String {
+fn caption(ui_state: &LunarSchemUi) -> String {
     ui_state.netlist_preview.format.label().to_owned()
 }
 
@@ -30,14 +30,14 @@ fn actions_fit_header(ui: &Ui, width: f32) -> bool {
     width >= font_size * 22.0 + 50.0
 }
 
-fn header_actions(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn header_actions(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     if actions_fit_header(ui, frame.width) {
         export_and_copy(ui_state, ui, frame);
     }
 }
 
 /// Draws Export then Copy, so a right-to-left header reads `Copy | Export`.
-fn export_and_copy(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn export_and_copy(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let format = ui_state.netlist_preview.format;
     let export_label = format!("Export .{}", format.extension());
     let export = UiButton::new()
@@ -67,7 +67,7 @@ fn export_and_copy(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFr
 }
 
 /// `SPICE | Verilog | VHDL` switcher plus the format's inline toggle.
-fn format_row(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn format_row(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let active = ui_state.netlist_preview.format;
     let mut next_format = None;
     let mut toggle_changed = false;
@@ -121,7 +121,7 @@ fn format_row(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'
     }
 }
 
-fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn body(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let theme = frame.theme;
     if !actions_fit_header(ui, frame.width) {
         ui.with_layout(

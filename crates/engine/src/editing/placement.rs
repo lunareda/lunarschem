@@ -3,11 +3,11 @@
 //! pin references (`"R1:2"`) that resolve to exact pin positions, and automatic
 //! placement that puts a new part in free space instead of on top of another one.
 
-use ferroschem_core::{
+use lunarschem_core::{
     Instance, Point, Rotation, Schematic, SymbolResolver, resolve_instance_symbol,
     transform_symbol_point,
 };
-use ferroschem_render::{BoundingBox, HasBounds, instance_world_bounds, symbol_body_bounds};
+use lunarschem_render::{BoundingBox, HasBounds, instance_world_bounds, symbol_body_bounds};
 use serde_json::{Value, json};
 
 use crate::EngineError;
@@ -200,7 +200,7 @@ fn occupied_boxes(sch: &Schematic, resolver: &dyn SymbolResolver) -> Vec<Boundin
 
 /// Bounds of a symbol about to be placed, relative to its own origin.
 fn new_part_box(
-    symbol: Option<&ferroschem_core::Symbol>,
+    symbol: Option<&lunarschem_core::Symbol>,
     rot: Rotation,
     flip: bool,
 ) -> BoundingBox {
@@ -246,7 +246,7 @@ fn shifted(b: &BoundingBox, origin: Point) -> BoundingBox {
 pub(crate) fn auto_place(
     sch: &Schematic,
     resolver: &dyn SymbolResolver,
-    symbol: Option<&ferroschem_core::Symbol>,
+    symbol: Option<&lunarschem_core::Symbol>,
     rot: Rotation,
     flip: bool,
     near: Option<&str>,

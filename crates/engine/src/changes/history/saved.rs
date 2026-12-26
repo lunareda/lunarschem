@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use ferroschem_core::Document;
+use lunarschem_core::Document;
 use serde_json::{Value, json};
 
 use super::{
@@ -18,7 +18,9 @@ use crate::selection::SelectionSet;
 use crate::{EngineError, Session};
 
 /// Tag naming a saved history, so other JSON is refused early.
-const FORMAT_TAG: &str = "ferroschem-history";
+const FORMAT_TAG: &str = "lunarschem-history";
+/// The tag of a history saved by FerroSchem, which is still read.
+const OLD_FORMAT_TAG: &str = "ferroschem-history";
 /// Version of the saved history layout.
 const FORMAT_VERSION: u64 = 1;
 /// Snapshots kept by an export unless the caller asks for another number.
@@ -110,7 +112,7 @@ impl Session {
             .filter_map(|i| {
                 entries
                     .get(i)
-                    .map(|e| (i, ferroschem_format::native::write_document(&e.document)))
+                    .map(|e| (i, lunarschem_format::native::write_document(&e.document)))
             })
             .collect();
         let mut bytes: usize = kept.iter().map(|(_, text)| text.len()).sum();
@@ -175,8 +177,9 @@ impl Session {
                 "the document was edited since it was opened; its saved history no longer applies",
             ));
         }
-        if blob.get("format").and_then(Value::as_str) != Some(FORMAT_TAG) {
-            return Err(invalid("`history` is not a saved FerroSchem history"));
+        let tag = blob.get("format").and_then(Value::as_str);
+        if !matches!(tag, Some(FORMAT_TAG | OLD_FORMAT_TAG)) {
+            return Err(invalid("`history` is not a saved LunarSchem history"));
         }
         let version = blob.get("version").and_then(Value::as_u64).unwrap_or(0);
         if version != FORMAT_VERSION {
@@ -227,7 +230,7 @@ impl Session {
             if bytes > MAX_IMPORT_BYTES {
                 return Err(invalid("saved history is too large"));
             }
-            let document = ferroschem_format::native::parse_document(text).map_err(|err| {
+            let document = lunarschem_format::native::parse_document(text).map_err(|err| {
                 invalid(&format!("saved history entry {index} does not read: {err}"))
             })?;
             if matches!(document, Document::Symbol(_)) != is_symbol {

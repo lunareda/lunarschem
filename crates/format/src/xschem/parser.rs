@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 FerroSchem Contributors
+// Copyright (C) 2026 LunarSchem Contributors
 // Adapted from XSCHEM, Copyright (C) 1998-2026 Stefan Frederik Schippers (GPL-2.0-or-later)
 //! Xschem `.sym` and `.sch` ASCII record parser.
 //!
@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferroschem_core::{
+use lunarschem_core::{
     Arc, Document, Graphics, Instance, LayerRole, Line, Pin, PinDirection, Point, Polygon,
     Properties, Rect, Rotation, Schematic, Symbol, Text, Wire,
 };
@@ -184,7 +184,7 @@ fn extract_version_comment(raw: &str) -> String {
 }
 
 /// Was this file last written by xschem? It writes the net a wire was on into `lab=` and never
-/// reads it back. FerroSchem writes version 3.4.8 with file version 1.2, where xschem has 1.3
+/// reads it back. LunarSchem writes version 3.4.8 with file version 1.2, where xschem has 1.3
 /// since 3.4.8; a header without file version was written by hand or by another tool.
 fn is_written_by_xschem(header: &str) -> bool {
     let first = header.lines().next().unwrap_or_default();
@@ -501,7 +501,10 @@ fn parse_records(cursor: &mut Cursor<'_>, depth: usize) -> Result<RawRecordSet, 
                 } else {
                     (parse_properties(&raw_props)?, None)
                 };
-                let labels = props.remove(LABELS_KEY).unwrap_or_default();
+                let labels = props
+                    .remove(LABELS_KEY)
+                    .or_else(|| props.remove(OLD_LABELS_KEY))
+                    .unwrap_or_default();
                 let (label_offsets, hidden_labels) = parse_labels(&labels);
                 out.instances.push(Instance {
                     symbol,
@@ -547,7 +550,7 @@ fn parse_records(cursor: &mut Cursor<'_>, depth: usize) -> Result<RawRecordSet, 
             }
             other => {
                 return Err(FormatError::Syntax(format!(
-                    "not a FerroSchem or xschem file, or a damaged one: unknown record '{other}'"
+                    "not a LunarSchem or xschem file, or a damaged one: unknown record '{other}'"
                 )));
             }
         }
@@ -566,7 +569,9 @@ fn parse_records(cursor: &mut Cursor<'_>, depth: usize) -> Result<RawRecordSet, 
 
 /// Where a `.sch` file has the labels that were moved or hidden on an instance. xschem keeps
 /// properties that it does not know.
-pub(super) const LABELS_KEY: &str = "ferroschem_labels";
+pub(super) const LABELS_KEY: &str = "lunarschem_labels";
+/// The same key in files saved by FerroSchem. It is read, never written.
+const OLD_LABELS_KEY: &str = "ferroschem_labels";
 
 /// Reads `0:10,-5 2:hidden`: the text 0 of the symbol is moved by (10, -5), and the text 2 is hidden.
 fn parse_labels(value: &str) -> (BTreeMap<usize, Point>, BTreeSet<usize>) {
@@ -598,6 +603,7 @@ pub fn holds_text(symbol: &str) -> bool {
     let stem = symbol.rsplit(['/', '\\']).next().unwrap_or(symbol);
     let stem = stem
         .strip_suffix(".sym")
+        .or_else(|| stem.strip_suffix(".lsym"))
         .or_else(|| stem.strip_suffix(".fsym"))
         .unwrap_or(stem);
     matches!(

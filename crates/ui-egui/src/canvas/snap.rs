@@ -4,8 +4,8 @@
 
 use std::collections::BTreeSet;
 
-use ferroschem_core::{Document, Graphics, Instance, Point};
-use ferroschem_render::{
+use lunarschem_core::{Document, Graphics, Instance, Point};
+use lunarschem_render::{
     BoundingBox, HasBounds, IndexedEntity, IndexedScene, SymbolResolver, instance_label_boxes,
     instance_world_bounds, symbol_body_bounds,
 };
@@ -83,7 +83,7 @@ pub(crate) fn resolve_wire_snap(
     grid_spacing: f64,
     active_start: Option<Point>,
 ) -> (Point, SnapKind) {
-    use ferroschem_core::transform_symbol_point;
+    use lunarschem_core::transform_symbol_point;
     let z = zoom.max(0.05);
     if let Document::Schematic(sch) = doc {
         let pin_tol = 14.0 / z;
@@ -467,7 +467,7 @@ pub fn hit_test_canvas(
 }
 
 fn hit_label_on_instance(
-    sch: &ferroschem_core::Schematic,
+    sch: &lunarschem_core::Schematic,
     inst_idx: usize,
     resolver: &dyn SymbolResolver,
     world_pt: Point,
@@ -475,7 +475,7 @@ fn hit_label_on_instance(
     text_scale: f64,
 ) -> Option<(usize, BoundingBox)> {
     let inst = sch.instances.get(inst_idx)?;
-    let sym = ferroschem_core::resolve_instance_symbol(inst, resolver)?;
+    let sym = lunarschem_core::resolve_instance_symbol(inst, resolver)?;
     let has_body_geometry = !sym.graphics.lines.is_empty()
         || !sym.graphics.rects.is_empty()
         || !sym.graphics.arcs.is_empty()
@@ -711,12 +711,12 @@ const fn first_graphic_hit(
     HitTarget::None
 }
 
-fn hit_test_arc(arc: &ferroschem_core::Arc, world_pt: Point, tol: f64) -> bool {
+fn hit_test_arc(arc: &lunarschem_core::Arc, world_pt: Point, tol: f64) -> bool {
     let dist = (world_pt.x - arc.center.x).hypot(world_pt.y - arc.center.y);
     (dist - arc.radius).abs() <= tol && angle_in_arc(world_pt, arc)
 }
 
-fn hit_test_polygon(poly: &ferroschem_core::Polygon, world_pt: Point, tol: f64) -> bool {
+fn hit_test_polygon(poly: &lunarschem_core::Polygon, world_pt: Point, tol: f64) -> bool {
     let edge_hit = poly
         .points
         .windows(2)
@@ -728,7 +728,7 @@ fn hit_test_polygon(poly: &ferroschem_core::Polygon, world_pt: Point, tol: f64) 
         && HasBounds::bounds(poly).is_some_and(|b| b.contains(world_pt))
 }
 
-fn hit_test_rect(rect: &ferroschem_core::Rect, world_pt: Point, tol: f64) -> bool {
+fn hit_test_rect(rect: &lunarschem_core::Rect, world_pt: Point, tol: f64) -> bool {
     if let Some(b) = BoundingBox::from_points(rect.a, rect.b)
         && b.pad(tol).contains(world_pt)
     {
@@ -771,7 +771,7 @@ fn hit_test_graphics(graphics: &Graphics, world_pt: Point, tol: f64) -> HitTarge
     HitTarget::None
 }
 
-fn angle_in_arc(pt: Point, arc: &ferroschem_core::Arc) -> bool {
+fn angle_in_arc(pt: Point, arc: &lunarschem_core::Arc) -> bool {
     if arc.arc_angle.abs() >= 360.0 {
         return true;
     }

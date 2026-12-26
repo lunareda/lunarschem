@@ -1,4 +1,4 @@
-# Sites FerroSchem downloads SPICE model files from without asking the user to
+# Sites LunarSchem downloads SPICE model files from without asking the user to
 # add the site first (ADR 0031). One entry per line: a host, which covers its
 # subdomains, optionally followed by a path the address must start with.
 # Every download still waits for the user's approval on its card, and the

@@ -2,11 +2,11 @@
 //! Checks on a workspace file that do not need the disk: unknown tool keys, secrets that
 //! must not be written there, corners and testbenches that name each other, and members.
 //! Each problem carries the file, the line where it can be found, and a fix where one is
-//! clear, so the app and `ferroschem-cli check` can show it as it is.
+//! clear, so the app and `lunarschem-cli check` can show it as it is.
 
 use serde::{Deserialize, Serialize};
 
-use ferroschem_toolpaths::Tool;
+use lunarschem_toolpaths::Tool;
 
 use crate::config::project::ProjectConfig;
 use crate::config::workspace::{WorkspaceFiles, WorkspaceFormat};

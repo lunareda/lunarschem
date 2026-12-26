@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! UI-independent BYOA assistant connectors, secret storage abstraction, and
-//! safe tool-calling controller over `ferroschem-engine` (layer L3, ADR 0007).
+//! safe tool-calling controller over `lunarschem-engine` (layer L3, ADR 0007).
 //!
 //! This crate bundles **no** model and **no** API key, contains zero UI
 //! dependencies, and compiles cleanly to `wasm32-unknown-unknown`.

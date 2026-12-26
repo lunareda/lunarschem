@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `xschemrc` loader, canonical [`ProjectConfig`] extraction, and `xschemrc -> ferroschem.toml` migration.
+//! `xschemrc` loader, canonical [`ProjectConfig`] extraction, and `xschemrc -> lunarschem.toml` migration.
 
 use crate::ScriptError;
 use crate::confined::ConfinedVfs;
@@ -59,7 +59,7 @@ pub fn load_xschemrc(
     Ok(extract_project_config(interp, vfs))
 }
 
-/// Convert an `xschemrc` file into a clean `ferroschem.toml` string.
+/// Convert an `xschemrc` file into a clean `lunarschem.toml` string.
 pub fn migrate_xschemrc_to_toml(rc_path: &str, vfs: &dyn ScriptVfs) -> Result<String, ScriptError> {
     let mut interp = TclInterp::default();
     let mut host = NoopHost;

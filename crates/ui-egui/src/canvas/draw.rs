@@ -6,10 +6,10 @@ use egui::{
     Color32, CornerRadius, FontId, PointerButton, Pos2, Rect, RichText, Shape, Stroke, StrokeKind,
     TextEdit,
 };
-use ferroschem_core::{LayerRole, PinDirection, Point};
-use ferroschem_render::Camera2d;
+use lunarschem_core::{LayerRole, PinDirection, Point};
+use lunarschem_render::Camera2d;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::{ActiveTool, SymbolDrawState};
 use crate::canvas::paint::{paint_dashed_or_solid_segment, to_pos2};
 use crate::canvas::snap::SnapKind;
@@ -296,7 +296,7 @@ pub(crate) fn paint_symbol_tool_preview(
 
 /// Options of the active drawing tool, shown in the toolbar's context strip.
 pub(crate) fn show_draw_tool_options(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
 ) {

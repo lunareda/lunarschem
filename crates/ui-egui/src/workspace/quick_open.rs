@@ -3,7 +3,7 @@
 
 use egui::{Align, Id, Layout, Rect};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::overlay::Overlay;
 use crate::components::search_box::SearchBox;
@@ -27,7 +27,7 @@ struct QuickOpenEntry {
 
 /// Draw the `Cmd/Ctrl+P` Quick Open modal overlay (or Sheet on phones) when `quick_open.open` is `true`.
 pub(crate) fn show_quick_open(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     bounds: Rect,
@@ -143,7 +143,7 @@ pub(crate) fn show_quick_open(
     }
 }
 
-fn collect_quick_open_matches(ui_state: &FerroSchemUi) -> Vec<QuickOpenEntry> {
+fn collect_quick_open_matches(ui_state: &LunarSchemUi) -> Vec<QuickOpenEntry> {
     let all_files = ui_state.all_workspace_files();
     let multi_root = !ui_state.workspace_ui.extra_folders.is_empty();
     let query = ui_state
@@ -201,7 +201,7 @@ fn collect_quick_open_matches(ui_state: &FerroSchemUi) -> Vec<QuickOpenEntry> {
 fn render_quick_open_results(
     ui: &mut egui::Ui,
     theme: &UiTheme,
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     layout: &mut ShellLayoutSnapshot,
     matches: &[QuickOpenEntry],
     chosen: &mut Option<(String, String)>,

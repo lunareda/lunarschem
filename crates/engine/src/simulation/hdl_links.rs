@@ -5,9 +5,9 @@
 //! `hdl.layout.find` and `hdl.layout.at` read the names of a block's wires and cells from the DEF file
 //! that the flow leaves beside its GDSII, in the same coordinates.
 
-use ferrolayout::{Hierarchy, Layout, find_names, names_at};
-use ferrolayout_verify::{FileStamp, LayoutSource, load_layout_with};
-use ferroschem_hdl::Paths;
+use lunarlayout::{Hierarchy, Layout, find_names, names_at};
+use lunarlayout_verify::{FileStamp, LayoutSource, load_layout_with};
+use lunarschem_hdl::Paths;
 use serde_json::{Value, json};
 
 use super::hdl::{invalid, optional_string, schema};
@@ -99,7 +99,7 @@ impl Session {
         let sources = self.hdl_sources(params)?;
         let (path, at) = place(&sources, params)?;
         let sources = named(&sources);
-        let Some((module, name)) = ferroschem_hdl::name_at(&sources, &path, at) else {
+        let Some((module, name)) = lunarschem_hdl::name_at(&sources, &path, at) else {
             return Err(invalid("there is no name of a signal or an instance there"));
         };
         let paths = Paths::new(&sources);

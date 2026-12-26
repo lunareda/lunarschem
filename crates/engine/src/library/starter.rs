@@ -8,9 +8,9 @@
 //! downloaded model file, so a starter part netlists exactly like an imported one
 //! and carries its own model text (it works in the web app with no files).
 
-use ferroschem_core::MemoryLibrary;
-use ferroschem_format::native::parse_symbol;
-use ferroschem_sim::extmodel::inspect_model_text;
+use lunarschem_core::MemoryLibrary;
+use lunarschem_format::native::parse_symbol;
+use lunarschem_sim::extmodel::inspect_model_text;
 
 use super::catalog::{CatalogEntry, LibraryInfo, LibraryKind};
 use crate::simulation::ext_models::entry_symbol_text_with_builtin;
@@ -275,7 +275,7 @@ pub(super) fn add_starter_parts(
                     continue;
                 };
                 let roles: Vec<_> = entry.pins.iter().map(|p| p.role).collect();
-                let Some(fsym) = entry_symbol_text_with_builtin(
+                let Some(lsym) = entry_symbol_text_with_builtin(
                     STARTER_TEXT,
                     &summary.entries,
                     entry,
@@ -287,7 +287,7 @@ pub(super) fn add_starter_parts(
                     continue;
                 };
                 let id = starter_symbol_id(part.model);
-                match parse_symbol(&fsym) {
+                match parse_symbol(&lsym) {
                     Ok(sym) => {
                         let device_type = sym.props.get("type").map(str::to_owned);
                         let pin_count = Some(sym.pins.len());

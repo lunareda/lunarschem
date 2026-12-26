@@ -3,11 +3,11 @@
 //! run, or which check a layout gets. On a narrow bar and on a phone it opens as a sheet.
 
 use egui::{Id, RichText, Ui};
-use ferroschem_engine::{Circuit, LayoutCell};
-use ferroschem_script::RunChoice;
+use lunarschem_engine::{Circuit, LayoutCell};
+use lunarschem_script::RunChoice;
 
 use crate::app::tabs::file_name_from_path;
-use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
+use crate::app::{LunarSchemUi, ShellLayoutSnapshot};
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::menu::mark_menu_open;
 use crate::components::panel::PanelId;
@@ -48,7 +48,7 @@ pub(super) fn has_menu(target: RunTarget) -> bool {
 }
 
 /// What stands on the Run button: `Run`, or the choice when there is one.
-pub(super) fn choice_label(ui_state: &FerroSchemUi, target: RunTarget) -> &'static str {
+pub(super) fn choice_label(ui_state: &LunarSchemUi, target: RunTarget) -> &'static str {
     match target {
         RunTarget::LayoutCheck => ui_state.layout_checks.page.label(),
         RunTarget::Simulation => match ui_state.run_circuit() {
@@ -62,7 +62,7 @@ pub(super) fn choice_label(ui_state: &FerroSchemUi, target: RunTarget) -> &'stat
 
 /// Draw the arrow at Run, and its menu.
 pub(super) fn show(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -116,7 +116,7 @@ pub(super) fn show(
 }
 
 fn show_sheet(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -156,7 +156,7 @@ fn show_sheet(
     }
 }
 
-fn run_label(ui_state: &FerroSchemUi, target: RunTarget) -> String {
+fn run_label(ui_state: &LunarSchemUi, target: RunTarget) -> String {
     if target == RunTarget::LayoutCheck {
         return format!("Run {}", ui_state.layout_checks.page.label());
     }
@@ -169,7 +169,7 @@ fn run_label(ui_state: &FerroSchemUi, target: RunTarget) -> String {
 
 /// The menu's rows. `true` when the menu can close.
 fn show_body(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -204,7 +204,7 @@ fn show_body(
 
 /// How the last run went, with the way to its log or results. `true` when it was taken.
 fn show_last(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -238,7 +238,7 @@ fn show_last(
 
 /// Which circuit is simulated, and the cells that come from their layouts.
 fn show_circuits(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -337,7 +337,7 @@ fn heading(ui: &mut Ui, theme: &UiTheme, text: &str) {
 /// One cell with its tick, its file and how LVS stands.
 #[allow(clippy::too_many_arguments)]
 fn show_cell(
-    ui_state: &FerroSchemUi,
+    ui_state: &LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -409,7 +409,7 @@ fn short_path(path: &str) -> String {
 
 /// The checks of a layout.
 fn show_checks(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     layout: &mut ShellLayoutSnapshot,
     phone: bool,

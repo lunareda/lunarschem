@@ -4,10 +4,10 @@
 //! takes clicks only on its own buttons, and a setting turns it off.
 
 use egui::{Id, Rect, RichText};
-use ferroschem_core::Document;
+use lunarschem_core::Document;
 
 use crate::app::types::{ActiveTool, AppView, HomeSection};
-use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
+use crate::app::{LunarSchemUi, ShellLayoutSnapshot};
 use crate::components::button::UiButton;
 use crate::components::overlay::Overlay;
 use crate::shell::tool_actions::run;
@@ -32,7 +32,7 @@ pub(crate) fn document_is_empty(doc: &Document) -> bool {
 }
 
 pub(crate) fn show_empty_canvas_hint(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     canvas_rect: Rect,

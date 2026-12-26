@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferroschem_hdl::{HdlModule, VerilogReadOptions, read_verilog_modules};
+use lunarschem_hdl::{HdlModule, VerilogReadOptions, read_verilog_modules};
 
 use crate::Session;
 
@@ -165,10 +165,10 @@ mod tests {
     #[test]
     fn a_finished_block_brings_its_supplies_and_its_netlist()
     -> Result<(), Box<dyn std::error::Error>> {
-        let dir = std::env::temp_dir().join(format!("ferroschem_block_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("lunarschem_block_{}", std::process::id()));
         let made = dir.join("layout/buf2");
         std::fs::create_dir_all(&made)?;
-        std::fs::write(dir.join("ferroschem.toml"), "[project]\nname = \"chip\"\n")?;
+        std::fs::write(dir.join("lunarschem.toml"), "[project]\nname = \"chip\"\n")?;
         let code = "module buf2(input a, output y); assign y = a; endmodule\n";
         let powered =
             "module buf2(a, y, VPWR, VGND); input a; output y; inout VPWR; inout VGND; endmodule\n";
@@ -191,7 +191,7 @@ mod tests {
             .filter_map(|p| p["name"].as_str())
             .collect();
         assert_eq!(names, ["a", "y", "VPWR", "VGND"]);
-        let sheet = "v {xschem version=3.4.8}\nC {buf2.fsym} 0 0 0 0 {name=U1}\n";
+        let sheet = "v {xschem version=3.4.8}\nC {buf2.lsym} 0 0 0 0 {name=U1}\n";
         s.execute("doc.load", &json!({ "name": "chip.sch", "text": sheet }))?;
         let side = s.document_side(None, true)?;
         std::fs::remove_dir_all(&dir)?;

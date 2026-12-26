@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Pure-Rust, fuel-bounded, `wasm32`-clean sandboxed Lua 5.4 runtime powered by `piccolo`.
 //!
-//! Provides two integration surfaces mirroring FerroSchem's Tcl adapter:
+//! Provides two integration surfaces mirroring LunarSchem's Tcl adapter:
 //! - [`eval_lua_inline`] / [`expand_lua_spans`] for `lua(...)` attribute & label expressions.
-//! - [`eval_lua_macro`] for stateful `ferroschem.*` generator scripts using a safe
+//! - [`eval_lua_macro`] for stateful `lunarschem.*` generator scripts using a safe
 //!   stackless [`piccolo::Sequence`] + `Rc<RefCell<...>>` host-command trampoline.
 
 pub mod convert;
@@ -443,7 +443,7 @@ fn is_safe_lua_shortcut_ident(name: &str) -> bool {
             | "setmetatable"
             | "collectgarbage"
             | "print"
-            | "ferroschem"
+            | "lunarschem"
             | "_G"
             | "xpcall"
             | "rawequal"

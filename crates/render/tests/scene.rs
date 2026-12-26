@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_render::scene` through the public API.
+//! Tests for `lunarschem_render::scene` through the public API.
 
-use ferroschem_core::{
+use lunarschem_core::{
     Arc, Document, EvalContext, InlineEvaluator, Instance, LayerRole, Line, Pin, PinDirection,
     Point, Polygon, Properties, Rotation, Schematic, Symbol, Text, Wire,
 };
-use ferroschem_render::palette::{Color, LayerPalette};
-use ferroschem_render::scene::{
+use lunarschem_render::palette::{Color, LayerPalette};
+use lunarschem_render::scene::{
     DrawItem, Scene2d, SceneOptions, parse_dash, parse_fill_color, resolved_schematic_bounds,
     text_is_hidden, transform_arc_start_angle,
 };
@@ -169,7 +169,7 @@ fn transform_arc_start_angle_matches_rotation_and_flip() {
 
 #[test]
 fn resolves_external_symbols_expands_templates_and_propagates_bounds() {
-    use ferroschem_render::resolver::MemoryLibrary;
+    use lunarschem_render::resolver::MemoryLibrary;
 
     let mut sym = Symbol::default();
     sym.props.set("template", "name=R1 value=1k");
@@ -314,7 +314,7 @@ impl InlineEvaluator for MockRenderEval {
 fn scene_evaluates_inline_text_and_falls_back_gracefully_on_error() {
     let mut sym = Symbol::default();
     sym.props.set("template", "name=R1 value=1k");
-    sym.graphics.texts.push(ferroschem_core::Text {
+    sym.graphics.texts.push(lunarschem_core::Text {
         text: "@name=tcleval(@value)".into(),
         pos: Point::new(0.0, 0.0),
         rot: Rotation::Deg0,
@@ -326,7 +326,7 @@ fn scene_evaluates_inline_text_and_falls_back_gracefully_on_error() {
     });
 
     let mut sch = Schematic::default();
-    sch.graphics.texts.push(ferroschem_core::Text {
+    sch.graphics.texts.push(lunarschem_core::Text {
         text: "tcleval(BAD)".into(),
         pos: Point::new(10.0, 10.0),
         rot: Rotation::Deg0,
@@ -337,7 +337,7 @@ fn scene_evaluates_inline_text_and_falls_back_gracefully_on_error() {
         props: Properties::default(),
     });
 
-    let mut lib = ferroschem_render::resolver::MemoryLibrary::new();
+    let mut lib = lunarschem_render::resolver::MemoryLibrary::new();
     lib.insert_symbol("res.sym", sym);
     sch.instances.push(Instance {
         symbol: "res.sym".into(),
@@ -377,7 +377,7 @@ fn scene_evaluates_inline_text_and_falls_back_gracefully_on_error() {
 #[test]
 fn instance_label_offsets_transform_under_rotation_and_flip() {
     let mut sym = Symbol::default();
-    sym.graphics.texts.push(ferroschem_core::Text {
+    sym.graphics.texts.push(lunarschem_core::Text {
         text: "@name".into(),
         pos: Point::new(10.0, 0.0),
         rot: Rotation::Deg0,
@@ -387,7 +387,7 @@ fn instance_label_offsets_transform_under_rotation_and_flip() {
         layer: LayerRole::Text,
         props: Properties::default(),
     });
-    let mut lib = ferroschem_render::resolver::MemoryLibrary::new();
+    let mut lib = lunarschem_render::resolver::MemoryLibrary::new();
     lib.insert_symbol("res.sym", sym.clone());
 
     let mut sch = Schematic::default();
@@ -423,7 +423,7 @@ fn instance_label_offsets_transform_under_rotation_and_flip() {
         DrawItem::Text { content, pos, .. }
             if content == "R1" && (pos.x - 95.0).abs() < 1e-6 && (pos.y - 170.0).abs() < 1e-6
     )));
-    let boxes = ferroschem_render::instance_label_boxes(&sch.instances[0], &sym, None, "", 1.0);
+    let boxes = lunarschem_render::instance_label_boxes(&sch.instances[0], &sym, None, "", 1.0);
     assert_eq!(boxes.len(), 1);
     assert!((boxes[0].anchor.x - 95.0).abs() < 1e-6);
     assert!((boxes[0].anchor.y - 170.0).abs() < 1e-6);
@@ -449,10 +449,10 @@ fn instance_label_offsets_transform_under_rotation_and_flip() {
     let big = font_of(&double).unwrap_or_default();
     assert!(base > 0.0, "label not drawn");
     assert!((big - 2.0 * base).abs() < 1e-9);
-    let big_boxes = ferroschem_render::instance_label_boxes(&sch.instances[0], &sym, None, "", 2.0);
+    let big_boxes = lunarschem_render::instance_label_boxes(&sch.instances[0], &sym, None, "", 2.0);
     assert_eq!(big_boxes[0].anchor, boxes[0].anchor);
-    let width = |b: &ferroschem_render::InstanceLabelBox| b.bounds.max.x - b.bounds.min.x;
-    let height = |b: &ferroschem_render::InstanceLabelBox| b.bounds.max.y - b.bounds.min.y;
+    let width = |b: &lunarschem_render::InstanceLabelBox| b.bounds.max.x - b.bounds.min.x;
+    let height = |b: &lunarschem_render::InstanceLabelBox| b.bounds.max.y - b.bounds.min.y;
     assert!(width(&big_boxes[0]) > width(&boxes[0]) * 1.9);
     assert!(height(&big_boxes[0]) > height(&boxes[0]) * 1.9);
 }
@@ -461,7 +461,7 @@ fn instance_label_offsets_transform_under_rotation_and_flip() {
 fn hidden_labels_hide_only_selected_symbol_texts_and_keep_metadata() {
     let mut sym = Symbol::default();
     for (text, y) in [("@name", 0.0), ("@value", 12.0), ("id=@id", 24.0)] {
-        sym.graphics.texts.push(ferroschem_core::Text {
+        sym.graphics.texts.push(lunarschem_core::Text {
             text: text.into(),
             pos: Point::new(10.0, y),
             rot: Rotation::Deg0,
@@ -472,7 +472,7 @@ fn hidden_labels_hide_only_selected_symbol_texts_and_keep_metadata() {
             props: Properties::default(),
         });
     }
-    let mut lib = ferroschem_render::resolver::MemoryLibrary::new();
+    let mut lib = lunarschem_render::resolver::MemoryLibrary::new();
     lib.insert_symbol("fet.sym", sym.clone());
 
     let mut hidden_labels = std::collections::BTreeSet::new();
@@ -514,9 +514,9 @@ fn hidden_labels_hide_only_selected_symbol_texts_and_keep_metadata() {
     assert_eq!(drawn, vec!["M1", "10u/0.5u"]);
 
     // Hidden label is excluded from hit boxes, but still returned by `instance_label_info`.
-    let boxes = ferroschem_render::instance_label_boxes(&sch.instances[0], &sym, None, "", 1.0);
+    let boxes = lunarschem_render::instance_label_boxes(&sch.instances[0], &sym, None, "", 1.0);
     assert_eq!(boxes.len(), 2);
-    let info = ferroschem_render::instance_label_info(&sch.instances[0], &sym, None, "");
+    let info = lunarschem_render::instance_label_info(&sch.instances[0], &sym, None, "");
     assert_eq!(info.len(), 3);
     assert!(info[2].hidden);
     assert!(info[2].is_param);

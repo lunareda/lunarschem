@@ -149,7 +149,7 @@ pub fn inspect_model_text(file_name: &str, text: &str) -> Result<ModelSummary, M
     Ok(ModelSummary {
         file_name: file_name.to_owned(),
         bytes: text.len(),
-        sha256: ferroschem_core::sha256_hex(text.as_bytes()),
+        sha256: lunarschem_core::sha256_hex(text.as_bytes()),
         entries,
         dialect,
         dialect_evidence,

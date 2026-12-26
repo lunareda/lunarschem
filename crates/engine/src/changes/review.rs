@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferroschem_core::{Document, MemoryLibrary, Schematic, Symbol};
+use lunarschem_core::{Document, MemoryLibrary, Schematic, Symbol};
 use serde::Serialize;
 use serde_json::{Value, json};
 

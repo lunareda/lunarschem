@@ -7,9 +7,9 @@
 //! `Approve` / `Force Apply` / `Reject` actions.
 
 use egui::{Align, Color32, Layout, RichText};
-use ferroschem_engine::{DocumentDiff, LayoutMatch, PropChange, SourceChange, StagedProposal};
+use lunarschem_engine::{DocumentDiff, LayoutMatch, PropChange, SourceChange, StagedProposal};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::style::theme::UiTheme;
 use crate::style::typography::section_heading;
@@ -25,7 +25,7 @@ enum ProposalAction {
 
 /// Render all pending staged AI proposals with inline structural diff cards.
 pub(crate) fn show_pending_proposals(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,

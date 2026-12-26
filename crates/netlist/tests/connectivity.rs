@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_netlist::connectivity` through the public API.
+//! Tests for `lunarschem_netlist::connectivity` through the public API.
 
-use ferroschem_core::{
+use lunarschem_core::{
     Instance, MemoryLibrary, Pin, PinDirection, Point, Properties, Rotation, Schematic, Symbol,
     Wire,
 };
-use ferroschem_netlist::NetlistError;
-use ferroschem_netlist::connectivity::{
+use lunarschem_netlist::NetlistError;
+use lunarschem_netlist::connectivity::{
     ConnectivityDiagnostic, ConnectivityOptions, GlobalKind, PortInfo, extract_connectivity,
     extract_connectivity_with_options,
 };
@@ -379,7 +379,7 @@ fn make_bus_tap_symbol() -> Symbol {
 
 #[test]
 fn resolves_bus_taps_bus_widths_and_invalid_bus_diagnostics() -> Result<(), NetlistError> {
-    use ferroschem_netlist::map_pin_bus_to_instances;
+    use lunarschem_netlist::map_pin_bus_to_instances;
 
     let mut lib = MemoryLibrary::new();
     lib.insert_symbol("devices/bus_tap.sym", make_bus_tap_symbol());
@@ -607,7 +607,7 @@ fn wire_notes_of_xschem_never_join_nets() -> Result<(), NetlistError> {
     sch.wire_labels_cached = true;
     let graph = extract_connectivity(&sch, &lib)?;
     assert_ne!(graph.net_for_wire(0), graph.net_for_wire(1));
-    // A label given in FerroSchem counts.
+    // A label given in LunarSchem counts.
     sch.mark_wire_label(1);
     let graph = extract_connectivity(&sch, &lib)?;
     assert_eq!(graph.net_for_wire(1), Some("VPWR"));

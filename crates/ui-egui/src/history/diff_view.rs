@@ -3,11 +3,11 @@
 //! inside the History timeline panel.
 
 use egui::{CornerRadius, Frame, Margin, RichText, Stroke, Ui};
-use ferroschem_engine::{DocumentDiff, PropChange};
+use lunarschem_engine::{DocumentDiff, PropChange};
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::components::segmented::{Segment, Segmented};
 use crate::components::status::{Tone, badge};
 use crate::style::theme::UiTheme;
@@ -39,7 +39,7 @@ struct DiffResponse {
 
 /// Fetch (or reuse cached) structured diff between snapshots `from` and `to`.
 pub(crate) fn query_history_diff(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     from: usize,
     to: usize,
 ) -> Option<CachedHistoryDiff> {
@@ -71,7 +71,7 @@ pub(crate) fn query_history_diff(
 
 /// Render the expandable inline diff drawer for snapshot `row_idx`.
 pub(crate) fn show_inline_diff_drawer(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     row_idx: usize,

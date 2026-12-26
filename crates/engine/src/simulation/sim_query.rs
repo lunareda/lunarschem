@@ -3,7 +3,7 @@
 //! rendering commands (`sim.signals`, `sim.sample`, `sim.measure`,
 //! `sim.plot.render`, `sim.op.summary`).
 
-use ferrosignal::{
+use lunarwave::{
     Complex64, EdgeKind, LineStyle, PaneSpec, Plot, PlotSpec, PlotTheme, ScaleMode, Signal,
     SignalData, SignalKind, TraceSpec, WaveformDataset, analyze_bode, compute_stats,
     evaluate_cursors, find_crossings, render_multi_plot_png, render_multi_plot_svg,
@@ -232,8 +232,8 @@ impl Session {
             "colorblind_light" | "okabe_ito_light" => PlotTheme::ColorblindLight,
             "light" | "light_cad" => PlotTheme::Light,
             "paper" => PlotTheme::Paper,
-            "warm" | "ferro_warm" => PlotTheme::Warm,
-            "warm_light" | "ferro_warm_light" => PlotTheme::WarmLight,
+            "warm" | "lunar_warm" => PlotTheme::Warm,
+            "warm_light" | "lunar_warm_light" => PlotTheme::WarmLight,
             _ => {
                 return Err(EngineError::InvalidParams(format!(
                     "unknown theme `{theme_name}` (expected dark, high_contrast_dark, high_contrast_light, colorblind_dark, colorblind_light, light, paper, warm or warm_light)"
@@ -716,7 +716,7 @@ fn expand_panes_for_corners(
     dataset: &WaveformDataset,
     base_panes: &[PaneSpec],
     overlay_indices: &[usize],
-    palette: &ferrosignal::ThemePalette,
+    palette: &lunarwave::ThemePalette,
 ) -> Vec<PaneSpec> {
     const STYLES: [LineStyle; 3] = [LineStyle::Solid, LineStyle::Dashed, LineStyle::Dotted];
     base_panes
@@ -733,7 +733,7 @@ fn expand_panes_for_corners(
                     let Some(c_plot) = dataset.plots.get(p_idx) else {
                         continue;
                     };
-                    if ferrosignal::resolve_trace_signal(c_plot, &base_tr.signal).is_err() {
+                    if lunarwave::resolve_trace_signal(c_plot, &base_tr.signal).is_err() {
                         continue;
                     }
                     let mut tr = base_tr.clone().with_plot_index(p_idx);

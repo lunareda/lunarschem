@@ -10,7 +10,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use ferroschem_files::write_file;
+use lunarschem_files::write_file;
 
 /// A new folder under the system temporary directory, removed on drop.
 struct Scratch(PathBuf);
@@ -20,7 +20,7 @@ impl Scratch {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
-        let dir = env::temp_dir().join(format!("ferroschem_atomic_{name}_{nanos}"));
+        let dir = env::temp_dir().join(format!("lunarschem_atomic_{name}_{nanos}"));
         fs::create_dir_all(&dir)?;
         Ok(Self(dir))
     }
@@ -51,7 +51,7 @@ impl Drop for Scratch {
 #[test]
 fn failed_save_keeps_old_content_and_leaves_no_temporary_file() -> io::Result<()> {
     let scratch = Scratch::new("failed")?;
-    let file = scratch.path("design.fsch");
+    let file = scratch.path("design.lsch");
     fs::write(&file, b"old")?;
     fs::set_permissions(&file, fs::Permissions::from_mode(0o444))?;
     if OpenOptions::new().write(true).open(&file).is_ok() {
@@ -63,14 +63,14 @@ fn failed_save_keeps_old_content_and_leaves_no_temporary_file() -> io::Result<()
 
     assert_eq!(err.map(|e| e.kind()), Some(io::ErrorKind::PermissionDenied));
     assert_eq!(fs::read(&file)?, b"old");
-    assert_eq!(scratch.entries()?, vec!["design.fsch"]);
+    assert_eq!(scratch.entries()?, vec!["design.lsch"]);
     Ok(())
 }
 
 #[test]
 fn save_over_existing_file_keeps_permissions_and_leaves_no_temporary_file() -> io::Result<()> {
     let scratch = Scratch::new("replace")?;
-    let file = scratch.path("design.fsch");
+    let file = scratch.path("design.lsch");
     fs::write(&file, b"old")?;
     fs::set_permissions(&file, fs::Permissions::from_mode(0o640))?;
 
@@ -78,30 +78,30 @@ fn save_over_existing_file_keeps_permissions_and_leaves_no_temporary_file() -> i
 
     assert_eq!(fs::read(&file)?, b"new");
     assert_eq!(fs::metadata(&file)?.permissions().mode() & 0o777, 0o640);
-    assert_eq!(scratch.entries()?, vec!["design.fsch"]);
+    assert_eq!(scratch.entries()?, vec!["design.lsch"]);
     Ok(())
 }
 
 #[test]
 fn symbolic_link_stays_a_link_and_its_target_gets_the_content() -> io::Result<()> {
     let scratch = Scratch::new("link")?;
-    let target = scratch.path("real.fsch");
-    let link = scratch.path("link.fsch");
+    let target = scratch.path("real.lsch");
+    let link = scratch.path("link.lsch");
     fs::write(&target, b"old")?;
-    symlink("real.fsch", &link)?;
+    symlink("real.lsch", &link)?;
 
     write_file(&link, b"new")?;
 
     assert!(fs::symlink_metadata(&link)?.file_type().is_symlink());
     assert_eq!(fs::read(&target)?, b"new");
-    assert_eq!(scratch.entries()?, vec!["link.fsch", "real.fsch"]);
+    assert_eq!(scratch.entries()?, vec!["link.lsch", "real.lsch"]);
     Ok(())
 }
 
 #[test]
 fn save_works_in_a_folder_without_write_permission() -> io::Result<()> {
     let scratch = Scratch::new("locked")?;
-    let file = scratch.path("design.fsch");
+    let file = scratch.path("design.lsch");
     fs::write(&file, b"old")?;
     fs::set_permissions(&scratch.0, fs::Permissions::from_mode(0o555))?;
     let probe = scratch.path("probe");
@@ -119,6 +119,6 @@ fn save_works_in_a_folder_without_write_permission() -> io::Result<()> {
     write_file(&file, b"new")?;
 
     assert_eq!(fs::read(&file)?, b"new");
-    assert_eq!(scratch.entries()?, vec!["design.fsch"]);
+    assert_eq!(scratch.entries()?, vec!["design.lsch"]);
     Ok(())
 }

@@ -42,7 +42,7 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-/// Discovery record written by a running `ferroschem-desktop` instance.
+/// Discovery record written by a running `lunarschem-desktop` instance.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SessionDiscovery {
     pub pid: u32,
@@ -57,19 +57,19 @@ pub struct SessionDiscovery {
 pub fn default_runtime_dir() -> PathBuf {
     // Git Bash sets these and the Start menu does not, so a command would miss the open app.
     if cfg!(windows) {
-        return std::env::temp_dir().join("ferroschem-run");
+        return std::env::temp_dir().join("lunarschem-run");
     }
     if let Ok(xdg) = std::env::var("XDG_RUNTIME_DIR")
         && !xdg.is_empty()
     {
-        return PathBuf::from(xdg).join("ferroschem");
+        return PathBuf::from(xdg).join("lunarschem");
     }
     if let Ok(home) = std::env::var("HOME")
         && !home.is_empty()
     {
         return PathBuf::from(home)
             .join(".cache")
-            .join("ferroschem")
+            .join("lunarschem")
             .join("run");
     }
     shared_runtime_dir()
@@ -77,7 +77,7 @@ pub fn default_runtime_dir() -> PathBuf {
 
 /// For a user without a home. Everyone can make this folder.
 fn shared_runtime_dir() -> PathBuf {
-    std::env::temp_dir().join("ferroschem-run")
+    std::env::temp_dir().join("lunarschem-run")
 }
 
 /// Default discovery file path (`<runtime_dir>/session.json`).
@@ -141,7 +141,7 @@ pub fn write_discovery_file(path: &Path, info: &SessionDiscovery) -> Result<(), 
 pub fn read_discovery_file(path: &Path) -> Result<SessionDiscovery, String> {
     let file = File::open(path).map_err(|e| {
         format!(
-            "cannot open control session file {}: {e} (is ferroschem-desktop running?)",
+            "cannot open control session file {}: {e} (is lunarschem-desktop running?)",
             path.display()
         )
     })?;
@@ -158,7 +158,7 @@ pub fn read_discovery_file(path: &Path) -> Result<SessionDiscovery, String> {
     serde_json::from_slice(&buf).map_err(|e| format!("invalid discovery JSON: {e}"))
 }
 
-/// Authenticated client talking to a running FerroSchem desktop control channel.
+/// Authenticated client talking to a running LunarSchem desktop control channel.
 #[derive(Debug, Clone)]
 pub struct ControlClient {
     addr: String,

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Connectivity extraction and netlisting (layer L1).
 //!
-//! Pure functions operating on [`ferroschem_core::Schematic`] and
-//! [`ferroschem_core::SymbolResolver`], with zero UI or filesystem dependencies
+//! Pure functions operating on [`lunarschem_core::Schematic`] and
+//! [`lunarschem_core::SymbolResolver`], with zero UI or filesystem dependencies
 //! so the crate compiles cleanly to `wasm32-unknown-unknown`.
 #![deny(
     clippy::unwrap_used,
@@ -25,7 +25,7 @@ pub use expand::{bus, expr};
 pub use hdl_out::{hdl, verilog, verilog_format, vhdl, vhdl_format};
 pub use spice_out::{cosim, cosim_ports, cosim_rules, spice, spice_flatten, spice_format};
 
-use ferroschem_core::{EmptyResolver, Schematic};
+use lunarschem_core::{EmptyResolver, Schematic};
 
 pub use bus::{
     ExpandedLabel, InstanceBusPin, MAX_BUS_DEPTH, MAX_BUS_WIDTH, derive_bus_tap_label,
@@ -120,6 +120,7 @@ pub(crate) fn sheet_cycle_key(raw: &str) -> String {
     let stripped = norm.strip_prefix("./").unwrap_or(&norm);
     stripped
         .strip_suffix(".sch")
+        .or_else(|| stripped.strip_suffix(".lsch"))
         .or_else(|| stripped.strip_suffix(".fsch"))
         .unwrap_or(stripped)
         .to_owned()

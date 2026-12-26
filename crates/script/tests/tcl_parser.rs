@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_script::tcl::parser` through the public API.
+//! Tests for `lunarschem_script::tcl::parser` through the public API.
 
 #![cfg(feature = "compat-xschem")]
 
-use ferroschem_script::tcl::parser::{
+use lunarschem_script::tcl::parser::{
     VarRef, Word, WordPart, parse_script, parse_script_with_limits,
 };
-use ferroschem_script::{ScriptError, ScriptLimits};
+use lunarschem_script::{ScriptError, ScriptLimits};
 
 #[test]
 fn parses_xschemrc_commands_comments_and_nested_substitutions() {

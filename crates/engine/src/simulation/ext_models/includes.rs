@@ -13,7 +13,7 @@
 //! allowed that real path (`allow_paths`), checked after links are followed. Every
 //! file passes the model safety check before its text is copied in.
 
-use ferroschem_sim::extmodel::{
+use lunarschem_sim::extmodel::{
     Found, IncludeLimits, IncludeResolver, IncludeState, IncludeStatus, clean_path, defined_names,
     end_line, included_file_problem, inline_includes, inspect_model_text,
 };
@@ -21,7 +21,7 @@ use serde_json::Value;
 
 use super::{ModelFile, Origin};
 use crate::EngineError;
-use ferroschem_sim::extmodel::MAX_MODEL_FILE_BYTES;
+use lunarschem_sim::extmodel::MAX_MODEL_FILE_BYTES;
 
 /// Most files a user can add by hand in one call.
 const MAX_ADDED_FILES: usize = 32;
@@ -164,7 +164,7 @@ impl Resolver {
             }
         }
         for candidate in candidates {
-            let Ok(real) = ferroschem_files::real_path(&candidate) else {
+            let Ok(real) = lunarschem_files::real_path(&candidate) else {
                 continue;
             };
             if !real.is_file() {
@@ -173,11 +173,11 @@ impl Resolver {
             let shown = real.display().to_string();
             let inside =
                 self.roots.iter().any(|root| {
-                    ferroschem_files::real_path(root).is_ok_and(|r| real.starts_with(r))
+                    lunarschem_files::real_path(root).is_ok_and(|r| real.starts_with(r))
                 }) || self
                     .allowed
                     .iter()
-                    .any(|a| ferroschem_files::real_path(a).is_ok_and(|a| a == real));
+                    .any(|a| lunarschem_files::real_path(a).is_ok_and(|a| a == real));
             if !inside {
                 return Some(Found::NeedsApproval { real_path: shown });
             }
@@ -218,7 +218,7 @@ impl Resolver {
             .collect();
         let mut seen = std::collections::BTreeSet::new();
         while let Some((dir, depth)) = stack.pop() {
-            let Ok(real) = ferroschem_files::real_path(&dir) else {
+            let Ok(real) = lunarschem_files::real_path(&dir) else {
                 continue;
             };
             if !seen.insert(real.clone()) {
@@ -250,7 +250,7 @@ impl Resolver {
                     .is_ok_and(|m| m.len() <= MAX_MODEL_FILE_BYTES as u64);
                 if kind.is_file()
                     && small
-                    && ferroschem_sim::extmodel::MODEL_EXTENSIONS.contains(&ext.as_str())
+                    && lunarschem_sim::extmodel::MODEL_EXTENSIONS.contains(&ext.as_str())
                 {
                     out.push(path.display().to_string());
                 }

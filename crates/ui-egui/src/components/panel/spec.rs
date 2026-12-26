@@ -196,10 +196,10 @@ pub const NETLIST: PanelSpec = PanelSpec {
 
 pub const WAVEFORMS: PanelSpec = PanelSpec {
     id: PanelId::Waveforms,
-    window_title: "FerroSignal — Waveform Viewer",
-    header_title: "FerroSignal",
+    window_title: "LunarWave — Waveform Viewer",
+    header_title: "LunarWave",
     short_title: "Waveforms",
-    icon: IconId::FerroSignal,
+    icon: IconId::LunarWave,
     id_prefix: "waveform",
     window_id: "waveform_floating_window",
     collapsed_window_id: "waveform_floating_window_collapsed",
@@ -552,10 +552,10 @@ pub const SOURCE_FILE: PanelSpec = PanelSpec {
 /// A read-only view of a `.gds` or `.mag` layout, with the DRC markers on it.
 pub const LAYOUT: PanelSpec = PanelSpec {
     id: PanelId::Layout,
-    window_title: "FerroLayout — Layout Viewer",
-    header_title: "FerroLayout",
+    window_title: "LunarLayout — Layout Viewer",
+    header_title: "LunarLayout",
     short_title: "Layout",
-    icon: IconId::FerroLayout,
+    icon: IconId::LunarLayout,
     id_prefix: "layout",
     window_id: "floating_layout",
     collapsed_window_id: "floating_layout_collapsed",

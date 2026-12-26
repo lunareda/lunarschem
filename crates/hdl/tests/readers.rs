@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use ferroschem_hdl::{
+use lunarschem_hdl::{
     HdlError, HdlLanguage, PortDir, Severity, Simulator, VerilogReadOptions, parse_diagnostics,
     read_hdl_modules, read_verilog_modules, read_vhdl_entities,
 };
@@ -165,12 +165,12 @@ fn readers_refuse_unsupported_and_hostile_input() {
     };
     assert!(read_verilog_modules("`include \"self.vh\"", &options).is_err());
     assert!(read_vhdl_entities("entity e is port (l : linkage bit); end;").is_err());
-    let huge = "x".repeat(ferroschem_hdl::MAX_SOURCE_BYTES + 1);
+    let huge = "x".repeat(lunarschem_hdl::MAX_SOURCE_BYTES + 1);
     assert!(matches!(
         read_vhdl_entities(&huge),
         Err(HdlError::TooLarge(_))
     ));
-    let ports = (0..=ferroschem_hdl::MAX_PORTS)
+    let ports = (0..=lunarschem_hdl::MAX_PORTS)
         .map(|i| format!("input p{i}"))
         .collect::<Vec<_>>()
         .join(", ");
@@ -244,9 +244,9 @@ fn diagnostics_from_each_simulator_share_one_shape() {
     }
 
     // A flood stays bounded, and a Windows path keeps its drive letter.
-    let flood = "C:\\work\\a.v:3: error: x\n".repeat(ferroschem_hdl::MAX_DIAGNOSTICS + 50);
+    let flood = "C:\\work\\a.v:3: error: x\n".repeat(lunarschem_hdl::MAX_DIAGNOSTICS + 50);
     let capped = parse_diagnostics(Simulator::Icarus, &flood);
-    assert_eq!(capped.len(), ferroschem_hdl::MAX_DIAGNOSTICS);
+    assert_eq!(capped.len(), lunarschem_hdl::MAX_DIAGNOSTICS);
     assert_eq!(capped[0].file.as_deref(), Some("C:\\work\\a.v"));
     assert_eq!(Simulator::from_id("IVERILOG"), Some(Simulator::Icarus));
 }
@@ -254,9 +254,9 @@ fn diagnostics_from_each_simulator_share_one_shape() {
 /// GHDL wraps its FST files in gzip, and their waveforms were read as VCD.
 #[test]
 fn a_waveform_is_known_by_its_first_bytes() {
-    let sniff = ferroschem_hdl::DumpFormat::sniff;
-    assert_eq!(sniff(&[0, 0, 0]), Some(ferroschem_hdl::DumpFormat::Fst));
-    assert_eq!(sniff(&[254, 0, 0]), Some(ferroschem_hdl::DumpFormat::Fst));
-    assert_eq!(sniff(b"\n$date"), Some(ferroschem_hdl::DumpFormat::Vcd));
+    let sniff = lunarschem_hdl::DumpFormat::sniff;
+    assert_eq!(sniff(&[0, 0, 0]), Some(lunarschem_hdl::DumpFormat::Fst));
+    assert_eq!(sniff(&[254, 0, 0]), Some(lunarschem_hdl::DumpFormat::Fst));
+    assert_eq!(sniff(b"\n$date"), Some(lunarschem_hdl::DumpFormat::Vcd));
     assert_eq!(sniff(b"text"), None);
 }

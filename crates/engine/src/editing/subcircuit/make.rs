@@ -4,12 +4,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferroschem_core::{
+use lunarschem_core::{
     Document, Instance, PinDirection, Point, Properties, Schematic, Symbol, SymbolResolver,
     parse_template_props, resolve_instance_symbol, transform_symbol_point,
 };
-use ferroschem_netlist::{ConnectivityGraph, SymbolRole, spice_format::subcircuit_default_params};
-use ferroschem_render::{BoundingBox, HasBounds};
+use lunarschem_netlist::{ConnectivityGraph, SymbolRole, spice_format::subcircuit_default_params};
+use lunarschem_render::{BoundingBox, HasBounds};
 use serde_json::{Value, json};
 
 use super::nets::{self, Flat, Naming, Origin};
@@ -127,7 +127,7 @@ impl Session {
         }
 
         // The new cell is not in the library yet, so the check looks it up beside it.
-        let mut library = ferroschem_core::MemoryLibrary::new();
+        let mut library = lunarschem_core::MemoryLibrary::new();
         library.insert_symbol(&symbol_key, symbol.clone());
         let resolver = WithNew {
             new: &library,
@@ -175,7 +175,7 @@ impl Session {
         let (sheet, symbol) = if own.to_ascii_lowercase().ends_with(".sch") {
             (format!("{name}.sch"), format!("{name}.sym"))
         } else {
-            (format!("{name}.fsch"), format!("{name}.fsym"))
+            (format!("{name}.lsch"), format!("{name}.lsym"))
         };
         // The sheets above the one shown are cells too, and not in the library.
         let above = self.hierarchy_stack.iter();
@@ -206,7 +206,7 @@ impl Session {
         let symbol = symbol.or_else(|| {
             let own = self.document_name.as_deref()?;
             let (stem, ending) = own.rsplit_once('.')?;
-            let ending = if ending == "sch" { "sym" } else { "fsym" };
+            let ending = if ending == "sch" { "sym" } else { "lsym" };
             let symbol = format!("{stem}.{ending}");
             let origin = Point::new(0.0, 0.0);
             Some(nets::upright(&symbol, origin, Properties::new()))
@@ -223,7 +223,7 @@ fn cell_name(params: &Value) -> Result<String, EngineError> {
         .and_then(Value::as_str)
         .ok_or_else(|| refused("missing string parameter `name`"))?
         .trim();
-    let endings = [".sch", ".fsch", ".sym", ".fsym"];
+    let endings = [".sch", ".lsch", ".sym", ".lsym", ".fsym"];
     let plain = endings.iter().find_map(|e| name.strip_suffix(e));
     let name = plain.unwrap_or(name);
     let usable = !name.is_empty()
@@ -241,12 +241,12 @@ fn cell_name(params: &Value) -> Result<String, EngineError> {
 
 /// The symbols of a library that is not part of the session yet, then all others.
 struct WithNew<'a> {
-    new: &'a ferroschem_core::MemoryLibrary,
+    new: &'a lunarschem_core::MemoryLibrary,
     all: &'a dyn SymbolResolver,
 }
 
 impl SymbolResolver for WithNew<'_> {
-    fn resolve_symbol(&self, symbol_ref: &str) -> Option<&ferroschem_core::Symbol> {
+    fn resolve_symbol(&self, symbol_ref: &str) -> Option<&lunarschem_core::Symbol> {
         let new = self.new.resolve_symbol(symbol_ref);
         new.or_else(|| self.all.resolve_symbol(symbol_ref))
     }

@@ -19,7 +19,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferroschem_core::{Document, Properties, SymbolResolver};
+use lunarschem_core::{Document, Properties, SymbolResolver};
 use serde_json::{Value, json};
 
 use crate::{EngineError, Session};
@@ -104,9 +104,9 @@ impl Session {
             .map(|(name, document)| {
                 let format = format_for_name(&name);
                 let text = if format == "xschem" {
-                    ferroschem_format::xschem::write_document(&document)
+                    lunarschem_format::xschem::write_document(&document)
                 } else {
-                    ferroschem_format::native::write_document(&document)
+                    lunarschem_format::native::write_document(&document)
                 };
                 json!({ "name": name, "format": format, "text": text })
             })
@@ -156,16 +156,16 @@ impl Session {
     /// Names a subcircuit sheet for an instance of `symbol` may have, in the
     /// order they are tried: the instance's `schematic` property, the symbol's
     /// `schematic` property (each with generator arguments expanded first),
-    /// then the symbol's name with `.sch` and `.fsch`.
+    /// then the symbol's name with `.sch` and `.lsch`.
     pub(crate) fn subcircuit_candidates(&self, symbol: &str, props: &Properties) -> Vec<String> {
         let mut out = Vec::new();
         let push_ref = |out: &mut Vec<String>, reference: &str| {
-            if let Some(expanded) = ferroschem_core::expand_generator_ref(reference, props) {
+            if let Some(expanded) = lunarschem_core::expand_generator_ref(reference, props) {
                 out.push(expanded);
             }
             out.push(reference.to_owned());
         };
-        out.extend(ferroschem_core::instance_schematic_ref(symbol, props));
+        out.extend(lunarschem_core::instance_schematic_ref(symbol, props));
         if let Some(sym_sch) = self
             .resolver()
             .resolve_symbol(symbol)
@@ -175,12 +175,14 @@ impl Session {
         }
         let norm = symbol.trim().replace('\\', "/");
         let clean = norm.strip_prefix("./").unwrap_or(&norm);
-        if !clean.is_empty() && !ferroschem_core::is_generator_ref(clean) {
+        if !clean.is_empty() && !lunarschem_core::is_generator_ref(clean) {
             let stem = clean
                 .strip_suffix(".sym")
+                .or_else(|| clean.strip_suffix(".lsym"))
                 .or_else(|| clean.strip_suffix(".fsym"))
                 .unwrap_or(clean);
             out.push(format!("{stem}.sch"));
+            out.push(format!("{stem}.lsch"));
             out.push(format!("{stem}.fsch"));
         }
         out
@@ -211,7 +213,7 @@ impl Session {
                 continue;
             };
             for inst in &sch.instances {
-                if inst.symbol.is_empty() || ferroschem_core::is_generator_ref(&inst.symbol) {
+                if inst.symbol.is_empty() || lunarschem_core::is_generator_ref(&inst.symbol) {
                     continue;
                 }
                 // A built-in of the same name does not count: a symbol file beside the

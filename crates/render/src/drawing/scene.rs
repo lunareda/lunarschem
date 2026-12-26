@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! UI-agnostic 2D display list ([`Scene2d`], [`DrawItem`]) built from
-//! [`ferroschem_core`] documents and a [`LayerPalette`].
+//! [`lunarschem_core`] documents and a [`LayerPalette`].
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use ferroschem_core::{
+use lunarschem_core::{
     Document, EvalContext, Graphics, InlineEvaluator, LayerRole, Pin, Point, Properties, Rotation,
     Schematic, Symbol,
 };
@@ -252,7 +252,7 @@ impl Scene2d {
         );
 
         for inst in &sch.instances {
-            let resolved_sym = ferroschem_core::resolve_instance_symbol(inst, resolver);
+            let resolved_sym = lunarschem_core::resolve_instance_symbol(inst, resolver);
 
             if let Some(sym) = resolved_sym {
                 let local = Transform2d::new(inst.pos, inst.rot, inst.flip);
@@ -366,7 +366,7 @@ pub fn resolved_schematic_bounds(
 ) -> Option<BoundingBox> {
     let mut acc = sch.bounds();
     for inst in &sch.instances {
-        let resolved = ferroschem_core::resolve_instance_symbol(inst, resolver);
+        let resolved = lunarschem_core::resolve_instance_symbol(inst, resolver);
         if let Some(sym) = resolved
             && let Some(sym_box) = symbol_body_bounds(sym).or_else(|| sym.bounds())
         {
@@ -581,7 +581,7 @@ pub struct InstanceLabelInfo {
 /// texts and empty expansions) so UI controls can toggle individual labels.
 #[must_use]
 pub fn instance_label_info(
-    inst: &ferroschem_core::Instance,
+    inst: &lunarschem_core::Instance,
     sym: &Symbol,
     schematic_name: Option<&str>,
     hier_path: &str,
@@ -611,7 +611,7 @@ pub fn instance_label_info(
 /// with text drawn at `text_scale` times its own size (see [`SceneOptions::text_scale`]).
 #[must_use]
 pub fn instance_label_boxes(
-    inst: &ferroschem_core::Instance,
+    inst: &lunarschem_core::Instance,
     sym: &Symbol,
     schematic_name: Option<&str>,
     hier_path: &str,
@@ -705,7 +705,7 @@ pub fn is_parameter_text(template: &str) -> bool {
     t.contains('@') && !matches!(t, "@name" | "@spiceprefix@name" | "@lab" | "@symname")
 }
 
-pub use ferroschem_core::text_metrics::text_font_size;
+pub use lunarschem_core::text_metrics::text_font_size;
 
 /// Compute the tight world-space [`BoundingBox`] of a single [`DrawItem`], or `None` if it has
 /// non-finite or empty geometry.
@@ -724,7 +724,7 @@ pub fn draw_item_bounds(item: &DrawItem) -> Option<BoundingBox> {
             layer,
             ..
         } => {
-            let arc = ferroschem_core::Arc {
+            let arc = lunarschem_core::Arc {
                 layer: *layer,
                 center: *center,
                 radius: *radius,

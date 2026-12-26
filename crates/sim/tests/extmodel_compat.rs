@@ -2,8 +2,8 @@
 //! Fixes from the compatibility round on real model files: example circuits left
 //! in a file, nested and local definitions, other dialects' operators, XSPICE
 //! ports, pin ladders, bias for thin-oxide transistors and plain failure causes.
-use ferroschem_sim::extmodel::testbench::{build_testbench, judge};
-use ferroschem_sim::extmodel::{PartKind, PinRole, apply_conversions, inspect_model_text};
+use lunarschem_sim::extmodel::testbench::{build_testbench, judge};
+use lunarschem_sim::extmodel::{PartKind, PinRole, apply_conversions, inspect_model_text};
 
 type R = Result<(), Box<dyn std::error::Error>>;
 

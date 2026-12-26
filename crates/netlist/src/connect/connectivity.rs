@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 FerroSchem Contributors
+// Copyright (C) 2026 LunarSchem Contributors
 // Adapted from XSCHEM, Copyright (C) 1998-2026 Stefan Frederik Schippers (GPL-2.0-or-later)
-//! Spatial and named net connectivity extraction over [`ferroschem_core::Schematic`].
+//! Spatial and named net connectivity extraction over [`lunarschem_core::Schematic`].
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use ferroschem_core::{
+use lunarschem_core::{
     Instance, PinDirection, Point, Properties, Schematic, Symbol, SymbolResolver,
     parse_template_props, resolve_instance_symbol, sim_pin_order, transform_symbol_point,
 };
@@ -981,7 +981,7 @@ fn is_truthy_flag(raw: &str) -> bool {
     t.eq_ignore_ascii_case("true") || t == "1"
 }
 
-fn wire_is_ignored(wire: &ferroschem_core::Wire, options: &ConnectivityOptions<'_>) -> bool {
+fn wire_is_ignored(wire: &lunarschem_core::Wire, options: &ConnectivityOptions<'_>) -> bool {
     let left_out = |raw: &str| parse_ignore_mode(raw) == InstanceIgnoreMode::Skip;
     if options.respect_spice_ignore && wire.props.get("spice_ignore").is_some_and(left_out) {
         return true;

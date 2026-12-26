@@ -7,9 +7,9 @@ mod dock_support;
 use std::sync::Arc;
 
 use dock_support::{Harness, placements};
-use ferrolayout_verify::{Tool, ToolHost, ToolOutput, ToolRequest, VerifyError};
-use ferroschem_engine::VerifyRun;
-use ferroschem_ui_egui::{
+use lunarlayout_verify::{Tool, ToolHost, ToolOutput, ToolRequest, VerifyError};
+use lunarschem_engine::VerifyRun;
+use lunarschem_ui_egui::{
     CHECKS_NEED_BRIDGE, CheckPage, CheckStatus, NO_LAYOUT_YET, PanelId, PanelPlacement,
     PlatformRequest, RunTarget, SimDelivery, Verdict,
 };
@@ -17,13 +17,13 @@ use ferroschem_ui_egui::{
 const LAYOUT: &str = "/d/top.mag";
 
 /// A GDSII file with one box on 68/20 in the cell `chip`.
-fn chip() -> Result<Vec<u8>, ferrolayout_engine::EditError> {
-    let mut layout = ferrolayout::Layout::new("chip", 0.001)?;
+fn chip() -> Result<Vec<u8>, lunarlayout_engine::EditError> {
+    let mut layout = lunarlayout::Layout::new("chip", 0.001)?;
     layout.create_cell("chip")?;
-    let mut editor = ferrolayout_engine::Editor::new(layout, None)?;
+    let mut editor = lunarlayout_engine::Editor::new(layout, None)?;
     let rect = serde_json::json!({ "layer": "68/20", "rect": [0, 0, 1, 2] });
     editor.execute("layout.shape.add", &rect)?;
-    editor.to_gds(&ferrolayout::WriteOptions::default())
+    editor.to_gds(&lunarlayout::WriteOptions::default())
 }
 
 /// A PDK, a one-rectangle layout, a Magic that finds one violation and extracts one resistor.
@@ -79,7 +79,7 @@ impl ToolHost for FakeTools {
         let files =
             if request.tool == Tool::Magic && request.outputs.iter().any(|o| o == "layout.spice") {
                 vec![
-                    ("ferrolayout_result.txt", "done\n"),
+                    ("lunarlayout_result.txt", "done\n"),
                     (
                         "layout.spice",
                         ".subckt top a b\nR0 a b rpoly w=1 l=2\n.ends\n",
@@ -87,7 +87,7 @@ impl ToolHost for FakeTools {
                 ]
             } else {
                 vec![(
-                    "ferrolayout_result.txt",
+                    "lunarlayout_result.txt",
                     "rule\tMetal1 width < 0.14um (met1.1)\nbox\t0\t0\t0.1\t1\ndone\n",
                 )]
             };
@@ -305,7 +305,7 @@ fn an_extraction_offers_the_overlay_and_explains_a_testbench_without_its_cell() 
     Ok(())
 }
 
-/// FerroSchem issue 25: a testbench of `top`, simulated both ways with the choice beside Run.
+/// LunarSchem issue 25: a testbench of `top`, simulated both ways with the choice beside Run.
 #[test]
 fn run_extracts_the_layout_and_simulates_the_circuit_chosen_beside_it() -> Result<(), String> {
     let mut h = with_tools(false);
@@ -434,21 +434,21 @@ fn a_typed_path_drops_old_results_and_return_shows_that_layout() -> Result<(), S
 fn each_schematic_keeps_to_its_own_layout() -> Result<(), String> {
     let mut h = with_tools(false);
     h.app.layout_checks.layout_path.clear();
-    let sheet = "(ferroschem_sch (version 1))\n";
+    let sheet = "(lunarschem_sch (version 1))\n";
     for name in ["inv", "nand"] {
-        let path = format!("/d/{name}.fsch");
+        let path = format!("/d/{name}.lsch");
         h.app
-            .open_document(&format!("{name}.fsch"), sheet, Some(path))?;
+            .open_document(&format!("{name}.lsch"), sheet, Some(path))?;
     }
     h.idle(2);
     let doc = |h: &Harness, name: &str| {
         h.app
-            .find_open_path(&format!("/d/{name}.fsch"))
-            .ok_or(format!("{name}.fsch is not open"))
+            .find_open_path(&format!("/d/{name}.lsch"))
+            .ok_or(format!("{name}.lsch is not open"))
     };
     let checked = |h: &Harness| h.app.layout_checks.drc.as_ref().map(|r| r.cell.clone());
 
-    // Opened one by one with `nand.fsch` shown; each brings its own schematic along.
+    // Opened one by one with `nand.lsch` shown; each brings its own schematic along.
     h.app.open_layout_path("/d/inv.mag");
     h.idle(2);
     assert_eq!(front(&h), Some("inv.mag"));
@@ -609,7 +609,7 @@ fn a_new_layout_is_drawn_saved_and_not_closed_by_accident() -> Result<(), String
     h.app.request_save();
     let (save, id, ..) = asked_save(&mut h)?;
     let gds = h.app.layout_to_write(id, save, "/d/inv.gds")?;
-    assert!(ferrolayout::parse_gds(&gds).is_ok());
+    assert!(lunarlayout::parse_gds(&gds).is_ok());
     // A box by its two corners on the canvas.
     let open = h.app.session.loaded_layout().ok_or("no layout")?;
     let view = &mut h.app.layout_checks.view;

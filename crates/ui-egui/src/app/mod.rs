@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Top-level [`FerroSchemUi`] controller synchronizing interactive canvas tools,
+//! Top-level [`LunarSchemUi`] controller synchronizing interactive canvas tools,
 //! `L2` `SelectionSet`, bounded `History`, and `Session::revision()`.
 
 pub mod actions;
@@ -35,9 +35,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use egui::Rect;
-use ferroschem_core::{Document, LayerRole, Point, Symbol};
-use ferroschem_engine::{EntryId, LibraryProvider, SelectionSet, Session};
-use ferroschem_render::{Camera2d, IndexedScene, PalettePreset};
+use lunarschem_core::{Document, LayerRole, Point, Symbol};
+use lunarschem_engine::{EntryId, LibraryProvider, SelectionSet, Session};
+use lunarschem_render::{Camera2d, IndexedScene, PalettePreset};
 use serde_json::{Value, json};
 
 use crate::app::canvas_windows::CanvasWindow;
@@ -79,7 +79,7 @@ pub(crate) type SceneCacheKey = (u64, PalettePreset, bool, bool, bool, u16);
 
 /// Complete framework-hosted `egui` viewer & editor state shared by desktop (`eframe`),
 /// web (`wasm32`), and Tier 2 headless `egui::Context` tests.
-pub struct FerroSchemUi {
+pub struct LunarSchemUi {
     pub session: Session,
     pub source_path: Option<String>,
     /// History entry the file holds; `None` when no entry does.
@@ -157,7 +157,7 @@ pub struct FerroSchemUi {
     /// The host draws the menus in the system menu bar.
     pub(crate) native_menu_bar: bool,
     /// The app's update state, shared with every tab's session (ADR 0036).
-    pub(crate) updates: ferroschem_engine::app_update::AppUpdates,
+    pub(crate) updates: lunarschem_engine::app_update::AppUpdates,
     pub(crate) update_notice: updates::UpdateNoticeState,
     /// Commands chosen in the system menu bar, run on the next frame.
     pub(crate) native_commands: Vec<String>,
@@ -226,7 +226,7 @@ pub struct FerroSchemUi {
     pub sim_ui: SimUiState,
     /// Which circuit Run simulates, by the path of the schematic. Those of a workspace go into its local
     /// file.
-    pub(crate) run_choices: BTreeMap<String, ferroschem_script::RunChoice>,
+    pub(crate) run_choices: BTreeMap<String, lunarschem_script::RunChoice>,
     /// The sheet of the choice beside Run on a phone.
     pub(crate) run_sheet_open: bool,
     /// Shared by every tab.
@@ -318,22 +318,22 @@ pub struct FerroSchemUi {
     pub(crate) platform_requests: Vec<PlatformRequest>,
     pub(crate) library_provider: Option<Arc<dyn LibraryProvider>>,
     /// Makes the simulator `sim.run` uses in each tab; `None` where runs are only asynchronous.
-    pub(crate) sim_backend: Option<fn() -> Box<dyn ferroschem_sim::SimBackend>>,
-    pub(crate) hdl_backends: Vec<Arc<dyn ferroschem_hdl::HdlBackend>>,
+    pub(crate) sim_backend: Option<fn() -> Box<dyn lunarschem_sim::SimBackend>>,
+    pub(crate) hdl_backends: Vec<Arc<dyn lunarschem_hdl::HdlBackend>>,
     pub(crate) pdk_vars_override: BTreeMap<String, String>,
     /// Live install status of opt-in lazy-loaded PDK packs (keyed by pack id).
-    pub pdk_pack_states: BTreeMap<String, ferroschem_engine::PdkPackStatus>,
+    pub pdk_pack_states: BTreeMap<String, lunarschem_engine::PdkPackStatus>,
     /// Sample id waiting for user confirmation to install its required PDK pack.
     pub pending_pdk_sample: Option<&'static str>,
 }
 
-impl Default for FerroSchemUi {
+impl Default for LunarSchemUi {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Construct a viewer initialized with the first curated built-in sample in Workspace view
     /// (used by headless canvas, editing, and simulation tests). Host apps launch with
     /// [`Self::new_on_home`] or [`Self::new_blank`].
@@ -346,7 +346,7 @@ impl FerroSchemUi {
         ui
     }
 
-    /// Construct a viewer initialized with a clean blank `Untitled.fsch` tab in Workspace view.
+    /// Construct a viewer initialized with a clean blank `Untitled.lsch` tab in Workspace view.
     #[must_use]
     pub fn new_blank() -> Self {
         let mut ui = Self::empty();
@@ -418,7 +418,7 @@ impl FerroSchemUi {
             command_palette_selected: None,
             command_palette_recent: Vec::new(),
             native_menu_bar: false,
-            updates: ferroschem_engine::app_update::AppUpdates::default(),
+            updates: lunarschem_engine::app_update::AppUpdates::default(),
             update_notice: updates::UpdateNoticeState::default(),
             native_commands: Vec::new(),
             preferences_open: false,
@@ -536,11 +536,11 @@ impl FerroSchemUi {
     pub fn is_pdk_pack_installed(&self, pack_id: &str) -> bool {
         if matches!(
             self.pdk_pack_states.get(pack_id),
-            Some(ferroschem_engine::PdkPackStatus::Installed { .. })
+            Some(lunarschem_engine::PdkPackStatus::Installed { .. })
         ) {
             return true;
         }
-        let Some(spec) = ferroschem_engine::find_pdk_pack(pack_id) else {
+        let Some(spec) = lunarschem_engine::find_pdk_pack(pack_id) else {
             return false;
         };
         let needle = spec.pdk_name.to_ascii_lowercase();
@@ -555,8 +555,8 @@ impl FerroSchemUi {
 
     /// Update the live status of optional PDK pack `pack_id`. When it becomes `Installed`,
     /// invalidate cached thumbnails and auto-open any sample queued via `pending_pdk_sample`.
-    pub fn set_pdk_pack_status(&mut self, pack_id: &str, status: ferroschem_engine::PdkPackStatus) {
-        let now_installed = matches!(status, ferroschem_engine::PdkPackStatus::Installed { .. });
+    pub fn set_pdk_pack_status(&mut self, pack_id: &str, status: lunarschem_engine::PdkPackStatus) {
+        let now_installed = matches!(status, lunarschem_engine::PdkPackStatus::Installed { .. });
         self.pdk_pack_states.insert(pack_id.to_owned(), status);
         if now_installed {
             self.home_ui.clear_thumb_cache();
@@ -573,7 +573,7 @@ impl FerroSchemUi {
     pub fn request_install_pdk_pack(&mut self, pack_id: impl Into<String>) {
         let id = pack_id.into();
         self.pdk_pack_states
-            .insert(id.clone(), ferroschem_engine::PdkPackStatus::Downloading);
+            .insert(id.clone(), lunarschem_engine::PdkPackStatus::Downloading);
         self.platform_requests
             .push(PlatformRequest::InstallPdkPack { pack_id: id });
     }
@@ -593,7 +593,7 @@ impl FerroSchemUi {
 
     /// Give every open and future tab a simulator for `sim.run`, so that an agent can run one
     /// in any of them.
-    pub fn set_sim_backend(&mut self, make: fn() -> Box<dyn ferroschem_sim::SimBackend>) {
+    pub fn set_sim_backend(&mut self, make: fn() -> Box<dyn lunarschem_sim::SimBackend>) {
         self.sim_backend = Some(make);
         self.session.set_sim_backend(Some(make()));
         for slot in &mut self.tabs {
@@ -604,7 +604,7 @@ impl FerroSchemUi {
     }
 
     /// Give every open and future tab the digital simulators, for the runs an agent asks for.
-    pub fn set_hdl_backends(&mut self, backends: Vec<Arc<dyn ferroschem_hdl::HdlBackend>>) {
+    pub fn set_hdl_backends(&mut self, backends: Vec<Arc<dyn lunarschem_hdl::HdlBackend>>) {
         self.session.set_hdl_backends(backends.clone());
         for slot in &mut self.tabs {
             if let TabSlot::Inactive(tab) = slot {
@@ -667,7 +667,7 @@ impl FerroSchemUi {
 
     /// Create a fresh empty schematic document via `doc.load`.
     pub fn new_schematic(&mut self) {
-        let _ = self.load_document_text("Untitled.fsch", "(ferroschem_sch (version 1))\n");
+        let _ = self.load_document_text("Untitled.lsch", "(lunarschem_sch (version 1))\n");
     }
 
     /// Arm [`ActiveTool::Place`] with a built-in/library symbol and record it as recent.
@@ -688,7 +688,7 @@ impl FerroSchemUi {
         if self.session.selection.is_empty() {
             return;
         }
-        self.commit_move_transform(dx, dy, ferroschem_core::Rotation::Deg0, false);
+        self.commit_move_transform(dx, dy, lunarschem_core::Rotation::Deg0, false);
     }
 
     /// Register a symbol definition into `session.library` via `Session::execute`.
@@ -735,7 +735,7 @@ impl FerroSchemUi {
         self.sync_from_revision();
         self.pending_fit = true;
         self.refit_on_viewport_change = true;
-        if name != "Untitled.fsch" && name != "Untitled.fsym" {
+        if name != "Untitled.lsch" && name != "Untitled.lsym" {
             self.record_recent(name, name);
         }
         Ok(())

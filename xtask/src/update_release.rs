@@ -3,17 +3,17 @@
 //!
 //! `cargo xtask update-keygen --out <dir> [--name <name>]` makes a minisign
 //! key pair: `<name>.key` (secret, unencrypted: keep it safe and offline, and
-//! give it to the release workflow as the `FERROSCHEM_UPDATE_KEY` secret) and
+//! give it to the release workflow as the `LUNARSCHEM_UPDATE_KEY` secret) and
 //! `<name>.pub`. The public key goes into `crates/update/src/keys.rs`.
 //!
 //! `cargo xtask update-manifest --dir <files> --version <v> --base-url <url>`
 //! lists the installers in `<dir>` named `<prefix>_<v>_<platform>.<kind>`,
 //! with their size and SHA-256, writes `<dir>/latest.json` and signs it into
 //! `<dir>/latest.json.minisig` with the secret key in the
-//! `FERROSCHEM_UPDATE_KEY` environment variable (or `--key-file`). Options:
+//! `LUNARSCHEM_UPDATE_KEY` environment variable (or `--key-file`). Options:
 //! `--changelog <file>` (notes from the version's section),
-//! `--release-page <url>`, `--product <name>` (default `ferroschem`),
-//! `--prefix <name>` (default `FerroSchem`), `--unsigned` (for a look only).
+//! `--release-page <url>`, `--product <name>` (default `lunarschem`),
+//! `--prefix <name>` (default `LunarSchem`), `--unsigned` (for a look only).
 
 use std::fs;
 use std::io::Cursor;
@@ -32,7 +32,7 @@ const PLATFORMS: &[&str] = &[
     "linux-x64",
     "linux-arm64",
 ];
-const KEY_ENV: &str = "FERROSCHEM_UPDATE_KEY";
+const KEY_ENV: &str = "LUNARSCHEM_UPDATE_KEY";
 
 fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
     args.iter()
@@ -53,7 +53,7 @@ pub fn run_keygen(args: &[String]) -> ExitCode {
 
 fn keygen(args: &[String]) -> Result<(), String> {
     let out = PathBuf::from(flag(args, "--out").ok_or("missing --out <dir>")?);
-    let name = flag(args, "--name").unwrap_or("ferroschem-update");
+    let name = flag(args, "--name").unwrap_or("lunarschem-update");
     let secret_path = out.join(format!("{name}.key"));
     let public_path = out.join(format!("{name}.pub"));
     if secret_path.exists() || public_path.exists() {
@@ -114,8 +114,8 @@ fn manifest(args: &[String]) -> Result<(), String> {
     let base = flag(args, "--base-url")
         .ok_or("missing --base-url <url>")?
         .trim_end_matches('/');
-    let product = flag(args, "--product").unwrap_or("ferroschem");
-    let prefix = flag(args, "--prefix").unwrap_or("FerroSchem");
+    let product = flag(args, "--product").unwrap_or("lunarschem");
+    let prefix = flag(args, "--prefix").unwrap_or("LunarSchem");
     let unsigned = args.iter().any(|a| a == "--unsigned");
 
     let mut files = Vec::new();
@@ -204,7 +204,7 @@ fn sign(text: &str, secret: &str, product: &str, version: &str) -> Result<String
         &sk,
         Cursor::new(text.as_bytes()),
         Some(&trusted),
-        Some("FerroSchem update list"),
+        Some("LunarSchem update list"),
     )
     .map_err(|e| e.to_string())?;
     Ok(sig.into_string())
@@ -249,18 +249,18 @@ mod tests {
     #[test]
     fn names_and_changelog_sections_are_read() {
         assert_eq!(
-            classify("FerroSchem_0.2.0_linux-x64.tar.gz", "FerroSchem", "0.2.0"),
+            classify("LunarSchem_0.2.0_linux-x64.tar.gz", "LunarSchem", "0.2.0"),
             Some(("linux-x64", "tar.gz"))
         );
         assert_eq!(
-            classify("FerroSchem_0.2.0_macos-arm64.dmg", "FerroSchem", "0.2.0"),
+            classify("LunarSchem_0.2.0_macos-arm64.dmg", "LunarSchem", "0.2.0"),
             Some(("macos-arm64", "dmg"))
         );
         assert_eq!(
-            classify("FerroSchem_web.tar.gz", "FerroSchem", "0.2.0"),
+            classify("LunarSchem_web.tar.gz", "LunarSchem", "0.2.0"),
             None
         );
-        assert_eq!(classify("SHA256SUMS", "FerroSchem", "0.2.0"), None);
+        assert_eq!(classify("SHA256SUMS", "LunarSchem", "0.2.0"), None);
         let log =
             "# Changelog\n\n## [0.2.0] - 2027-01-10\n\n### Fixed\n- a\n\n## [0.1.0] - x\n- b\n";
         assert_eq!(changelog_section(log, "0.2.0"), "### Fixed\n- a");

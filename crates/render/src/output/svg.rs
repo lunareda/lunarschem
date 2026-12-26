@@ -3,7 +3,7 @@
 
 use std::fmt::Write;
 
-use ferroschem_core::Point;
+use lunarschem_core::Point;
 
 use crate::bbox::BoundingBox;
 use crate::camera::{Camera2d, ViewportRect, YAxisDirection};

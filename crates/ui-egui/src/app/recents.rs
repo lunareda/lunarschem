@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The Start page's recent files: record, pin, remove and the missing-file marker.
 
-use super::FerroSchemUi;
+use super::LunarSchemUi;
 use super::types::RecentDocEntry;
 
 /// Unpinned recent files kept; pinned ones are kept on top of these.
@@ -25,7 +25,7 @@ impl RecentKind {
         let lower = lower.strip_suffix(".gz").unwrap_or(&lower);
         let ext = lower.rsplit_once('.').map_or("", |(_, e)| e);
         match ext {
-            "fsym" | "sym" => Self::Symbol,
+            "lsym" | "fsym" | "sym" => Self::Symbol,
             "gds" | "gds2" | "gdsii" | "mag" | "def" | "lef" | "tlef" => Self::Layout,
             "raw" | "vcd" | "fst" => Self::Waveform,
             _ => Self::Schematic,
@@ -39,7 +39,7 @@ impl RecentKind {
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Record a document at the front of the Start/Home page `Recent` list
     /// (deduplicated; at most [`MAX_RECENT`] unpinned entries plus the pinned ones).
     pub fn record_recent(&mut self, id: impl Into<String>, name: impl Into<String>) {
@@ -103,7 +103,7 @@ impl FerroSchemUi {
     }
 
     /// Recent files in the order the Start page shows them: pinned first,
-    /// then newest first, each with its index in [`FerroSchemUi::recent_docs`].
+    /// then newest first, each with its index in [`LunarSchemUi::recent_docs`].
     #[must_use]
     pub fn recents_in_display_order(&self) -> Vec<(usize, RecentDocEntry)> {
         let mut list: Vec<(usize, RecentDocEntry)> =
@@ -114,14 +114,14 @@ impl FerroSchemUi {
     }
 
     /// For the host: whether Home asked for a missing-file check (on opening
-    /// and on Refresh). Answer with [`FerroSchemUi::mark_missing_recents`].
+    /// and on Refresh). Answer with [`LunarSchemUi::mark_missing_recents`].
     pub fn take_recent_missing_check(&mut self) -> bool {
         self.home_ui.take_missing_check()
     }
 
     /// For the host: recent files (id, name) whose card has no preview yet.
     /// Each is asked for once. Read the file, off the UI thread where possible,
-    /// and pass its text to [`FerroSchemUi::provide_recent_preview`].
+    /// and pass its text to [`LunarSchemUi::provide_recent_preview`].
     pub fn take_recent_preview_requests(&mut self) -> Vec<(String, String)> {
         let ids = self.home_ui.take_preview_requests();
         self.recent_docs

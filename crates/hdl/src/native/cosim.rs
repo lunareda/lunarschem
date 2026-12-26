@@ -21,7 +21,7 @@ pub(crate) const SCRIPT_ENV: &[(&str, &str)] = &[("POSIXLY_CORRECT", "1")];
 
 /// The ngspice program, as the analog runner finds it.
 pub(crate) fn ngspice() -> PathBuf {
-    program(ferroschem_toolpaths::Tool::Ngspice)
+    program(lunarschem_toolpaths::Tool::Ngspice)
 }
 
 /// ngspice's major version, such as 42.
@@ -37,7 +37,7 @@ pub(crate) fn ngspice_major() -> Result<u32, HdlError> {
 }
 
 pub(crate) fn on_path(name: &str) -> Option<PathBuf> {
-    ferroschem_toolpaths::search::find_program(name, &ferroschem_toolpaths::extra_dirs())
+    lunarschem_toolpaths::search::find_program(name, &lunarschem_toolpaths::extra_dirs())
 }
 
 /// Install folders that may hold ngspice's scripts and libraries: those of the ngspice found,
@@ -65,7 +65,7 @@ fn prefixes() -> Vec<PathBuf> {
 /// file is looked for in each folder in turn and taken from the first that has it.
 fn install_prefixes(program: &Path) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = Vec::new();
-    for place in ferroschem_files::link_chain(program) {
+    for place in lunarschem_files::link_chain(program) {
         if let Some(prefix) = place.parent().and_then(Path::parent)
             && !out.iter().any(|p| p == prefix)
         {
@@ -75,10 +75,10 @@ fn install_prefixes(program: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// One of ngspice's scripts, such as `vlnggen`: from `FERROSCHEM_NGSPICE_SCRIPTS`, else from
+/// One of ngspice's scripts, such as `vlnggen`: from `LUNARSCHEM_NGSPICE_SCRIPTS`, else from
 /// the `share/ngspice/scripts` folder of the first ngspice install that has it.
 pub(crate) fn find_script(name: &str) -> Option<PathBuf> {
-    if let Some(dir) = set_by_user(ferroschem_toolpaths::Tool::NgspiceScripts) {
+    if let Some(dir) = set_by_user(lunarschem_toolpaths::Tool::NgspiceScripts) {
         let p = dir.join(name);
         return p.is_file().then_some(p);
     }
@@ -88,9 +88,9 @@ pub(crate) fn find_script(name: &str) -> Option<PathBuf> {
 /// The folder for `tool` when it was named (a setting, an environment variable) or bundled. A
 /// folder found automatically is not used here: each file is looked for in every install in
 /// turn instead, since a rebuilt library can sit apart from the code models.
-fn set_by_user(tool: ferroschem_toolpaths::Tool) -> Option<PathBuf> {
-    ferroschem_toolpaths::resolve(tool)
-        .filter(|r| r.source != ferroschem_toolpaths::Source::Auto)
+fn set_by_user(tool: lunarschem_toolpaths::Tool) -> Option<PathBuf> {
+    lunarschem_toolpaths::resolve(tool)
+        .filter(|r| r.source != lunarschem_toolpaths::Source::Auto)
         .map(|r| r.path)
 }
 
@@ -101,10 +101,10 @@ fn script_in(prefixes: &[PathBuf], name: &str) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// One of ngspice's libraries, such as `ivlng`: from `FERROSCHEM_NGSPICE_LIBS`, else from the
+/// One of ngspice's libraries, such as `ivlng`: from `LUNARSCHEM_NGSPICE_LIBS`, else from the
 /// folders where the first ngspice install that has it keeps its code models.
 pub(crate) fn find_library(stem: &str) -> Option<PathBuf> {
-    match set_by_user(ferroschem_toolpaths::Tool::NgspiceLibs) {
+    match set_by_user(lunarschem_toolpaths::Tool::NgspiceLibs) {
         Some(dir) => library_in_dirs(&[dir], stem),
         None => library_in(&prefixes(), stem),
     }
@@ -205,7 +205,7 @@ pub(crate) struct ToolAlias<'a> {
 
 /// Where `ngspice` finds its scripts and code models, as the analog runner sets it.
 fn own_folders(ngspice: &Path) -> Vec<(OsString, OsString)> {
-    ferroschem_toolpaths::ngspice_env(ngspice)
+    lunarschem_toolpaths::ngspice_env(ngspice)
         .into_iter()
         .map(|(name, folder)| (name.into(), folder.into()))
         .collect()
@@ -231,7 +231,7 @@ fn script_env(tools: Option<&Path>) -> Vec<(OsString, OsString)> {
     env
 }
 
-/// Put `alias` in a `ferro_tools` folder inside `run`, so a script that calls it by its plain
+/// Put `alias` in a `lunar_tools` folder inside `run`, so a script that calls it by its plain
 /// name finds the program meant. On Unix it is a two-line shell script that runs the program by
 /// its full path; a link would not do, since some GHDL builds find their libraries from the name
 /// they were started by.
@@ -248,7 +248,7 @@ fn make_alias(run: &Path, alias: ToolAlias<'_>) -> Result<PathBuf, HdlError> {
     {
         return Ok(dir.to_path_buf());
     }
-    let dir = run.join("ferro_tools");
+    let dir = run.join("lunar_tools");
     std::fs::create_dir_all(&dir)
         .map_err(|e| HdlError::Run(format!("cannot make {}: {e}", dir.display())))?;
     write_alias(&dir, alias)?;
@@ -281,7 +281,7 @@ fn write_alias(dir: &Path, alias: ToolAlias<'_>) -> Result<(), HdlError> {
 
 /// Run a small check circuit in ngspice and give back its log in lower case.
 pub(crate) fn run_check(deck: &str) -> Result<String, HdlError> {
-    const FILE: &str = "ferro_check.cir";
+    const FILE: &str = "lunar_check.cir";
     let dir = RunDir::create()?;
     std::fs::write(dir.path().join(FILE), deck)
         .map_err(|e| HdlError::Run(format!("cannot write a check circuit: {e}")))?;
@@ -307,7 +307,7 @@ pub(crate) fn run_check(deck: &str) -> Result<String, HdlError> {
     Ok(log.to_ascii_lowercase())
 }
 
-/// A measured value from ngspice's log, such as `ferro_out_lsb = 1.000000e+00`.
+/// A measured value from ngspice's log, such as `lunar_out_lsb = 1.000000e+00`.
 pub(crate) fn measured(log: &str, name: &str) -> Option<f64> {
     log.lines().find_map(|line| {
         let rest = line.trim().strip_prefix(name)?;
@@ -528,7 +528,7 @@ mod tests {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
-        let root = std::env::temp_dir().join(format!("ferroschem_linked_ngspice_{nanos}"));
+        let root = std::env::temp_dir().join(format!("lunarschem_linked_ngspice_{nanos}"));
         let local = root.join("local");
         let brew = root.join("brew");
         let cellar = brew.join("Cellar").join("ngspice").join("45");

@@ -6,7 +6,7 @@ mod dock_support;
 
 use dock_support::Harness;
 use egui::{Event, Key, Modifiers};
-use ferroschem_ui_egui::PlatformRequest;
+use lunarschem_ui_egui::PlatformRequest;
 use serde_json::{Value, json};
 
 fn run(h: &mut Harness, command: &str, params: Value) -> Result<Value, String> {

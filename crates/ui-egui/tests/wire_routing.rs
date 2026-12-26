@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A drawn wire keeps off the parts in its way.
 
-use ferroschem_core::Point;
-use ferroschem_ui_egui::{FerroSchemUi, WireElbowMode};
+use lunarschem_core::Point;
+use lunarschem_ui_egui::{LunarSchemUi, WireElbowMode};
 use serde_json::json;
 
 /// The ends of every wire in the shown schematic.
-fn wires(app: &FerroSchemUi) -> Vec<(Point, Point)> {
+fn wires(app: &LunarSchemUi) -> Vec<(Point, Point)> {
     app.session
         .document
         .as_schematic()
@@ -27,7 +27,7 @@ fn on(p: Point, (a, b): (Point, Point)) -> bool {
 
 #[test]
 fn a_wire_from_a_vertical_resistor_goes_round_it_not_over_its_other_pin() -> Result<(), String> {
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.session
         .execute(
             "sch.instance.place",
@@ -62,7 +62,7 @@ fn a_wire_from_a_vertical_resistor_goes_round_it_not_over_its_other_pin() -> Res
 
 #[test]
 fn a_straight_wire_drawn_through_a_resistor_puts_it_in_series() -> Result<(), String> {
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.session
         .execute(
             "sch.instance.place",

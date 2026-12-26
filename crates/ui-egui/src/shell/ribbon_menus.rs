@@ -5,7 +5,7 @@
 
 use egui::{Align, Layout, Rect, RichText, Sense, Ui, Vec2};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::{ShellLayoutSnapshot, ToolMenu, WaveformViewMode, format_grid_spacing};
 use crate::components::panel::{PanelId, PlacementSwitcher, spec as panel_spec};
 use crate::shell::tool_actions::{enabled, label, run, selected, toggles};
@@ -20,7 +20,7 @@ const ROW: f32 = 24.0;
 /// Returns whether it was picked.
 pub(super) fn menu_row(
     ui: &mut Ui,
-    ui_state: &FerroSchemUi,
+    ui_state: &LunarSchemUi,
     tool: &Tool,
     cursor: bool,
     theme: &UiTheme,
@@ -31,7 +31,7 @@ pub(super) fn menu_row(
 /// A menu item `height` tall: taller in a phone's sheet, for a finger.
 pub(super) fn menu_row_sized(
     ui: &mut Ui,
-    ui_state: &FerroSchemUi,
+    ui_state: &LunarSchemUi,
     tool: &Tool,
     cursor: bool,
     theme: &UiTheme,
@@ -86,14 +86,14 @@ pub(super) fn menu_row_sized(
 }
 
 /// The tools of `menu` that apply to the active document.
-pub(super) fn items(ui_state: &FerroSchemUi, menu: ToolMenu) -> Vec<&'static Tool> {
+pub(super) fn items(ui_state: &LunarSchemUi, menu: ToolMenu) -> Vec<&'static Tool> {
     menu_tools(menu, ui_state.session.document.as_schematic().is_some())
 }
 
 /// Draw an open menu. Returns the tool picked, if any.
 pub(super) fn show_menu(
     ui: &mut Ui,
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     menu: ToolMenu,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -128,7 +128,7 @@ pub(super) fn show_menu(
 
 fn grid_spacing_row(
     ui: &mut Ui,
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
@@ -163,7 +163,7 @@ fn grid_spacing_row(
 
 fn simulate_rows(
     ui: &mut Ui,
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
@@ -205,7 +205,7 @@ fn simulate_rows(
 /// The quick bar tools that did not fit. Returns the tool picked.
 pub(super) fn show_overflow(
     ui: &mut Ui,
-    ui_state: &FerroSchemUi,
+    ui_state: &LunarSchemUi,
     tools: &[&'static Tool],
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -224,7 +224,7 @@ pub(super) fn show_overflow(
 /// Tick tools on or off per group, move groups, hide the quick bar, restore.
 pub(super) fn show_customise(
     ui: &mut Ui,
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
     list_height: f32,
@@ -303,7 +303,7 @@ pub(super) fn show_customise(
 }
 
 /// Run a picked tool and close what was open.
-pub(super) fn pick(ui_state: &mut FerroSchemUi, ctx: &egui::Context, tool: &Tool) {
+pub(super) fn pick(ui_state: &mut LunarSchemUi, ctx: &egui::Context, tool: &Tool) {
     ui_state.toolbar_menu.open = None;
     ui_state.toolbar_menu.cursor = None;
     ui_state.toolbar_menu.overflow = false;

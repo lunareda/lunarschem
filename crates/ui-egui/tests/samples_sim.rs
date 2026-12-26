@@ -3,17 +3,17 @@
 
 #![cfg(not(target_arch = "wasm32"))]
 
-use ferroschem_core::{Point, Rotation};
-use ferroschem_engine::Session;
-use ferroschem_render::stroke_font::{
+use lunarschem_core::{Point, Rotation};
+use lunarschem_engine::Session;
+use lunarschem_render::stroke_font::{
     measure_text_height, measure_text_width, readable_text_layout,
 };
-use ferroschem_render::{
+use lunarschem_render::{
     BoundingBox, DrawItem, LayerPalette, PalettePreset, Scene2d, SceneOptions,
     transform_symbol_point,
 };
-use ferroschem_sim::NativeNgspiceBackend;
-use ferroschem_ui_egui::builtin_samples;
+use lunarschem_sim::NativeNgspiceBackend;
+use lunarschem_ui_egui::builtin_samples;
 use serde_json::{Value, json};
 
 fn ngspice_available() -> bool {
@@ -70,7 +70,7 @@ fn all_five_builtin_schematic_samples_netlist_and_simulate_accurately() -> Resul
     );
 
     // 2. Voltage Divider: 3.3V * 1k / (2k + 1k) = 1.1V
-    let mut div = load_sample_session("divider_fsch")?;
+    let mut div = load_sample_session("divider_lsch")?;
     div.execute("sim.run", &json!({}))
         .map_err(|e| e.to_string())?;
     let div_op = div
@@ -189,7 +189,7 @@ fn text_world_bounds(
 fn all_builtin_samples_have_non_overlapping_title_and_spice_directive() -> Result<(), String> {
     let circuit_samples = [
         ("rc_lowpass", "RC Low-Pass Filter"),
-        ("divider_fsch", "Resistive Divider (.fsch)"),
+        ("divider_lsch", "Resistive Divider (.lsch)"),
         ("rlc_bandpass", "Series RLC Bandpass Filter"),
         ("opamp_inverting", "Inverting Op-Amp Stage"),
         ("nmos_common_source", "NMOS Common-Source Operating Point"),

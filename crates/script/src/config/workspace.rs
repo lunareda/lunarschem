@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! A FerroSchem workspace: a folder with a shared settings file (`ferroschem.toml` or
-//! `ferroschem.yaml`, committed with the design) and an optional local file beside it
-//! (`ferroschem.local.toml` / `.yaml`, kept out of version control for this machine's own
+//! A LunarSchem workspace: a folder with a shared settings file (`lunarschem.toml` or
+//! `lunarschem.yaml`, committed with the design) and an optional local file beside it
+//! (`lunarschem.local.toml` / `.yaml`, kept out of version control for this machine's own
 //! paths).
 //!
 //! Both formats read into the same [`ProjectConfig`]. A folder with both a TOML and a YAML
@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use ferroschem_toolpaths::Tool;
+use lunarschem_toolpaths::Tool;
 
 use crate::config::project::ProjectConfig;
 use crate::config::sections::WORKSPACE_SCHEMA;
@@ -27,15 +27,24 @@ pub const MAX_WORKSPACE_FILE_BYTES: usize = 1024 * 1024;
 const MAX_MEMBER_PARENT_DEPTH: usize = 4;
 
 /// The shared file names, in the order they are reported.
-pub const SHARED_FILE_NAMES: [&str; 3] = ["ferroschem.toml", "ferroschem.yaml", "ferroschem.yml"];
-/// The local file names.
-pub const LOCAL_FILE_NAMES: [&str; 3] = [
-    "ferroschem.local.toml",
-    "ferroschem.local.yaml",
-    "ferroschem.local.yml",
+/// The last is the name from when the project was called FerroSchem: it is read, never made.
+pub const SHARED_FILE_NAMES: [&str; 4] = [
+    "lunarschem.toml",
+    "lunarschem.yaml",
+    "lunarschem.yml",
+    OLD_FILE_NAME,
 ];
-/// The lock file `ferroschem-cli lock` writes.
-pub const LOCK_FILE_NAME: &str = "ferroschem.lock";
+/// The settings file of a workspace made by FerroSchem.
+pub const OLD_FILE_NAME: &str = "ferroschem.toml";
+/// The local file names.
+pub const LOCAL_FILE_NAMES: [&str; 4] = [
+    "lunarschem.local.toml",
+    "lunarschem.local.yaml",
+    "lunarschem.local.yml",
+    "ferroschem.local.toml",
+];
+/// The lock file `lunarschem-cli lock` writes.
+pub const LOCK_FILE_NAME: &str = "lunarschem.lock";
 
 /// The two formats a workspace file can be written in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -233,9 +242,9 @@ fn migrate(config: &mut ProjectConfig, text: &str, file: &str) -> Result<(), Wor
             line: line_of(text, "schema"),
             column: None,
             message: format!(
-                "this file uses workspace schema {found}, newer than this FerroSchem reads ({WORKSPACE_SCHEMA})"
+                "this file uses workspace schema {found}, newer than this LunarSchem reads ({WORKSPACE_SCHEMA})"
             ),
-            hint: Some("update FerroSchem to open it".to_owned()),
+            hint: Some("update LunarSchem to open it".to_owned()),
         }),
         _ => Ok(()),
     }
@@ -485,7 +494,7 @@ impl LoadedWorkspace {
                 out.insert(tool, raw.trim().to_owned());
                 continue;
             }
-            match ferroschem_toolpaths::expand_path(
+            match lunarschem_toolpaths::expand_path(
                 raw,
                 Some(std::path::Path::new(&self.root)),
                 env,
@@ -529,7 +538,7 @@ impl LoadedWorkspace {
         if text.is_empty() {
             return String::new();
         }
-        ferroschem_core::sha256_hex(text.as_bytes())
+        lunarschem_core::sha256_hex(text.as_bytes())
             .get(..16)
             .unwrap_or_default()
             .to_owned()
@@ -556,7 +565,7 @@ pub fn find_workspace_root(
     max_depth: usize,
 ) -> Option<String> {
     let found = crate::config::discover::discover_project_files(start_dir, vfs, max_depth);
-    [found.ferroschem_toml, found.workspace_yaml, found.local]
+    [found.lunarschem_toml, found.workspace_yaml, found.local]
         .into_iter()
         .flatten()
         .next()

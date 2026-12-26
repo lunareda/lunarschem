@@ -58,7 +58,7 @@ impl Source {
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Bundled => "bundled with FerroSchem",
+            Self::Bundled => "bundled with LunarSchem",
             Self::Auto => "found automatically",
             Self::Env => "environment variable",
             Self::LoginShell => "login shell environment",

@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Shared UI shell state enums, interactive tool states, layout snapshots, and
-//! engine connectivity DTOs for [`crate::app::FerroSchemUi`].
+//! engine connectivity DTOs for [`crate::app::LunarSchemUi`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use crate::components::panel::PanelPlacement;
 use egui::Rect;
-use ferroschem_core::{LayerRole, PinDirection, Point, Rotation};
-use ferroschem_render::ViewportRect;
+use lunarschem_core::{LayerRole, PinDirection, Point, Rotation};
+use lunarschem_render::ViewportRect;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -45,7 +45,7 @@ impl RecentDocEntry {
     }
 }
 
-/// Active top-level page in the FerroSchem UI.
+/// Active top-level page in the LunarSchem UI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AppView {
     Home,
@@ -112,7 +112,7 @@ pub enum ActiveTool {
     DrawText,
 }
 
-/// Display layout mode for the interactive FerroSignal Waveform Viewer.
+/// Display layout mode for the interactive LunarWave Waveform Viewer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WaveformViewMode {
     #[default]
@@ -153,7 +153,7 @@ impl WaveformViewMode {
         }
     }
 
-    /// Machine-readable slug exported in `window.ferroschem.state()` and layout buttons.
+    /// Machine-readable slug exported in `window.lunarschem.state()` and layout buttons.
     #[must_use]
     pub const fn slug(self) -> &'static str {
         match self {
@@ -187,11 +187,11 @@ pub enum SimRunStatus {
 
 /// Verilog or VHDL blocks that a mixed-signal run needs built before ngspice starts, as
 /// `sim.prepare` lists them. The host builds each job, puts the libraries into the deck
-/// with [`ferroschem_engine::finish_cosim_deck`], and records `digital_nodes`.
+/// with [`lunarschem_engine::finish_cosim_deck`], and records `digital_nodes`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CosimPlan {
     #[serde(default)]
-    pub jobs: Vec<ferroschem_hdl::CosimJob>,
+    pub jobs: Vec<lunarschem_hdl::CosimJob>,
     #[serde(default)]
     pub digital_nodes: Vec<String>,
 }
@@ -205,7 +205,7 @@ impl CosimPlan {
     }
 }
 
-/// Raw simulation output delivered back to [`crate::app::FerroSchemUi`] by a host backend.
+/// Raw simulation output delivered back to [`crate::app::LunarSchemUi`] by a host backend.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SimDelivery {
     pub raw_bytes: Vec<u8>,
@@ -379,7 +379,7 @@ pub const fn shift_mod_label() -> &'static str {
     }
 }
 
-pub use ferroschem_engine::WireElbowMode;
+pub use lunarschem_engine::WireElbowMode;
 
 /// Standard schematic grid spacing presets (`[2.5, 5, 10, 20, 40]`) in world units.
 pub const GRID_PRESETS: &[f64] = &[2.5, 5.0, 10.0, 20.0, 40.0];
@@ -768,7 +768,7 @@ impl PersistenceStatus {
         matches!(self, Self::Partly { .. } | Self::Error { .. })
     }
 
-    /// Machine-readable slug exported in `window.ferroschem.state()`.
+    /// Machine-readable slug exported in `window.lunarschem.state()`.
     #[must_use]
     pub const fn status_slug(&self) -> &'static str {
         match self {
@@ -816,7 +816,7 @@ impl PersistenceStatus {
 
 /// Web-only simulation execution backend choice (ADR 0009 Phase 5).
 ///
-/// Desktop builds leave `FerroSchemUi::web_sim` as `None` so native `ngspice`
+/// Desktop builds leave `LunarSchemUi::web_sim` as `None` so native `ngspice`
 /// subprocess execution remains zero-config.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum WebSimBackendMode {
@@ -833,7 +833,7 @@ impl WebSimBackendMode {
         [Self::InBrowserWasm, Self::LocalBridge, Self::RawOnly]
     }
 
-    /// Stable machine-readable slug used in `IndexedDB` preferences and `window.ferroschem.state()`.
+    /// Stable machine-readable slug used in `IndexedDB` preferences and `window.lunarschem.state()`.
     #[must_use]
     pub const fn slug(self) -> &'static str {
         match self {
@@ -872,7 +872,7 @@ impl WebSimBackendMode {
                 "Runs offline in a browser Web Worker (analog + BSIM3/4/SOI/EKV + imported Web library models)."
             }
             Self::LocalBridge => {
-                "Forwards SPICE runs to local `ferroschem-cli sim-bridge` (native ngspice + XSPICE + local PDKs)."
+                "Forwards SPICE runs to local `lunarschem-cli sim-bridge` (native ngspice + XSPICE + local PDKs)."
             }
             Self::RawOnly => {
                 "Disables in-browser execution; inspect simulations via Import waveforms."
@@ -896,7 +896,7 @@ pub enum WebBridgeHealth {
 }
 
 impl WebBridgeHealth {
-    /// Machine-readable status string exported in `window.ferroschem.state()`.
+    /// Machine-readable status string exported in `window.lunarschem.state()`.
     #[must_use]
     pub fn status_slug(&self) -> String {
         match self {
@@ -1003,7 +1003,7 @@ pub struct CanvasPerfStats {
     pub junctions_drawn: usize,
 }
 
-/// Target host environment projected into `L4 ferroschem-ui-egui` without OS/browser coupling.
+/// Target host environment projected into `L4 lunarschem-ui-egui` without OS/browser coupling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum HostRuntimeKind {
     #[default]
@@ -1021,7 +1021,7 @@ impl HostRuntimeKind {
         }
     }
 
-    /// Machine-readable slug exported in `window.ferroschem.state()`.
+    /// Machine-readable slug exported in `window.lunarschem.state()`.
     #[must_use]
     pub const fn slug(self) -> &'static str {
         match self {
@@ -1089,10 +1089,10 @@ impl ToolProbeStatus {
     }
 }
 
-/// Pure-data host environment & toolchain telemetry projected into [`crate::app::FerroSchemUi`].
+/// Pure-data host environment & toolchain telemetry projected into [`crate::app::LunarSchemUi`].
 ///
-/// Desktop (`apps/ferroschem-desktop`) populates this asynchronously on a background thread;
-/// Web (`apps/ferroschem-web`) projects browser worker, `sim-bridge`, `IndexedDB`, and PWA state.
+/// Desktop (`apps/lunarschem-desktop`) populates this asynchronously on a background thread;
+/// Web (`apps/lunarschem-web`) projects browser worker, `sim-bridge`, `IndexedDB`, and PWA state.
 /// `L4 ui-egui` never spawns processes, touches `std::fs`, or makes network calls directly.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostEnvironmentStatus {
@@ -1175,10 +1175,10 @@ impl HostEnvironmentStatus {
                 detail: "Built-in Tcl sandbox (xschemrc / tcleval)".to_owned(),
             },
             python_runtime: ToolProbeStatus::Unavailable {
-                detail: "Desktop / ferroschem-cli rpc only".to_owned(),
+                detail: "Desktop / lunarschem-cli rpc only".to_owned(),
             },
             control_channel: ToolProbeStatus::Ready {
-                detail: "Browser JS bridge (window.ferroschem)".to_owned(),
+                detail: "Browser JS bridge (window.lunarschem)".to_owned(),
             },
             storage_sync: ToolProbeStatus::Checking,
             tools: Vec::new(),

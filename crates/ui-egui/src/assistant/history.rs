@@ -3,9 +3,9 @@
 //! lists, reopens, exports and deletes them.
 //!
 //! The UI decides what to save and when; the host does the storage through
-//! [`PlatformRequest::ChatStore`], answered by [`FerroSchemUi::deliver_chat_list`],
-//! [`FerroSchemUi::deliver_saved_chat`] and [`FerroSchemUi::chat_store_failed`].
-//! Chats live with the project (its `ferroschem.toml` folder) when the
+//! [`PlatformRequest::ChatStore`], answered by [`LunarSchemUi::deliver_chat_list`],
+//! [`LunarSchemUi::deliver_saved_chat`] and [`LunarSchemUi::chat_store_failed`].
+//! Chats live with the project (its `lunarschem.toml` folder) when the
 //! document has one, else in the user data folder; on the web, in browser
 //! storage. Keys never go with them: the lines are scrubbed of the session's
 //! secret values here, and of anything key-shaped again by the store.
@@ -14,14 +14,14 @@
 //! session and does no storage, and its commands are tools agents may call;
 //! the user's chat history is neither, so it stays in the UI and host layers.
 
-use ferroschem_assistant::chats::export::{chat_to_markdown, export_file_name};
-use ferroschem_assistant::chats::scrub::Scrubber;
-use ferroschem_assistant::chats::{
+use lunarschem_assistant::chats::export::{chat_to_markdown, export_file_name};
+use lunarschem_assistant::chats::scrub::Scrubber;
+use lunarschem_assistant::chats::{
     AgentEntry, ChatKind, ChatLine, ChatLoadPurpose, ChatPlace, ChatStoreRequest, ChatSummary,
     SavedChat, chat_title, new_chat_id,
 };
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::assistant::agent::AgentLine;
 
@@ -67,7 +67,7 @@ impl ChatHistoryUiState {
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Preferences > AI's age limit for saved chats, as stored; out-of-range
     /// values are brought within it.
     pub fn set_chat_retention_days(&mut self, days: Option<u32>) {
@@ -123,7 +123,7 @@ impl FerroSchemUi {
         let total = messages.len();
         let first_prompt = messages
             .iter()
-            .find(|m| m.role == ferroschem_assistant::Role::User)
+            .find(|m| m.role == lunarschem_assistant::Role::User)
             .map(|m| m.text.clone());
         let provider = self.assistant.settings.active_provider();
         let name = provider.map(|p| p.name.clone()).unwrap_or_default();

@@ -6,7 +6,7 @@ mod dock_support;
 
 use dock_support::{Harness, RAW};
 use egui::{Key, Modifiers};
-use ferroschem_ui_egui::{PanelId, PanelPlacement, ProbeRequest, WaveformViewMode};
+use lunarschem_ui_egui::{PanelId, PanelPlacement, ProbeRequest, WaveformViewMode};
 
 #[test]
 fn leaving_the_waveforms_tab_does_not_reopen_a_dock() -> Result<(), String> {
@@ -51,7 +51,7 @@ fn results_reopen_waveforms_where_they_are_preferred() {
 fn ribbon_switcher_moves_a_docked_viewer_without_drawing_it_twice() -> Result<(), String> {
     let mut h = Harness::new();
     h.app.deliver_raw_import("test.raw", RAW);
-    h.app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Simulate);
+    h.app.toolbar_menu.open = Some(lunarschem_ui_egui::ToolMenu::Simulate);
     h.idle(5);
     for (id, mode) in [
         ("ribbon.sim.wave.floating", WaveformViewMode::Floating),

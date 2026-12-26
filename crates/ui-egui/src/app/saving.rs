@@ -2,24 +2,26 @@
 //! Saving a document through the host, and closing its tab once that worked.
 //!
 //! A save is a request and, later, an answer. Each request has a `save_id`, and
-//! the host answers it with [`FerroSchemUi::finish_save`] (written) or
-//! [`FerroSchemUi::abandon_save`] (cancelled or failed). Only the newest save of
+//! the host answers it with [`LunarSchemUi::finish_save`] (written) or
+//! [`LunarSchemUi::abandon_save`] (cancelled or failed). Only the newest save of
 //! a document counts, and only a written one can close its tab. A host that
 //! never answers leaves the tab open and changed. A browser download, which
-//! nothing confirms, is answered with [`FerroSchemUi::finish_download`]. A host
+//! nothing confirms, is answered with [`LunarSchemUi::finish_download`]. A host
 //! that finds a file changed by another program since it was read or written here
-//! writes nothing and asks with [`FerroSchemUi::ask_to_replace`].
+//! writes nothing and asks with [`LunarSchemUi::ask_to_replace`].
 //!
 //! A tab's file holds its top sheet. Each subcircuit sheet edited by descending
 //! is saved to its own file, as xschem does: a save carries those sheets in
 //! `sheets`, and once the host has written them all they read as saved too.
 
-use ferroschem_core::Document;
-use ferroschem_engine::{FileStamp, Session};
+use lunarschem_core::Document;
+use lunarschem_engine::{FileStamp, Session};
 use serde_json::{Value, json};
 
-use crate::app::FerroSchemUi;
-use crate::app::tabs::{PlatformRequest, TabSlot, file_name_from_path, infer_export_format};
+use crate::app::LunarSchemUi;
+use crate::app::tabs::{
+    PlatformRequest, TabSlot, current_native_name, file_name_from_path, infer_export_format,
+};
 use crate::components::toast::Severity;
 use crate::layout_checks::editing::SaveTo;
 
@@ -66,7 +68,10 @@ pub(crate) struct PendingReplace {
 /// Put a sheet or symbol whose edits are in no file back into `session`.
 pub(crate) fn restore_sheet(session: &mut Session, sheet: &SheetFile) {
     let lower = sheet.name.to_ascii_lowercase();
-    let command = if lower.ends_with(".sym") || lower.ends_with(".fsym") {
+    let command = if [".sym", ".lsym", ".fsym"]
+        .iter()
+        .any(|e| lower.ends_with(e))
+    {
         "lib.register_symbol"
     } else {
         "lib.register_schematic"
@@ -75,7 +80,7 @@ pub(crate) fn restore_sheet(session: &mut Session, sheet: &SheetFile) {
     let _ = session.execute(command, &params);
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Session and source path of `tab_id`, active or not.
     pub(crate) fn tab_document(&self, tab_id: u64) -> Option<(&Session, Option<&str>)> {
         if self.active_tab_id == tab_id {
@@ -257,14 +262,12 @@ impl FerroSchemUi {
         };
         let is_symbol = matches!(session.document, Document::Symbol(_));
         let default_name = if is_symbol {
-            "Untitled.fsym"
+            "Untitled.lsym"
         } else {
-            "Untitled.fsch"
+            "Untitled.lsch"
         };
-        let suggested_name = session
-            .document_name
-            .clone()
-            .unwrap_or_else(|| default_name.to_owned());
+        let suggested_name =
+            current_native_name(session.document_name.as_deref().unwrap_or(default_name));
         if let Some(save_id) = self.begin_save(tab_id, close, None, &sheets) {
             self.platform_requests
                 .push(PlatformRequest::SaveFileAsDialog {

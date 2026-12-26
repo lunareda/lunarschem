@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_netlist::spice_flatten` through the public API.
+//! Tests for `lunarschem_netlist::spice_flatten` through the public API.
 
-use ferroschem_netlist::NetlistError;
-use ferroschem_netlist::spice_flatten::flatten_spice_netlist;
+use lunarschem_netlist::NetlistError;
+use lunarschem_netlist::spice_flatten::flatten_spice_netlist;
 
 #[test]
 fn flattens_nested_hierarchy_ports_params_globals_and_preserves_external_subckts()

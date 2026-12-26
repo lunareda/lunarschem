@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use ferroschem_core::Point;
+use lunarschem_core::Point;
 
 use crate::bbox::BoundingBox;
 
@@ -19,7 +19,7 @@ pub const DEFAULT_FALLBACK_SPAN: f64 = 100.0;
 
 /// Screen-space vertical axis convention relative to world coordinates.
 ///
-/// FerroSchem world coordinates (like xschem, SVG, and egui) have `+y` pointing **down**,
+/// LunarSchem world coordinates (like xschem, SVG, and egui) have `+y` pointing **down**,
 /// so [`YAxisDirection::Down`] is the default. [`YAxisDirection::Up`] supports inverted
 /// Cartesian outputs without changing any world data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

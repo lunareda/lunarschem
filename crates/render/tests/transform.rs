@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_render::transform` through the public API.
+//! Tests for `lunarschem_render::transform` through the public API.
 
-use ferroschem_core::{Point, Rotation};
-use ferroschem_render::transform::{MAX_TRANSFORM_DEPTH, Transform2d, TransformStack};
+use lunarschem_core::{Point, Rotation};
+use lunarschem_render::transform::{MAX_TRANSFORM_DEPTH, Transform2d, TransformStack};
 
 fn all_rotations() -> [Rotation; 4] {
     [

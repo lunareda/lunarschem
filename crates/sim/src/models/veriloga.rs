@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Pure-Rust Verilog-A (`.va`) module metadata parser, deterministic SHA-256
-//! cache keying, and native `.fsym` OSDI symbol generator (`wasm32`-clean).
+//! cache keying, and native `.lsym` OSDI symbol generator (`wasm32`-clean).
 //!
 //! Tier 2 custom models compile `.va` sources into `.osdi` shared objects via
 //! OpenVAF on Desktop, CLI, or `sim-bridge`, and emit standard `ngspice`
@@ -31,7 +31,7 @@ pub enum VerilogAPortDir {
 
 impl VerilogAPortDir {
     #[must_use]
-    pub const fn fsym_dir(self) -> &'static str {
+    pub const fn lsym_dir(self) -> &'static str {
         match self {
             Self::In => "in",
             Self::Out => "out",

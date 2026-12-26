@@ -2,12 +2,12 @@
 //! Rigid multi-object D4 transforms (`edit.rotate`, `edit.flip`), rubberband
 //! wire stretching (`edit.move` with `rubberband`), and live preview geometry.
 
-use ferroschem_core::{
+use lunarschem_core::{
     Document, Graphics, Instance, LIVE_WIRE_LABEL, Point, Properties, Rotation, Schematic,
     SymbolResolver, Wire, transform_symbol_point,
 };
-use ferroschem_netlist::{COORD_EPSILON, points_coincident};
-use ferroschem_render::{BoundingBox, HasBounds, Transform2d};
+use lunarschem_netlist::{COORD_EPSILON, points_coincident};
+use lunarschem_render::{BoundingBox, HasBounds, Transform2d};
 use serde_json::{Value, json};
 
 use super::wire_route::{Obstacles, Placement, WireElbowMode, along, l_path, on_segment, same};
@@ -100,7 +100,7 @@ pub fn default_selection_pivot(
             }
             for &idx in &selection.instances {
                 if let Some(inst) = sch.instances.get(idx) {
-                    let ib = ferroschem_core::resolve_instance_symbol(inst, resolver)
+                    let ib = lunarschem_core::resolve_instance_symbol(inst, resolver)
                         .and_then(|s| s.bounds())
                         .and_then(|sb| sb.transform(inst.pos, inst.rot, inst.flip))
                         .or_else(|| BoundingBox::from_point(inst.pos));
@@ -191,7 +191,7 @@ fn collect_selection_anchors(
     }
     for &idx in &selection.instances {
         if let Some(inst) = sch.instances.get(idx)
-            && let Some(sym) = ferroschem_core::resolve_instance_symbol(inst, resolver)
+            && let Some(sym) = lunarschem_core::resolve_instance_symbol(inst, resolver)
         {
             for pin in &sym.pins {
                 let wp = transform_symbol_point(pin.pos, inst.pos, inst.rot, inst.flip);
@@ -341,7 +341,7 @@ fn plan_rubberband_updates(
 /// Every point where something can join a wire half way: all pins and wire ends.
 fn wire_joints(sch: &Schematic, resolver: &dyn SymbolResolver) -> Vec<Point> {
     let pins = sch.instances.iter().flat_map(|inst| {
-        ferroschem_core::resolve_instance_symbol(inst, resolver)
+        lunarschem_core::resolve_instance_symbol(inst, resolver)
             .into_iter()
             .flat_map(|sym| &sym.pins)
             .map(|pin| transform_symbol_point(pin.pos, inst.pos, inst.rot, inst.flip))

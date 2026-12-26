@@ -83,7 +83,7 @@ pub fn validate_and_resolve_camera(
         if let Some(bounds) = &scene.bounds {
             cam.fit_to_bounds(bounds, viewport, opts.padding_px);
         } else {
-            cam.center_on(ferroschem_core::Point::new(0.0, 0.0), viewport);
+            cam.center_on(lunarschem_core::Point::new(0.0, 0.0), viewport);
         }
         cam
     };

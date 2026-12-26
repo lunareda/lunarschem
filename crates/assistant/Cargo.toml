@@ -1,13 +1,13 @@
 [package]
-name = "ferroschem-assistant"
-description = "UI-independent BYOA assistant protocol adapters, secret store trait, and safe tool-calling loop over ferroschem-engine"
+name = "lunarschem-assistant"
+description = "UI-independent BYOA assistant protocol adapters, secret store trait, and safe tool-calling loop over lunarschem-engine"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-ferroschem-engine.workspace = true
+lunarschem-engine.workspace = true
 regex-lite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -18,4 +18,4 @@ toml.workspace = true
 workspace = true
 
 [dev-dependencies]
-ferroschem-core.workspace = true
+lunarschem-core.workspace = true

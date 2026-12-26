@@ -14,13 +14,13 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tabs::{PlatformRequest, TabSlot};
 use crate::app::types::SimDelivery;
 use crate::components::toast::Severity;
 pub(crate) use crate::library::model_includes::IncludeSources;
-use ferroschem_engine::Session;
-use ferroschem_sim::install_guide::is_ngspice_missing;
+use lunarschem_engine::Session;
+use lunarschem_sim::install_guide::is_ngspice_missing;
 
 /// The largest file a host should hand over; the engine applies its own,
 /// smaller limits to what it reads out of it.
@@ -139,7 +139,7 @@ pub(crate) fn content_params(file_name: &str, bytes: &[u8]) -> Result<Map<String
     if bytes.starts_with(b"PK\x03\x04") {
         params.insert(
             "archive_base64".into(),
-            Value::String(ferroschem_engine::base64::encode(bytes)),
+            Value::String(lunarschem_engine::base64::encode(bytes)),
         );
     } else {
         let text = std::str::from_utf8(bytes)
@@ -295,7 +295,7 @@ impl ModelImportState {
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Ask the host for a model file to import.
     pub fn request_import_model_file(&mut self) {
         self.platform_requests
@@ -429,7 +429,7 @@ impl FerroSchemUi {
         let params = match outcome {
             Ok(d) => json!({
                 "bench": bench,
-                "raw_base64": ferroschem_engine::base64::encode(&d.raw_bytes),
+                "raw_base64": lunarschem_engine::base64::encode(&d.raw_bytes),
                 "log": d.log,
             }),
             // The simulator did not run: nothing to judge.

@@ -2,13 +2,13 @@
 //! The Startup section of Preferences: which layout the app opens with.
 
 use crate::app::startup::{StartupMode, StartupView, ToolbarFold};
-use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
+use crate::app::{LunarSchemUi, ShellLayoutSnapshot};
 use crate::components::select::Select;
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, section_heading};
 
 pub(crate) fn render_prefs_startup(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,

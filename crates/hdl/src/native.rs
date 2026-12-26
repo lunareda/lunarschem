@@ -4,7 +4,7 @@
 //! Desktop, CLI and Local Bridge only. Each backend stages the request in a fresh folder
 //! ([`stage`]), runs the simulator's steps with one shared time limit ([`process`]), and turns
 //! the log into diagnostics. The programs are found on `PATH`, or at the paths that
-//! `IVERILOG_BIN`, `VVP_BIN`, `VERILATOR_BIN` and `GHDL_BIN` give; FerroSchem never fetches
+//! `IVERILOG_BIN`, `VVP_BIN`, `VERILATOR_BIN` and `GHDL_BIN` give; LunarSchem never fetches
 //! or bundles them (decision 11).
 
 use std::ffi::OsString;
@@ -107,10 +107,10 @@ impl HdlBackend for Installed {
 }
 
 /// The environment variable that makes a live check fail when its tools are missing.
-pub const REQUIRE_TOOLS_ENV: &str = "FERROSCHEM_REQUIRE_TOOLS";
+pub const REQUIRE_TOOLS_ENV: &str = "LUNARSCHEM_REQUIRE_TOOLS";
 
 /// For tests that run the installed tools. A check that cannot run here is skipped with a
-/// notice that it did not pass, unless `FERROSCHEM_REQUIRE_TOOLS` is set to anything but empty
+/// notice that it did not pass, unless `LUNARSCHEM_REQUIRE_TOOLS` is set to anything but empty
 /// or `0`, or `required` is true; then it is an error, so a machine meant to have the tools
 /// cannot read a missing one as a pass.
 pub fn skip_live_check(reason: &str, required: bool) -> Result<(), HdlError> {
@@ -129,8 +129,8 @@ pub fn skip_live_check(reason: &str, required: bool) -> Result<(), HdlError> {
 /// The program to start for `tool`, from the shared tool lookup: the command line, the local
 /// and shared workspace files, Preferences, its `*_BIN` variable, then `PATH` and the usual
 /// install folders.
-pub(crate) fn program(tool: ferroschem_toolpaths::Tool) -> PathBuf {
-    ferroschem_toolpaths::program(tool)
+pub(crate) fn program(tool: lunarschem_toolpaths::Tool) -> PathBuf {
+    lunarschem_toolpaths::program(tool)
 }
 
 /// Run `program args` briefly and return the first line of its output that `pick` accepts.

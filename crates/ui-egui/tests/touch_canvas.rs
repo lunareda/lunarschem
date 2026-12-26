@@ -9,15 +9,15 @@
 use egui::{
     Event, Modifiers, PointerButton, Pos2, RawInput, Rect, TouchDeviceId, TouchId, TouchPhase,
 };
-use ferroschem_core::Point;
-use ferroschem_ui_egui::{FerroSchemUi, InputMode};
+use lunarschem_core::Point;
+use lunarschem_ui_egui::{InputMode, LunarSchemUi};
 
 const W: f32 = 390.0;
 const H: f32 = 844.0;
 
 struct Phone {
     ctx: egui::Context,
-    app: FerroSchemUi,
+    app: LunarSchemUi,
     time: f64,
 }
 
@@ -25,7 +25,7 @@ impl Phone {
     fn new() -> Self {
         let mut phone = Self {
             ctx: egui::Context::default(),
-            app: FerroSchemUi::new(),
+            app: LunarSchemUi::new(),
             time: 0.0,
         };
         phone.app.input_mode = InputMode::Touch;
@@ -341,7 +341,7 @@ fn the_part_button_opens_the_picker_page_and_place_drops_the_ghost() -> Result<(
         !phone.app.component_picker.open,
         "a pick left the picker open"
     );
-    assert_eq!(phone.app.active_tool, ferroschem_ui_egui::ActiveTool::Place);
+    assert_eq!(phone.app.active_tool, lunarschem_ui_egui::ActiveTool::Place);
     assert_eq!(phone.app.place_tool.symbol, part);
 
     // The part waits as a ghost at the centre of the view.
@@ -374,7 +374,7 @@ fn the_part_button_opens_the_picker_page_and_place_drops_the_ghost() -> Result<(
     phone.tap("phone.bar.drop")?;
     let (_, after) = phone.counts();
     assert_eq!(after, before + 1, "Place dropped no part");
-    assert_eq!(phone.app.active_tool, ferroschem_ui_egui::ActiveTool::Place);
+    assert_eq!(phone.app.active_tool, lunarschem_ui_egui::ActiveTool::Place);
     let next = phone.app.place_tool.touch_ghost.ok_or("no next ghost")?;
     assert!(
         next.x > moved_to.x,
@@ -387,7 +387,7 @@ fn the_part_button_opens_the_picker_page_and_place_drops_the_ghost() -> Result<(
 fn a_wire_drawn_by_taps_shows_the_lens_and_ends_on_a_wire() -> Result<(), String> {
     let mut phone = Phone::new();
     phone.tap("phone.dock.tool.wire")?;
-    assert_eq!(phone.app.active_tool, ferroschem_ui_egui::ActiveTool::Wire);
+    assert_eq!(phone.app.active_tool, lunarschem_ui_egui::ActiveTool::Wire);
     let (wires, _) = phone.counts();
 
     // A finger held still shows the lens above it; lifting starts the wire,

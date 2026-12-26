@@ -2,11 +2,11 @@
 //! Tier 2 headless `egui::Context` tests for the searchable Component Picker (`[A]`).
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
-use ferroschem_core::Point;
-use ferroschem_ui_egui::{ActiveTool, AppView, FerroSchemUi, PickerFilter, PlatformRequest};
+use lunarschem_core::Point;
+use lunarschem_ui_egui::{ActiveTool, AppView, LunarSchemUi, PickerFilter, PlatformRequest};
 
 fn run_frame(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     input: RawInput,
 ) -> egui::FullOutput {
@@ -22,7 +22,7 @@ fn default_input(width: f32, height: f32) -> RawInput {
     }
 }
 
-fn press_key(ui_state: &mut FerroSchemUi, ctx: &egui::Context, key: Key) {
+fn press_key(ui_state: &mut LunarSchemUi, ctx: &egui::Context, key: Key) {
     let mut input = default_input(1280.0, 800.0);
     input.events.push(Event::Key {
         key,
@@ -34,7 +34,7 @@ fn press_key(ui_state: &mut FerroSchemUi, ctx: &egui::Context, key: Key) {
     run_frame(ui_state, ctx, input);
 }
 
-fn click_at(ui_state: &mut FerroSchemUi, ctx: &egui::Context, pos: Pos2) {
+fn click_at(ui_state: &mut LunarSchemUi, ctx: &egui::Context, pos: Pos2) {
     let mut press = default_input(1280.0, 800.0);
     press.events.push(Event::PointerMoved(pos));
     press.events.push(Event::PointerButton {
@@ -59,7 +59,7 @@ fn click_at(ui_state: &mut FerroSchemUi, ctx: &egui::Context, pos: Pos2) {
 #[test]
 fn component_picker_opens_with_a_closes_with_esc_and_preserves_i_place_shortcut() {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
     press_key(&mut app, &ctx, Key::A);
@@ -93,7 +93,7 @@ fn component_picker_opens_with_a_closes_with_esc_and_preserves_i_place_shortcut(
 fn component_picker_searches_favorites_previews_overrides_params_and_places()
 -> Result<(), Box<dyn std::error::Error>> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
     app.open_component_picker();
@@ -207,7 +207,7 @@ fn component_picker_searches_favorites_previews_overrides_params_and_places()
 /// `nfet_01v8` kept the `nfet3_01v8` that was chosen after fewer letters, and Enter placed that.
 #[test]
 fn typing_a_name_selects_the_part_of_that_name() {
-    let mut ui = FerroSchemUi::new();
+    let mut ui = LunarSchemUi::new();
     let ctx = egui::Context::default();
     run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
     press_key(&mut ui, &ctx, Key::A);
@@ -230,7 +230,7 @@ fn typing_a_name_selects_the_part_of_that_name() {
 /// A label that was mirrored made every part placed after it come out mirrored too.
 #[test]
 fn another_part_starts_upright() {
-    let mut ui = FerroSchemUi::new();
+    let mut ui = LunarSchemUi::new();
     let plain = std::collections::BTreeMap::new();
     ui.activate_component_placement("devices/lab_pin.sym", &plain);
     ui.flip_active_op_or_selection("h");

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Shared parts of the validation pass: a small schematic writer for a block and analog parts,
-//! the run through FerroSchem, and the same circuit run by hand with ngspice's own scripts and
+//! the run through LunarSchem, and the same circuit run by hand with ngspice's own scripts and
 //! a hand-written deck.
 
-use ferroschem_engine::Session;
-use ferroschem_hdl::Simulator;
-use ferroschem_hdl::native::native_backends;
-use ferroschem_sim::{NativeNgspiceBackend, parse_raw_bytes};
+use lunarschem_engine::Session;
+use lunarschem_hdl::Simulator;
+use lunarschem_hdl::native::native_backends;
+use lunarschem_sim::{NativeNgspiceBackend, parse_raw_bytes};
 
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -53,7 +53,7 @@ pub struct Design {
 
 /// Both runs of one design, as `.raw` bytes.
 pub struct Runs {
-    pub ferroschem: Vec<u8>,
+    pub lunarschem: Vec<u8>,
     pub by_hand: Vec<u8>,
 }
 
@@ -87,7 +87,7 @@ pub fn session_for(design: &Design) -> Result<Session, Error> {
     let mut text = String::from("v {xschem version=3.4.8}\n");
     let bx = 4000.0;
     text.push_str(&format!(
-        "C {{{}.fsym}} {bx} 0 0 0 {{name=U1}}\n",
+        "C {{{}.lsym}} {bx} 0 0 0 {{name=U1}}\n",
         design.module
     ));
     for (pin_name, net) in &design.block_nets {
@@ -119,7 +119,7 @@ pub fn session_for(design: &Design) -> Result<Session, Error> {
     Ok(s)
 }
 
-/// The netlist FerroSchem writes for the design, with its converters.
+/// The netlist LunarSchem writes for the design, with its converters.
 pub fn netlist(design: &Design) -> Result<Value, Error> {
     let mut s = session_for(design)?;
     Ok(s.execute("sim.prepare", &json!({ "hdl_files": files(design) }))?)
@@ -141,8 +141,8 @@ fn ngspice_program() -> PathBuf {
     std::env::var_os("NGSPICE_BIN").map_or_else(|| PathBuf::from("ngspice"), PathBuf::from)
 }
 
-/// The run through FerroSchem: netlist, converters, block build and ngspice.
-fn run_ferroschem(design: &Design) -> Result<(Vec<u8>, Simulator), Error> {
+/// The run through LunarSchem: netlist, converters, block build and ngspice.
+fn run_lunarschem(design: &Design) -> Result<(Vec<u8>, Simulator), Error> {
     let mut s = session_for(design)?;
     s.set_sim_backend(Some(Box::new(NativeNgspiceBackend::default())));
     let out = s.execute("sim.run", &json!({ "hdl_files": files(design) }))?;
@@ -193,7 +193,7 @@ fn hand_model(design: &Design, simulator: Simulator, dir: &Path) -> Result<Strin
         Simulator::Icarus => {
             let vvp = dir.join(format!("{}.vvp", design.module));
             // Without a default unit Icarus counts in seconds and the block's outputs never
-            // move, so the hand route sets the same 1 ns that FerroSchem supplies.
+            // move, so the hand route sets the same 1 ns that LunarSchem supplies.
             let unit = dir.join("unit.cf");
             std::fs::write(&unit, "+timescale+1ns/1ps\n")?;
             run_tool(
@@ -236,7 +236,7 @@ fn which(program: &Path) -> Option<PathBuf> {
 /// its converters, and ngspice run from the command line.
 fn run_by_hand(design: &Design, simulator: Simulator) -> Result<Vec<u8>, Error> {
     let dir = std::env::temp_dir().join(format!(
-        "ferroschem-validation-{}-{}",
+        "lunarschem-validation-{}-{}",
         design.module,
         std::process::id()
     ));
@@ -271,14 +271,14 @@ fn run_in(design: &Design, simulator: Simulator, dir: &Path) -> Result<Vec<u8>, 
 /// Run the design both ways; `None` when the tools are missing here.
 pub fn run_both(design: &Design) -> Result<Option<Runs>, Error> {
     if let Some(reason) = skip_reason() {
-        ferroschem_hdl::native::skip_live_check(&reason, false)?;
+        lunarschem_hdl::native::skip_live_check(&reason, false)?;
         return Ok(None);
     }
-    let (ferroschem, simulator) = run_ferroschem(design)?;
+    let (lunarschem, simulator) = run_lunarschem(design)?;
     eprintln!("{} built with {simulator:?}", design.module);
     let by_hand = run_by_hand(design, simulator)?;
     Ok(Some(Runs {
-        ferroschem,
+        lunarschem,
         by_hand,
     }))
 }
@@ -328,10 +328,10 @@ impl Trace {
 }
 
 impl Runs {
-    /// Both runs' `signal`, FerroSchem's first.
+    /// Both runs' `signal`, LunarSchem's first.
     pub fn traces(&self, signal: &str) -> Result<(Trace, Trace), Error> {
         Ok((
-            trace(&self.ferroschem, signal)?,
+            trace(&self.lunarschem, signal)?,
             trace(&self.by_hand, signal)?,
         ))
     }
@@ -361,7 +361,7 @@ impl Runs {
         );
         if worst.0.is_nan() || worst.0 > tol {
             return Err(format!(
-                "{signal} differs by {} at {} s between FerroSchem and the hand run",
+                "{signal} differs by {} at {} s between LunarSchem and the hand run",
                 worst.0, worst.1
             )
             .into());

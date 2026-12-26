@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 FerroSchem Contributors
+// Copyright (C) 2026 LunarSchem Contributors
 // Adapted from XSCHEM, Copyright (C) 1998-2026 Stefan Frederik Schippers (GPL-2.0-or-later)
-//! Flat and hierarchical SPICE netlist generator over [`ferroschem_core::Schematic`].
+//! Flat and hierarchical SPICE netlist generator over [`lunarschem_core::Schematic`].
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 
-use ferroschem_core::{
+use lunarschem_core::{
     InlineEvaluator, Instance, PinDirection, Properties, Schematic, Symbol, SymbolResolver,
     instance_schematic_ref, parse_template_props, resolve_subcircuit_sheet,
 };
@@ -155,7 +155,7 @@ pub fn generate_spice_with_evaluator<'e>(
     }
     for inst in &schematic.instances {
         if inst.embedded_symbol.is_none()
-            && ferroschem_core::is_generator_ref(&inst.symbol)
+            && lunarschem_core::is_generator_ref(&inst.symbol)
             && inst.symbol.contains("@lab")
             && inst.props.get("lab").is_none()
         {
@@ -1178,7 +1178,7 @@ fn resolve_inst_symbol<'a>(
     inst: &'a Instance,
     resolver: &'a dyn SymbolResolver,
 ) -> Option<&'a Symbol> {
-    ferroschem_core::resolve_instance_symbol(inst, resolver)
+    lunarschem_core::resolve_instance_symbol(inst, resolver)
 }
 
 pub(super) fn expand_signal_list(raw: &str) -> Vec<String> {

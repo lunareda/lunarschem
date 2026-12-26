@@ -5,7 +5,7 @@ mod dock_support;
 
 use dock_support::{Harness, RAW};
 use egui::{Key, Modifiers, Pos2};
-use ferroschem_ui_egui::{ActiveTool, AppView, PanelId, PanelPlacement};
+use lunarschem_ui_egui::{ActiveTool, AppView, PanelId, PanelPlacement};
 
 fn esc(h: &mut Harness) {
     h.key(Key::Escape, Modifiers::NONE);
@@ -41,7 +41,7 @@ fn a_tool_in_progress_goes_first() {
     h.open(PanelId::Erc, PanelPlacement::Floating);
     h.app.select_all();
     h.app.set_tool(ActiveTool::Wire);
-    h.app.wire_draw.start = Some(ferroschem_core::Point::new(0.0, 0.0));
+    h.app.wire_draw.start = Some(lunarschem_core::Point::new(0.0, 0.0));
 
     esc(&mut h);
     assert!(h.app.wire_draw.start.is_none());

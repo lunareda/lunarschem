@@ -1,11 +1,11 @@
-# FerroSchem — instructions for agents
+# LunarSchem — instructions for agents
 
-FerroSchem is an open-source, pure-Rust schematic capture and netlisting application with its own
-native S-expression format (`.fsch`/`.fsym`), full xschem (`.sch`/`.sym`) compatibility, a modern
+LunarSchem is an open-source, pure-Rust schematic capture and netlisting application with its own
+native S-expression format (`.lsch`/`.lsym`), full xschem (`.sch`/`.sym`) compatibility, a modern
 egui/wgpu UI, a web build, and an AI-first design: anything a person can do, an agent can do.
 
 License: **GPL-3.0-or-later**. Every source file starts with `SPDX-License-Identifier: GPL-3.0-or-later`.
-FerroSchem is an independent project, not affiliated with or endorsed by the xschem project.
+LunarSchem is an independent project, not affiliated with or endorsed by the xschem project.
 
 ## Start & End of Every Session
 `plan/` is the single source of truth across sessions for code and architecture. `HISTORY.md`
@@ -42,13 +42,13 @@ Work in cohesive end-to-end phases while keeping strict code quality, tests and 
   `writer.rs`). Avoid both extremes: do not combine distinct concerns into 1,000+ line files that
   are hard for humans and agents to navigate, and do not scatter a single concept across many tiny
   files.
-- User documentation lives on the docs site (`ferromicro/docs.ferromicro.org`). Links in Markdown
+- User documentation lives on the docs site (`lunareda/docs.lunareda.org`). Links in Markdown
   files here use relative paths (`../../Cargo.toml`), never `file:///` links.
 
 ## Reference material (`reference/`, gitignored, never committed)
 - `reference/xschem` (GPL-2.0-or-later): **may be read and ported** (file formats, netlisting,
   label/bus expansion). Every ported area must be recorded in `ATTRIBUTION.md`, and ported source
-  files must carry, under the SPDX header, the FerroSchem copyright line and the line
+  files must carry, under the SPDX header, the LunarSchem copyright line and the line
   `Adapted from XSCHEM, Copyright (C) 1998-2026 <copyright holder of the xschem source>
   (GPL-2.0-or-later)`, copied exactly from an existing ported file such as
   `crates/format/src/xschem/parser.rs` (the licence requires the original notice). Nowhere
@@ -57,7 +57,7 @@ Work in cohesive end-to-end phases while keeping strict code quality, tests and 
   licensed (`MIT` / `Apache-2.0` / `BSD`) architectural conventions (workspace layout, command
   model, `xtask` checks). Never copy or imitate restricted UI kits, theme tokens, icons, artwork,
   or brand material from any reference project, and never use any other software's brand name in
-  FerroSchem's UI themes, product branding, or design docs (except nominative references to supported
+  LunarSchem's UI themes, product branding, or design docs (except nominative references to supported
   file formats/tools such as `xschem` `.sch`/`.sym` compatibility and required open-source
   attribution in `ATTRIBUTION.md`).
 - Do not pull in code from other projects unless its license is GPL-3.0-or-later compatible and
@@ -68,7 +68,7 @@ Work in cohesive end-to-end phases while keeping strict code quality, tests and 
   names, ADRs, plans, docs, Markdown files (this one included), UI and commit messages.
   Always use vendor-neutral engineering terms (e.g., "compiled behavioral models",
   "Verilog-A / OSDI", "XSPICE code models"). Only nominative references to open-source tools and
-  formats that FerroSchem directly integrates or parses (e.g., `xschem`, `ngspice`, `Magic`,
+  formats that LunarSchem directly integrates or parses (e.g., `xschem`, `ngspice`, `Magic`,
   `KLayout`, `Netgen`, `OpenVAF`, `KiCad`, `EDIF`, and literal `.sch` format record keys) are
   allowed. Enforced by `cargo xtask brand-check`, which knows a list of names, not every one, so
   read what you write too. Run it before every commit, check the message with
@@ -108,11 +108,11 @@ A crash loses a user's design. This outranks feature work.
   - Overlays, menus, and forms must fit narrow screens, stay clear of `keyboard_inset`, and keep
     essential actions reachable without hover, right-click, or keyboard-only shortcuts.
   - Verify non-trivial UI changes on both desktop and mobile viewports (tests and live WASM QA).
-- **One program on every system.** FerroSchem behaves the same on macOS, Linux, Windows and the web.
+- **One program on every system.** LunarSchem behaves the same on macOS, Linux, Windows and the web.
   A fix for one system must not change the others:
   - Prefer code that is right on every system. Where systems really differ, keep the difference in
     one small helper behind `cfg` (`cfg!(windows)`, `#[cfg(unix)]`), not spread over callers.
-  - Use `ferroschem_files::real_path` instead of `canonicalize` for paths that are searched, shown or
+  - Use `lunarschem_files::real_path` instead of `canonicalize` for paths that are searched, shown or
     given to another program: Windows answers `\\?\C:\...`, which many programs refuse. Build paths with `join`, never with a fixed
     `/` or `\`, and compare them as `Path`, not as text.
   - Program names, install folders, links and line endings differ between systems. Look tools up
@@ -160,7 +160,7 @@ overrides any brief that asks for more.
   `crates/sim`, `crates/script`, `crates/hdl`
   (Verilog and VHDL headers and digital runs), `crates/update` (signed update manifests and
   installing app updates, ADR 0036; used by the desktop app).
-- From FerroLayout's repository: `ferrolayout-verify` (DRC, LVS and extraction runs), its reader,
+- From LunarLayout's repository: `lunarlayout-verify` (DRC, LVS and extraction runs), its reader,
   editor and canvas.
 - L2 `crates/engine`: `Session`, the command registry (`commands/registry.rs`) and dispatch
   (`lib.rs`), history/undo, hierarchy (`documents/sheet.rs`), requests for the app
@@ -168,12 +168,12 @@ overrides any brief that asks for more.
 - L3 `crates/mcp`, `crates/assistant`: headless adapters over the engine.
 - L4 `crates/ui-egui`: the UI. Only this layer and the apps may use egui, eframe, winit, wgpu or
   rfd.
-- Apps: `apps/ferroschem-desktop` (native, `rfd` file dialogs, `platform_io.rs`),
-  `apps/ferroschem-web` (wasm32, browser storage and downloads), `apps/ferroschem-cli`.
-- FerroSignal (`ferromicro/ferrosignal`) provides the waveform dataset (`ferrosignal`), the SPICE `.raw`
-  reader (`ferrosignal-raw`) and the viewer widget (`ferrosignal-egui`); FerroLayout
-  (`ferromicro/ferrolayout`) provides the layout readers (`ferrolayout`) and the viewer widget
-  (`ferrolayout-egui`). Both are git dependencies pinned to a tag; any layer may use the
+- Apps: `apps/lunarschem-desktop` (native, `rfd` file dialogs, `platform_io.rs`),
+  `apps/lunarschem-web` (wasm32, browser storage and downloads), `apps/lunarschem-cli`.
+- LunarWave (`lunareda/lunarwave`) provides the waveform dataset (`lunarwave`), the SPICE `.raw`
+  reader (`lunarwave-raw`) and the viewer widget (`lunarwave-egui`); LunarLayout
+  (`lunareda/lunarlayout`) provides the layout readers (`lunarlayout`) and the viewer widget
+  (`lunarlayout-egui`). Both are git dependencies pinned to a tag; any layer may use the
   non-widget crates, only L4 the widgets.
 - `xtask/`: `layers`, `brand-check`, `ui-components`, `third-party`, `web`, `ngspice-wasm`,
   `icons`, `update-keygen`, `update-manifest`. `python/`: the Python package. `plan/`: status,
@@ -198,10 +198,10 @@ cargo fmt --check && cargo clippy --workspace --all-targets && cargo test --work
 cargo xtask third-party                          # after a dependency change: regenerate the licence notices
 cargo xtask brand-check --message .git/COMMIT_EDITMSG   # a commit message
 cargo xtask brand-check --commits origin/main..HEAD     # commits about to be pushed
-cargo run -p ferroschem-desktop                  # desktop app
-cargo run -p ferroschem-cli -- --help            # CLI
+cargo run -p lunarschem-desktop                  # desktop app
+cargo run -p lunarschem-cli -- --help            # CLI
 rustup target add wasm32-unknown-unknown         # once, for the web build
-cargo xtask web --release                        # build the web app into apps/ferroschem-web/dist
+cargo xtask web --release                        # build the web app into apps/lunarschem-web/dist
 ```
 `crates/script` tests include files from `reference/xschem` (gitignored). Clone xschem there
 before running the whole test suite.

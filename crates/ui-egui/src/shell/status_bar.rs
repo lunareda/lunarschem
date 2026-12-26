@@ -4,7 +4,7 @@
 
 use egui::{Margin, Rect, RichText, Ui};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::shell::nav_pill::{
     extra, group, show_fit, show_grid, show_hint, show_position, show_spacing, show_zoom_in,
@@ -36,7 +36,7 @@ const GROUPS: [Group; 11] = [
 /// Dock the status bar at the bottom of the window. Call it before any other
 /// bottom panel so that it sits underneath them all.
 pub fn show_status_bar(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,

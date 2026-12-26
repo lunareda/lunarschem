@@ -10,12 +10,12 @@
 
 use std::mem;
 
-use ferroschem_engine::{LoadedLayout, Session};
+use lunarschem_engine::{LoadedLayout, Session};
 
 use crate::app::pinned::Loan;
 use crate::app::tabs::{PlatformRequest, file_name_from_path};
 use crate::app::types::WaveformViewMode;
-use crate::app::{AppView, FerroSchemUi};
+use crate::app::{AppView, LunarSchemUi};
 use crate::components::panel::{InstanceTitle, PanelId, PanelLayout};
 use crate::digital::state::DigitalFile;
 use crate::layout_checks::open_layouts::LayoutOwner;
@@ -79,7 +79,7 @@ impl FileTab {
 
     pub(crate) const fn icon(&self) -> IconId {
         match self.kind {
-            FileTabKind::Layout { .. } => IconId::FerroLayout,
+            FileTabKind::Layout { .. } => IconId::LunarLayout,
             FileTabKind::Waveforms(_) => IconId::Waveform,
             FileTabKind::Source(_) => IconId::FileText,
         }
@@ -116,7 +116,7 @@ impl FileTab {
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// The open layouts, waveform files and sources, in tab order.
     #[must_use]
     pub fn file_tabs(&self) -> &[FileTab] {

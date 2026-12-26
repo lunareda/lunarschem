@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The files a new workspace starts with, for the app and for `ferroschem-cli new`.
+//! The files a new workspace starts with, for the app and for `lunarschem-cli new`.
 
 use super::project::ProjectConfig;
 use super::workspace::{WorkspaceFormat, to_text};
@@ -66,9 +66,9 @@ pub struct Starter {
 
 /// Lines for `.gitignore`: this machine's settings and generated output are not committed.
 const IGNORE_LINES: &[&str] = &[
-    "ferroschem.local.toml",
-    "ferroschem.local.yaml",
-    "ferroschem.local.yml",
+    "lunarschem.local.toml",
+    "lunarschem.local.yaml",
+    "lunarschem.local.yml",
     "/simulation/",
     "/netlist/",
 ];
@@ -132,7 +132,7 @@ impl Starter {
     /// # Errors
     /// The settings cannot be written in the format asked for.
     pub fn files(&self) -> Result<Vec<(String, String)>, String> {
-        let settings = format!("ferroschem.{}", self.format.extension());
+        let settings = format!("lunarschem.{}", self.format.extension());
         let mut files = vec![(settings, self.settings()?)];
         let mut file = |path: &str, text: &str| files.push((path.to_owned(), text.to_owned()));
         if self.kind.has_schematics() && self.designs_dir {
@@ -195,8 +195,8 @@ impl Starter {
         }
         let ext = self.format.extension();
         let head = format!(
-            "# FerroSchem workspace settings. Commit this file with the design.\n\
-             # Paths for this machine only go in ferroschem.local.{ext}, which is not committed.\n"
+            "# LunarSchem workspace settings. Commit this file with the design.\n\
+             # Paths for this machine only go in lunarschem.local.{ext}, which is not committed.\n"
         );
         match self.format {
             WorkspaceFormat::Toml => Ok(format!("{head}\n{text}")),
@@ -218,7 +218,7 @@ pub fn with_ignore_lines(text: &str) -> Option<String> {
     missing.peek()?;
     let mut out = text.to_owned();
     if out.is_empty() {
-        out.push_str("# FerroSchem: this machine's settings and generated files\n");
+        out.push_str("# LunarSchem: this machine's settings and generated files\n");
     } else if !out.ends_with('\n') {
         out.push('\n');
     }

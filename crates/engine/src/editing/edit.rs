@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use ferroschem_core::{Document, Graphics, Properties};
+use lunarschem_core::{Document, Graphics, Properties};
 use serde_json::{Value, json};
 
 use crate::assistant::is_ai_source;
@@ -29,14 +29,14 @@ enum PropTarget {
     Document,
 }
 
-fn doc_graphics(doc: &Document) -> &ferroschem_core::Graphics {
+fn doc_graphics(doc: &Document) -> &lunarschem_core::Graphics {
     match doc {
         Document::Schematic(sch) => &sch.graphics,
         Document::Symbol(sym) => &sym.graphics,
     }
 }
 
-fn doc_graphics_mut(doc: &mut Document) -> &mut ferroschem_core::Graphics {
+fn doc_graphics_mut(doc: &mut Document) -> &mut lunarschem_core::Graphics {
     match doc {
         Document::Schematic(sch) => &mut sch.graphics,
         Document::Symbol(sym) => &mut sym.graphics,
@@ -267,7 +267,7 @@ impl Session {
             inst.raw_text = Some(value.to_owned());
             return Ok(true);
         }
-        if ferroschem_format::xschem::holds_text(&inst.symbol) {
+        if lunarschem_format::xschem::holds_text(&inst.symbol) {
             return Err(EngineError::InvalidParams(format!(
                 "`{}` holds text and has no properties: set `value` to change the text",
                 inst.symbol
@@ -350,7 +350,7 @@ impl Session {
                 if let Some(name) = sch
                     .instances
                     .get(idx)
-                    .and_then(ferroschem_core::Instance::instance_name)
+                    .and_then(lunarschem_core::Instance::instance_name)
                     .filter(|n| !n.is_empty())
                 {
                     return format!("{verb} {name}.{key}");
@@ -547,8 +547,8 @@ impl Session {
             },
         };
         let text = match format {
-            "native" => ferroschem_format::native::write_document(document),
-            "xschem" => ferroschem_format::xschem::write_document(document),
+            "native" => lunarschem_format::native::write_document(document),
+            "xschem" => lunarschem_format::xschem::write_document(document),
             other => {
                 return Err(EngineError::InvalidParams(format!(
                     "unsupported export format `{other}` (expected native or xschem)"

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use ferroschem_sim::raw::*;
+use lunarschem_sim::raw::*;
 #[allow(unused_imports)]
-use ferroschem_sim::*;
+use lunarschem_sim::*;
 
 #[test]
 fn a_damaged_file_reaches_the_engine_as_a_sim_error() {
@@ -22,7 +22,7 @@ fn a_damaged_file_reaches_the_engine_as_a_sim_error() {
 
 #[test]
 fn a_growing_file_previews_its_complete_rows() -> Result<(), Box<dyn std::error::Error>> {
-    let path = std::env::temp_dir().join(format!("ferroschem-live-{}.raw", std::process::id()));
+    let path = std::env::temp_dir().join(format!("lunarschem-live-{}.raw", std::process::id()));
     let mut bytes = b"Title: t\nPlotname: Transient Analysis\nFlags: real\nNo. Variables: 2\n\
 No. Points: 0       \nVariables:\n\t0\ttime\ttime\n\t1\tv(a)\tvoltage\nBinary:\n"
         .to_vec();
@@ -34,11 +34,11 @@ No. Points: 0       \nVariables:\n\t0\ttime\ttime\n\t1\tv(a)\tvoltage\nBinary:\n
     bytes.extend([0u8; 8]);
     std::fs::write(&path, &bytes)?;
 
-    let all = ferroschem_sim::preview_raw(&path, 1 << 20).ok_or("no preview")?;
+    let all = lunarschem_sim::preview_raw(&path, 1 << 20).ok_or("no preview")?;
     assert_eq!((all.points, all.every), (100, 1));
-    let thin = ferroschem_sim::preview_raw(&path, 160).ok_or("no preview")?;
+    let thin = lunarschem_sim::preview_raw(&path, 160).ok_or("no preview")?;
     assert_eq!((thin.points, thin.every), (100, 10));
-    let data = ferroschem_sim::parse_raw_bytes(&thin.raw)?;
+    let data = lunarschem_sim::parse_raw_bytes(&thin.raw)?;
     let times = data
         .plots
         .first()

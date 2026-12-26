@@ -4,7 +4,7 @@
 mod dock_support;
 
 use dock_support::{Harness, RAW};
-use ferroschem_ui_egui::{PanelId, PlatformRequest, SimDelivery, SimRunStatus};
+use lunarschem_ui_egui::{PanelId, PlatformRequest, SimDelivery, SimRunStatus};
 use serde_json::json;
 
 const OTHER: &str = "v {xschem version=3.4.8}\nN 0 0 100 0 {lab=b}\n";
@@ -115,7 +115,7 @@ fn a_run_of_a_background_document_never_lands_in_its_replacement() -> Result<(),
 fn the_remaining_corners_are_dropped_with_the_document() -> Result<(), String> {
     for way in WAYS {
         let mut h = Harness::new();
-        h.app.sim_ui.corners = ferroschem_sim::default_pvt_corners();
+        h.app.sim_ui.corners = lunarschem_sim::default_pvt_corners();
         h.app.trigger_run_corners();
         let (run, tab) = dispatched(&mut h)?;
         replace(&mut h, way)?;

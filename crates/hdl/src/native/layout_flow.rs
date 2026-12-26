@@ -17,8 +17,8 @@ use std::process::Command;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
-use ferroschem_core::sha256_hex;
-use ferroschem_toolpaths::Tool;
+use lunarschem_core::sha256_hex;
+use lunarschem_toolpaths::Tool;
 use serde_json::Value;
 
 use super::process::{Limits, StepResult, run_step};
@@ -29,7 +29,7 @@ use crate::{
 };
 
 /// The name of the run in its folder.
-const RUN: &str = "ferroschem";
+const RUN: &str = "lunarschem";
 /// The first step after synthesis.
 const AFTER_SYNTHESIS: &str = "Checker.YosysUnmappedCells";
 /// The report's file among the results.
@@ -66,7 +66,7 @@ pub enum LayoutTools {
 /// # Errors
 /// [`HdlError::Run`] says what to install.
 pub fn find_layout_tools(container: Option<bool>) -> Result<LayoutTools, HdlError> {
-    let found = |tool| ferroschem_toolpaths::resolve(tool).map(|r| r.path);
+    let found = |tool| lunarschem_toolpaths::resolve(tool).map(|r| r.path);
     let librelane = found(Tool::Librelane).ok_or_else(|| {
         HdlError::Run(
             "LibreLane was not found; install it (librelane.readthedocs.io) or set its path in Preferences"
@@ -74,7 +74,7 @@ pub fn find_layout_tools(container: Option<bool>) -> Result<LayoutTools, HdlErro
         )
     })?;
     // Nix installs LibreLane with its tools, which only LibreLane itself sees then.
-    let real = ferroschem_files::real_path(&librelane).unwrap_or(librelane);
+    let real = lunarschem_files::real_path(&librelane).unwrap_or(librelane);
     let installed = real.starts_with("/nix/store") || found(Tool::Openroad).is_some();
     if installed && container != Some(true) {
         return Ok(LayoutTools::Installed);
@@ -91,7 +91,7 @@ pub fn find_layout_tools(container: Option<bool>) -> Result<LayoutTools, HdlErro
 /// The folder of the run whose results go to `out_dir`.
 fn work_dir(out_dir: &str) -> PathBuf {
     let key: String = sha256_hex(out_dir.as_bytes()).chars().take(16).collect();
-    ferroschem_toolpaths::folders::cache_dir("FERROSCHEM_LAYOUT_CACHE", "layout").join(key)
+    lunarschem_toolpaths::folders::cache_dir("LUNARSCHEM_LAYOUT_CACHE", "layout").join(key)
 }
 
 fn failed(what: &str) -> impl FnOnce(std::io::Error) -> HdlError {
@@ -111,7 +111,7 @@ pub fn run_layout(request: &LayoutRequest, cancel: &AtomicBool) -> Result<Layout
         fs::remove_dir_all(&work).map_err(failed("clear the last run"))?;
     }
     fs::create_dir_all(&work).map_err(failed("make a folder for the run"))?;
-    let work = ferroschem_files::real_path(&work).map_err(failed("find the run's folder"))?;
+    let work = lunarschem_files::real_path(&work).map_err(failed("find the run's folder"))?;
     let run = Run {
         request,
         tools,
@@ -348,7 +348,7 @@ impl Run<'_> {
             };
             let file = format!("{top}.{ending}");
             let bytes = fs::read(&from).map_err(failed(&format!("read {file}")))?;
-            ferroschem_files::write_file(&out.join(&file), &bytes)
+            lunarschem_files::write_file(&out.join(&file), &bytes)
                 .map_err(failed(&format!("write {file}")))?;
             report.files.insert(name.to_owned(), file);
         }
@@ -357,7 +357,7 @@ impl Run<'_> {
         report.judge();
         let text = serde_json::to_vec_pretty(&report)
             .map_err(|e| HdlError::Run(format!("cannot write the report: {e}")))?;
-        ferroschem_files::write_file(&out.join(REPORT), &text).map_err(failed("write the report"))
+        lunarschem_files::write_file(&out.join(REPORT), &text).map_err(failed("write the report"))
     }
 
     /// A path the flow wrote down, on this computer: in the container a Windows folder has
@@ -395,12 +395,12 @@ fn stop_container(folder: &Path) {
     filter.push(folder);
     let mut list = Command::new(&engine);
     list.args(["ps", "--quiet", "--filter"]).arg(filter);
-    let listed = ferroschem_toolpaths::launch::without_window(&mut list).output();
+    let listed = lunarschem_toolpaths::launch::without_window(&mut list).output();
     let Ok(listed) = listed else { return };
     for id in String::from_utf8_lossy(&listed.stdout).split_whitespace() {
         let mut kill = Command::new(&engine);
         kill.args(["kill", id]);
-        let _ = ferroschem_toolpaths::launch::without_window(&mut kill).output();
+        let _ = lunarschem_toolpaths::launch::without_window(&mut kill).output();
     }
 }
 

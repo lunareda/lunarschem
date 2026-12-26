@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_format::xschem::writer` through the public API.
+//! Tests for `lunarschem_format::xschem::writer` through the public API.
 
-use ferroschem_core::{Document, Point};
-use ferroschem_format::xschem::writer::{write_document, write_schematic, write_symbol};
-use ferroschem_format::xschem::{parse_document, parse_schematic, parse_symbol};
-use ferroschem_format::{FormatError, parse_document_file};
+use lunarschem_core::{Document, Point};
+use lunarschem_format::xschem::writer::{write_document, write_schematic, write_symbol};
+use lunarschem_format::xschem::{parse_document, parse_schematic, parse_symbol};
+use lunarschem_format::{FormatError, parse_document_file};
 use std::path::Path;
 
 #[test]

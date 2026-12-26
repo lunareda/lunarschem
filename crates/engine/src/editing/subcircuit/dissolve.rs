@@ -3,11 +3,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferroschem_core::{
+use lunarschem_core::{
     Instance, LIVE_WIRE_LABEL, Point, Schematic, Symbol, SymbolResolver, resolve_instance_symbol,
     resolve_subcircuit_sheet, transform_symbol_point,
 };
-use ferroschem_netlist::{ConnectivityGraph, SymbolRole, spice_format::subcircuit_default_params};
+use lunarschem_netlist::{ConnectivityGraph, SymbolRole, spice_format::subcircuit_default_params};
 use serde_json::{Value, json};
 
 use super::nets::{self, Flat, Naming, Origin};
@@ -148,7 +148,7 @@ impl Session {
         sheet: &Schematic,
         key: &str,
         symbol: &str,
-    ) -> BTreeMap<String, Option<ferroschem_core::Document>> {
+    ) -> BTreeMap<String, Option<lunarschem_core::Document>> {
         let is_new = |key: &str| self.unsaved_sheets.contains(key);
         let below = self.library.schematics().filter(|(k, _)| *k != key);
         let above = self.hierarchy_stack.iter();
@@ -527,7 +527,7 @@ fn put_in(
             });
         }
     }
-    let none = ferroschem_core::Rotation::Deg0;
+    let none = lunarschem_core::Rotation::Deg0;
     let origin = Point::new(0.0, 0.0);
     transform_graphics(&mut child.graphics, origin, none, false, delta, None);
     let mut counts = CopyCounts::default();

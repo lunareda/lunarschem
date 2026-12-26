@@ -38,9 +38,9 @@ pub const DEFAULT_MAX_DUMP_BYTES: u64 = 256 * 1024 * 1024;
 /// Largest waveform cap a request may set: 512 MiB, what `wave.load` reads.
 pub const MAX_DUMP_BYTES: u64 = 512 * 1024 * 1024;
 /// The module or entity name the runner gives its own dump and stop logic.
-pub const RUNNER_MODULE: &str = "ferroschem_dump";
+pub const RUNNER_MODULE: &str = "lunarschem_dump";
 /// The file name the runner asks the simulator to write, without its extension.
-pub const DUMP_STEM: &str = "ferroschem_dump";
+pub const DUMP_STEM: &str = "lunarschem_dump";
 
 /// The waveform format a run writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -54,7 +54,7 @@ pub enum DumpFormat {
 }
 
 impl DumpFormat {
-    /// The name used in `ferroschem.toml` and commands.
+    /// The name used in `lunarschem.toml` and commands.
     #[must_use]
     pub const fn id(self) -> &'static str {
         match self {
@@ -63,7 +63,7 @@ impl DumpFormat {
         }
     }
 
-    /// Parse a name from `ferroschem.toml` or a command.
+    /// Parse a name from `lunarschem.toml` or a command.
     #[must_use]
     pub fn from_id(id: &str) -> Option<Self> {
         match id.trim().to_ascii_lowercase().as_str() {

@@ -22,9 +22,9 @@ use super::inspect::ModelEntry;
 use super::lines::{LineEdit, rewrite_logical, split_logical, words};
 
 /// Comment line written before a board model in a netlist.
-pub const BOARD_MODEL_BEGIN: &str = "* ferroschem board model begin";
+pub const BOARD_MODEL_BEGIN: &str = "* lunarschem board model begin";
 /// Comment line written after a board model in a netlist.
-pub const BOARD_MODEL_END: &str = "* ferroschem board model end";
+pub const BOARD_MODEL_END: &str = "* lunarschem board model end";
 
 /// Names of `entries` that already exist in `existing` (compared without case).
 #[must_use]

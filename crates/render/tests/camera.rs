@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_render::camera` through the public API.
+//! Tests for `lunarschem_render::camera` through the public API.
 
-use ferroschem_core::Point;
-use ferroschem_render::bbox::BoundingBox;
-use ferroschem_render::camera::{Camera2d, MAX_ZOOM, MIN_ZOOM, ViewportRect, YAxisDirection};
+use lunarschem_core::Point;
+use lunarschem_render::bbox::BoundingBox;
+use lunarschem_render::camera::{Camera2d, MAX_ZOOM, MIN_ZOOM, ViewportRect, YAxisDirection};
 
 fn approx_eq(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-9

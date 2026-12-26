@@ -9,12 +9,12 @@ pub(crate) mod edit;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use ferrolayout::{
+use lunarlayout::{
     BBox, DisplayOptions, Hierarchy, LayerStyle, Layout, MarkerShape, RenderOptions, TechMap,
     build_display, parse_gds, parse_lyp, render_png, render_svg,
 };
-use ferrolayout_engine::Editor;
-use ferrolayout_verify::{
+use lunarlayout_engine::Editor;
+use lunarlayout_verify::{
     FileStamp, LayoutSource, Pdk, ToolHost, VerifyError, find_pdk, load_layout_with, open_layout,
 };
 use serde_json::{Value, json};
@@ -284,7 +284,7 @@ impl Session {
         if let Some(l) = self.layout.as_mut() {
             l.data = kept;
             // A layout with few layers does not tell what it is drawn for. The rules of a PDK that
-            // FerroLayout does not know are missing, and it is drawn as before.
+            // LunarLayout does not know are missing, and it is drawn as before.
             if l.editor.tech().is_none()
                 && let Some(name) = pdk_name
             {
@@ -544,7 +544,7 @@ fn view_param(params: &Value) -> Result<Option<BBox>, EngineError> {
 fn layer_filter(
     params: &Value,
     layout: &Layout,
-) -> Result<Option<HashSet<ferrolayout::LayerId>>, EngineError> {
+) -> Result<Option<HashSet<lunarlayout::LayerId>>, EngineError> {
     let Some(raw) = params.get("layers").filter(|v| !v.is_null()) else {
         return Ok(None);
     };

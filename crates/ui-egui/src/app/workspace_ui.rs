@@ -9,10 +9,10 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use ferroschem_script::LoadedWorkspace;
+use lunarschem_script::LoadedWorkspace;
 use serde::{Deserialize, Serialize};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::file_tabs::FileTabKind;
 use crate::app::tabs::{PlatformRequest, TabSlot, file_name_from_path};
 use crate::app::types::{AppView, HomeSection, HostRuntimeKind};
@@ -83,7 +83,7 @@ pub enum WorkspaceDialogState {
         parent_dir: String,
         /// A new subfolder of `parent_dir` to create; empty uses `parent_dir` itself.
         name: String,
-        kind: ferroschem_script::starter::WorkspaceKind,
+        kind: lunarschem_script::starter::WorkspaceKind,
         format_yaml: bool,
         pdk: String,
         use_designs_dir: bool,
@@ -185,7 +185,7 @@ impl WorkspaceUi {
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// The open workspace's name, for the title bar and the Start page.
     #[must_use]
     pub fn workspace_name(&self) -> Option<String> {
@@ -202,8 +202,8 @@ impl FerroSchemUi {
     #[must_use]
     pub fn window_title(&self) -> String {
         match self.workspace_name() {
-            Some(name) => format!("{name} - FerroSchem"),
-            None => "FerroSchem".to_owned(),
+            Some(name) => format!("{name} - LunarSchem"),
+            None => "LunarSchem".to_owned(),
         }
     }
 
@@ -519,7 +519,7 @@ impl FerroSchemUi {
             let path = Path::new(new_prefix).join(rest);
             Some(path.to_string_lossy().into_owned())
         };
-        let remap_files = |session: &mut ferroschem_engine::Session| {
+        let remap_files = |session: &mut lunarschem_engine::Session| {
             session.known_files = std::mem::take(&mut session.known_files)
                 .into_iter()
                 .map(|(path, stamp)| (remap(&path).unwrap_or(path), stamp))
@@ -582,7 +582,9 @@ impl FerroSchemUi {
     /// Queue a file open request in the active workspace context.
     pub fn request_open_workspace_file(&mut self, root: &str, rel_path: &str) {
         let lower = rel_path.to_ascii_lowercase();
-        let is_design = lower.ends_with(".fsch")
+        let is_design = lower.ends_with(".lsch")
+            || lower.ends_with(".lsym")
+            || lower.ends_with(".fsch")
             || lower.ends_with(".fsym")
             || lower.ends_with(".sch")
             || lower.ends_with(".sym");
@@ -745,7 +747,7 @@ impl FerroSchemUi {
     /// another workspace (or holds an older copy of the same workspace root).
     pub(crate) fn apply_window_workspace_to(
         loaded: Option<&(LoadedWorkspace, bool)>,
-        session: &mut ferroschem_engine::Session,
+        session: &mut lunarschem_engine::Session,
     ) {
         let Some((loaded, trusted)) = loaded else {
             return;
@@ -778,7 +780,7 @@ impl FerroSchemUi {
 /// What a workspace would set, one line each, for the trust question.
 fn trust_lines(ws: &LoadedWorkspace) -> Vec<String> {
     let mut lines = Vec::new();
-    let mut add = |cfg: &ferroschem_script::ProjectConfig, file: &str| {
+    let mut add = |cfg: &lunarschem_script::ProjectConfig, file: &str| {
         for (key, path) in &cfg.tools {
             lines.push(format!("{key} = {path}  ({file})"));
         }
@@ -805,12 +807,12 @@ mod tests {
     /// was open, and the layout made there showed no result.
     #[test]
     fn an_unsaved_sheet_goes_along_to_the_next_workspace() {
-        let mut ui = FerroSchemUi::new();
+        let mut ui = LunarSchemUi::new();
         for (root, name) in [("/a", "first"), ("/b", "second")] {
-            let mut vfs = ferroschem_script::MemoryVfs::new(root);
+            let mut vfs = lunarschem_script::MemoryVfs::new(root);
             let config = format!("[project]\nname = \"{name}\"\n");
-            vfs.insert_file(format!("{root}/ferroschem.toml"), config);
-            let loaded = ferroschem_script::load_workspace(root, &vfs);
+            vfs.insert_file(format!("{root}/lunarschem.toml"), config);
+            let loaded = lunarschem_script::load_workspace(root, &vfs);
             assert!(loaded.is_ok(), "{loaded:?}");
             let Ok(loaded) = loaded else { return };
             ui.open_new_tab();
@@ -824,13 +826,13 @@ mod tests {
 
     #[test]
     fn trust_is_asked_once_per_fingerprint() {
-        let mut ui = FerroSchemUi::new();
-        let mut vfs = ferroschem_script::MemoryVfs::new("/w");
+        let mut ui = LunarSchemUi::new();
+        let mut vfs = lunarschem_script::MemoryVfs::new("/w");
         vfs.insert_file(
-            "/w/ferroschem.toml",
+            "/w/lunarschem.toml",
             "[tools]\nngspice = \"/opt/sim/bin/ngspice\"\n",
         );
-        let loaded = ferroschem_script::load_workspace("/w", &vfs);
+        let loaded = lunarschem_script::load_workspace("/w", &vfs);
         assert!(loaded.is_ok(), "{loaded:?}");
         let Ok(loaded) = loaded else { return };
         ui.session.install_workspace(loaded.clone());
@@ -845,6 +847,6 @@ mod tests {
         ui.check_workspace_trust();
         assert!(ui.workspace_ui.trust_prompt.is_none());
         assert_eq!(ui.session.workspace_info()["tools_trusted"], true);
-        ferroschem_toolpaths::clear_layer(ferroschem_toolpaths::Layer::Workspace);
+        lunarschem_toolpaths::clear_layer(lunarschem_toolpaths::Layer::Workspace);
     }
 }

@@ -31,8 +31,8 @@ impl ToolHost for MemoryHost {
     }
     fn run(
         &self,
-        _request: &ferrolayout_verify::ToolRequest,
-    ) -> Result<ferrolayout_verify::ToolOutput, VerifyError> {
+        _request: &lunarlayout_verify::ToolRequest,
+    ) -> Result<lunarlayout_verify::ToolOutput, VerifyError> {
         Err(VerifyError::ToolMissing("no tools here".to_owned()))
     }
 }

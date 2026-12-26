@@ -2,11 +2,11 @@
 //! What a workspace remembers and offers beyond its settings: the AI provider it prefers,
 //! the files that were open, and searching inside its files.
 
-use ferroschem_assistant::AiProviderKind;
-use ferroschem_engine::Circuit;
-use ferroschem_script::SessionState;
+use lunarschem_assistant::AiProviderKind;
+use lunarschem_engine::Circuit;
+use lunarschem_script::SessionState;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::file_tabs::FileTab;
 use crate::app::tabs::PlatformRequest;
 use crate::workspace::WorkspaceFileKind;
@@ -78,7 +78,7 @@ pub fn search_texts<'a>(
     out
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Search inside the workspace's files for the text in the filter box.
     pub fn request_search_workspace(&mut self) {
         let Some(root) = self.workspace_ui.root.clone() else {

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Parser translating native `.fsym` and `.fsch` S-expressions into
-//! FerroSchem's canonical [`core`] domain model.
+//! Parser translating native `.lsym` and `.lsch` S-expressions into
+//! LunarSchem's canonical [`core`] domain model.
 
-use ferroschem_core::{
+use lunarschem_core::{
     Arc, DEFAULT_PIN_SIZE, Document, Graphics, Instance, LayerRole, Line, Pin, PinDirection, Point,
     Polygon, Properties, Rect, Rotation, Schematic, Symbol, Text, Wire,
 };
@@ -11,23 +11,23 @@ use super::NATIVE_FORMAT_VERSION;
 use super::s_exp::{SExp, parse_s_exp_with_limits};
 use crate::{FormatError, ParseLimits};
 
-/// Parse native `.fsym` text into a canonical [`Symbol`] using [`ParseLimits::DEFAULT`].
+/// Parse native `.lsym` text into a canonical [`Symbol`] using [`ParseLimits::DEFAULT`].
 pub fn parse_symbol(text: &str) -> Result<Symbol, FormatError> {
     parse_symbol_with_limits(text, &ParseLimits::DEFAULT)
 }
 
-/// Parse native `.fsym` text into a canonical [`Symbol`] enforcing `limits`.
+/// Parse native `.lsym` text into a canonical [`Symbol`] enforcing `limits`.
 pub fn parse_symbol_with_limits(text: &str, limits: &ParseLimits) -> Result<Symbol, FormatError> {
     let root = parse_s_exp_with_limits(text, limits)?;
     parse_symbol_node(&root, limits)
 }
 
-/// Parse native `.fsch` text into a canonical [`Schematic`] using [`ParseLimits::DEFAULT`].
+/// Parse native `.lsch` text into a canonical [`Schematic`] using [`ParseLimits::DEFAULT`].
 pub fn parse_schematic(text: &str) -> Result<Schematic, FormatError> {
     parse_schematic_with_limits(text, &ParseLimits::DEFAULT)
 }
 
-/// Parse native `.fsch` text into a canonical [`Schematic`] enforcing `limits`.
+/// Parse native `.lsch` text into a canonical [`Schematic`] enforcing `limits`.
 pub fn parse_schematic_with_limits(
     text: &str,
     limits: &ParseLimits,
@@ -36,12 +36,12 @@ pub fn parse_schematic_with_limits(
     parse_schematic_node(&root, limits)
 }
 
-/// Parse either a native `.fsch` or `.fsym` document using [`ParseLimits::DEFAULT`].
+/// Parse either a native `.lsch` or `.lsym` document using [`ParseLimits::DEFAULT`].
 pub fn parse_document(text: &str) -> Result<Document, FormatError> {
     parse_document_with_limits(text, &ParseLimits::DEFAULT)
 }
 
-/// Parse either a native `.fsch` or `.fsym` document enforcing `limits`.
+/// Parse either a native `.lsch` or `.lsym` document enforcing `limits`.
 pub fn parse_document_with_limits(
     text: &str,
     limits: &ParseLimits,
@@ -52,8 +52,10 @@ pub fn parse_document_with_limits(
         .ok_or_else(|| FormatError::Syntax("expected native document list root".into()))?;
 
     match head {
-        "ferroschem_sym" => Ok(Document::Symbol(parse_symbol_children(children, limits)?)),
-        "ferroschem_sch" => Ok(Document::Schematic(parse_schematic_children(
+        head if is_symbol_head(head) => {
+            Ok(Document::Symbol(parse_symbol_children(children, limits)?))
+        }
+        head if is_schematic_head(head) => Ok(Document::Schematic(parse_schematic_children(
             children, limits,
         )?)),
         other => Err(FormatError::Syntax(format!(
@@ -62,13 +64,23 @@ pub fn parse_document_with_limits(
     }
 }
 
+/// Files saved when the project was called FerroSchem start with the older head. They still open,
+/// and are saved with the new one.
+fn is_symbol_head(head: &str) -> bool {
+    matches!(head, "lunarschem_sym" | "ferroschem_sym")
+}
+
+fn is_schematic_head(head: &str) -> bool {
+    matches!(head, "lunarschem_sch" | "ferroschem_sch")
+}
+
 fn parse_symbol_node(node: &SExp, limits: &ParseLimits) -> Result<Symbol, FormatError> {
     let (head, children) = node
         .head_and_tail()
         .ok_or_else(|| FormatError::Syntax("expected symbol S-expression list".into()))?;
-    if head != "ferroschem_sym" {
+    if !is_symbol_head(head) {
         return Err(FormatError::Syntax(format!(
-            "expected 'ferroschem_sym' root, found '{head}'"
+            "expected 'lunarschem_sym' root, found '{head}'"
         )));
     }
     parse_symbol_children(children, limits)
@@ -78,9 +90,9 @@ fn parse_schematic_node(node: &SExp, limits: &ParseLimits) -> Result<Schematic, 
     let (head, children) = node
         .head_and_tail()
         .ok_or_else(|| FormatError::Syntax("expected schematic S-expression list".into()))?;
-    if head != "ferroschem_sch" {
+    if !is_schematic_head(head) {
         return Err(FormatError::Syntax(format!(
-            "expected 'ferroschem_sch' root, found '{head}'"
+            "expected 'lunarschem_sch' root, found '{head}'"
         )));
     }
     parse_schematic_children(children, limits)

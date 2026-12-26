@@ -5,8 +5,8 @@
 use std::error::Error;
 
 use egui::{Pos2, RawInput, Rect};
-use ferroschem_ui_egui::{FerroSchemUi, PanelId, SimRunStatus};
-use ferrosignal::PaneMode;
+use lunarschem_ui_egui::{LunarSchemUi, PanelId, SimRunStatus};
+use lunarwave::PaneMode;
 
 const FIXTURES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -21,7 +21,7 @@ const FST: &[u8] = include_bytes!(concat!(
     "/../engine/tests/fixtures/digital/counter.fst"
 ));
 
-fn frames(ui: &mut FerroSchemUi, ctx: &egui::Context, count: usize) {
+fn frames(ui: &mut LunarSchemUi, ctx: &egui::Context, count: usize) {
     for _ in 0..count {
         let input = RawInput {
             screen_rect: Some(Rect::from_min_max(Pos2::ZERO, Pos2::new(1280.0, 800.0))),
@@ -32,7 +32,7 @@ fn frames(ui: &mut FerroSchemUi, ctx: &egui::Context, count: usize) {
 }
 
 /// Text of the run status line, or an empty string.
-fn status(ui: &FerroSchemUi) -> String {
+fn status(ui: &LunarSchemUi) -> String {
     match &ui.sim_ui.status {
         SimRunStatus::Completed { summary, .. } => summary.clone(),
         other => format!("{other:?}"),
@@ -41,7 +41,7 @@ fn status(ui: &FerroSchemUi) -> String {
 
 /// The counter testbench's signals as the panel shows them: the analog ramp in a plot, the
 /// logic signals in logic lanes.
-fn shows_the_counter(ui: &FerroSchemUi) -> Result<(), String> {
+fn shows_the_counter(ui: &LunarSchemUi) -> Result<(), String> {
     let exprs = |lanes: bool| -> Vec<String> {
         ui.waveform_ui
             .panes
@@ -68,7 +68,7 @@ fn a_vcd_or_fst_file_opens_in_the_waveform_panel_from_bytes_or_a_path() -> Resul
 {
     for (name, bytes) in [("counter.vcd", VCD), ("counter.fst", FST)] {
         for by_path in [false, true] {
-            let mut ui = FerroSchemUi::new();
+            let mut ui = LunarSchemUi::new();
             let ctx = egui::Context::default();
             frames(&mut ui, &ctx, 2);
             let tab = ui.active_tab_id();
@@ -96,7 +96,7 @@ fn a_vcd_or_fst_file_opens_in_the_waveform_panel_from_bytes_or_a_path() -> Resul
 #[test]
 fn an_fst_file_overlays_a_vcd_run_and_a_cut_off_file_leaves_the_results_alone()
 -> Result<(), Box<dyn Error>> {
-    let mut ui = FerroSchemUi::new();
+    let mut ui = LunarSchemUi::new();
     let ctx = egui::Context::default();
     frames(&mut ui, &ctx, 2);
     let tab = ui.active_tab_id();
@@ -128,13 +128,13 @@ fn an_fst_file_overlays_a_vcd_run_and_a_cut_off_file_leaves_the_results_alone()
 /// Each waveform file has a tab of its own, apart from the schematic's results.
 #[test]
 fn waveform_files_open_side_by_side_in_their_own_tabs() -> Result<(), Box<dyn Error>> {
-    let mut ui = FerroSchemUi::new();
+    let mut ui = LunarSchemUi::new();
     let ctx = egui::Context::default();
     frames(&mut ui, &ctx, 2);
     ui.open_waveform_bytes("a.vcd", VCD);
     ui.open_waveform_bytes("b.fst", FST);
     frames(&mut ui, &ctx, 3);
-    let names = |ui: &FerroSchemUi| -> Vec<String> {
+    let names = |ui: &LunarSchemUi| -> Vec<String> {
         ui.file_tabs()
             .iter()
             .map(|tab| tab.name().to_owned())

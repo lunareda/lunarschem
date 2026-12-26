@@ -1,4 +1,4 @@
-# Plan: FerroSchem in a Phone Browser
+# Plan: LunarSchem in a Phone Browser
 
 Status: **all seven phases built (2026-12-13).** The user checked phases 1 and 5 on a phone and
 their findings are fixed; phases 2 to 4, 6 and 7 are not yet checked on a phone. The user said yes
@@ -8,7 +8,7 @@ full-screen pages to show as tabs (section 3), and asked for the work to go on
 cloud build can only run the headless tests.
 
 ## Why
-FerroSchem runs on the desktop, natively on every platform, and as a web build on laptops and
+LunarSchem runs on the desktop, natively on every platform, and as a web build on laptops and
 tablets. In a phone browser it opens, but it was laid out for a mouse and a wide window: buttons
 are small, the top bar runs out of room, the side cards cover the canvas in landscape, and the
 canvas has no touch way to pan or open a context menu. This plan says what each part of the UI
@@ -17,7 +17,7 @@ becomes on a phone, how the canvas works by touch, and in which order to build i
 ## What happens on a phone today (measured on `main` at `146e895`, 2026-12-13)
 The web build compiles (`cargo xtask web --release`). A browser could not be downloaded in the
 cloud machine used for this plan, so the layout was measured headlessly instead: the real
-`FerroSchemUi` was run in an `egui::Context` at 390x844, 360x800, 844x390 and 800x360 points, on
+`LunarSchemUi` was run in an `egui::Context` at 390x844, 360x800, 844x390 and 800x360 points, on
 Home and with a sample open, and the panel and control rectangles were read from `last_layout`.
 The eframe web runner sets one point to one CSS pixel, so these sizes match a phone held upright
 and sideways. Touch behaviour was read from the code. A check on a real phone is still to be done.
@@ -35,7 +35,7 @@ and sideways. Touch behaviour was read from the code. A check on a real phone is
 | Dialogs | Blocking dialogs already shrink to the screen less 48 pt (at least 160 pt). Floating windows have minimum sizes of 340x220 and 200x180 pt, and the waveform dialog is a fixed 370x250 pt, wider than a 360 pt phone. | `components/dialog.rs`, `components/panel/spec.rs`, `waveform/dialog.rs` |
 | Canvas by touch | One finger drags a selection box or moves parts, as a mouse would. Panning needs the middle or right button, Alt or Space, none of which a phone has. Pinch zoom probably works, since egui folds a pinch into `zoom_delta()` and the canvas reads it. Two-finger pan is not read (`multi_touch().translation_delta` is unused). The context menu opens only on a right click; a long press does nothing. Wire previews follow the hover point, which a finger only has while it touches. Rotate, flip, delete and cancel are mostly keyboard shortcuts. | `canvas/mod.rs` |
 | Waveform viewer | Pinch zooms the X axis. Cursors and notes are moved by small handles; many actions are keys (F, C, A, B, arrows) that only work while the pointer is over the plot. | `waveform/interact.rs`, `waveform/keys.rs` |
-| Web page | `100vh` is used for the canvas, which phone browsers measure with the address bar hidden, so the bottom of the app can sit under the bar. No safe-area padding for screen notches. No `touch-action` or callout rules, so a long press can open the browser's own menu or select the page. | `apps/ferroschem-web/index.html` |
+| Web page | `100vh` is used for the canvas, which phone browsers measure with the address bar hidden, so the bottom of the app can sit under the bar. No safe-area padding for screen notches. No `touch-action` or callout rules, so a long press can open the browser's own menu or select the page. | `apps/lunarschem-web/index.html` |
 
 ## Main decisions
 
@@ -170,7 +170,7 @@ next field; Done closes the keyboard.
   a redraw when it changes or the phone is turned.
 - `viewport-fit=cover` and the `env(safe-area-inset-*)` values passed into the app as margins, so
   no control sits under a screen notch or the home indicator.
-- `touch-action: none` on the canvas element only, so pinch and pan reach FerroSchem and not the
+- `touch-action: none` on the canvas element only, so pinch and pan reach LunarSchem and not the
   browser's page zoom; `overscroll-behavior: none` to stop pull-to-refresh; no long-press callout
   or text selection on the canvas.
 - The manifest allows both orientations; installed as an app it opens full screen.
@@ -292,8 +292,8 @@ show as they do today; editing notes by text follows section 5.
   to the typed-in field, and gives the field the app types through 16 px text, so the browser
   does not zoom the page in when a field is tapped. Where the browser lays the keyboard over the
   page instead, the web app reads how much it covers from the visual viewport each frame
-  (`keyboard_inset_css_px` in `apps/ferroschem-web/src/pwa.rs`, into
-  `FerroSchemUi::keyboard_inset`); sheets and the part page then end at the top of the
+  (`keyboard_inset_css_px` in `apps/lunarschem-web/src/pwa.rs`, into
+  `LunarSchemUi::keyboard_inset`); sheets and the part page then end at the top of the
   keyboard, and the field being typed in scrolls to the middle of its sheet
   (`keep_focused_field_in_view` in `shell/phone.rs`). The app's own text stays at 15 pt in
   touch mode; Enter ends the edit and closes the keyboard (moving on to the next field is not
@@ -408,7 +408,7 @@ Each phase is usable on its own and leaves the regular layout as it is. Rough or
    export, netlist preview, console, schematic windows); Home in one column with tabs.
 6. **Waveform viewer on a phone** (section 7).
 7. **Sideways phones and finish:** the right-hand rail and side sheets; a pass on a real phone of
-   each size; a handbook chapter in `docs/02-rust-for-ferroschem/` and an ADR for the size classes
+   each size; a handbook chapter in `docs/02-rust-for-lunarschem/` and an ADR for the size classes
    and the sheet component.
 
 Tests follow `AGENTS.md`: no sweeps over window sizes and no pixel checks. A few behaviour tests in

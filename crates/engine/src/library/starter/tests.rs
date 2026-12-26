@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use ferroschem_core::SymbolResolver;
+use lunarschem_core::SymbolResolver;
 use serde_json::json;
 
 use super::*;

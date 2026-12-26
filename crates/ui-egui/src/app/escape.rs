@@ -6,7 +6,7 @@
 
 use egui::{Id, LayerId, Order};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::{ActiveTool, AppView};
 use crate::components::menu::take_menu_open;
 use crate::components::panel::{FloatingId, PanelId, PanelPlacement, spec};
@@ -121,7 +121,7 @@ fn escape_action(cx: &EscapeContext) -> Option<EscapeAction> {
     .next()
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     fn escape_context(&self, ctx: &egui::Context) -> EscapeContext {
         let workspace = self.view == AppView::Workspace;
         let has_schematic = self.session.document.as_schematic().is_some();

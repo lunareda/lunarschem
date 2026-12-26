@@ -3,7 +3,7 @@ use super::*;
 
 #[test]
 fn native_menus_list_the_toolbar_menus_and_run_their_commands() {
-    let mut ui = FerroSchemUi::new();
+    let mut ui = LunarSchemUi::new();
     let menus = ui.native_menus();
     let titles: Vec<&str> = menus.iter().map(|m| m.title).collect();
     assert_eq!(

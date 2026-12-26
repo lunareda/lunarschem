@@ -9,15 +9,15 @@ mod dock_support;
 use dock_support::os_windows::{Windows, button, key_event};
 use dock_support::{Harness, RAW};
 use egui::{Event, Key, Modifiers, Pos2, Rect, Vec2, ViewportCommand};
-use ferroschem_ui_egui::{
-    AppView, FerroSchemUi, PanelId, PanelPlacement, PlatformRequest, SimDelivery, WaveformViewMode,
+use lunarschem_ui_egui::{
+    AppView, LunarSchemUi, PanelId, PanelPlacement, PlatformRequest, SimDelivery, WaveformViewMode,
 };
 
-const SHEET: &str = "(ferroschem_sch (version 1))\n";
+const SHEET: &str = "(lunarschem_sch (version 1))\n";
 /// Windows of the sample that the harness starts with.
-const NETLIST: &str = "Netlist Preview - rc_lowpass.sch - FerroSchem";
-const WAVES: &str = "FerroSignal - rc_lowpass.sch - FerroSchem";
-const CONSOLE: &str = "Script Console - FerroSchem";
+const NETLIST: &str = "Netlist Preview - rc_lowpass.sch - LunarSchem";
+const WAVES: &str = "LunarWave - rc_lowpass.sch - LunarSchem";
+const CONSOLE: &str = "Script Console - LunarSchem";
 
 fn copy_key(w: &Windows) -> Result<u64, String> {
     let panels = w.h.app.pinned_panels();
@@ -26,12 +26,12 @@ fn copy_key(w: &Windows) -> Result<u64, String> {
 }
 
 fn open_b(w: &mut Windows) -> Result<u64, String> {
-    let id = w.h.app.open_document_in_new_tab("b.fsch", SHEET, None)?;
+    let id = w.h.app.open_document_in_new_tab("b.lsch", SHEET, None)?;
     w.idle(5);
     Ok(id)
 }
 
-fn wires(app: &FerroSchemUi) -> usize {
+fn wires(app: &LunarSchemUi) -> usize {
     app.session
         .document
         .as_schematic()
@@ -56,11 +56,11 @@ fn two_windows_show_two_documents() -> Result<(), String> {
     assert_ne!(a_key, b_key);
     assert_eq!(w.h.app.active_tab_id(), b);
 
-    let b_title = "Netlist Preview - b.fsch - FerroSchem";
+    let b_title = "Netlist Preview - b.lsch - LunarSchem";
     assert_eq!(w.titles(), [b_title, NETLIST]);
     assert_ne!(w.shown(NETLIST)?.id, w.shown(b_title)?.id);
-    assert!(w.says(b_title, "b.fsch")?);
-    assert!(!w.says(NETLIST, "b.fsch")?);
+    assert!(w.says(b_title, "b.lsch")?);
+    assert!(!w.says(NETLIST, "b.lsch")?);
     assert!(w.says(NETLIST, "R1")?);
     // Window rectangles are kept apart from the main layout.
     assert!(w.h.app.last_layout.netlist_preview_rect.is_none());
@@ -162,7 +162,7 @@ fn close_shortcut_in_a_window_closes_only_the_window() -> Result<(), String> {
     open_b(&mut w)?;
     w.open(PanelId::Netlist);
     w.key(
-        "Netlist Preview - b.fsch - FerroSchem",
+        "Netlist Preview - b.lsch - LunarSchem",
         Key::W,
         Modifiers::COMMAND,
     );
@@ -414,7 +414,7 @@ fn closing_a_document_closes_its_windows() -> Result<(), String> {
     assert_eq!(w.titles().len(), 3);
     let _ = w.h.app.request_close_tab(0);
     w.idle(5);
-    assert_eq!(w.titles(), ["Netlist Preview - b.fsch - FerroSchem"]);
+    assert_eq!(w.titles(), ["Netlist Preview - b.lsch - LunarSchem"]);
     Ok(())
 }
 
@@ -506,7 +506,7 @@ fn an_error_shows_in_the_focused_window_and_is_dismissed_once() -> Result<(), St
     Ok(())
 }
 
-fn plotted(app: &FerroSchemUi, net: &str) -> bool {
+fn plotted(app: &LunarSchemUi, net: &str) -> bool {
     let expr = format!("v({net})");
     app.waveform_ui
         .panes
@@ -534,7 +534,7 @@ fn results_are_announced_unless_the_waveform_window_has_focus() -> Result<(), St
     Ok(())
 }
 
-const B_WAVES: &str = "FerroSignal - b.fsch - FerroSchem";
+const B_WAVES: &str = "LunarWave - b.lsch - LunarSchem";
 
 /// Run the active document's simulation and deliver `RAW` to it.
 fn simulate(w: &mut Windows) -> Result<(), String> {
@@ -619,7 +619,7 @@ fn a_dock_button_in_a_window_shows_that_document_docked() -> Result<(), String> 
     assert_eq!(w.h.app.panels.netlist.placement, PanelPlacement::DockRight);
     assert!(w.h.app.last_layout.netlist_preview_rect.is_some());
     // The other document's window stays.
-    assert_eq!(w.titles(), ["Netlist Preview - b.fsch - FerroSchem"]);
+    assert_eq!(w.titles(), ["Netlist Preview - b.lsch - LunarSchem"]);
     Ok(())
 }
 

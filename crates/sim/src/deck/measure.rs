@@ -53,7 +53,7 @@ pub fn with_measure_capture(deck: &str, raw_path: &str) -> Result<Option<String>
     if analyses != 1 {
         return Ok(None);
     }
-    let (set_raw, raw) = output_file("ferroschem_raw", raw_path)?;
+    let (set_raw, raw) = output_file("lunarschem_raw", raw_path)?;
     // `quit` ends the run here: without it, batch mode runs the circuit a second time.
     let control = format!(".control\n{set_raw}run\nwrite {raw}\nquit\n.endc\n");
     Ok(Some(insert_before_end(deck, &control)))

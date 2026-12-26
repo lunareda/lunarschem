@@ -5,7 +5,7 @@
 mod dock_support;
 
 use dock_support::Harness;
-use ferroschem_ui_egui::{ActiveTool, OpenedHdlFile, PanelId, PanelPlacement, PlatformRequest};
+use lunarschem_ui_egui::{ActiveTool, OpenedHdlFile, PanelId, PanelPlacement, PlatformRequest};
 use serde_json::json;
 
 const COUNTER: &str = "module counter(input clk, output reg [3:0] q);\n  always @(posedge clk) q <= q + 1;\nendmodule\n";
@@ -43,7 +43,7 @@ fn with_block() -> Result<Harness, String> {
         .session
         .execute(
             "sch.instance.place",
-            &json!({ "symbol": "counter.fsym", "pos": [0, 0], "name": "U1" }),
+            &json!({ "symbol": "counter.lsym", "pos": [0, 0], "name": "U1" }),
         )
         .map_err(|e| e.to_string())?;
     h.app.set_tool(ActiveTool::Select);
@@ -59,7 +59,7 @@ fn make_symbol_saves_the_symbol_and_starts_placing_it() -> Result<(), String> {
     assert!(!h.has("digital.include_schematic"));
     h.click("digital.make_symbol")?;
     assert_eq!(h.app.active_tool, ActiveTool::Place);
-    assert_eq!(h.app.place_tool.symbol, "counter.fsym");
+    assert_eq!(h.app.place_tool.symbol, "counter.lsym");
     let saved = h
         .app
         .drain_platform_requests()
@@ -73,7 +73,7 @@ fn make_symbol_saves_the_symbol_and_starts_placing_it() -> Result<(), String> {
             _ => None,
         })
         .ok_or("the symbol was not handed to the host")?;
-    assert_eq!(saved.0, "counter.fsym");
+    assert_eq!(saved.0, "counter.lsym");
     // No project folder, so the host asks where.
     assert_eq!(saved.1, None);
     assert!(
@@ -96,7 +96,7 @@ fn the_editor_makes_a_symbol_of_its_module() -> Result<(), String> {
     h.idle(2);
     h.click("source.make_symbol")?;
     assert_eq!(h.app.active_tool, ActiveTool::Place);
-    assert_eq!(h.app.place_tool.symbol, "counter.fsym");
+    assert_eq!(h.app.place_tool.symbol, "counter.lsym");
     Ok(())
 }
 
@@ -131,10 +131,10 @@ fn descend_on_a_block_shows_its_source() -> Result<(), String> {
 #[test]
 fn a_part_of_a_drawn_schematic_shows_its_line() -> Result<(), String> {
     let mut h = with_block()?;
-    let drawn = r#"(ferroschem_sch (version 1) (prop "hdl_drawn_from" "rtl/counter.v")
-  (instance "counter.fsym" (at 0 0) (rot 0) (flip false) (prop "name" "U1"))
+    let drawn = r#"(lunarschem_sch (version 1) (prop "hdl_drawn_from" "rtl/counter.v")
+  (instance "counter.lsym" (at 0 0) (rot 0) (flip false) (prop "name" "U1"))
   (instance "devices/res.sym" (at 400 0) (rot 0) (flip false) (prop "name" "add1") (prop "hdl_src" "rtl/counter.v:2")))"#;
-    h.app.load_document_text("drawn.fsch", drawn)?;
+    h.app.load_document_text("drawn.lsch", drawn)?;
     assert!(!h.app.hdl_includes_schematic());
     h.app.descend_hierarchy("add1")?;
     let line = ("rtl/counter.v".to_owned(), 2);
@@ -168,7 +168,7 @@ fn a_run_compiles_the_schematic_with_its_blocks() -> Result<(), String> {
         request
             .sources
             .iter()
-            .any(|s| s == "ferroschem_netlist/top.v"),
+            .any(|s| s == "lunarschem_netlist/top.v"),
         "{:?}",
         request.sources
     );
@@ -193,7 +193,7 @@ fn a_run_compiles_the_schematic_with_its_blocks() -> Result<(), String> {
         !request
             .sources
             .iter()
-            .any(|s| s.starts_with("ferroschem_netlist/"))
+            .any(|s| s.starts_with("lunarschem_netlist/"))
     );
     Ok(())
 }

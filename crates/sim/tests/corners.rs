@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use ferroschem_sim::corners::*;
+use lunarschem_sim::corners::*;
 #[allow(unused_imports)]
-use ferroschem_sim::*;
+use lunarschem_sim::*;
 
 #[test]
 fn default_pvt_corners_provides_tt_ff_ss_preset_and_validates()
@@ -160,7 +160,7 @@ fn validate_corners_and_apply_reject_unsafe_directives_and_invalid_fields() {
 
 #[test]
 fn corner_switch_leaves_imported_board_models_alone() -> Result<(), Box<dyn std::error::Error>> {
-    let deck = "* t\n.lib \"pdk.lib\" tt\n* ferroschem board model begin\n.lib \"vendor.lib\" typ\n* ferroschem board model end\n.end\n";
+    let deck = "* t\n.lib \"pdk.lib\" tt\n* lunarschem board model begin\n.lib \"vendor.lib\" typ\n* lunarschem board model end\n.end\n";
     let corner = CornerSpec {
         lib_section: Some("ss".into()),
         ..default_pvt_corners()[2].clone()
@@ -210,7 +210,7 @@ fn runs_side_by_side_answer_in_the_order_asked() {
 
 #[test]
 fn a_run_loads_only_the_definitions_the_circuit_reaches() -> std::io::Result<()> {
-    let dir = std::env::temp_dir().join(format!("ferroschem-trim-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("lunarschem-trim-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     std::fs::write(
         dir.join("pdk.lib"),
@@ -222,27 +222,27 @@ fn a_run_loads_only_the_definitions_the_circuit_reaches() -> std::io::Result<()>
          .subckt rf_nfet d g s b\nm1 d g s b other\n.ends\n.model other nmos level=1\n",
     )?;
     let deck = "* t\n.lib \"pdk.lib\" tt\nx1 a b c d nfet w=1\n.end\n";
-    let out = ferroschem_sim::trim::trim_deck(deck, &dir, &[]).unwrap_or_default();
+    let out = lunarschem_sim::trim::trim_deck(deck, &dir, &[]).unwrap_or_default();
     for kept in [".param k=1", "core.0", "+ level=1", ".subckt nfet"] {
         assert!(out.contains(kept), "{kept} is missing:\n{out}");
     }
     for gone in ["rf_nfet", ".model other", "k=2", ".lib", ".include"] {
         assert!(!out.contains(gone), "{gone} stayed:\n{out}");
     }
-    assert!(ferroschem_sim::trim::trim_deck("* t\n.lib pdk.lib ff\n.end\n", &dir, &[]).is_none());
+    assert!(lunarschem_sim::trim::trim_deck("* t\n.lib pdk.lib ff\n.end\n", &dir, &[]).is_none());
     std::fs::remove_dir_all(dir)
 }
 
 #[test]
 fn a_multiplier_of_one_is_left_off_where_ngspice_would_trip_on_it() -> std::io::Result<()> {
-    let dir = std::env::temp_dir().join(format!("ferroschem-cap-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("lunarschem-cap-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     std::fs::write(
         dir.join("caps.spice"),
         ".subckt moscap a b\nc1 a b c='1p*v(a,b)'\n.ends\n.subckt plain a b\nc1 a b 1p\n.ends\n.subckt diode a b l=1\n.param area={l*l}\nr1 a b {area}\n.ends\n",
     )?;
     let deck = "* t\n.include caps.spice\nx1 a 0 moscap m=1\nx2 a 0 plain m=1\nx3 a 0 moscap m=2\nx4 a 0 diode l=2 m=1\n.end\n";
-    let out = ferroschem_sim::trim::trim_deck(deck, &dir, &[]).unwrap_or_default();
+    let out = lunarschem_sim::trim::trim_deck(deck, &dir, &[]).unwrap_or_default();
     for want in [
         "x1 a 0 moscap\n",
         "x2 a 0 plain m=1\n",
@@ -256,7 +256,7 @@ fn a_multiplier_of_one_is_left_off_where_ngspice_would_trip_on_it() -> std::io::
 
 #[test]
 fn a_missing_save_file_is_written_from_the_transistors_of_the_circuit() -> std::io::Result<()> {
-    let dir = std::env::temp_dir().join(format!("ferroschem-save-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("lunarschem-save-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("models"))?;
     std::fs::write(
         dir.join("models/dev.lib"),
@@ -264,7 +264,7 @@ fn a_missing_save_file_is_written_from_the_transistors_of_the_circuit() -> std::
     )?;
     let init = "setcs sourcepath = ( $sourcepath $PDK_ROOT/$PDK )\n";
     let root = dir.to_string_lossy().into_owned();
-    let search = ferroschem_sim::saves::source_dirs(init, |name| {
+    let search = lunarschem_sim::saves::source_dirs(init, |name| {
         Some(if name == "PDK" {
             "models".to_owned()
         } else {
@@ -274,7 +274,7 @@ fn a_missing_save_file_is_written_from_the_transistors_of_the_circuit() -> std::
     let deck = "* t\n.lib dev.lib tt\n.include tb.save\n.subckt cell d\nxm2 d d 0 0 nfet w=1\n.ends\n\
                 xm1 a b 0 0 nfet w=1\nx1 a cell\nxr a 0 res\n.end\n";
     let out =
-        ferroschem_sim::saves::supply_save_file(deck, &dir, &dir, &search).unwrap_or_default();
+        lunarschem_sim::saves::supply_save_file(deck, &dir, &dir, &search).unwrap_or_default();
     assert!(
         out.contains("devices.save") && !out.contains("tb.save"),
         "{out}"
@@ -290,6 +290,6 @@ fn a_missing_save_file_is_written_from_the_transistors_of_the_circuit() -> std::
     assert!(!saves.contains("nres"), "{saves}");
     // A file that is there is left alone.
     std::fs::write(dir.join("tb.save"), "")?;
-    assert!(ferroschem_sim::saves::supply_save_file(deck, &dir, &dir, &search).is_none());
+    assert!(lunarschem_sim::saves::supply_save_file(deck, &dir, &dir, &search).is_none());
     std::fs::remove_dir_all(dir)
 }

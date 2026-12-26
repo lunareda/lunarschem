@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Modern CAD-style `egui` presentation shell (layer L4).
 //!
-//! Consumes `L1 ferroschem-render` (`Scene2d`, `Camera2d`, `LayerPalette`),
-//! `L2 ferroschem-engine` (`Session::execute`), and `L3 ferroschem-assistant`
+//! Consumes `L1 lunarschem-render` (`Scene2d`, `Camera2d`, `LayerPalette`),
+//! `L2 lunarschem-engine` (`Session::execute`), and `L3 lunarschem-assistant`
 //! (`AssistantSession`) without owning native/web window loops, enabling fast
 //! headless `egui::Context::run` verification alongside desktop and `wasm32`
 //! `eframe` runners.
@@ -41,7 +41,7 @@ pub use app::saving::SheetFile;
 pub use app::startup::{StartupLayout, StartupMode, StartupView, ToolbarFold};
 pub use app::tabs::{
     PendingTabClose, PlatformRequest, RestoredTabInput, TabSummary, WorkspaceTab,
-    file_name_from_path, infer_export_format, suggested_netlist_name,
+    current_native_name, file_name_from_path, infer_export_format, suggested_netlist_name,
 };
 pub use app::types::{
     CanvasPerfStats, CosimPlan, HostEnvironmentStatus, HostRuntimeKind, NetlistExportFormat,
@@ -56,7 +56,7 @@ pub use app::workspace_ui::{
 };
 pub use app::xschem_export::XschemExport;
 pub use app::{
-    ActiveTool, AppView, DragAction, FerroSchemUi, HomeSection, NavigationConfig, NavigationPreset,
+    ActiveTool, AppView, DragAction, HomeSection, LunarSchemUi, NavigationConfig, NavigationPreset,
     PersistenceStatus, PlaceToolState, RecentDocEntry, RecentKind, ShellLayoutSnapshot, ToolMenu,
     ToolbarMenuState, WireDrawState, WireElbowMode,
 };
@@ -76,13 +76,6 @@ pub use components::toast::{MAX_TOASTS, Severity, ToastStack};
 pub use digital::actions::OpenedHdlFile;
 pub use digital::sources::{UnsavedSource, recovered_name};
 pub use digital::state::{DigitalFile, DigitalRunStatus, DigitalSimChoice, DigitalUiState};
-pub use ferrolayout_egui::CellAnswer;
-#[cfg(not(target_arch = "wasm32"))]
-pub use ferroschem_engine::NativeLibraryProvider;
-pub use ferroschem_engine::WaveFormat;
-pub use ferroschem_engine::parse_generator_ref;
-pub use ferroschem_engine::{RemoteRun, VerifyDone, VerifyRun};
-pub use ferroschem_engine::{build_cosim_deck, finish_cosim_deck};
 pub use history::{HistoryFilter, HistoryUiState};
 pub use home::samples::{
     BuiltinSample, SampleCategory, SampleDomain, SampleLevel, builtin_samples,
@@ -96,6 +89,13 @@ pub use library::component_picker::{ComponentPickerState, PickerFilter};
 pub use library::model_import::{
     MAX_MODEL_PICK_BYTES, MODEL_FILE_EXTENSIONS, ModelImportState, SavedModelImport,
 };
+pub use lunarlayout_egui::CellAnswer;
+#[cfg(not(target_arch = "wasm32"))]
+pub use lunarschem_engine::NativeLibraryProvider;
+pub use lunarschem_engine::WaveFormat;
+pub use lunarschem_engine::parse_generator_ref;
+pub use lunarschem_engine::{RemoteRun, VerifyDone, VerifyRun};
+pub use lunarschem_engine::{build_cosim_deck, finish_cosim_deck};
 pub use script::console::{
     ScriptConsoleUiState, ScriptLang, ScriptLogEntry, ScriptSnippet, starter_snippets,
 };

@@ -3,12 +3,12 @@
 //! ngspice, the pin order, a test run, and a review before anything is added.
 
 use egui::{Context, Id, RichText, ScrollArea, Ui};
-use ferroschem_sim::install_guide::{
+use lunarschem_sim::install_guide::{
     NGSPICE_DOWNLOAD_PAGE, NGSPICE_PATH_HINT, ngspice_install_steps,
 };
 use serde_json::Value;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::dialog::{Dialog, DialogButton, DialogOutcome};
 use crate::components::select::Select;
@@ -22,7 +22,7 @@ const LIST_LIMIT: usize = 6;
 
 /// Draw the dialog while a model file is open, and act on its buttons.
 pub(crate) fn show_model_import(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,

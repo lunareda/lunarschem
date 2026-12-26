@@ -23,13 +23,13 @@ fn fit_on_a_narrow_canvas_beside_a_docked_card_keeps_the_drawing_readable() {
     let canvas = Rect::from_min_max(Pos2::new(383.0, 95.0), Pos2::new(758.0, 1130.0));
     let vp = compute_unoccluded_viewport(canvas, 60.0, 60.0, 0.0, 295.0);
     assert_eq!(vp, ViewportRect::new(383.0, 95.0, 375.0, 1035.0));
-    let Some((vp, bounds)) = vp.zip(ferroschem_render::BoundingBox::from_points(
+    let Some((vp, bounds)) = vp.zip(lunarschem_render::BoundingBox::from_points(
         Point::new(-260.0, -266.0),
         Point::new(239.0, -10.0),
     )) else {
         return;
     };
-    let mut cam = ferroschem_render::Camera2d::default();
+    let mut cam = lunarschem_render::Camera2d::default();
     cam.fit_to_bounds(&bounds, vp, 36.0);
     assert!(cam.zoom > 0.5, "zoom {}", cam.zoom);
     // Even a strip that is kept fits at a usable zoom: the margin cannot eat it.

@@ -4,12 +4,12 @@
 //! cards, Sans-I/O tool loop integration, stale warnings, and single-step undo.
 
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
-use ferroschem_assistant::{DEFAULT_API_KEY_SLOT, HttpResponse, ProviderKind, SecretString};
-use ferroschem_ui_egui::{FerroSchemUi, PlatformRequest};
+use lunarschem_assistant::{DEFAULT_API_KEY_SLOT, HttpResponse, ProviderKind, SecretString};
+use lunarschem_ui_egui::{LunarSchemUi, PlatformRequest};
 use serde_json::json;
 
 fn run_frame(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     input: RawInput,
 ) -> egui::FullOutput {
@@ -25,7 +25,7 @@ fn default_input(width: f32, height: f32) -> RawInput {
     }
 }
 
-fn click_at(ui_state: &mut FerroSchemUi, ctx: &egui::Context, pos: Pos2) {
+fn click_at(ui_state: &mut LunarSchemUi, ctx: &egui::Context, pos: Pos2) {
     let mut down = default_input(1280.0, 800.0);
     down.events.push(Event::PointerMoved(pos));
     down.events.push(Event::PointerButton {
@@ -51,7 +51,7 @@ fn click_at(ui_state: &mut FerroSchemUi, ctx: &egui::Context, pos: Pos2) {
 #[test]
 fn ai_panel_and_secret_requests_stay_absent_when_disabled() {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
 
     assert!(!app.show_ai_features);
     app.toggle_assistant_panel();
@@ -90,7 +90,7 @@ fn ai_panel_and_secret_requests_stay_absent_when_disabled() {
 #[test]
 fn assistant_panel_settings_review_toggle_and_secret_intents() -> Result<(), String> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.set_show_ai_features(true);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
@@ -169,7 +169,7 @@ fn assistant_panel_settings_review_toggle_and_secret_intents() -> Result<(), Str
 
 #[test]
 fn a_prompt_waits_for_the_stored_key_and_then_goes_out() -> Result<(), String> {
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.set_show_ai_features(true);
     app.toggle_assistant_panel(); // queues AssistantSecretLoad; the key is not loaded yet
     app.assistant.prompt_draft = "List nets".to_owned();
@@ -190,8 +190,8 @@ fn a_prompt_waits_for_the_stored_key_and_then_goes_out() -> Result<(), String> {
     assert_eq!(app.assistant.prompt_draft, "List nets");
 
     // Pressing Send waits for the key, then the prompt goes out by itself, once.
-    let waiting = || -> Result<(FerroSchemUi, String), String> {
-        let mut app = FerroSchemUi::new();
+    let waiting = || -> Result<(LunarSchemUi, String), String> {
+        let mut app = LunarSchemUi::new();
         app.set_show_ai_features(true);
         app.toggle_assistant_panel();
         let config = &mut app.assistant.session.config;
@@ -246,7 +246,7 @@ fn a_prompt_waits_for_the_stored_key_and_then_goes_out() -> Result<(), String> {
 fn end_to_end_sans_io_tool_loop_stages_diff_card_approves_and_undoes_in_one_step()
 -> Result<(), String> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.set_show_ai_features(true);
     app.toggle_assistant_panel();
     let _ = app.drain_platform_requests(); // drain initial AssistantSecretLoad
@@ -436,7 +436,7 @@ fn end_to_end_sans_io_tool_loop_stages_diff_card_approves_and_undoes_in_one_step
 #[test]
 fn stale_proposal_shows_warning_and_reject_discards_without_mutating() -> Result<(), String> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.set_show_ai_features(true);
     app.toggle_assistant_panel();
 

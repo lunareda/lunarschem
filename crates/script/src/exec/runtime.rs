@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! High-level [`ScriptRuntime`] and [`RuntimeEvaluator`] bridging [`ProjectConfig`],
-//! [`ScriptVfs`], [`ScriptHost`], and `ferroschem_core::InlineEvaluator`.
+//! [`ScriptVfs`], [`ScriptHost`], and `lunarschem_core::InlineEvaluator`.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 #[cfg(feature = "compat-xschem")]
-use ferroschem_core::Properties;
+use lunarschem_core::Properties;
 #[cfg(any(feature = "compat-xschem", feature = "lua"))]
-use ferroschem_core::parse_template_props;
-use ferroschem_core::{EvalContext, InlineEvaluator};
+use lunarschem_core::parse_template_props;
+use lunarschem_core::{EvalContext, InlineEvaluator};
 
 use crate::host::{ScriptHost, ScriptVfs};
 use crate::project::ProjectConfig;
@@ -62,7 +62,7 @@ impl ScriptRuntime {
         #[cfg(feature = "compat-xschem")]
         {
             self.tcl
-                .get_global("ferroschem_spice_simulator")
+                .get_global("lunarschem_spice_simulator")
                 .map(str::to_owned)
         }
         #[cfg(not(feature = "compat-xschem"))]
@@ -103,7 +103,7 @@ impl ScriptRuntime {
         }
     }
 
-    /// Parse `ferroschem.toml` text and layer it on top of the current [`ProjectConfig`].
+    /// Parse `lunarschem.toml` text and layer it on top of the current [`ProjectConfig`].
     pub fn apply_toml(
         &mut self,
         toml_text: &str,
@@ -291,7 +291,7 @@ fn tcl_word(text: &str) -> String {
     out
 }
 
-/// Borrowed adapter implementing [`ferroschem_core::InlineEvaluator`] over [`ScriptRuntime`].
+/// Borrowed adapter implementing [`lunarschem_core::InlineEvaluator`] over [`ScriptRuntime`].
 pub struct RuntimeEvaluator<'a> {
     runtime: &'a mut ScriptRuntime,
     vfs: &'a dyn ScriptVfs,
@@ -533,6 +533,7 @@ impl ScriptHost for ContextScriptHost<'_, '_> {
                         .unwrap_or(&inst.symbol);
                     let stem = base
                         .strip_suffix(".sym")
+                        .or_else(|| base.strip_suffix(".lsym"))
                         .or_else(|| base.strip_suffix(".fsym"))
                         .unwrap_or(base);
                     return Some(stem.to_owned());
@@ -542,6 +543,7 @@ impl ScriptHost for ContextScriptHost<'_, '_> {
                         let base = s.rsplit(['/', '\\']).next().unwrap_or(s);
                         let stem = base
                             .strip_suffix(".sch")
+                            .or_else(|| base.strip_suffix(".lsch"))
                             .or_else(|| base.strip_suffix(".fsch"))
                             .unwrap_or(base);
                         return Some(stem.to_owned());

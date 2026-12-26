@@ -5,9 +5,9 @@
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use ferroschem_engine::{LongDone, LongRun};
+use lunarschem_engine::{LongDone, LongRun};
 
-use crate::{FerroSchemUi, PlatformRequest};
+use crate::{LunarSchemUi, PlatformRequest};
 
 /// A prepared run, handed to the host in [`PlatformRequest::AssistantRun`]. The host takes it out once; a
 /// request that is cloned shares it.
@@ -38,7 +38,7 @@ impl PartialEq for PreparedRun {
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Ask the host to run what the assistant started.
     pub(crate) fn start_assistant_run(&mut self, command_id: &str, run: LongRun) {
         let request_id = self.assistant.allocate_request_id();

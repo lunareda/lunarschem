@@ -8,9 +8,9 @@
 //! clearing `pending_fit`.
 
 use egui::Rect;
-use ferroschem_render::{BoundingBox, ViewportRect};
+use lunarschem_render::{BoundingBox, ViewportRect};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 
 /// egui sizes a new bar in one frame and lays it out by that size in the next
 /// ones. Waiting longer would let a late fit
@@ -30,7 +30,7 @@ fn same_viewport(a: ViewportRect, b: ViewportRect) -> bool {
         .all(|d| d.abs() < 0.5)
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Run once per workspace frame, after the overlays have been drawn and
     /// before [`Self::last_layout`] is replaced by this frame's.
     pub(crate) fn auto_fit(

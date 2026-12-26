@@ -3,8 +3,8 @@
 
 use std::collections::BTreeSet;
 
-use ferroschem_core::{Document, Point, SymbolResolver};
-use ferroschem_render::{BoundingBox, HasBounds, symbol_body_bounds};
+use lunarschem_core::{Document, Point, SymbolResolver};
+use lunarschem_render::{BoundingBox, HasBounds, symbol_body_bounds};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -237,7 +237,7 @@ fn select_bounds_in_box<T: HasBounds>(
 }
 
 fn select_graphics_in_box(
-    graphics: &ferroschem_core::Graphics,
+    graphics: &lunarschem_core::Graphics,
     rect: BoundingBox,
     crossing: bool,
     out: &mut SelectionSet,
@@ -280,7 +280,7 @@ pub(crate) fn select_in_box(
                 }
             }
             for (idx, inst) in sch.instances.iter().enumerate() {
-                let inst_box = ferroschem_core::resolve_instance_symbol(inst, resolver)
+                let inst_box = lunarschem_core::resolve_instance_symbol(inst, resolver)
                     .and_then(|s| symbol_body_bounds(s).or_else(|| s.bounds()))
                     .and_then(|b| b.transform(inst.pos, inst.rot, inst.flip))
                     .or_else(|| BoundingBox::from_point(inst.pos).map(|b| b.pad(10.0)));

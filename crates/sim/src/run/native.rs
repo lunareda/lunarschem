@@ -39,7 +39,7 @@ static RUN_SEQ: AtomicU64 = AtomicU64::new(1);
 /// Native `ngspice` CLI subprocess runner implementing [`SimBackend`].
 #[derive(Debug, Clone)]
 pub struct NativeNgspiceBackend {
-    /// An explicit `ngspice` program; `None` resolves it through `ferroschem_toolpaths` each
+    /// An explicit `ngspice` program; `None` resolves it through `lunarschem_toolpaths` each
     /// run, so a path found after start-up or changed in Preferences is used at once.
     pub ngspice_bin: Option<PathBuf>,
     pub default_timeout_ms: u64,
@@ -66,7 +66,7 @@ impl NativeNgspiceBackend {
     pub fn program(&self) -> PathBuf {
         self.ngspice_bin
             .clone()
-            .unwrap_or_else(|| ferroschem_toolpaths::program(ferroschem_toolpaths::Tool::Ngspice))
+            .unwrap_or_else(|| lunarschem_toolpaths::program(lunarschem_toolpaths::Tool::Ngspice))
     }
 
     /// Construct a backend pointing at an explicit `ngspice` binary path.
@@ -83,7 +83,7 @@ impl NativeNgspiceBackend {
         let program = self.program();
         let mut cmd = Command::new(&program);
         cmd.arg("--version").stdin(Stdio::null());
-        ferroschem_toolpaths::launch::prepare(&mut cmd);
+        lunarschem_toolpaths::launch::prepare(&mut cmd);
         let out = retry_busy(|| cmd.output()).map_err(|e| {
             SimError::BackendUnavailable(format!("failed to launch `{}`: {e}", program.display()))
         })?;
@@ -259,7 +259,7 @@ impl NativeNgspiceBackend {
         });
         let supplied = supply_save_file(deck_text, from, run_dir.path(), &search);
         let deck_text = supplied.as_deref().unwrap_or(deck_text);
-        let trimmed = env::var_os("FERROSCHEM_FULL_MODELS")
+        let trimmed = env::var_os("LUNARSCHEM_FULL_MODELS")
             .is_none()
             .then(|| trim_deck(deck_text, from, &search))
             .flatten();
@@ -271,7 +271,7 @@ impl NativeNgspiceBackend {
         let program = self.program();
         let mut cmd = Command::new(&program);
         // A variable the user set themselves wins.
-        for (name, value) in ferroschem_toolpaths::ngspice_env(&program) {
+        for (name, value) in lunarschem_toolpaths::ngspice_env(&program) {
             if env::var_os(name).is_none() {
                 cmd.env(name, value);
             }
@@ -368,7 +368,7 @@ impl NativeNgspiceBackend {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
 
-        ferroschem_toolpaths::launch::prepare(&mut cmd);
+        lunarschem_toolpaths::launch::prepare(&mut cmd);
 
         let mut child = retry_busy(|| cmd.spawn()).map_err(|e| {
             if e.kind() == io::ErrorKind::NotFound {
@@ -536,7 +536,7 @@ pub fn validate_sandbox_includes(
 ) -> Result<(), SimError> {
     let mut canonical_roots = Vec::with_capacity(allowed_dirs.len());
     for dir in allowed_dirs {
-        let canon = ferroschem_files::real_path(dir).map_err(|e| {
+        let canon = lunarschem_files::real_path(dir).map_err(|e| {
             SimError::InvalidConfig(format!(
                 "invalid sandbox include dir `{}`: {e}",
                 dir.display()
@@ -579,7 +579,7 @@ pub fn validate_sandbox_includes(
         } else {
             base_dir.join(candidate)
         };
-        let canon = ferroschem_files::real_path(&resolved).map_err(|_| {
+        let canon = lunarschem_files::real_path(&resolved).map_err(|_| {
             SimError::UnsafeDeck(format!(
                 "include path `{}` at line {line_no} could not be resolved inside sandbox",
                 candidate.display()
@@ -604,7 +604,7 @@ pub fn validate_sandbox_spiceinit(
 ) -> Result<(), SimError> {
     let mut canonical_roots = Vec::with_capacity(allowed_dirs.len());
     for dir in allowed_dirs {
-        let canon = ferroschem_files::real_path(dir).map_err(|e| {
+        let canon = lunarschem_files::real_path(dir).map_err(|e| {
             SimError::InvalidConfig(format!(
                 "invalid sandbox include dir `{}`: {e}",
                 dir.display()
@@ -712,7 +712,7 @@ fn check_extra_includes(
 ) -> Result<(), SimError> {
     let roots: Vec<PathBuf> = allowed
         .iter()
-        .filter_map(|dir| ferroschem_files::real_path(dir).ok())
+        .filter_map(|dir| lunarschem_files::real_path(dir).ok())
         .collect();
     for (name, text) in extra_files {
         let parts = sanitize_extra_rel_path(name)?;
@@ -725,7 +725,7 @@ fn check_extra_includes(
         ];
         for file in included_files(text) {
             for from in &folders {
-                let Ok(real) = ferroschem_files::real_path(from.join(file)) else {
+                let Ok(real) = lunarschem_files::real_path(from.join(file)) else {
                     continue;
                 };
                 if !roots.iter().any(|root| real.starts_with(root)) {
@@ -746,7 +746,7 @@ const MAX_CHECKED_BYTES: usize = 8 * 1024 * 1024;
 /// ngspice also runs the commands in the files that a deck includes. Those in the folder of the project
 /// came with it, from anyone, so they are looked at like the deck.
 fn check_project_includes(deck: &str, project: &Path) -> Result<(), SimError> {
-    let Ok(project) = ferroschem_files::real_path(project) else {
+    let Ok(project) = lunarschem_files::real_path(project) else {
         return Ok(());
     };
     let mut seen: BTreeSet<PathBuf> = BTreeSet::new();
@@ -756,7 +756,7 @@ fn check_project_includes(deck: &str, project: &Path) -> Result<(), SimError> {
             let found = [&folder, &project].map(|from| from.join(file));
             let found = found
                 .iter()
-                .find_map(|p| ferroschem_files::real_path(p).ok());
+                .find_map(|p| lunarschem_files::real_path(p).ok());
             let Some(path) = found.filter(|path| path.starts_with(&project)) else {
                 continue;
             };
@@ -798,7 +798,7 @@ fn check_sandbox_path(
     } else {
         base_dir.join(candidate)
     };
-    let canon = ferroschem_files::real_path(&resolved).map_err(|_| {
+    let canon = lunarschem_files::real_path(&resolved).map_err(|_| {
         SimError::UnsafeDeck(format!(
             "`{directive}` path `{}` at spiceinit line {line_no} could not be resolved inside sandbox",
             candidate.display()
@@ -851,7 +851,7 @@ impl Shadow {
         raw: &Path,
     ) -> Option<Self> {
         let path = dir.join("preview.cir");
-        let trimmed = env::var_os("FERROSCHEM_FULL_MODELS")
+        let trimmed = env::var_os("LUNARSCHEM_FULL_MODELS")
             .is_none()
             .then(|| trim_deck(deck, from, search))
             .flatten();
@@ -874,7 +874,7 @@ impl Shadow {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        ferroschem_toolpaths::launch::prepare(&mut cmd);
+        lunarschem_toolpaths::launch::prepare(&mut cmd);
         cmd.spawn().ok().map(Self)
     }
 }
@@ -897,7 +897,7 @@ impl TempRunDir {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
-        let dir = env::temp_dir().join(format!("ferroschem-sim-{pid}-{nanos}-{seq}"));
+        let dir = env::temp_dir().join(format!("lunarschem-sim-{pid}-{nanos}-{seq}"));
         fs::create_dir_all(&dir).map_err(|e| {
             SimError::ExecutionFailed(format!("failed to create temp sim dir: {e}"))
         })?;

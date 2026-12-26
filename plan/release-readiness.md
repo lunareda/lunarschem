@@ -14,12 +14,12 @@ the owner's decisions and hand checks.
 1. **Pre-release polish & first-impression overhaul (Phases 1–4):**
    - **Phase 1 (Committed `c56a274` — Startup, Empty Canvas Quick-Start, & Script Console):** Launch on `Home -> Start` (Option B) with a clean blank tab and `On launch` preference (`Home page` / `Blank schematic`); enhanced Empty Canvas Quick-Start Overlay; cleared default Script Console Lua/Tcl drafts (templates remain in `Snippets`).
    - **Phase 2 (Implemented — Fundamentals, Starter Analog Models, & Tiered Examples):** Expanded `fundamentals` (55 symbols including JFETs, Zeners/Schottky/LEDs, pot/transformer/tline/vswitch, and XSPICE digital gates/bridges), expanded clean-room `starter.lib` (30 board/analog parts, surfaced in `Home -> Libraries`), and shipped a curated 17-example gallery (`Basic` / `Intermediate` / `Advanced` across `Analog` / `IC` / `Digital` / `Mixed-Signal` / `Symbol`) with automated `erc.run` + `ngspice` verification.
-   - **Phase 3 (Implemented — Desktop Bundled `ngspice 47` & Lazy-Loaded SKY130 Core Pack):** Added `Source::Bundled` fallback in `ferroschem-toolpaths`, `register_bundled_tools()` in `ferroschem-desktop`, `scripts/build-ngspice-native.sh`, optional `linux-arm64`/`windows-arm64` dispatch targets + normalized `FerroSchem_${version}_...` filenames in `.github/workflows/release.yml`, and opt-in lazy-loaded SkyWater 130A Core Pack (`scripts/build-sky130-pack.py`, `pdk_pack.rs`, Desktop + Web/IndexedDB cache, `Home -> Libraries` card, Component Picker prompt, pre-open confirmation dialog).
+   - **Phase 3 (Implemented — Desktop Bundled `ngspice 47` & Lazy-Loaded SKY130 Core Pack):** Added `Source::Bundled` fallback in `lunarschem-toolpaths`, `register_bundled_tools()` in `lunarschem-desktop`, `scripts/build-ngspice-native.sh`, optional `linux-arm64`/`windows-arm64` dispatch targets + normalized `LunarSchem_${version}_...` filenames in `.github/workflows/release.yml`, and opt-in lazy-loaded SkyWater 130A Core Pack (`scripts/build-sky130-pack.py`, `pdk_pack.rs`, Desktop + Web/IndexedDB cache, `Home -> Libraries` card, Component Picker prompt, pre-open confirmation dialog).
    - **Phase 4 (Implemented — Item D, Item F, & Public Repo Docs):** Rewrote `README.md` for `0.1.0`, added `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, and `.github/ISSUE_TEMPLATE/`, and implemented Item D netlist warnings. Moving `books/` into its own repository and consolidating/dropping `docs/` remain separate follow-ups before public cut.
-2. **Multi-platform hardware & toolchain pass (starting 2026-12-19):** Local end-to-end setup and verification across **macOS ARM (Apple silicon)**, **Windows ARM64 (VM)**, **Windows x86_64**, **Ubuntu x86_64**, and **Ubuntu ARM64 (Raspberry Pi)**, recording step-by-step setup instructions for the separate `ferromicro/docs.ferromicro.org` repository.
+2. **Multi-platform hardware & toolchain pass (starting 2026-12-19):** Local end-to-end setup and verification across **macOS ARM (Apple silicon)**, **Windows ARM64 (VM)**, **Windows x86_64**, **Ubuntu x86_64**, and **Ubuntu ARM64 (Raspberry Pi)**, recording step-by-step setup instructions for the separate `lunareda/docs.lunareda.org` repository.
 3. **GitHub Actions is blocked on the private repo.** The organisation is on the Free plan for private repositories,
    its monthly Actions allowance is used up and there is no payment method, so every job is refused
-   ("recent account payments have failed or your spending limit needs to be increased"). Plan: rehearse the full release workflow on the **fresh single-commit public repository** (alongside `FerroSignal`) 1–2 days before the 29 Dec release (2026-12-26/27) — never flip the existing full-history private repo to public.
+   ("recent account payments have failed or your spending limit needs to be increased"). Plan: rehearse the full release workflow on the **fresh single-commit public repository** (alongside `LunarWave`) 1–2 days before the 29 Dec release (2026-12-26/27) — never flip the existing full-history private repo to public.
 
 ## What is left
 
@@ -27,15 +27,15 @@ the owner's decisions and hand checks.
 |---|---|---|---|---|
 | A | Actions running again: re-run `check` and `pdk-smoke` on `main`, a by-hand release run with `linux-x64` to prove the platform choice, then delete `feat/release-workflow` | Owner (billing), then agent | 0.5 | Waiting on billing |
 | B | Docs site (issue #5), see below | Agent | 4 to 6 | Not started |
-| C | FerroLayout wording (issue #6), see below | Agent | 1 | Decided 2026-12-22: viewer and editor. Item J is settled, so it can be written |
+| C | LunarLayout wording (issue #6), see below | Agent | 1 | Decided 2026-12-22: viewer and editor. Item J is settled, so it can be written |
 | D | Two netlist warnings: generator symbols with `@lab`, and `bus_replacement_char`, both unsupported today without a word | Agent | 1 | Done |
 | E | Name cleanup, see below | Agent | 2 to 3 | Done 2026-12-20 |
-| F | Changelog for 0.1.0; installer file names all `FerroSchem_0.1.0_...`; `README.md` v0.1.0 install section; `CONTRIBUTING.md`, `SECURITY.md`, issue templates | Agent | 1 to 2 | Done |
+| F | Changelog for 0.1.0; installer file names all `LunarSchem_0.1.0_...`; `README.md` v0.1.0 install section; `CONTRIBUTING.md`, `SECURITY.md`, issue templates | Agent | 1 to 2 | Done |
 | G | Hand checks and QA pass, see below | Owner and agent | 2, plus fixes | Multi-platform pass 2026-12-19+ |
 | H | Going public, see below | Owner decides, agent prepares | 1 to 2 | On the owner's word |
 | I | In-app updates ([ADR 0036](./adr/0036-in-app-updates.md)): signed `latest.json`, update notice, Preferences > Updates, every installer kind; lab repo `lokesh31415/update-lab` | Agent, owner hand checks | 4 | Done (`b0b3ce2`); tried on every platform and installer kind |
-| J | Layout editing in FerroLayout and inside FerroSchem ([plan](https://github.com/ferromicro/ferrolayout/blob/main/plan/editor-plan.md)) | Agent | - | Done 2026-12-23, on `main` of both repositories; the gates in that plan pass. FerroLayout is tagged `v0.4.0`, and `Cargo.toml` names that tag. Not tried on Windows, Linux or a real phone (item G) |
-| K | Releases of FerroSignal and FerroLayout of their own (owner, 2026-12-25): neither repository has a release workflow yet, only `check.yml` | Agent, owner hand-tests | 3 to 5 | Not started; date to be set by the owner |
+| J | Layout editing in LunarLayout and inside LunarSchem ([plan](https://github.com/lunareda/lunarlayout/blob/main/plan/editor-plan.md)) | Agent | - | Done 2026-12-23, on `main` of both repositories; the gates in that plan pass. LunarLayout is tagged `v0.4.0`, and `Cargo.toml` names that tag. Not tried on Windows, Linux or a real phone (item G) |
+| K | Releases of LunarWave and LunarLayout of their own (owner, 2026-12-25): neither repository has a release workflow yet, only `check.yml` | Agent, owner hand-tests | 3 to 5 | Not started; date to be set by the owner |
 
 Housekeeping, any time, each on the owner's word: close issue #2 after the owner's hand check (the
 feature is on `main`); delete the merged remote branches `feat/workspace`, `fix/ai-model-discovery`
@@ -43,7 +43,7 @@ and `plan/digital-sim`.
 
 ### B. Docs site (issue #5)
 
-In `ferromicro/docs.ferromicro.org` (cloned beside this repository). The handbook under `docs/` was
+In `lunareda/docs.lunareda.org` (cloned beside this repository). The handbook under `docs/` was
 removed on 2026-12-20; `HISTORY.md` summarises what it covered.
 
 - Layout checks: change the docs site's rule that leaves them out; a guide (tools to install, how to
@@ -55,10 +55,10 @@ removed on 2026-12-20; `HISTORY.md` summarises what it covered.
   Windows.
 - Checked in a browser with the local browser agent.
 
-### C. FerroLayout wording (issue #6)
+### C. LunarLayout wording (issue #6)
 
 The owner decided on 2026-12-22: a viewer and an editor, if the editor passes its gates (item J), else
-the viewer. Then the same words go on the website, the FerroLayout README and the organisation profile. FerroLayout's
+the viewer. Then the same words go on the website, the LunarLayout README and the organisation profile. LunarLayout's
 brand files are held back in the website repository's `brand/` folder.
 
 ### E. Product names left in the repository (done 2026-12-20)
@@ -93,25 +93,25 @@ brand files are held back in the website repository's `brand/` folder.
 
 On the owner's word that the product is ready, not before:
 
-- **FerroSchem goes public 1–2 days before launch (Dec 26–27)** as a fresh public repository from `main` with one first public commit;
+- **LunarSchem goes public 1–2 days before launch (Dec 26–27)** as a fresh public repository from `main` with one first public commit;
   the full history stays private (decision 2). Never flip the existing private repo to public.
-- FerroSignal is made public the same day (decision 4); then one commit drops the private dependency
-  token (`FERROWAVE_READ_TOKEN`) and the `.cargo/config.toml` note.
-- **FerroLayout is made public the same day too.** Both it and FerroSignal are git dependencies: while
-  either is private, nobody else can build FerroSchem from source.
+- LunarWave is made public the same day (decision 4); then one commit drops the private dependency
+  token (`LUNARWAVE_READ_TOKEN`) and the `.cargo/config.toml` note.
+- **LunarLayout is made public the same day too.** Both it and LunarWave are git dependencies: while
+  either is private, nobody else can build LunarSchem from source.
 - GitHub Pages turned on for the web app (including `/pdks/` for the lazy SKY130 core pack).
 - The SKY130 pack needs no upload by hand: the release workflow builds it from the public PDK
   build (`scripts/build-sky130-pack.py --download`), stops if its SHA-256 is not the one the apps
   accept, puts it in the web app and attaches it to the draft release. The desktop app downloads
   it from the newest release, so every release must have it.
 - Custom domains, set in each repository's Settings > Pages (with "Enforce HTTPS") and a DNS
-  record at the domain registrar: `ferroschem` → `schem.ferromicro.org` (CNAME to
-  `ferromicro.github.io`), `docs.ferromicro.org` → `docs.ferromicro.org` (CNAME), `ferromicro.org` →
-  `ferromicro.org` (apex A/AAAA records to GitHub Pages). Verify the domain for the organisation
+  record at the domain registrar: `lunarschem` → `schem.lunareda.org` (CNAME to
+  `lunareda.github.io`), `docs.lunareda.org` → `docs.lunareda.org` (CNAME), `lunareda.org` →
+  `lunareda.org` (apex A/AAAA records to GitHub Pages). Verify the domain for the organisation
   in its settings first, so no one else can claim it. The two site repositories deploy on every
   push to `main`; the web app deploys with each release.
 - Run CI `check`, `pdk-smoke`, and draft `release` rehearsal across `macos-arm64`, `windows-x64` and `linux-x64`. The other builds are marked `opt_in` until they are tested.
-- Add the `FERROSCHEM_UPDATE_KEY` secret (the update signing key, ADR 0036) to the public
+- Add the `LUNARSCHEM_UPDATE_KEY` secret (the update signing key, ADR 0036) to the public
   repository before the first tag; the release job stops without it.
 - Tag `v0.1.0` from the owner's machine; the release workflow builds everything and makes a draft
   release with `SHA256SUMS`; the owner checks it and publishes.
@@ -121,7 +121,7 @@ On the owner's word that the product is ready, not before:
 | # | Item | Where on `main` |
 |---|---|---|
 | 1 | Verilog and mixed-signal simulation, phases 0 to 7, HDL in the browser included | `98ad623` |
-| 2 | Three FerroSignal bugs (AC copy as CSV, run labels, bus bit order); FerroSignal v0.3.1, now v0.4.0 | `26d424c`, `026b2dc` |
+| 2 | Three LunarWave bugs (AC copy as CSV, run labels, bus bit order); LunarWave v0.3.1, now v0.4.0 | `26d424c`, `026b2dc` |
 | 3 | Flaky XSPICE compiler cache test: a start retried while the file is busy | `9cc0963` in `44baa8b` |
 | 4 | IHP LVS property errors: `mm_ok` left out; the PDK suite does not show them | before 14 December |
 | 6 | Opening VCD and FST files, with app tests | `a794196`, `11cd628` |
@@ -140,17 +140,17 @@ tar.gz, and the web app. Each holds both programs, the licence files and the bra
 Settled with the owner on 14 December:
 
 1. Verilog and mixed-signal simulation and the layout checks both go into the release in full.
-2. FerroSchem goes public as a fresh repository with one first public commit; the full history
+2. LunarSchem goes public as a fresh repository with one first public commit; the full history
    stays private. Done only on the owner's word that the product is ready.
 3. The assistant's provider kinds keep their names in the code, accepted on purpose. Docs and plans
    are still reworded.
-4. FerroSignal goes public on the same day as FerroSchem.
+4. LunarWave goes public on the same day as LunarSchem.
 
 Settled on 15 December:
 
 5. Version 0.1.0. Installers unsigned for now: macOS `.dmg`, Windows `.msi` and a portable zip,
    Linux AppImage, `.deb` and tar.gz. The web app on GitHub Pages. The brand icons from the website
-   repository for FerroSchem and FerroSignal ([ADR 0032](./adr/0032-release-builds-installers-and-icons.md)).
+   repository for LunarSchem and LunarWave ([ADR 0032](./adr/0032-release-builds-installers-and-icons.md)).
 6. Keep `AGENTS.md` only; the second agent instruction file goes in the name cleanup.
 7. The handbook under `docs/` is not updated; it is dropped before the public repository.
 8. CI: `check` and `pdk-smoke` on pushes to `main`, pull requests and by hand; `pdk-full` weekly and

@@ -14,13 +14,13 @@
 //! Model File dialog on it, so the user tests and imports it there.
 
 use egui::RichText;
-use ferroschem_engine::HostRequest;
-use ferroschem_engine::library::fetch::{
+use lunarschem_engine::HostRequest;
+use lunarschem_engine::library::fetch::{
     DownloadState, FetchedModel, ModelDownload, default_model_source_entries,
 };
 use serde_json::{Value, json};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::style::theme::UiTheme;
@@ -45,7 +45,7 @@ fn default_sources() -> Vec<String> {
         .collect()
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Take the engine's request to fetch an approved download and hand the
     /// job to the app. Called for each [`HostRequest::ModelFetch`].
     pub(crate) fn start_model_download(&mut self, request: HostRequest) {
@@ -164,7 +164,7 @@ impl FerroSchemUi {
 
 /// Cards for downloads waiting on the user, and a line for each one under way.
 pub(crate) fn show_model_downloads(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -420,7 +420,7 @@ fn summary_lines(files: &[Value]) -> Vec<SummaryLine> {
             });
         } else if file.get("usable").and_then(Value::as_bool) == Some(false) {
             lines.push(SummaryLine {
-                text: "Holds lines FerroSchem refuses to run; the import shows which.".to_owned(),
+                text: "Holds lines LunarSchem refuses to run; the import shows which.".to_owned(),
                 warn: true,
             });
         } else if file.get("needs_approval").and_then(Value::as_bool) == Some(true) {

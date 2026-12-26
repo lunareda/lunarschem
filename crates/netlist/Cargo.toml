@@ -1,5 +1,5 @@
 [package]
-name = "ferroschem-netlist"
+name = "lunarschem-netlist"
 description = "Connectivity extraction and SPICE/Verilog/VHDL netlisting"
 version.workspace = true
 edition.workspace = true
@@ -7,7 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-ferroschem-core.workspace = true
+lunarschem-core.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 

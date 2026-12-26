@@ -11,11 +11,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use ferroschem_core::{
+use lunarschem_core::{
     Document, Instance, Schematic, Symbol, SymbolResolver, Wire, instance_schematic_ref,
     is_generator_ref, is_sheet_ref, resolve_instance_symbol, resolve_subcircuit_sheet,
 };
-use ferroschem_format::xschem::write_document;
+use lunarschem_format::xschem::write_document;
 use serde_json::{Value, json};
 
 use crate::{EngineError, Session};
@@ -304,9 +304,10 @@ impl Session {
     }
 
     /// Whether xschem has this symbol already: one of a library on this computer that was read from
-    /// xschem's own format, as the PDKs' are, and not one of the design or of FerroSchem.
+    /// xschem's own format, as the PDKs' are, and not one of the design or of LunarSchem.
     fn stays_in_its_library(&self, reference: &str) -> bool {
         reference.contains('/')
+            && !reference.ends_with(".lsym")
             && !reference.ends_with(".fsym")
             && !crate::is_builtin_path(reference)
             && !self.library.contains_symbol(reference)
@@ -381,7 +382,7 @@ fn is_hollow(symbol: &Symbol) -> bool {
 }
 
 /// Whether `p` lies on the wire, ends included.
-fn touches(wire: &Wire, p: ferroschem_core::Point) -> bool {
+fn touches(wire: &Wire, p: lunarschem_core::Point) -> bool {
     const NEAR: f64 = 1e-6;
     let (a, b) = (wire.a, wire.b);
     let (dx, dy) = (b.x - a.x, b.y - a.y);

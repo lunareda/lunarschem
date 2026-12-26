@@ -5,7 +5,7 @@
 use egui::{Context, Id, RichText};
 use serde_json::Value;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::app::types::{AppView, HostRuntimeKind, ShellLayoutSnapshot};
 use crate::components::button::{ButtonVariant, UiButton};
@@ -19,7 +19,7 @@ use crate::style::typography::{
 
 /// Ask whether to use a workspace's tool paths, while one waits for an answer.
 pub(crate) fn show_trust_prompt(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -38,7 +38,7 @@ pub(crate) fn show_trust_prompt(
         ui.separator();
         ui.label(
             RichText::new(format!(
-                "\u{201c}{}\u{201d} sets programs and folders that FerroSchem would run:",
+                "\u{201c}{}\u{201d} sets programs and folders that LunarSchem would run:",
                 prompt.name
             ))
             .strong(),
@@ -74,7 +74,7 @@ pub(crate) fn show_trust_prompt(
 
 /// Recent workspaces on the Start page, with Open Workspace and New Workspace.
 pub(crate) fn show_start_workspaces(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -103,7 +103,7 @@ pub(crate) fn show_start_workspaces(
 
 /// The Workspace page.
 pub(crate) fn show_workspace_page(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -113,7 +113,7 @@ pub(crate) fn show_workspace_page(
     if info["open"] != true {
         ui.label(page_heading("Workspace", theme));
         ui.label(muted_caption(
-            "A workspace is a folder with a ferroschem.toml or ferroschem.yaml file: its \
+            "A workspace is a folder with a lunarschem.toml or lunarschem.yaml file: its \
              PDK, libraries, tools, corners and testbenches. Open or create one to use its settings.",
             theme,
         ));
@@ -185,12 +185,12 @@ pub(crate) fn show_workspace_page(
     if files.is_empty() {
         ui.horizontal_wrapped(|ui| {
             ui.label(muted_caption(
-                "No workspace file yet. Saving a setting or initializing creates ferroschem.toml.",
+                "No workspace file yet. Saving a setting or initializing creates lunarschem.toml.",
                 theme,
             ));
             if !readonly {
                 let init_btn = UiButton::new()
-                    .label("Initialize ferroschem.toml")
+                    .label("Initialize lunarschem.toml")
                     .variant(ButtonVariant::Secondary)
                     .show(ui, theme);
                 layout.register_rect("workspace.init", init_btn.rect);
@@ -317,7 +317,7 @@ fn show_issues(ui: &mut egui::Ui, theme: &UiTheme, issues: &Value) {
 }
 
 fn recent_workspace_list(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,

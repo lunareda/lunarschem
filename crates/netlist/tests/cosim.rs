@@ -2,12 +2,12 @@
 //! Verilog and VHDL blocks in a SPICE netlist: converters go only where a block meets an analog
 //! net.
 
-use ferroschem_core::{
+use lunarschem_core::{
     Instance, MemoryLibrary, Pin, PinDirection, Point, Properties, Rotation, Schematic, Symbol,
     Wire,
 };
-use ferroschem_netlist::NetlistError;
-use ferroschem_netlist::spice::{SpiceOptions, generate_spice};
+use lunarschem_netlist::NetlistError;
+use lunarschem_netlist::spice::{SpiceOptions, generate_spice};
 
 fn block_sym(module: &str, pins: &[(&str, PinDirection, f64, f64)]) -> Symbol {
     let mut sym = Symbol::default();
@@ -138,13 +138,13 @@ fn converters_go_only_where_a_block_meets_an_analog_net() -> Result<(), NetlistE
         ],
         "{deck}"
     );
-    assert!(deck.contains("[ain] [ain_d] ferro_adc_default"), "{deck}");
+    assert!(deck.contains("[ain] [ain_d] lunar_adc_default"), "{deck}");
     assert!(
-        deck.contains("[pad] [pad_d] null ferro_bidi_default"),
+        deck.contains("[pad] [pad_d] null lunar_bidi_default"),
         "{deck}"
     );
-    assert!(deck.contains(".model ferro_cosim_blk d_cosim"), "{deck}");
-    assert!(deck.contains("simulation=\"ferro-cosim:blk\""), "{deck}");
+    assert!(deck.contains(".model lunar_cosim_blk d_cosim"), "{deck}");
+    assert!(deck.contains("simulation=\"lunar-cosim:blk\""), "{deck}");
     Ok(())
 }
 
@@ -155,13 +155,13 @@ fn a_bracketed_analog_net_gets_a_plain_alias() -> Result<(), NetlistError> {
     let deck = &out.text;
     let link = deck
         .lines()
-        .find(|l| l.starts_with("Vferro_link"))
+        .find(|l| l.starts_with("Vlunar_link"))
         .unwrap_or_default();
     assert!(link.contains(" out[2] "), "{deck}");
     assert!(link.ends_with(" 0"), "{deck}");
     let dac = deck
         .lines()
-        .find(|l| l.starts_with("Aferro_dac"))
+        .find(|l| l.starts_with("Alunar_dac"))
         .unwrap_or_default();
     assert!(
         !dac.contains("out[2]"),
@@ -203,7 +203,7 @@ fn digital_only_nets_and_hand_placed_devices_get_no_converter() -> Result<(), Ne
 
 #[test]
 fn connect_rules_choose_levels_and_problems_are_reported() -> Result<(), NetlistError> {
-    use ferroschem_netlist::{ConnectRule, LogicFamily};
+    use lunarschem_netlist::{ConnectRule, LogicFamily};
 
     let (mut lib, mut sch) = mixed_sheet();
     // A voltage source on the inout net, and a block with an open pin.
@@ -251,7 +251,7 @@ fn connect_rules_choose_levels_and_problems_are_reported() -> Result<(), Netlist
         Some(("io33", "io"))
     );
     assert!(
-        deck.contains("ferro_bidi_io33 bidi_bridge(in_low=1.65 in_high=1.65"),
+        deck.contains("lunar_bidi_io33 bidi_bridge(in_low=1.65 in_high=1.65"),
         "{deck}"
     );
     let warnings = out.cosim.warnings.join("\n");

@@ -12,9 +12,9 @@ use crate::style::icons::IconId;
 
 /// File name endings **Open...** offers: every kind of file that has a way to open.
 pub const OPEN_EXTENSIONS: &[&str] = &[
-    "fsch", "fsym", "sch", "sym", "gds", "gds2", "gdsii", "gz", "mag", "def", "lef", "raw", "vcd",
-    "fst", "v", "sv", "vh", "svh", "vhd", "vhdl", "lib", "mod", "model", "sub", "cir", "sp", "spi",
-    "spice", "ckt", "inc", "lua", "tcl", "py",
+    "lsch", "lsym", "fsch", "fsym", "sch", "sym", "gds", "gds2", "gdsii", "gz", "mag", "def",
+    "lef", "raw", "vcd", "fst", "v", "sv", "vh", "svh", "vhd", "vhdl", "lib", "mod", "model",
+    "sub", "cir", "sp", "spi", "spice", "ckt", "inc", "lua", "tcl", "py",
 ];
 
 /// Broad file category for icons and opening dispatch inside a workspace.
@@ -39,13 +39,14 @@ impl WorkspaceFileKind {
         let base = lower.rsplit('/').next().unwrap_or(&lower);
         if matches!(
             base,
-            "ferroschem.toml"
-                | "ferroschem.yaml"
-                | "ferroschem.yml"
-                | "ferroschem.local.toml"
-                | "ferroschem.local.yaml"
-                | "ferroschem.local.yml"
-                | "ferroschem.lock"
+            "lunarschem.toml"
+                | "lunarschem.yaml"
+                | "lunarschem.yml"
+                | "ferroschem.toml"
+                | "lunarschem.local.toml"
+                | "lunarschem.local.yaml"
+                | "lunarschem.local.yml"
+                | "lunarschem.lock"
                 | "xschemrc"
         ) {
             return Self::Config;
@@ -54,8 +55,8 @@ impl WorkspaceFileKind {
         let base = base.strip_suffix(".gz").unwrap_or(base);
         let ext = base.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
         match ext {
-            "fsch" | "sch" => Self::Schematic,
-            "fsym" | "sym" => Self::Symbol,
+            "lsch" | "fsch" | "sch" => Self::Schematic,
+            "lsym" | "fsym" | "sym" => Self::Symbol,
             "v" | "sv" | "vh" | "svh" | "vhd" | "vhdl" | "py" => Self::Hdl,
             "gds" | "gds2" | "gdsii" | "mag" | "def" | "lef" | "tlef" => Self::Layout,
             "raw" | "vcd" | "fst" => Self::Waveform,
@@ -137,8 +138,8 @@ impl NewFileKind {
     #[must_use]
     pub const fn extension(self) -> &'static str {
         match self {
-            Self::Schematic => ".fsch",
-            Self::Symbol => ".fsym",
+            Self::Schematic => ".lsch",
+            Self::Symbol => ".lsym",
             Self::Verilog => ".v",
         }
     }
@@ -230,7 +231,7 @@ pub fn validate_move_target(
     Ok(join_rel(dst_dir, base))
 }
 
-/// Choose a non-colliding sibling copy path (e.g. `amp_copy.fsch`) for duplicating a file.
+/// Choose a non-colliding sibling copy path (e.g. `amp_copy.lsch`) for duplicating a file.
 #[must_use]
 pub fn duplicate_rel_path(rel_file: &str, existing_files: &[String]) -> String {
     let clean = rel_file.trim_matches('/');
@@ -260,24 +261,24 @@ mod tests {
     #[test]
     fn move_validation_blocks_noop_and_self_or_descendant_folder() {
         assert_eq!(
-            validate_move_target("blocks/amp.fsch", "", false),
-            Ok("amp.fsch".to_owned())
+            validate_move_target("blocks/amp.lsch", "", false),
+            Ok("amp.lsch".to_owned())
         );
         assert_eq!(
-            validate_move_target("amp.fsch", "sub", false),
-            Ok("sub/amp.fsch".to_owned())
+            validate_move_target("amp.lsch", "sub", false),
+            Ok("sub/amp.lsch".to_owned())
         );
-        assert!(validate_move_target("blocks/amp.fsch", "blocks", false).is_err());
+        assert!(validate_move_target("blocks/amp.lsch", "blocks", false).is_err());
         assert!(validate_move_target("blocks", "blocks", true).is_err());
         assert!(validate_move_target("blocks", "blocks/nested", true).is_err());
     }
 
     #[test]
     fn duplicate_rel_path_picks_next_free_copy_suffix() {
-        let existing = vec!["sub/amp.fsch".to_owned(), "sub/amp_copy.fsch".to_owned()];
+        let existing = vec!["sub/amp.lsch".to_owned(), "sub/amp_copy.lsch".to_owned()];
         assert_eq!(
-            duplicate_rel_path("sub/amp.fsch", &existing),
-            "sub/amp_copy_2.fsch"
+            duplicate_rel_path("sub/amp.lsch", &existing),
+            "sub/amp_copy_2.lsch"
         );
         assert_eq!(duplicate_rel_path("readme", &existing), "readme_copy");
     }

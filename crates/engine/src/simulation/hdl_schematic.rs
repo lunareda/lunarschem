@@ -3,7 +3,7 @@
 //! entity header, and a run with `schematic: true` compiles the active schematic's
 //! structural netlist together with the sources of the blocks placed on it.
 
-use ferroschem_hdl::{HdlFile, HdlLanguage, Simulator, generate_hdl_fsym, hdl_symbol_file_name};
+use lunarschem_hdl::{HdlFile, HdlLanguage, Simulator, generate_hdl_lsym, hdl_symbol_file_name};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -11,7 +11,7 @@ use super::hdl::Sources;
 use crate::{EngineError, Session, parse_bool_param};
 
 /// Folder the schematic's netlist is staged under in a run.
-pub(crate) const NETLIST_DIR: &str = "ferroschem_netlist";
+pub(crate) const NETLIST_DIR: &str = "lunarschem_netlist";
 
 fn invalid(message: impl Into<String>) -> EngineError {
     EngineError::InvalidParams(message.into())
@@ -128,7 +128,7 @@ impl Session {
         sch.instances
             .iter()
             .filter_map(|inst| {
-                let sym = ferroschem_core::resolve_instance_symbol(inst, &resolver)?;
+                let sym = lunarschem_core::resolve_instance_symbol(inst, &resolver)?;
                 let module = sym.props.get("hdl_module")?.trim().to_owned();
                 let language = match sym.props.get("hdl_language").map(str::trim) {
                     Some("vhdl") => HdlLanguage::Vhdl,
@@ -138,7 +138,7 @@ impl Session {
                 let sources = sym
                     .props
                     .get("hdl_sources")
-                    .map(ferroschem_core::file_list)
+                    .map(lunarschem_core::file_list)
                     .unwrap_or_default();
                 let line = sym
                     .props
@@ -163,7 +163,7 @@ impl Session {
             return false;
         };
         let resolver = self.resolver();
-        let digital = |sym: &ferroschem_core::Symbol| {
+        let digital = |sym: &lunarschem_core::Symbol| {
             ["hdl_module", "verilog_format", "vhdl_format"]
                 .iter()
                 .any(|key| sym.props.get(key).is_some())
@@ -176,10 +176,10 @@ impl Session {
             && sch
                 .instances
                 .iter()
-                .filter_map(|inst| ferroschem_core::resolve_instance_symbol(inst, &resolver))
+                .filter_map(|inst| lunarschem_core::resolve_instance_symbol(inst, &resolver))
                 .all(|sym| {
-                    ferroschem_netlist::SymbolRole::classify(sym)
-                        != ferroschem_netlist::SymbolRole::Device
+                    lunarschem_netlist::SymbolRole::classify(sym)
+                        != lunarschem_netlist::SymbolRole::Device
                         || digital(sym)
                 })
     }
@@ -286,7 +286,7 @@ impl Session {
                 paths.join(", ")
             )));
         };
-        let found = ferroschem_hdl::native::collect_project_files(
+        let found = lunarschem_hdl::native::collect_project_files(
             std::path::Path::new(&dir),
             paths,
             &[],
@@ -316,7 +316,7 @@ impl Session {
     }
 
     /// The project's folder: the folder of the first loaded workspace file
-    /// (`ferroschem.toml` or `.yaml`; a parent workspace's comes first), else the
+    /// (`lunarschem.toml` or `.yaml`; a parent workspace's comes first), else the
     /// outermost folder of an open workspace that has no file. Loaded paths come first so
     /// the folder is spelled as the user's files are, not as a resolved link.
     #[must_use]
@@ -324,7 +324,7 @@ impl Session {
         self.project_loaded_sources()
             .iter()
             .find(|p| {
-                ferroschem_script::SHARED_FILE_NAMES
+                lunarschem_script::SHARED_FILE_NAMES
                     .iter()
                     .any(|name| p.ends_with(name))
             })
@@ -386,13 +386,13 @@ impl Session {
     pub(crate) fn cmd_hdl_symbol_generate(&mut self, params: &Value) -> Result<Value, EngineError> {
         let inspected = self.execute_hdl("hdl.inspect", params)?;
         let path = inspected["path"].as_str().unwrap_or("").to_owned();
-        let module: ferroschem_hdl::HdlModule = serde_json::from_value(inspected["module"].clone())
+        let module: lunarschem_hdl::HdlModule = serde_json::from_value(inspected["module"].clone())
             .map_err(|e| invalid(format!("cannot read the module: {e}")))?;
         let sources = self.block_sources(params, &path)?;
         let files: Vec<&str> = sources.iter().map(|path| path.as_ref()).collect();
-        let fsym = generate_hdl_fsym(&module, &files, &self.supply_pins(&module))?;
+        let lsym = generate_hdl_lsym(&module, &files, &self.supply_pins(&module))?;
         let file_name = hdl_symbol_file_name(&module.name);
-        let symbol = ferroschem_format::parse_symbol(&fsym)?;
+        let symbol = lunarschem_format::parse_symbol(&lsym)?;
         let pins: Vec<Value> = symbol
             .pins
             .iter()
@@ -415,7 +415,7 @@ impl Session {
             "sources": sources,
             "line": module.line,
             "file_name": file_name,
-            "fsym": fsym,
+            "lsym": lsym,
             "pins": pins,
             "registered": register,
         }))
@@ -428,7 +428,7 @@ mod tests {
 
     #[test]
     fn schematic_names_become_identifiers() {
-        assert_eq!(module_ident("adder.fsch"), "adder");
+        assert_eq!(module_ident("adder.lsch"), "adder");
         assert_eq!(module_ident("dir/my-top.sch"), "my_top");
         assert_eq!(module_ident("2stage.sch"), "sch_2stage");
         assert_eq!(module_ident(""), "sch_");

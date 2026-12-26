@@ -6,13 +6,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use egui::{Align, Id, Layout, Rect, RichText, Stroke, TextEdit, Vec2};
-use ferroschem_core::{Document, EmptyResolver, SymbolResolver};
-use ferroschem_engine::{CatalogEntry, LibraryInfo};
-use ferroschem_render::{Camera2d, LayerPalette, Scene2d, SceneOptions, ViewportRect};
+use lunarschem_core::{Document, EmptyResolver, SymbolResolver};
+use lunarschem_engine::{CatalogEntry, LibraryInfo};
+use lunarschem_render::{Camera2d, LayerPalette, Scene2d, SceneOptions, ViewportRect};
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::{ActiveTool, AppView, ShellLayoutSnapshot};
 use crate::canvas::paint::{paint_item, to_color32};
 use crate::components::overlay::Overlay;
@@ -127,7 +127,7 @@ impl ComponentPickerState {
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Open and focus the searchable Component Picker modal.
     pub fn open_component_picker(&mut self) {
         if self.session.document.as_schematic().is_none() || self.pending_tab_close.is_some() {
@@ -165,7 +165,7 @@ impl FerroSchemUi {
         }
         if self.place_tool.symbol != symbol_id {
             // Only the same part again is placed as the last one was turned.
-            self.place_tool.rot = ferroschem_core::Rotation::default();
+            self.place_tool.rot = lunarschem_core::Rotation::default();
             self.place_tool.flip = false;
         }
         self.place_tool.symbol = symbol_id.to_owned();
@@ -180,7 +180,7 @@ impl FerroSchemUi {
 
 /// Render the floating searchable Component Picker modal when `ui_state.component_picker.open` is true.
 pub fn show_component_picker(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     canvas_rect: Rect,
@@ -304,7 +304,7 @@ const PHONE_ROW: f32 = 52.0;
 /// chips, recently used parts first, then every part, one 52 pt row each.
 /// A tap on a row arms Place with that part and goes back to the canvas.
 fn show_phone_picker(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     canvas_rect: Rect,
@@ -657,7 +657,7 @@ fn filter_list(
     }
 }
 
-fn wants_sky130_pack_hint(ui_state: &FerroSchemUi) -> bool {
+fn wants_sky130_pack_hint(ui_state: &LunarSchemUi) -> bool {
     if ui_state.is_pdk_pack_installed("sky130-core") {
         return false;
     }
@@ -770,7 +770,7 @@ fn render_list_column(
 
 fn render_preview_column(
     ui: &mut egui::Ui,
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
     body_h: f32,
@@ -911,7 +911,7 @@ fn render_preview_column(
     );
 }
 
-fn sync_catalog_cache(ui_state: &mut FerroSchemUi) {
+fn sync_catalog_cache(ui_state: &mut LunarSchemUi) {
     let rev = ui_state.session.revision();
     let key = (
         rev,
@@ -996,7 +996,7 @@ fn ensure_valid_selection(picker: &mut ComponentPickerState) {
     }
 }
 
-fn sync_inspect_cache(ui_state: &mut FerroSchemUi) {
+fn sync_inspect_cache(ui_state: &mut LunarSchemUi) {
     let Some(sel_id) = ui_state.component_picker.selected_id.clone() else {
         ui_state.component_picker.cached_inspect = None;
         ui_state.component_picker.cached_inspect_key = None;

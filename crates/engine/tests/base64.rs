@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use ferroschem_engine::base64::*;
+use lunarschem_engine::base64::*;
 #[allow(unused_imports)]
-use ferroschem_engine::*;
+use lunarschem_engine::*;
 
 #[test]
 fn encodes_and_decodes_rfc4648_vectors() -> Result<(), String> {

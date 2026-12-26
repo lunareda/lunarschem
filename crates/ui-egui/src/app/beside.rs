@@ -7,7 +7,7 @@
 
 use egui::Rect;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::file_tabs::{FileTab, FileTabKind};
 use crate::digital::state::PaneState;
 
@@ -23,7 +23,7 @@ pub(crate) struct Beside {
     pub(crate) rect: Rect,
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// The file tab shown beside the one in front.
     #[must_use]
     pub fn beside(&self) -> Option<u64> {

@@ -7,9 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use egui::{Color32, CornerRadius, CursorIcon, Pos2, Rect, Sense, Stroke, Vec2};
-use ferroschem_core::Document;
-use ferroschem_engine::Session;
-use ferroschem_render::{
+use lunarschem_core::Document;
+use lunarschem_engine::Session;
+use lunarschem_render::{
     Camera2d, LayerPalette, PalettePreset, Scene2d, SceneOptions, ViewportRect,
 };
 use serde_json::json;
@@ -65,13 +65,13 @@ impl PrefsCategory {
             Self::Editing => "Undo history and what is kept after a document closes.",
             Self::Simulation => "Auto-fit and the browser simulation worker.",
             Self::Tools => {
-                "The simulators and programs FerroSchem runs: the path in use, where it came \
+                "The simulators and programs LunarSchem runs: the path in use, where it came \
                  from, and its version."
             }
             Self::Ai => {
                 "Providers for the chat panel, their keys and models, and how the panel looks."
             }
-            Self::Updates => "New versions of FerroSchem: checking for them and installing them.",
+            Self::Updates => "New versions of LunarSchem: checking for them and installing them.",
         }
     }
 

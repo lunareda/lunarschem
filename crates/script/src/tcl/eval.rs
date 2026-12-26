@@ -351,8 +351,8 @@ impl TclInterp {
     /// Set or clear the active SPICE simulator override used by built-in `sim_is_*` procs.
     pub fn set_spice_simulator(&mut self, simulator: Option<&str>) {
         match simulator.map(str::trim).filter(|s| !s.is_empty()) {
-            Some(sim) => self.set_global("ferroschem_spice_simulator", sim),
-            None => self.unset_global("ferroschem_spice_simulator"),
+            Some(sim) => self.set_global("lunarschem_spice_simulator", sim),
+            None => self.unset_global("lunarschem_spice_simulator"),
         }
     }
 

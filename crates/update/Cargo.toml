@@ -1,5 +1,5 @@
 [package]
-name = "ferroschem-update"
+name = "lunarschem-update"
 description = "Update checks, signed release manifests and installing updates for the desktop app"
 version.workspace = true
 edition.workspace = true

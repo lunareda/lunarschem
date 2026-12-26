@@ -10,7 +10,7 @@ use crate::SimError;
 use crate::safety::output_file;
 
 /// Prefix the netlister writes until the host swaps in the built library.
-pub const COSIM_PLACEHOLDER: &str = "ferro-cosim:";
+pub const COSIM_PLACEHOLDER: &str = "lunar-cosim:";
 /// Most digital nodes recorded in one run.
 pub const MAX_DIGITAL_NODES: usize = 4096;
 /// Largest digital waveform read back after a run (64 MiB).
@@ -116,7 +116,7 @@ pub fn validate_cosim_models(deck: &str, allowed: &[String]) -> Result<(), SimEr
             }
             if !allowed.iter().any(|a| a == library) {
                 return Err(SimError::UnsafeDeck(format!(
-                    "digital block library `{library}` at line {} was not built by FerroSchem \
+                    "digital block library `{library}` at line {} was not built by LunarSchem \
                      for this run, so it is refused",
                     idx + 1
                 )));
@@ -125,7 +125,7 @@ pub fn validate_cosim_models(deck: &str, allowed: &[String]) -> Result<(), SimEr
         for helper in list_items(trimmed, "lib_args") {
             if !allowed.iter().any(|a| a == &helper) {
                 return Err(SimError::UnsafeDeck(format!(
-                    "digital block helper `{helper}` at line {} was not built by FerroSchem \
+                    "digital block helper `{helper}` at line {} was not built by LunarSchem \
                      for this run, so it is refused",
                     idx + 1
                 )));
@@ -178,8 +178,8 @@ pub fn with_digital_capture(
             "digital node `{bad}` is not a plain name"
         )));
     }
-    let (set_raw, raw) = output_file("ferroschem_raw", raw_path)?;
-    let (set_vcd, vcd) = output_file("ferroschem_vcd", vcd_path)?;
+    let (set_raw, raw) = output_file("lunarschem_raw", raw_path)?;
+    let (set_vcd, vcd) = output_file("lunarschem_vcd", vcd_path)?;
     // The raw file is written here, not with `-r`, and `quit` ends the run: otherwise batch mode
     // runs the circuit a second time after the control block (always with `-r`, and for a deck
     // with `.meas`). A digital block cannot start twice, so the second run measures a dead one.
@@ -248,7 +248,7 @@ mod tests {
             .err()
             .map(|e| e.to_string());
         assert!(err.is_some_and(|e| e.contains("refused")));
-        let unbuilt = ".model m d_cosim simulation=\"ferro-cosim:counter\"\n";
+        let unbuilt = ".model m d_cosim simulation=\"lunar-cosim:counter\"\n";
         let err = validate_cosim_models(unbuilt, &[])
             .err()
             .map(|e| e.to_string());
@@ -297,7 +297,7 @@ mod tests {
         let spaces = with_digital_capture(deck, &nodes, "/A b/d.vcd", "/r/out.raw");
         let spaces = spaces.ok().flatten().unwrap_or_default();
         assert!(spaces.contains(
-            "setcs ferroschem_vcd = \"/A b/d.vcd\"\nrun\nwrite /r/out.raw\neprvcd q_0 clk > $ferroschem_vcd\n"
+            "setcs lunarschem_vcd = \"/A b/d.vcd\"\nrun\nwrite /r/out.raw\neprvcd q_0 clk > $lunarschem_vcd\n"
         ));
         assert!(with_digital_capture(deck, &nodes, "/x", "/$r/out.raw").is_err());
     }

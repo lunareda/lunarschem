@@ -1,22 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Token-driven UI chrome themes ([`UiTheme`], [`UiThemeId`]) decoupled from schematic
-//! canvas palettes (`ferroschem_render::LayerPalette`).
+//! canvas palettes (`lunarschem_render::LayerPalette`).
 
 use egui::{Color32, CornerRadius, CursorIcon, Frame, Margin, Stroke, Visuals};
-use ferroschem_render::PalettePreset;
+use lunarschem_render::PalettePreset;
 use serde::{Deserialize, Serialize};
 
-/// Built-in FerroSchem UI chrome themes (independent of canvas palettes).
+/// Built-in LunarSchem UI chrome themes (independent of canvas palettes).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum UiThemeId {
     /// The default: a warm dark theme tweaked from Gruvbox's hard contrast.
     #[default]
-    FerroSchemDark,
+    LunarSchemDark,
     /// The warm light companion of the default.
-    FerroSchemLight,
-    /// The earlier blue default, renamed (stored as `ferro_blue`).
-    FerroBlue,
-    FerroLight,
+    LunarSchemLight,
+    /// The earlier blue default, renamed (stored as `lunar_blue`).
+    LunarBlue,
+    LunarLight,
     Gruvbox,
     Solarized,
 }
@@ -26,10 +26,10 @@ impl UiThemeId {
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::FerroSchemDark => "FerroSchem Dark",
-            Self::FerroSchemLight => "FerroSchem Light",
-            Self::FerroBlue => "Ferro Blue",
-            Self::FerroLight => "Ferro Light",
+            Self::LunarSchemDark => "LunarSchem Dark",
+            Self::LunarSchemLight => "LunarSchem Light",
+            Self::LunarBlue => "Lunar Blue",
+            Self::LunarLight => "Lunar Light",
             Self::Gruvbox => "Gruvbox",
             Self::Solarized => "Solarized",
         }
@@ -39,25 +39,30 @@ impl UiThemeId {
     #[must_use]
     pub const fn slug(self) -> &'static str {
         match self {
-            Self::FerroSchemDark => "ferroschem_dark",
-            Self::FerroSchemLight => "ferroschem_light",
-            Self::FerroBlue => "ferro_blue",
-            Self::FerroLight => "ferro_light",
+            Self::LunarSchemDark => "lunarschem_dark",
+            Self::LunarSchemLight => "lunarschem_light",
+            Self::LunarBlue => "lunar_blue",
+            Self::LunarLight => "lunar_light",
             Self::Gruvbox => "gruvbox",
             Self::Solarized => "solarized",
         }
     }
 
     /// Parse a persisted theme slug or display name (case-insensitive).
-    /// `ferro_dark` was the old default, so it opens the new default.
+    /// `lunar_dark` was the old default, so it opens the new default. The `ferro` names are in
+    /// settings saved before the project was called LunarSchem.
     #[must_use]
     pub fn from_slug(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
-            "ferroschem_dark" | "ferroschem dark" | "ferro_dark" | "ferro dark" | "ferrodark"
-            | "dark" => Some(Self::FerroSchemDark),
-            "ferroschem_light" | "ferroschem light" => Some(Self::FerroSchemLight),
-            "ferro_blue" | "ferro blue" | "blue" => Some(Self::FerroBlue),
-            "ferro_light" | "ferro light" | "ferrolight" | "light" => Some(Self::FerroLight),
+            "lunarschem_dark" | "lunarschem dark" | "lunar_dark" | "lunar dark" | "lunardark"
+            | "dark" | "ferroschem_dark" | "ferro_dark" => Some(Self::LunarSchemDark),
+            "lunarschem_light" | "lunarschem light" | "ferroschem_light" => {
+                Some(Self::LunarSchemLight)
+            }
+            "lunar_blue" | "lunar blue" | "blue" | "ferro_blue" => Some(Self::LunarBlue),
+            "lunar_light" | "lunar light" | "lunarlight" | "light" | "ferro_light" => {
+                Some(Self::LunarLight)
+            }
             "gruvbox" => Some(Self::Gruvbox),
             "solarized" => Some(Self::Solarized),
             _ => None,
@@ -68,10 +73,10 @@ impl UiThemeId {
     #[must_use]
     pub const fn all() -> [Self; 6] {
         [
-            Self::FerroSchemDark,
-            Self::FerroSchemLight,
-            Self::FerroBlue,
-            Self::FerroLight,
+            Self::LunarSchemDark,
+            Self::LunarSchemLight,
+            Self::LunarBlue,
+            Self::LunarLight,
             Self::Gruvbox,
             Self::Solarized,
         ]
@@ -82,17 +87,17 @@ impl UiThemeId {
     #[must_use]
     pub const fn canvas_palette(self) -> PalettePreset {
         match self {
-            Self::FerroSchemDark => PalettePreset::FerroWarm,
-            Self::FerroSchemLight => PalettePreset::FerroWarmLight,
-            Self::FerroBlue => PalettePreset::DarkIc,
-            Self::FerroLight => PalettePreset::LightCad,
+            Self::LunarSchemDark => PalettePreset::LunarWarm,
+            Self::LunarSchemLight => PalettePreset::LunarWarmLight,
+            Self::LunarBlue => PalettePreset::DarkIc,
+            Self::LunarLight => PalettePreset::LightCad,
             Self::Gruvbox => PalettePreset::Gruvbox,
             Self::Solarized => PalettePreset::Solarized,
         }
     }
 }
 
-/// Design-token set for FerroSchem's CAD-style floating shell chrome.
+/// Design-token set for LunarSchem's CAD-style floating shell chrome.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UiTheme {
     pub id: UiThemeId,
@@ -158,7 +163,7 @@ impl UiTheme {
     #[must_use]
     pub const fn from_id(id: UiThemeId) -> Self {
         match id {
-            UiThemeId::FerroSchemDark => Self {
+            UiThemeId::LunarSchemDark => Self {
                 id,
                 is_dark: true,
                 surface_base: Color32::from_rgb(0x1d, 0x20, 0x21),
@@ -179,7 +184,7 @@ impl UiTheme {
                 card_rounding: 8,
                 pill_rounding: 14,
             },
-            UiThemeId::FerroSchemLight => Self {
+            UiThemeId::LunarSchemLight => Self {
                 id,
                 is_dark: false,
                 surface_base: Color32::from_rgb(0xf2, 0xe5, 0xbc),
@@ -200,7 +205,7 @@ impl UiTheme {
                 card_rounding: 8,
                 pill_rounding: 14,
             },
-            UiThemeId::FerroBlue => Self {
+            UiThemeId::LunarBlue => Self {
                 id,
                 is_dark: true,
                 surface_base: Color32::from_rgb(0x14, 0x18, 0x20),
@@ -221,7 +226,7 @@ impl UiTheme {
                 card_rounding: 8,
                 pill_rounding: 14,
             },
-            UiThemeId::FerroLight => Self {
+            UiThemeId::LunarLight => Self {
                 id,
                 is_dark: false,
                 surface_base: Color32::from_rgb(0xf2, 0xf5, 0xf9),
@@ -308,10 +313,10 @@ impl UiTheme {
         // Kept weak enough for `text_primary` to read at 4.5:1 on top of it.
         let selection_strength = match self.id {
             UiThemeId::Gruvbox => 0.09,
-            UiThemeId::FerroSchemDark => 0.13,
-            UiThemeId::FerroSchemLight => 0.2,
+            UiThemeId::LunarSchemDark => 0.13,
+            UiThemeId::LunarSchemLight => 0.2,
             UiThemeId::Solarized => 0.21,
-            UiThemeId::FerroBlue | UiThemeId::FerroLight => 0.24,
+            UiThemeId::LunarBlue | UiThemeId::LunarLight => 0.24,
         };
         visuals.selection.bg_fill = self.accent.linear_multiply(selection_strength);
         visuals.selection.stroke = Stroke::new(1.0_f32, self.border_active);

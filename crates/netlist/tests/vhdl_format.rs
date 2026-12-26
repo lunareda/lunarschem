@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_netlist::vhdl_format` through the public API.
+//! Tests for `lunarschem_netlist::vhdl_format` through the public API.
 
-use ferroschem_core::{
+use lunarschem_core::{
     Instance, MemoryLibrary, Pin, PinDirection, Point, Properties, Rotation, Schematic, Symbol,
     SymbolResolver, Wire,
 };
-use ferroschem_netlist::NetlistError;
-use ferroschem_netlist::verilog_format::VerilogFormatConfig;
-use ferroschem_netlist::vhdl_format::{
+use lunarschem_netlist::NetlistError;
+use lunarschem_netlist::verilog_format::VerilogFormatConfig;
+use lunarschem_netlist::vhdl_format::{
     VhdlPortDecl, collapse_vhdl_bus, emit_vhdl_header, extract_vhdl_generics, format_vhdl_instance,
     format_vhdl_vector_type,
 };
@@ -116,7 +116,7 @@ fn emits_vhdl_headers_primitives_and_component_instantiations() -> Result<(), Ne
         });
     }
 
-    let graph = ferroschem_netlist::extract_connectivity(&sch, &lib)?;
+    let graph = lunarschem_netlist::extract_connectivity(&sch, &lib)?;
     let nd2_sym = lib
         .resolve_symbol("nd2.sym")
         .ok_or_else(|| NetlistError::Unsupported("missing nd2".into()))?;

@@ -3,7 +3,7 @@
 //!
 //! An installed PDK may hold `.osdi` files of Linux on a Mac, or the other way round, which
 //! ngspice cannot load. [`load_from_source`] compiles the Verilog-A sources the PDK ships, once,
-//! into FerroSchem's cache, and has the start-up file load those. The PDK is not changed.
+//! into LunarSchem's cache, and has the start-up file load those. The PDK is not changed.
 
 use std::fs;
 use std::io::Read;

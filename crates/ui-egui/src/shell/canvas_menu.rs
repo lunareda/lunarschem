@@ -6,9 +6,9 @@
 //! stay consistent across Desktop, Web/WASM, and Mobile PWA (`Sheet`).
 
 use egui::{Context, Id, Rect, Ui};
-use ferroschem_core::{Document, InstanceDrillKind, SymbolResolver, classify_instance_drill};
+use lunarschem_core::{Document, InstanceDrillKind, SymbolResolver, classify_instance_drill};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::canvas::CanvasMenuTarget;
 use crate::canvas::clipboard::UiRubberbandMode;
@@ -54,7 +54,7 @@ fn push_tool(entries: &mut Vec<Entry>, id: &str) {
     }
 }
 
-fn build_entries(ui_state: &FerroSchemUi, target: CanvasMenuTarget) -> (Vec<Entry>, &'static str) {
+fn build_entries(ui_state: &LunarSchemUi, target: CanvasMenuTarget) -> (Vec<Entry>, &'static str) {
     let mut entries = Vec::new();
     match target {
         CanvasMenuTarget::Instance(idx) => {
@@ -198,7 +198,7 @@ fn build_entries(ui_state: &FerroSchemUi, target: CanvasMenuTarget) -> (Vec<Entr
 
 /// Draw the canvas context menu (desktop right-click dropdown or mobile bottom sheet).
 pub(crate) fn show_canvas_menu(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,

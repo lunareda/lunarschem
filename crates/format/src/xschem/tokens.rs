@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 FerroSchem Contributors
+// Copyright (C) 2026 LunarSchem Contributors
 // Adapted from XSCHEM, Copyright (C) 1998-2026 Stefan Frederik Schippers (GPL-2.0-or-later)
 //! Xschem `{...}` braced-string and `key=value` property tokenizer/writer.
 //!
@@ -7,7 +7,7 @@
 //! `src/save.c` (`load_ascii_string`, `save_ascii_string`) and `src/token.c`
 //! (`get_tok_value`, `list_tokens`), GPL-2.0-or-later.
 
-use ferroschem_core::Properties;
+use lunarschem_core::Properties;
 
 use crate::{FormatError, ParseLimits};
 

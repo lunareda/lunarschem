@@ -8,8 +8,8 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use ferroschem_core::{Document, Symbol};
-use ferroschem_format::parse_document;
+use lunarschem_core::{Document, Symbol};
+use lunarschem_format::parse_document;
 
 use super::catalog::{
     CatalogEntry, LibraryInfo, LibraryKind, LibraryProvider, PdkEnvironment, symbol_display_name,
@@ -36,7 +36,7 @@ impl NativeLibraryProvider {
     #[must_use]
     pub fn discover(extra_dirs: &[PathBuf]) -> Self {
         let pdk_root =
-            ferroschem_toolpaths::resolve(ferroschem_toolpaths::Tool::PdkRoot).map(|r| r.path);
+            lunarschem_toolpaths::resolve(lunarschem_toolpaths::Tool::PdkRoot).map(|r| r.path);
         let xschem_path = env::var("XSCHEM_LIBRARY_PATH").ok();
         Self::discover_with_env(pdk_root.as_deref(), xschem_path.as_deref(), extra_dirs)
     }
@@ -70,7 +70,7 @@ impl NativeLibraryProvider {
         }
 
         for dir in extra_dirs {
-            // A folder of PDKs, such as the pack FerroSchem downloads, stands in for a `$PDK_ROOT`
+            // A folder of PDKs, such as the pack LunarSchem downloads, stands in for a `$PDK_ROOT`
             // that is not set, and adds the PDKs that a set one does not hold: sheets name their
             // models by it.
             let own = provider.pdk_env.vars.get("PDK_ROOT").cloned();
@@ -103,7 +103,7 @@ impl NativeLibraryProvider {
                 break;
             }
             let canonical =
-                ferroschem_files::real_path(&root_dir).unwrap_or_else(|_| root_dir.clone());
+                lunarschem_files::real_path(&root_dir).unwrap_or_else(|_| root_dir.clone());
             if !seen_roots.insert(canonical) {
                 continue;
             }
@@ -282,7 +282,7 @@ fn scan_library_dir(
     if depth > MAX_SCAN_DEPTH || entries.len() >= MAX_INDEXED_SYMBOLS {
         return;
     }
-    let canonical = ferroschem_files::real_path(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let canonical = lunarschem_files::real_path(dir).unwrap_or_else(|_| dir.to_path_buf());
     if !visited_dirs.insert(canonical) {
         return;
     }
@@ -336,7 +336,7 @@ fn scan_library_dir(
             }
             continue;
         }
-        if !matches!(ext.as_deref(), Some("sym" | "fsym")) {
+        if !matches!(ext.as_deref(), Some("sym" | "lsym" | "fsym")) {
             continue;
         }
         let Ok(meta) = fs::metadata(&path) else {
@@ -461,13 +461,14 @@ fn resolve_script_path(
 }
 
 fn ext_variants(path: &str) -> Vec<String> {
-    if let Some(stem) = path.strip_suffix(".sym") {
-        vec![format!("{stem}.fsym")]
-    } else if let Some(stem) = path.strip_suffix(".fsym") {
-        vec![format!("{stem}.sym")]
-    } else {
-        vec![format!("{path}.sym"), format!("{path}.fsym")]
-    }
+    const ENDINGS: [&str; 3] = [".sym", ".lsym", ".fsym"];
+    let own = ENDINGS.iter().find(|e| path.ends_with(*e));
+    let stem = own.and_then(|e| path.strip_suffix(e)).unwrap_or(path);
+    ENDINGS
+        .iter()
+        .filter(|e| Some(*e) != own)
+        .map(|e| format!("{stem}{e}"))
+        .collect()
 }
 
 fn read_bounded_utf8(path: &Path, max_bytes: u64) -> Result<String, String> {

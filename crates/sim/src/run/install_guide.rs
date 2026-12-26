@@ -36,14 +36,14 @@ const fn run(text: &'static str, command: &'static str) -> InstallStep {
 const MACOS: &[InstallStep] = &[
     step("Install Homebrew from brew.sh, if it is not on this Mac yet."),
     run("In Terminal, run:", "brew install ngspice"),
-    step("Quit and reopen FerroSchem."),
+    step("Quit and reopen LunarSchem."),
 ];
 
 const LINUX: &[InstallStep] = &[
     run("Debian or Ubuntu:", "sudo apt install ngspice"),
     run("Fedora:", "sudo dnf install ngspice"),
     run("Arch:", "sudo pacman -S ngspice"),
-    step("Quit and reopen FerroSchem."),
+    step("Quit and reopen LunarSchem."),
 ];
 
 const WINDOWS: &[InstallStep] = &[
@@ -52,12 +52,12 @@ const WINDOWS: &[InstallStep] = &[
         "In PowerShell, in the folder with the download, run:",
         "tar -xf (Get-Item ngspice-*_64.7z) -C C:\\",
     ),
-    step("Quit and reopen FerroSchem."),
+    step("Quit and reopen LunarSchem."),
 ];
 
 const OTHER: &[InstallStep] = &[
     step("Install ngspice with your system's package manager, or build it from the download page."),
-    step("Quit and reopen FerroSchem."),
+    step("Quit and reopen LunarSchem."),
 ];
 
 /// The install steps for `os`, as `std::env::consts::OS` names it.

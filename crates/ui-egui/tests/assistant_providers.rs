@@ -7,14 +7,14 @@
 //! crate's data file.
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
-use ferroschem_assistant::local::{
+use lunarschem_assistant::local::{
     AssistantFound, AssistantState, LocalDetection, LocalModel, RunnerState, RunnerStatus, Runs,
 };
-use ferroschem_ui_egui::{FerroSchemUi, PlatformRequest};
+use lunarschem_ui_egui::{LunarSchemUi, PlatformRequest};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-fn run_frame(app: &mut FerroSchemUi, ctx: &egui::Context, input: RawInput) {
+fn run_frame(app: &mut LunarSchemUi, ctx: &egui::Context, input: RawInput) {
     let _ = ctx.run(input, |ctx| app.ui(ctx));
 }
 
@@ -25,7 +25,7 @@ fn input() -> RawInput {
     }
 }
 
-fn click(app: &mut FerroSchemUi, ctx: &egui::Context, id: &str) -> TestResult {
+fn click(app: &mut LunarSchemUi, ctx: &egui::Context, id: &str) -> TestResult {
     let pos = app
         .last_layout
         .control_rects
@@ -59,7 +59,7 @@ fn runner(id: &str, status: RunnerStatus, models: &[&str]) -> RunnerState {
             .map(|m| LocalModel {
                 id: (*m).to_owned(),
                 online: false,
-                limits: ferroschem_assistant::ModelLimits::default(),
+                limits: lunarschem_assistant::ModelLimits::default(),
             })
             .collect(),
         endpoint: format!("http://127.0.0.1:9{}/v1", id.len()),
@@ -70,8 +70,8 @@ fn runner(id: &str, status: RunnerStatus, models: &[&str]) -> RunnerState {
 /// AI features on, a host that runs assistants, and one look-up that found a
 /// ready runner `alpha`, a runner `beta` with no models, and a ready assistant
 /// `helper`.
-fn app_after_detect() -> Result<FerroSchemUi, Box<dyn std::error::Error>> {
-    let mut app = FerroSchemUi::new();
+fn app_after_detect() -> Result<LunarSchemUi, Box<dyn std::error::Error>> {
+    let mut app = LunarSchemUi::new();
     app.set_show_ai_features(true);
     app.assistant.agent.supported = true;
     assert!(
@@ -128,7 +128,7 @@ fn a_look_up_adds_found_tools_and_says_what_it_found() -> TestResult {
 /// Preferences. The panel now looks once by itself and the models appear.
 #[test]
 fn a_runner_in_chat_with_no_models_looks_for_them_once() -> TestResult {
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.set_show_ai_features(true);
     let keyed = |models: &[&str]| LocalDetection {
         runners: vec![runner("keyed", RunnerStatus::NeedsKey, models)],
@@ -144,7 +144,7 @@ fn a_runner_in_chat_with_no_models_looks_for_them_once() -> TestResult {
     app.assistant.settings.active = Some("runner.keyed".to_owned());
     app.toggle_assistant_panel();
     let ctx = egui::Context::default();
-    let detects = |app: &mut FerroSchemUi| -> Vec<u64> {
+    let detects = |app: &mut LunarSchemUi| -> Vec<u64> {
         app.drain_platform_requests()
             .iter()
             .filter_map(|r| match r {
@@ -281,7 +281,7 @@ fn the_panel_shows_only_the_pickers_and_the_chat() -> TestResult {
 #[test]
 fn with_no_provider_the_panel_offers_setup() -> TestResult {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.set_show_ai_features(true);
     app.toggle_assistant_panel();
     run_frame(&mut app, &ctx, input());

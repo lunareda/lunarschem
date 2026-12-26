@@ -25,12 +25,12 @@ const CODE: &[&[&str]] = &[
         "--target",
         "wasm32-unknown-unknown",
         "-p",
-        "ferroschem-web",
+        "lunarschem-web",
     ],
 ];
-/// What runs ferroschem-cli on the PDKs. `--quick` leaves these out.
+/// What runs lunarschem-cli on the PDKs. `--quick` leaves these out.
 const PDKS: &[&[&str]] = &[
-    &["cargo", "build", "--release", "-p", "ferroschem-cli"],
+    &["cargo", "build", "--release", "-p", "lunarschem-cli"],
     &["python3", "scripts/pdk-checks/parity.py"],
     &[
         "python3",
@@ -58,7 +58,7 @@ pub fn run_verify(args: &[String]) -> ExitCode {
         let began = Instant::now();
         let ok = Command::new(program)
             .args(rest)
-            .env("FERROSCHEM_CLI", "target/release/ferroschem-cli")
+            .env("LUNARSCHEM_CLI", "target/release/lunarschem-cli")
             .status()
             .is_ok_and(|status| status.success());
         report.push((line, ok, began.elapsed().as_secs()));

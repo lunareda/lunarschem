@@ -6,7 +6,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
-use ferroschem_toolpaths::Tool;
+use lunarschem_toolpaths::Tool;
 use serde_json::json;
 
 use super::{Job, program, stage};
@@ -16,9 +16,9 @@ use crate::{
 };
 
 const SCRIPT: &str = include_str!("cocotb/run.py");
-const SCRIPT_FILE: &str = "ferroschem_cocotb.py";
-const JOB_FILE: &str = "ferroschem_cocotb.json";
-const RESULTS_FILE: &str = "ferroschem_results.json";
+const SCRIPT_FILE: &str = "lunarschem_cocotb.py";
+const JOB_FILE: &str = "lunarschem_cocotb.json";
+const RESULTS_FILE: &str = "lunarschem_results.json";
 /// The script's exit code when Python has no cocotb.
 const NO_COCOTB: i32 = 3;
 const MAX_RESULTS_BYTES: u64 = 4 * 1024 * 1024;
@@ -113,7 +113,7 @@ fn build_args(request: &HdlRequest) -> Vec<String> {
     }
 }
 
-/// cocotb looks its simulator up on `PATH`, so the ones that FerroSchem found go first there, after
+/// cocotb looks its simulator up on `PATH`, so the ones that LunarSchem found go first there, after
 /// the Python that runs cocotb.
 fn environment(simulator: Simulator) -> Result<Vec<(OsString, OsString)>, HdlError> {
     let tools: &[Tool] = match simulator {

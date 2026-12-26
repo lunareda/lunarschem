@@ -12,7 +12,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use ferroschem_engine::Session;
+use lunarschem_engine::Session;
 use serde_json::{Value, json};
 
 use crate::control::{SessionDiscovery, constant_time_eq, generate_token, write_discovery_file};
@@ -106,7 +106,7 @@ impl ControlServer {
         let wake_cb: Arc<dyn Fn() + Send + Sync> = Arc::new(on_request);
 
         let thread = thread::Builder::new()
-            .name("ferroschem-control".to_owned())
+            .name("lunarschem-control".to_owned())
             .spawn(move || {
                 let clients = Arc::new(Clients {
                     token: token_worker,
@@ -196,7 +196,7 @@ fn accept_loop(listener: &TcpListener, clients: &Arc<Clients>) {
                 let _ = stream.set_nonblocking(false);
                 let clients = Arc::clone(clients);
                 let _ = thread::Builder::new()
-                    .name("ferroschem-control-client".to_owned())
+                    .name("lunarschem-control-client".to_owned())
                     .spawn(move || handle_connection(stream, &clients));
             }
             Ok(_) => {}

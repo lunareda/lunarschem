@@ -10,10 +10,10 @@
 //! The look-up itself runs on the host ([`PlatformRequest::AssistantDetectLocal`]);
 //! this file only keeps the result and draws it.
 
-use ferroschem_assistant::AiProviderKind;
-use ferroschem_assistant::local::{AssistantFound, LocalDetection, RunnerState, RunnerStatus};
+use lunarschem_assistant::AiProviderKind;
+use lunarschem_assistant::local::{AssistantFound, LocalDetection, RunnerState, RunnerStatus};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::style::theme::UiTheme;
 
@@ -27,7 +27,7 @@ pub struct LocalToolsUiState {
     pub(crate) looked_for_models: bool,
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Ask the host to look for local model runners and coding assistants.
     /// Returns the request id, or `None` while a look-up is already running.
     pub fn detect_local_ai_tools(&mut self) -> Option<u64> {

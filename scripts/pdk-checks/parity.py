@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Simulates every testbench the PDKs ship, with ferroschem-cli and with xschem + ngspice, and fails
+"""Simulates every testbench the PDKs ship, with lunarschem-cli and with xschem + ngspice, and fails
 when one does worse than in parity-baseline.json.
 
 A testbench is `same` (the reference's numbers), `runs` (nothing to compare: random, or the reference
 fails), `differs`, `fails`, or `fails-both`. The netlists are compared too. The example projects
 beside this repository are run as well, when they are there.
 
-    cargo build --release -p ferroschem-cli
+    cargo build --release -p lunarschem-cli
     python3 scripts/pdk-checks/parity.py            # check
     python3 scripts/pdk-checks/parity.py --update   # record a result that is meant to change
 
@@ -112,7 +112,7 @@ def compare(refs, ours):
     if not a:
         return None
     if len(a) != len(b):
-        return f'differ 1 at plot count: xschem {len(a)}, ferroschem {len(b)}'
+        return f'differ 1 at plot count: xschem {len(a)}, lunarschem {len(b)}'
     seen, worst, where = 0, 0.0, ''
     for i, ((name, va), (other, vb)) in enumerate(zip(a, b)):
         rows = len(next(iter(va.values())))
@@ -135,7 +135,7 @@ def compare(refs, ours):
 
 
 def with_writes(net, out):
-    """A control block that writes nothing gets the writes FerroSchem adds, to have a reference."""
+    """A control block that writes nothing gets the writes LunarSchem adds, to have a reference."""
     lines = open(net).read().split('\n')
     control, any_write = False, False
     for l in lines:
@@ -269,8 +269,8 @@ def main():
     parser.add_argument("--update", action="store_true", help="record these results as the baseline")
     parser.add_argument("--only", default="", help="only testbenches whose name contains this text")
     parser.add_argument("--work", default=REPO / "target/pdk-parity", type=Path)
-    parser.add_argument("--cli", default=REPO / "target/release/ferroschem-cli", type=Path)
-    parser.add_argument("--examples", default=REPO.parent / "ferroschem-examples", type=Path)
+    parser.add_argument("--cli", default=REPO / "target/release/lunarschem-cli", type=Path)
+    parser.add_argument("--examples", default=REPO.parent / "lunarschem-examples", type=Path)
     parser.add_argument("--jobs", default=6, type=int)
     args = parser.parse_args()
     work, cli = args.work.resolve(), args.cli.resolve()
@@ -295,7 +295,7 @@ def main():
         copy = work / "examples"
         shutil.rmtree(copy, ignore_errors=True)
         shutil.copytree(args.examples, copy, ignore=shutil.ignore_patterns(".git"))
-        projects = [(cli, pdk_root, b.parent.parent, b) for b in sorted(copy.glob("*/tb/tb_*.fsch"))
+        projects = [(cli, pdk_root, b.parent.parent, b) for b in sorted(copy.glob("*/tb/tb_*.lsch"))
                     if args.only in b.stem]
         sections.append("examples")
 

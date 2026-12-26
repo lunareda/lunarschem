@@ -4,15 +4,15 @@
 //!
 //! Renders pure-data [`HostEnvironmentStatus`] projections supplied by the Desktop
 //! or Web host alongside `LibraryProvider` PDK metadata — zero OS/network calls
-//! happen inside `L4 ferroschem-ui-egui`.
+//! happen inside `L4 lunarschem-ui-egui`.
 
 use std::collections::BTreeMap;
 
 use egui::{Color32, CornerRadius, Frame, Margin, RichText, Stroke, Vec2};
-use ferroschem_assistant::ProviderKind;
-use ferroschem_engine::{LibraryInfo, LibraryKind, builtin_fundamentals};
+use lunarschem_assistant::ProviderKind;
+use lunarschem_engine::{LibraryInfo, LibraryKind, builtin_fundamentals};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::{
     AppView, HomeSection, HostRuntimeKind, ShellLayoutSnapshot, ToolProbeStatus, WebSimBackendMode,
 };
@@ -22,7 +22,7 @@ use crate::style::typography::{muted_caption, section_heading, small_mono_font_i
 
 /// The Environment page: the tool status cards with Refresh and the last-checked time.
 pub(crate) fn show_environment_page(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -270,7 +270,7 @@ pub(crate) fn show_environment_page(
 
 /// The Libraries page: PDKs and symbol libraries, Import Library and PDK variables.
 pub(crate) fn show_libraries_page(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -280,7 +280,7 @@ pub(crate) fn show_libraries_page(
 }
 
 fn show_pdk_libraries_row(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -562,7 +562,7 @@ fn show_pdk_libraries_row(
 }
 
 fn show_optional_pdk_packs_card(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -590,7 +590,7 @@ fn show_optional_pdk_packs_card(
                 );
                 ui.add_space(6.0);
 
-                for pack in ferroschem_engine::builtin_pdk_packs() {
+                for pack in lunarschem_engine::builtin_pdk_packs() {
                     let managed = ui_state
                         .pdk_pack_states
                         .get(pack.id)
@@ -599,7 +599,7 @@ fn show_optional_pdk_packs_card(
                     let local_satisfied = ui_state.is_pdk_pack_installed(pack.id)
                         && !matches!(
                             managed,
-                            ferroschem_engine::PdkPackStatus::Installed { .. }
+                            lunarschem_engine::PdkPackStatus::Installed { .. }
                         );
 
                     ui.allocate_ui(Vec2::new(inner_w, 0.0), |ui| {
@@ -657,7 +657,7 @@ fn show_optional_pdk_packs_card(
                                         );
                                     } else {
                                         match &managed {
-                                            ferroschem_engine::PdkPackStatus::NotInstalled => {
+                                            lunarschem_engine::PdkPackStatus::NotInstalled => {
                                                 let btn = icon_label_button(
                                                     ui,
                                                     IconId::Upload,
@@ -673,10 +673,10 @@ fn show_optional_pdk_packs_card(
                                                     install_pack = Some(pack.id);
                                                 }
                                             }
-                                            ferroschem_engine::PdkPackStatus::Downloading => {
+                                            lunarschem_engine::PdkPackStatus::Downloading => {
                                                 ui.label(muted_caption("Downloading...", theme));
                                             }
-                                            ferroschem_engine::PdkPackStatus::Installed {
+                                            lunarschem_engine::PdkPackStatus::Installed {
                                                 symbol_count,
                                                 model_count,
                                                 source,
@@ -703,7 +703,7 @@ fn show_optional_pdk_packs_card(
                                                     remove_pack = Some(pack.id);
                                                 }
                                             }
-                                            ferroschem_engine::PdkPackStatus::Error(err) => {
+                                            lunarschem_engine::PdkPackStatus::Error(err) => {
                                                 ui.add(
                                                     egui::Label::new(
                                                         RichText::new(err)
@@ -765,7 +765,7 @@ const fn library_kind_label(kind: LibraryKind) -> &'static str {
     }
 }
 
-pub(crate) fn derive_ai_status(ui_state: &FerroSchemUi) -> ToolProbeStatus {
+pub(crate) fn derive_ai_status(ui_state: &LunarSchemUi) -> ToolProbeStatus {
     if !ui_state.show_ai_features {
         return ToolProbeStatus::Disabled {
             detail: "Hidden (enable in Preferences: Show AI features)".to_owned(),

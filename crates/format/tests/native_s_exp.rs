@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_format::native::s_exp` through the public API.
+//! Tests for `lunarschem_format::native::s_exp` through the public API.
 
-use ferroschem_format::native::s_exp::{SExp, parse_s_exp, parse_s_exp_with_limits};
-use ferroschem_format::{FormatError, ParseLimits};
+use lunarschem_format::native::s_exp::{SExp, parse_s_exp, parse_s_exp_with_limits};
+use lunarschem_format::{FormatError, ParseLimits};
 
 #[test]
 fn parses_and_queries_nested_s_expression() -> Result<(), FormatError> {
     let input = r#"
-            ; FerroSchem symbol preview
-            (ferroschem_sym
+            ; LunarSchem symbol preview
+            (lunarschem_sym
               (version 1) ; schema version
               (pin "P" (dir inout) (at 0 -30))
               (line (layer symbol_body) (from 0 20) (to 0 30)))
@@ -18,7 +18,7 @@ fn parses_and_queries_nested_s_expression() -> Result<(), FormatError> {
     let (head, children) = root
         .head_and_tail()
         .ok_or_else(|| FormatError::Syntax("expected list root".into()))?;
-    assert_eq!(head, "ferroschem_sym");
+    assert_eq!(head, "lunarschem_sym");
     assert_eq!(children.len(), 3);
 
     let version = root

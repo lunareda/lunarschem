@@ -7,8 +7,8 @@
 mod dock_support;
 
 use dock_support::Harness;
-use ferroschem_core::Point;
-use ferroschem_ui_egui::{PlatformRequest, SheetFile, WireElbowMode, builtin_samples};
+use lunarschem_core::Point;
+use lunarschem_ui_egui::{PlatformRequest, SheetFile, WireElbowMode, builtin_samples};
 use serde_json::json;
 
 const TOP: &str = "v {xschem version=3.4.8}\nC {subcell.sym} 100 100 0 0 {name=x1}\n";
@@ -24,7 +24,7 @@ fn wire_at(h: &mut Harness, y: f64) {
     );
 }
 
-/// Save the shown tab to `/designs/kept.fsch` through the host's answer.
+/// Save the shown tab to `/designs/kept.lsch` through the host's answer.
 /// Returns the tab and the save id.
 fn save_shown(h: &mut Harness) -> Result<(u64, u64), String> {
     h.app.drain_platform_requests();
@@ -42,7 +42,7 @@ fn save_shown(h: &mut Harness) -> Result<(u64, u64), String> {
         other => return Err(format!("expected one save, got {other:?}")),
     };
     if h.app
-        .finish_save(tab, save, Some("/designs/kept.fsch".to_owned()))
+        .finish_save(tab, save, Some("/designs/kept.lsch".to_owned()))
     {
         Ok((tab, save))
     } else {
@@ -202,7 +202,7 @@ fn a_new_tab_and_an_opened_document_and_a_sample_read_unchanged() -> Result<(), 
 
     let opened = h
         .app
-        .open_document("kept.fsch", OTHER, Some("/designs/kept.fsch".to_owned()))?;
+        .open_document("kept.lsch", OTHER, Some("/designs/kept.lsch".to_owned()))?;
     h.idle(3);
     assert_eq!(dirty(&h, opened), Some(false), "an opened document");
 

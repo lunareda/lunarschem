@@ -10,7 +10,7 @@
 use egui::{RichText, Ui};
 use serde_json::{Map, Value, json};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::library::model_import::{MAX_MODEL_PICK_BYTES, ModelImportState, content_params};
 use crate::style::theme::UiTheme;
@@ -114,7 +114,7 @@ impl ModelImportState {
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Folders a model's includes are looked for in, nearest first: the active
     /// schematic's, the open workspace's and each parent workspace's, then the
     /// project's.

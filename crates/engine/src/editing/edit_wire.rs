@@ -2,7 +2,7 @@
 //! Schematic wire editing commands (`sch.wire.add`, `sch.wire.move`, `sch.wire.delete`),
 //! orthogonal Manhattan routing, and T-junction wire splitting.
 
-use ferroschem_core::{Point, Wire};
+use lunarschem_core::{Point, Wire};
 use serde_json::{Value, json};
 
 use super::placement::{EndpointSpec, endpoint_spec, resolve_pin_ref};

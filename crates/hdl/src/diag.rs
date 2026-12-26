@@ -30,7 +30,7 @@ pub enum Simulator {
 }
 
 impl Simulator {
-    /// The name used in `ferroschem.toml` and in commands.
+    /// The name used in `lunarschem.toml` and in commands.
     #[must_use]
     pub const fn id(self) -> &'static str {
         match self {
@@ -40,7 +40,7 @@ impl Simulator {
         }
     }
 
-    /// Parse a name from `ferroschem.toml` or a command.
+    /// Parse a name from `lunarschem.toml` or a command.
     #[must_use]
     pub fn from_id(id: &str) -> Option<Self> {
         match id.to_ascii_lowercase().as_str() {

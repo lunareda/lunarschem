@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use ferroschem_core::sha256_hex;
+use lunarschem_core::sha256_hex;
 
 use super::process;
 use crate::{DumpFormat, HdlError, HdlRequest};
@@ -34,7 +34,7 @@ impl RunDir {
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.subsec_nanos());
         let dir = std::env::temp_dir().join(format!(
-            "ferroschem-hdl-{}-{seq}-{nanos}",
+            "lunarschem-hdl-{}-{seq}-{nanos}",
             std::process::id()
         ));
         fs::create_dir_all(&dir)
@@ -98,10 +98,10 @@ pub(crate) fn include_dirs(request: &HdlRequest) -> Vec<String> {
     dirs
 }
 
-/// The compile cache's folder: `FERROSCHEM_HDL_CACHE`, else the user's cache folder.
+/// The compile cache's folder: `LUNARSCHEM_HDL_CACHE`, else the user's cache folder.
 #[must_use]
 pub fn default_cache_dir() -> PathBuf {
-    ferroschem_toolpaths::folders::cache_dir("FERROSCHEM_HDL_CACHE", "hdl")
+    lunarschem_toolpaths::folders::cache_dir("LUNARSCHEM_HDL_CACHE", "hdl")
 }
 
 /// The cache key for a compile: every part length-prefixed, then hashed, so no two lists of

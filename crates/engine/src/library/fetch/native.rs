@@ -7,7 +7,7 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ferroschem_core::sha256_hex;
+use lunarschem_core::sha256_hex;
 
 use super::policy::{
     DownloadKind, MAX_MODEL_ARCHIVE_BYTES, MAX_MODEL_REDIRECTS, check_model_url,
@@ -109,7 +109,7 @@ fn save(
 }
 
 /// Where downloads wait until they are checked: the app's data folder, then
-/// `ferroschem/models/quarantine`.
+/// `lunarschem/models/quarantine`.
 #[must_use]
 pub fn quarantine_dir() -> Option<PathBuf> {
     let var = |name| {
@@ -124,7 +124,7 @@ pub fn quarantine_dir() -> Option<PathBuf> {
     } else {
         var("XDG_DATA_HOME").or_else(|| var("HOME").map(|h| h.join(".local").join("share")))
     }?;
-    Some(base.join("ferroschem").join("models").join("quarantine"))
+    Some(base.join("lunarschem").join("models").join("quarantine"))
 }
 
 #[cfg(test)]

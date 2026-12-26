@@ -5,7 +5,7 @@ use std::ffi::OsString;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
-use ferroschem_toolpaths::Tool;
+use lunarschem_toolpaths::Tool;
 
 use super::process::{Limits, run_step};
 use super::program;
@@ -30,7 +30,7 @@ pub fn format_source(path: &str, text: &str) -> Result<String, HdlError> {
     if text.len() > MAX_SOURCE_BYTES {
         return Err(HdlError::TooLarge(format!("{path} is too large to format")));
     }
-    if ferroschem_toolpaths::resolve(Tool::Verible).is_none() {
+    if lunarschem_toolpaths::resolve(Tool::Verible).is_none() {
         return Err(HdlError::Run(
             "Formatting needs Verible, which was not found. Get it from github.com/chipsalliance/verible/releases, or set its path in Preferences"
                 .to_owned(),

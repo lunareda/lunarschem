@@ -4,7 +4,7 @@
 
 use std::io::{BufRead, Write};
 
-use ferroschem_engine::{
+use lunarschem_engine::{
     Session, assistant_param_refusal, command_edits, is_assistant_allowed_command,
 };
 use serde_json::{Value, json};
@@ -131,7 +131,7 @@ impl<B: CommandBackend> McpServer<B> {
                             }
                         },
                         "serverInfo": {
-                            "name": "ferroschem",
+                            "name": "lunarschem",
                             "version": env!("CARGO_PKG_VERSION"),
                         }
                     }),

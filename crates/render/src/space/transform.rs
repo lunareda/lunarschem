@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 FerroSchem Contributors
+// Copyright (C) 2026 LunarSchem Contributors
 // Adapted from XSCHEM, Copyright (C) 1998-2026 Stefan Frederik Schippers (GPL-2.0-or-later)
 //! Hierarchical 2D orientation/mirror transforms ([`Transform2d`]) and bounded
 //! [`TransformStack`] matching xschem's dihedral `D4` composition rules.
 
 use serde::{Deserialize, Serialize};
 
-use ferroschem_core::{Point, Rotation};
+use lunarschem_core::{Point, Rotation};
 
 use crate::bbox::{BoundingBox, transform_symbol_point};
 

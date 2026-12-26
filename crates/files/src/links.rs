@@ -117,7 +117,7 @@ mod tests {
     }
 
     /// On Windows the resolved folder of a workspace came back in a form in which `/` does not
-    /// separate folders, so its `ferroschem.toml` and libraries were not found.
+    /// separate folders, so its `lunarschem.toml` and libraries were not found.
     #[test]
     fn a_real_path_takes_a_slash() -> std::io::Result<()> {
         let real = real_path(env!("CARGO_MANIFEST_DIR"))?;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Electrical Rule Check (`erc.run`) over [`ferroschem_core::Schematic`].
+//! Electrical Rule Check (`erc.run`) over [`lunarschem_core::Schematic`].
 //!
 //! Designed for analog, mixed-signal, and digital schematics alike:
 //! - `PinDirection::InOut` pins (resistors, capacitors, MOSFETs, passives) are
@@ -12,7 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use ferroschem_core::{
+use lunarschem_core::{
     InlineEvaluator, Instance, Pin, PinDirection, Point, Properties, Schematic, Symbol,
     SymbolResolver, parse_template_props, resolve_subcircuit_sheet, transform_symbol_point,
 };
@@ -151,7 +151,7 @@ fn resolve_inst_symbol<'a>(
     inst: &'a Instance,
     resolver: &'a dyn SymbolResolver,
 ) -> Option<&'a Symbol> {
-    ferroschem_core::resolve_instance_symbol(inst, resolver)
+    lunarschem_core::resolve_instance_symbol(inst, resolver)
 }
 
 fn pin_world_pos(

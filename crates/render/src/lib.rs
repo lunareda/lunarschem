@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! FerroSchem framework-agnostic 2D rendering math and offscreen pipeline (layer L1).
+//! LunarSchem framework-agnostic 2D rendering math and offscreen pipeline (layer L1).
 //!
-//! `ferroschem-render` depends strictly on [`ferroschem_core`] (L0) with zero GUI or
+//! `lunarschem-render` depends strictly on [`lunarschem_core`] (L0) with zero GUI or
 //! windowing dependencies (`egui`, `wgpu`, `winit`, `rfd`), so it compiles cleanly to
 //! `wasm32-unknown-unknown` as well as headless native CLI/test targets.
 //!

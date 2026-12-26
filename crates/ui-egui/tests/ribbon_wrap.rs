@@ -7,7 +7,7 @@ mod dock_support;
 
 use dock_support::Harness;
 use egui::Vec2;
-use ferroschem_ui_egui::{PanelId, PanelPlacement};
+use lunarschem_ui_egui::{PanelId, PanelPlacement};
 
 /// Toolbar states: (quick bar shown, folded).
 const STATES: [(bool, bool); 3] = [(true, false), (false, false), (false, true)];
@@ -39,7 +39,7 @@ fn simulate(font: f32, width: f32, sides: Sides) -> Harness {
             h.open(PanelId::Assistant, PanelPlacement::DockLeft);
         }
     }
-    h.app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Simulate);
+    h.app.toolbar_menu.open = Some(lunarschem_ui_egui::ToolMenu::Simulate);
     h.idle(6);
     h
 }

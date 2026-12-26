@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_script::lua::macro_host` through the public API.
+//! Tests for `lunarschem_script::lua::macro_host` through the public API.
 
 #![cfg(feature = "lua")]
 
-use ferroschem_script::host::{NoopHost, ScriptHost};
-use ferroschem_script::lua::macro_host::eval_lua_macro;
-use ferroschem_script::{ScriptError, ScriptLimits};
+use lunarschem_script::host::{NoopHost, ScriptHost};
+use lunarschem_script::lua::macro_host::eval_lua_macro;
+use lunarschem_script::{ScriptError, ScriptLimits};
 use serde_json::Value as JsonValue;
 use std::collections::BTreeMap;
 
@@ -89,7 +89,7 @@ fn macro_trampoline_calls_host_commands_supports_pcall_and_captures_print() {
                 "sch.wire.add" => Ok(serde_json::json!({ "added": 1 })),
                 "sch.instance.place" => Ok(serde_json::json!({ "index": 0, "name": "R1" })),
                 "doc.instances" => Ok(serde_json::json!([
-                    { "index": 0, "name": "R1", "symbol": "res.fsym" }
+                    { "index": 0, "name": "R1", "symbol": "res.lsym" }
                 ])),
                 "sch.prop.set" => Ok(serde_json::json!({ "ok": true })),
                 "net.list" => Ok(serde_json::json!({ "nets": [] })),
@@ -105,19 +105,19 @@ fn macro_trampoline_calls_host_commands_supports_pcall_and_captures_print() {
     let limits = ScriptLimits::default();
 
     let code = r#"
-            print("models", ferroschem.get_var("SKYWATER_MODELS"), ferroschem.get_var("sim_sch_path"))
-            local w = ferroschem.add_wire({0, 0}, {40, 0}, { lab = "IN" })
-            local inst = ferroschem.place("res.fsym", {40, 20}, { props = { value = "1k" } })
-            ferroschem.set_prop("R1", "value", to_eng(2000))
+            print("models", lunarschem.get_var("SKYWATER_MODELS"), lunarschem.get_var("sim_sch_path"))
+            local w = lunarschem.add_wire({0, 0}, {40, 0}, { lab = "IN" })
+            local inst = lunarschem.place("res.lsym", {40, 20}, { props = { value = "1k" } })
+            lunarschem.set_prop("R1", "value", to_eng(2000))
             local ok, err = pcall(function()
-                return ferroschem.exec("fail.cmd", {})
+                return lunarschem.exec("fail.cmd", {})
             end)
             return {
                 wire_added = w.added,
                 placed = inst.name,
                 pcall_ok = ok,
                 pcall_err = err,
-                nets_count = #ferroschem.nets().nets,
+                nets_count = #lunarschem.nets().nets,
             }
         "#;
 

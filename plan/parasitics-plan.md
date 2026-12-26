@@ -4,7 +4,7 @@ Plan for issue 25, written 2026-12-25. **Status: accepted by the owner on 2026-1
 [ADR 0044](./adr/0044-simulating-with-the-wires-of-the-layout.md). Estimates are in agent hours.
 
 ## What was wrong
-Seen in the code and tried on `ferroschem-examples`:
+Seen in the code and tried on `lunarschem-examples`:
 
 1. **Hard to find.** Only **Simulate Before and After** in Layout Checks > Extraction uses the wires, after an extraction, with the right
    layout picked. It always runs both circuits.
@@ -41,7 +41,7 @@ The load step of `ldo` then takes 22 s with the wires and 9 s without. Extractin
 | 1 | Which layout, when several cells have one? | All of them, in one run, each with a tick. A cell inside a ticked one is already in its layout | The testbenches of `two-stage-opamp` use `opamp_buffer` and `bias` side by side, those of `ldo-regulator` only `ldo`, which holds `ldo_ea` |
 | 2 | Extract again by itself when the layout changed? | Yes, with its progress shown and Stop | It takes seconds, and an old result would be wrong without a word |
 | 3 | LVS was not run, or does not match? | Simulate, and say it beside the result. Do not stop | Looking at an unfinished layout is a normal use. Pins that do not fit already stop with a message |
-| 4 | Where is the choice kept? | For each testbench, in the workspace's local file (`[session]`), not in the schematic. For `ferroschem-cli test`, `circuit = "layout"` in `[testbenches.<name>]` | One person's choice must not change the runs of others. A test must say it in the shared file |
+| 4 | Where is the choice kept? | For each testbench, in the workspace's local file (`[session]`), not in the schematic. For `lunarschem-cli test`, `circuit = "layout"` in `[testbenches.<name>]` | One person's choice must not change the runs of others. A test must say it in the shared file |
 | 5 | Two files with the same name? | An open layout first, with its unsaved changes; then `layout/` of the workspace the cell is in; then the folder of the cell. Others are offered in the menu | The same order as finished digital layouts |
 | 6 | Wire resistance? | A tick in the menu, off, shared with the Layout Checks panel | It is slow and seldom needed |
 | 7 | Corner runs? | **Schematic** and **With parasitics**, with one extraction for all corners. **Both** later | The decks of the corners take the same cell |
@@ -52,7 +52,7 @@ The load step of `ldo` then takes 22 s with the wires and 9 s without. Extractin
 ### 1. The two bugs (about 1 hour)
 - `crates/netlist`: the netlist also says, for each subcircuit, which cards came from parts that LVS leaves out (`true` or `open`).
   The text of the netlist stays the same. A part with `short` is a wire in the layout, so it stays out.
-- FerroLayout, `splice_extracted`: takes those cards and writes them beside `Xlayout`, inside the old header, where the pins have the
+- LunarLayout, `splice_extracted`: takes those cards and writes them beside `Xlayout`, inside the old header, where the pins have the
   names they had in the schematic.
 - A part on a net that is not a pin of the cell cannot be joined to the layout: the run stops and names the part and the net. The same
   for a part deeper inside, as in `ldo_ea` within `ldo`.
@@ -66,7 +66,7 @@ The load step of `ldo` then takes 22 s with the wires and 9 s without. Extractin
   resistance. The next run uses it again. A `.mag` file refers to other files, so it is always extracted again.
 - `verify.pex.decks` takes `circuit`: `layout` or `both`, and works for corners. The commands are used by the app, the assistant, MCP and the
   command line alike.
-- `ferroschem-cli sim <testbench> --circuit layout|both [--layout <file>]`, and `circuit` for `test`. `pex --testbench` stays.
+- `lunarschem-cli sim <testbench> --circuit layout|both [--layout <file>]`, and `circuit` for `test`. `pex --testbench` stays.
 - More than one PDK that fits: the same question as in Layout Checks (issue 30), with the names as buttons.
 
 ### 3. The choice beside Run (about 1 hour)
@@ -84,7 +84,7 @@ The load step of `ldo` then takes 22 s with the wires and 9 s without. Extractin
 - On screen: `ldo-regulator`, `two-stage-opamp` and `pwm-led-driver` in the macOS app and in the web app with the bridge, also at phone width.
 - The layout guide and the command line reference.
 
-**In all: about 4 agent hours**, and one FerroLayout tag for the change to `splice_extracted`.
+**In all: about 4 agent hours**, and one LunarLayout tag for the change to `splice_extracted`.
 
 ## Risks
 - **Probes inside the cell.** A net inside the replaced cell has no name in the layout's run. Click on it: the trace of the schematic only, and

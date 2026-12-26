@@ -1,7 +1,7 @@
 Gruvbox colour scheme
 https://github.com/morhetz/gruvbox
 
-FerroSchem's default "FerroSchem Dark" and "FerroSchem Light" themes, the
+LunarSchem's default "LunarSchem Dark" and "LunarSchem Light" themes, the
 "Gruvbox" theme and the matching canvas palettes use colour values from Gruvbox.
 
 MIT/X11 License

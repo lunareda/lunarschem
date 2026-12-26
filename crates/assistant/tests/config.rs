@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_assistant::config` through the public API.
+//! Tests for `lunarschem_assistant::config` through the public API.
 
-use ferroschem_assistant::AssistantError;
-use ferroschem_assistant::config::{AssistantConfig, MAX_TOOL_ROUNDS};
+use lunarschem_assistant::AssistantError;
+use lunarschem_assistant::config::{AssistantConfig, MAX_TOOL_ROUNDS};
 
 #[test]
 fn validates_endpoint_model_and_bounds() {

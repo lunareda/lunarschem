@@ -39,41 +39,41 @@ pub struct ScriptSnippet {
 }
 
 const LUA_RC_LOWPASS_SNIPPET: &str = r#"-- Build a simulatable RC Low-Pass filter using built-in fundamentals
-ferroschem.place("devices/vsource.sym", {-140, 20}, { props = { name = "V1", value = "dc 0 ac 1" } })
-ferroschem.place("devices/gnd.sym", {-140, 50})
-ferroschem.place("devices/res.sym", {40, -40}, { rot = 3, props = { name = "R1", value = "10k" } })
-ferroschem.place("devices/capa.sym", {120, 20}, { props = { name = "C1", value = "100p" } })
-ferroschem.place("devices/gnd.sym", {120, 80})
-ferroschem.place("devices/code_shown.sym", {-140, -110}, { props = { name = "SPICE", value = ".ac dec 20 10 10Meg" } })
+lunarschem.place("devices/vsource.sym", {-140, 20}, { props = { name = "V1", value = "dc 0 ac 1" } })
+lunarschem.place("devices/gnd.sym", {-140, 50})
+lunarschem.place("devices/res.sym", {40, -40}, { rot = 3, props = { name = "R1", value = "10k" } })
+lunarschem.place("devices/capa.sym", {120, 20}, { props = { name = "C1", value = "100p" } })
+lunarschem.place("devices/gnd.sym", {120, 80})
+lunarschem.place("devices/code_shown.sym", {-140, -110}, { props = { name = "SPICE", value = ".ac dec 20 10 10Meg" } })
 
-ferroschem.add_wire({-140, -10}, {-140, -40}, { lab = "VIN" })
-ferroschem.add_wire({-140, -40}, {10, -40}, { lab = "VIN" })
-ferroschem.add_wire({70, -40}, {160, -40}, { lab = "VOUT" })
-ferroschem.add_wire({120, -40}, {120, -10}, { lab = "VOUT" })
-ferroschem.add_wire({120, 50}, {120, 80}, { lab = "0" })
+lunarschem.add_wire({-140, -10}, {-140, -40}, { lab = "VIN" })
+lunarschem.add_wire({-140, -40}, {10, -40}, { lab = "VIN" })
+lunarschem.add_wire({70, -40}, {160, -40}, { lab = "VOUT" })
+lunarschem.add_wire({120, -40}, {120, -10}, { lab = "VOUT" })
+lunarschem.add_wire({120, 50}, {120, 80}, { lab = "0" })
 
-local nets = ferroschem.nets()
+local nets = lunarschem.nets()
 print("Built RC low-pass with " .. #nets.nets .. " nets")
-return { instances = #ferroschem.list_instances(), nets = #nets.nets }
+return { instances = #lunarschem.list_instances(), nets = #nets.nets }
 "#;
 
 const LUA_DIVIDER_SNIPPET: &str = r#"-- Generate a 3-resistor ladder divider and print SPICE netlist
 local values = { "1k", "2k", "3k" }
-ferroschem.add_wire({0, -30}, {40, -30}, { lab = "VIN" })
+lunarschem.add_wire({0, -30}, {40, -30}, { lab = "VIN" })
 for i, val in ipairs(values) do
     local y = (i - 1) * 60
-    ferroschem.place("devices/res.sym", {0, y}, { props = { name = "R" .. i, value = val } })
+    lunarschem.place("devices/res.sym", {0, y}, { props = { name = "R" .. i, value = val } })
     local net = (i == #values) and "0" or ("N" .. i)
-    ferroschem.add_wire({0, y + 30}, {40, y + 30}, { lab = net })
+    lunarschem.add_wire({0, y + 30}, {40, y + 30}, { lab = net })
 end
-local spice = ferroschem.netlist_spice({})
+local spice = lunarschem.netlist_spice({})
 print(spice.spice)
 return { resistors = #values }
 "#;
 
 const LUA_INSPECT_SNIPPET: &str = r#"-- Inspect active sheet instances and connectivity
-local insts = ferroschem.list_instances()
-local nets = ferroschem.nets()
+local insts = lunarschem.list_instances()
+local nets = lunarschem.nets()
 print("Instances: " .. #insts .. ", Nets: " .. #nets.nets)
 for _, inst in ipairs(insts) do
     print("  " .. (inst.name or "?") .. " -> " .. (inst.symbol or "?"))

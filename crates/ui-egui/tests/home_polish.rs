@@ -3,13 +3,13 @@
 //! open on click, and the Preferences two-pane page.
 
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
-use ferroschem_ui_egui::{
-    AppView, FerroSchemUi, HomeSection, PanelId, PlatformRequest, RecentDocEntry, RecentKind,
+use lunarschem_ui_egui::{
+    AppView, HomeSection, LunarSchemUi, PanelId, PlatformRequest, RecentDocEntry, RecentKind,
     UiThemeId,
 };
 
 fn run_frame(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     input: RawInput,
 ) -> egui::FullOutput {
@@ -25,7 +25,7 @@ fn default_input(width: f32, height: f32) -> RawInput {
     }
 }
 
-fn click_at(ui_state: &mut FerroSchemUi, ctx: &egui::Context, width: f32, height: f32, pos: Pos2) {
+fn click_at(ui_state: &mut LunarSchemUi, ctx: &egui::Context, width: f32, height: f32, pos: Pos2) {
     let mut hover = default_input(width, height);
     hover.events.push(Event::PointerMoved(pos));
     run_frame(ui_state, ctx, hover);
@@ -54,9 +54,9 @@ fn click_at(ui_state: &mut FerroSchemUi, ctx: &egui::Context, width: f32, height
 #[test]
 fn recents_page_uses_multi_col_preview_cards_and_opens_on_click() -> Result<(), String> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new_on_home();
+    let mut app = LunarSchemUi::new_on_home();
     app.record_recent("rc_lowpass.sch", "rc_lowpass.sch");
-    app.record_recent("divider.fsch", "divider.fsch");
+    app.record_recent("divider.lsch", "divider.lsch");
     app.home_section = HomeSection::Recents;
 
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
@@ -88,7 +88,7 @@ fn recents_page_uses_multi_col_preview_cards_and_opens_on_click() -> Result<(), 
     assert_eq!(
         app.drain_platform_requests(),
         vec![PlatformRequest::OpenRecent {
-            id: "divider.fsch".to_owned(),
+            id: "divider.lsch".to_owned(),
         }]
     );
     Ok(())
@@ -97,8 +97,8 @@ fn recents_page_uses_multi_col_preview_cards_and_opens_on_click() -> Result<(), 
 #[test]
 fn a_pinned_recent_comes_first_and_remove_takes_only_that_entry() -> Result<(), String> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new_on_home();
-    for name in ["a.fsch", "b.fsch", "c.fsch"] {
+    let mut app = LunarSchemUi::new_on_home();
+    for name in ["a.lsch", "b.lsch", "c.lsch"] {
         app.record_recent(format!("/d/{name}"), name);
     }
     app.home_section = HomeSection::Recents;
@@ -130,26 +130,26 @@ fn a_pinned_recent_comes_first_and_remove_takes_only_that_entry() -> Result<(), 
         .into_iter()
         .map(|(_, e)| e.name)
         .collect();
-    assert_eq!(order[..3], ["a.fsch", "c.fsch", "b.fsch"]);
+    assert_eq!(order[..3], ["a.lsch", "c.lsch", "b.lsch"]);
 
     // A pin survives opening the file again; a newer file goes under it.
-    app.record_recent("/d/a.fsch", "a.fsch");
-    app.record_recent("/d/e.fsch", "e.fsch");
-    app.remove_recent("/d/b.fsch");
+    app.record_recent("/d/a.lsch", "a.lsch");
+    app.record_recent("/d/e.lsch", "e.lsch");
+    app.remove_recent("/d/b.lsch");
     let order: Vec<String> = app
         .recents_in_display_order()
         .into_iter()
         .map(|(_, e)| e.name)
         .collect();
-    assert_eq!(order[..3], ["a.fsch", "e.fsch", "c.fsch"]);
-    assert!(!order.iter().any(|n| n == "b.fsch"));
+    assert_eq!(order[..3], ["a.lsch", "e.lsch", "c.lsch"]);
+    assert!(!order.iter().any(|n| n == "b.lsch"));
     Ok(())
 }
 
 #[test]
 fn preferences_two_pane_switches_categories_and_restores_defaults() -> Result<(), String> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new_on_home();
+    let mut app = LunarSchemUi::new_on_home();
     app.home_section = HomeSection::Preferences;
     app.set_theme(UiThemeId::Gruvbox);
 
@@ -195,19 +195,19 @@ fn preferences_two_pane_switches_categories_and_restores_defaults() -> Result<()
 fn start_opens_layouts_and_waveforms_and_lists_them_without_reading_them_as_schematics()
 -> Result<(), String> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new_on_home();
+    let mut app = LunarSchemUi::new_on_home();
     // As stored from an earlier run: no previews yet.
     app.set_recent_docs(
         [
             ("/d/top.gds.gz", "top.gds.gz"),
             ("/d/tran.raw", "tran.raw"),
-            ("/d/amp.fsch", "amp.fsch"),
+            ("/d/amp.lsch", "amp.lsch"),
         ]
         .into_iter()
         .map(|(id, name)| RecentDocEntry::new(id, name))
         .collect(),
     );
-    // A layout is open in its tab, as after "FerroLayout", then the user went back to Start.
+    // A layout is open in its tab, as after "LunarLayout", then the user went back to Start.
     app.open_panel(PanelId::Layout);
     app.view = AppView::Home;
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
@@ -219,7 +219,7 @@ fn start_opens_layouts_and_waveforms_and_lists_them_without_reading_them_as_sche
         .into_iter()
         .map(|(id, _)| id)
         .collect();
-    assert_eq!(asked, ["/d/amp.fsch"]);
+    assert_eq!(asked, ["/d/amp.lsch"]);
     assert_eq!(RecentKind::of("top.gds.gz"), RecentKind::Layout);
     assert_eq!(RecentKind::of("tran.raw"), RecentKind::Waveform);
 

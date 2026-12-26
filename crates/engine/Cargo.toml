@@ -1,5 +1,5 @@
 [package]
-name = "ferroschem-engine"
+name = "lunarschem-engine"
 description = "Command registry and session: every user-visible action is a command"
 version.workspace = true
 edition.workspace = true
@@ -7,27 +7,27 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-ferroschem-toolpaths.workspace = true
-ferroschem-core.workspace = true
-ferrosignal.workspace = true
-ferrosignal-vcd.workspace = true
-ferrosignal-fst.workspace = true
-ferrolayout.workspace = true
-ferrolayout-engine.workspace = true
-ferroschem-format.workspace = true
-ferroschem-hdl.workspace = true
-ferroschem-netlist.workspace = true
-ferroschem-render.workspace = true
-ferroschem-script.workspace = true
-ferroschem-sim.workspace = true
-ferrolayout-verify.workspace = true
+lunarschem-toolpaths.workspace = true
+lunarschem-core.workspace = true
+lunarwave.workspace = true
+lunarwave-vcd.workspace = true
+lunarwave-fst.workspace = true
+lunarlayout.workspace = true
+lunarlayout-engine.workspace = true
+lunarschem-format.workspace = true
+lunarschem-hdl.workspace = true
+lunarschem-netlist.workspace = true
+lunarschem-render.workspace = true
+lunarschem-script.workspace = true
+lunarschem-sim.workspace = true
+lunarlayout-verify.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 regex-lite.workspace = true
 thiserror.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-ferroschem-files.workspace = true
+lunarschem-files.workspace = true
 
 [lints]
 workspace = true

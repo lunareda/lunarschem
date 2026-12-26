@@ -2,7 +2,7 @@
 //! Finding the folder tools when nothing names them: ngspice's scripts and code models next
 //! to the ngspice in use, and a PDK root in the places PDK installers use.
 //!
-//! A folder only counts when it holds what FerroSchem reads from it (`spinit`, a `.cm` code
+//! A folder only counts when it holds what LunarSchem reads from it (`spinit`, a `.cm` code
 //! model, a known PDK), so an empty or unrelated folder is never reported as found.
 
 use std::path::{Path, PathBuf};
@@ -174,7 +174,7 @@ pub fn cache_dir(var: &str, name: &str) -> PathBuf {
             })
         });
     match base {
-        Some(base) => base.join("ferroschem").join(name),
-        None => std::env::temp_dir().join(format!("ferroschem-{name}-cache")),
+        Some(base) => base.join("lunarschem").join(name),
+        None => std::env::temp_dir().join(format!("lunarschem-{name}-cache")),
     }
 }

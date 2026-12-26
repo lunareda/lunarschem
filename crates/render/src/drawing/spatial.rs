@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use ferroschem_core::{Document, Graphics, Instance, Point, transform_symbol_point};
+use lunarschem_core::{Document, Graphics, Instance, Point, transform_symbol_point};
 
 use crate::bbox::{BoundingBox, HasBounds, symbol_body_bounds};
 use crate::resolver::SymbolResolver;
@@ -307,7 +307,7 @@ impl IndexedScene {
                     if let Some(b) = instance_world_bounds(inst, resolver) {
                         entity_entries.push((b, IndexedEntity::Instance(inst_idx)));
                     }
-                    let sym = ferroschem_core::resolve_instance_symbol(inst, resolver);
+                    let sym = lunarschem_core::resolve_instance_symbol(inst, resolver);
                     if let Some(sym) = sym {
                         for (pin_idx, pin) in sym.pins.iter().enumerate() {
                             let wp = transform_symbol_point(pin.pos, inst.pos, inst.rot, inst.flip);
@@ -383,7 +383,7 @@ pub fn instance_world_bounds(
     inst: &Instance,
     resolver: &dyn SymbolResolver,
 ) -> Option<BoundingBox> {
-    ferroschem_core::resolve_instance_symbol(inst, resolver)
+    lunarschem_core::resolve_instance_symbol(inst, resolver)
         .and_then(|s| symbol_body_bounds(s).or_else(|| s.bounds()))
         .and_then(|b| b.transform(inst.pos, inst.rot, inst.flip))
         .or_else(|| BoundingBox::from_point(inst.pos).map(|b| b.pad(8.0)))

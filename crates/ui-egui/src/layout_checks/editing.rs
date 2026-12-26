@@ -3,15 +3,15 @@
 //! kept for when the app stops first.
 //!
 //! The canvas asks for `layout.*` commands and the active session runs them, as it does for an
-//! agent, so [`FerroSchemUi::settle_layouts`] takes the result into the tab either way. Saving goes
+//! agent, so [`LunarSchemUi::settle_layouts`] takes the result into the tab either way. Saving goes
 //! through the host like a document's ([`crate::app::saving`]): a request with a `save_id`, then
 //! the contents when the file is known, then the answer.
 
-use ferrolayout_egui::LayoutCommand;
-use ferroschem_engine::{FileStamp, LoadedLayout, SavedLayout};
+use lunarlayout_egui::LayoutCommand;
+use lunarschem_engine::{FileStamp, LoadedLayout, SavedLayout};
 use serde_json::{Value, json};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::file_tabs::{FileTab, FileTabKind};
 use crate::app::saving::PendingReplace;
 use crate::app::tabs::{PendingTabClose, PlatformRequest, file_name_from_path};
@@ -67,7 +67,7 @@ fn gds_name(name: &str) -> String {
     format!("{}.gds", stem.map_or(name, |(stem, _)| stem))
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// The layout tab in front, if one is.
     pub(crate) fn front_layout(&self) -> Option<u64> {
         // A panel drawn for another document has nothing to do with the tab in front.
@@ -131,7 +131,7 @@ impl FerroSchemUi {
         if !self.room_for_file_tab() {
             return;
         }
-        // `inv` for the schematic `inv.fsch`, so that the two go together.
+        // `inv` for the schematic `inv.lsch`, so that the two go together.
         let base = self
             .has_schematic()
             .then(|| self.session.document_name.clone())
@@ -380,7 +380,7 @@ impl FerroSchemUi {
     ) -> Result<(), String> {
         self.lend_layout_tool_host();
         let mut params = json!({
-            "data_base64": ferroschem_engine::base64::encode(gds),
+            "data_base64": lunarschem_engine::base64::encode(gds),
             "name": name,
         });
         self.name_pdk(&mut params);

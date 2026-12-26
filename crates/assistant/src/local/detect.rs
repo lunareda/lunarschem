@@ -328,7 +328,7 @@ fn runner_state(
 }
 
 /// Fill in limits the model list left out, from the runner's details path and
-/// the models' own files. When the runner asks for a key FerroSchem does not
+/// the models' own files. When the runner asks for a key LunarSchem does not
 /// have, or is not running, the models found in its folders are listed.
 fn add_limits(
     state: &mut RunnerState,

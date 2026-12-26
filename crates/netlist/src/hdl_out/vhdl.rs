@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 FerroSchem Contributors
+// Copyright (C) 2026 LunarSchem Contributors
 // Adapted from XSCHEM, Copyright (C) 1998-2026 Stefan Frederik Schippers (GPL-2.0-or-later)
-//! Flat and hierarchical VHDL netlist generator over [`ferroschem_core::Schematic`].
+//! Flat and hierarchical VHDL netlist generator over [`lunarschem_core::Schematic`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 
-use ferroschem_core::{
+use lunarschem_core::{
     InlineEvaluator, Instance, Properties, Schematic, Symbol, SymbolResolver, parse_template_props,
     resolve_subcircuit_sheet,
 };
@@ -125,7 +125,7 @@ pub fn generate_vhdl_with_evaluator<'e>(
     let top_port_bases: BTreeSet<String> = top_ports.iter().map(|p| p.base_name.clone()).collect();
     let top_sym_opt = resolver
         .resolve_symbol(&format!("{top_ent_name}.sym"))
-        .or_else(|| resolver.resolve_symbol(&format!("{top_ent_name}.fsym")));
+        .or_else(|| resolver.resolve_symbol(&format!("{top_ent_name}.lsym")));
     let top_generics = top_sym_opt.map(extract_vhdl_generics).unwrap_or_default();
     let top_port_attrs =
         collect_directive_lines(schematic, &top_ignore_modes, resolver, "port_attributes");
@@ -842,5 +842,5 @@ fn resolve_inst_symbol<'a>(
     inst: &'a Instance,
     resolver: &'a dyn SymbolResolver,
 ) -> Option<&'a Symbol> {
-    ferroschem_core::resolve_instance_symbol(inst, resolver)
+    lunarschem_core::resolve_instance_symbol(inst, resolver)
 }

@@ -15,8 +15,8 @@
 //!   its own drag on a long press, so the box follows the raw pointer.
 
 use egui::{Pos2, Ui};
-use ferroschem_core::{Document, Point};
-use ferroschem_render::{Camera2d, IndexedScene, SymbolResolver};
+use lunarschem_core::{Document, Point};
+use lunarschem_render::{Camera2d, IndexedScene, SymbolResolver};
 
 use crate::app::types::ActiveTool;
 use crate::canvas::paint::{to_point, to_pos2};
@@ -409,7 +409,7 @@ pub(crate) fn paint_lens(
     canvas_rect: egui::Rect,
     camera: &Camera2d,
     indexed: &IndexedScene,
-    hidden_layers: &[ferroschem_core::LayerRole],
+    hidden_layers: &[lunarschem_core::LayerRole],
     finger: Pos2,
     view: &LensView<'_>,
 ) -> egui::Rect {
@@ -432,7 +432,7 @@ pub(crate) fn paint_lens(
 
     let mut lens_cam = *camera;
     lens_cam.set_zoom(camera.zoom * LENS_ZOOM);
-    if let Some(vp) = ferroschem_render::ViewportRect::new(
+    if let Some(vp) = lunarschem_render::ViewportRect::new(
         f64::from(rect.left()),
         f64::from(rect.top()),
         f64::from(rect.width()),

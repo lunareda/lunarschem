@@ -2,11 +2,11 @@
 //! Modal foreground dialog for manual X/Y axis limits, tick steps, and trace expressions.
 
 use egui::{Id, Key, LayerId, Order, Pos2, Rect, RichText, Vec2};
-use ferrosignal::{Plot, ScaleMode};
-use ferrosignal_egui::state::dialog::apply_axis_dialog;
-pub use ferrosignal_egui::state::dialog::{AxisDialogKind, AxisEditDialog};
+use lunarwave::{Plot, ScaleMode};
+use lunarwave_egui::state::dialog::apply_axis_dialog;
+pub use lunarwave_egui::state::dialog::{AxisDialogKind, AxisEditDialog};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::dialog::{Dialog, DialogButton, DialogOutcome};
 use crate::components::panel::{FloatingId, PanelId};
@@ -29,7 +29,7 @@ fn dialog_id(owner: FloatingId) -> Id {
 }
 
 /// The dialogs of other viewers on screen.
-fn other_dialogs(ui_state: &FerroSchemUi, ctx: &egui::Context, owner: FloatingId) -> Vec<Rect> {
+fn other_dialogs(ui_state: &LunarSchemUi, ctx: &egui::Context, owner: FloatingId) -> Vec<Rect> {
     let visible = ctx.memory(|m| m.areas().visible_layer_ids());
     let pinned = ui_state
         .pinned_panels()
@@ -73,7 +73,7 @@ fn dialog_position(screen: Rect, panel: Rect, taken: &[Rect]) -> Pos2 {
 /// Foreground window for manual X/Y axis bounds, tick steps, and trace
 /// expressions. Each viewer has its own, opened near it.
 pub(crate) fn show_axis_edit_dialog(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -300,7 +300,7 @@ fn axis_dialog_body(
 
 /// On a phone the dialog is a sheet above the keyboard, its fields as wide as the screen.
 fn show_axis_edit_sheet(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,

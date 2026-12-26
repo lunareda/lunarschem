@@ -17,8 +17,8 @@ fn evaluates_multispan_lua_inline_with_shortcuts_tables_and_spice_brackets() {
     let ctx = LuaInlineContext {
         props,
         pdk_vars: &pdk_vars,
-        schematic_name: Some("top.fsch"),
-        symbol_name: Some("nfet.fsym"),
+        schematic_name: Some("top.lsch"),
+        symbol_name: Some("nfet.lsym"),
         hier_path: "x1.",
     };
     let limits = ScriptLimits::default();

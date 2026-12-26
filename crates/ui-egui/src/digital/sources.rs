@@ -7,10 +7,10 @@
 //! a tab to ask about it. Saving goes through the host as for a layout
 //! ([`crate::layout_checks::editing`]): a request with a `save_id`, then the answer.
 
-use ferroschem_engine::{FileStamp, text_fingerprint};
+use lunarschem_engine::{FileStamp, text_fingerprint};
 use serde::{Deserialize, Serialize};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::file_tabs::{FileTab, FileTabKind};
 use crate::app::saving::PendingReplace;
 use crate::app::tabs::{PlatformRequest, file_name_from_path};
@@ -53,7 +53,7 @@ pub fn recovered_name(path: &str, n: usize) -> String {
     format!("{stem} (recovered{n}){ending}")
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// The source tab in use: the one in front, or the one beside it.
     #[must_use]
     pub fn front_source(&self) -> Option<u64> {

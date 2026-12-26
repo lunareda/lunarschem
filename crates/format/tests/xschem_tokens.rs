@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_format::xschem::tokens` through the public API.
+//! Tests for `lunarschem_format::xschem::tokens` through the public API.
 
-use ferroschem_format::FormatError;
-use ferroschem_format::xschem::tokens::{
+use lunarschem_format::FormatError;
+use lunarschem_format::xschem::tokens::{
     format_properties, parse_properties, read_braced_string, write_braced_string,
 };
 

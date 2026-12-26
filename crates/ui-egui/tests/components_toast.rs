@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use ferroschem_ui_egui::components::toast::*;
+use lunarschem_ui_egui::components::toast::*;
 #[allow(unused_imports)]
-use ferroschem_ui_egui::*;
+use lunarschem_ui_egui::*;
 
 #[test]
 fn the_same_text_replaces_and_the_oldest_timed_one_makes_room() {

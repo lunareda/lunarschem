@@ -1,4 +1,4 @@
-* Generic behavioural parts written for FerroSchem tests.
+* Generic behavioural parts written for LunarSchem tests.
 * SPDX-License-Identifier: GPL-3.0-or-later
 *
 * Adjustable positive regulator: 1.25 V between output and adjust.

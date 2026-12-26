@@ -2,10 +2,10 @@
 //! Drawing of the History view and of a saved coding assistant transcript.
 
 use egui::{CornerRadius, Frame, Margin, RichText, Stroke, Ui};
-use ferroschem_assistant::chats::export::format_utc;
-use ferroschem_assistant::chats::{AgentEntry, ChatKind, ChatLoadPurpose, ChatPlace, ChatSummary};
+use lunarschem_assistant::chats::export::format_utc;
+use lunarschem_assistant::chats::{AgentEntry, ChatKind, ChatLoadPurpose, ChatPlace, ChatSummary};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::assistant::bubbles::{
     BubbleStyle, answer_bubble, footer_button, tool_line, user_bubble,
@@ -29,7 +29,7 @@ enum RowAction {
 
 /// The History view, drawn in place of the conversation.
 pub(crate) fn show_history(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -223,7 +223,7 @@ fn chat_row(
 
 /// A saved coding assistant conversation, read only.
 pub(crate) fn show_saved_transcript(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -290,7 +290,7 @@ pub(crate) fn show_saved_transcript(
 
 /// Preferences > AI: how long chats are kept.
 pub(crate) fn show_chat_retention_pref(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -326,7 +326,7 @@ pub(crate) fn show_chat_retention_pref(
     });
     history.retention_days = on.then_some(days.clamp(1, MAX_RETENTION_DAYS));
     ui.label(crate::style::typography::muted_caption(
-        "Chats are saved with the project when it has a ferroschem.toml, else for you on this device. Off keeps every chat; keys are never saved.",
+        "Chats are saved with the project when it has a lunarschem.toml, else for you on this device. Off keeps every chat; keys are never saved.",
         theme,
     ));
 }

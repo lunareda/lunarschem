@@ -39,11 +39,11 @@ use verification::{check_run, cross_probe, layout, lvs, pex, remote, verify};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
-use ferroschem_core::{Document, Point, Properties, Schematic};
-use ferroschem_render::MemoryLibrary;
-pub use ferroschem_sim::MAX_EXTRA_FILE_BYTES;
-use ferroschem_sim::{AnalysisConfig, CornerSpec, SimBackend};
-use ferrosignal::WaveformDataset;
+use lunarschem_core::{Document, Point, Properties, Schematic};
+use lunarschem_render::MemoryLibrary;
+pub use lunarschem_sim::MAX_EXTRA_FILE_BYTES;
+use lunarschem_sim::{AnalysisConfig, CornerSpec, SimBackend};
+use lunarwave::WaveformDataset;
 use serde_json::Value;
 
 pub use assistant::{assistant_param_refusal, command_edits, is_assistant_allowed_command};
@@ -56,13 +56,6 @@ pub use diff::{
 pub use edit_clipboard::{MAX_CLIPBOARD_BYTES, document_snippet_anchor, parse_clipboard_snippet};
 pub use edit_transform::{
     RubberbandMode, compose_group_transform, default_selection_pivot, preview_rubberband_wires,
-};
-pub use ferrolayout_verify::FileStamp;
-pub use ferroschem_core::{
-    expand_generator_ref, is_generator_ref, parse_generator_ref, static_symbol_ref,
-};
-pub use ferroschem_netlist::{
-    ConnectivityDiagnostic, ErcIssue, ErcReport, ErcSeverity, expand_label,
 };
 pub use highlight::HIGHLIGHT_PALETTE_LEN;
 pub use history::{
@@ -83,6 +76,13 @@ pub use library::{
     unpack_pdk_pack_zip,
 };
 pub use long_run::{LongDone, LongRun};
+pub use lunarlayout_verify::FileStamp;
+pub use lunarschem_core::{
+    expand_generator_ref, is_generator_ref, parse_generator_ref, static_symbol_ref,
+};
+pub use lunarschem_netlist::{
+    ConnectivityDiagnostic, ErcIssue, ErcReport, ErcSeverity, expand_label,
+};
 pub use make_symbol::{
     GeneratedSymbolResult, MakeSymbolOptions, PinLayoutMode, generate_symbol_from_schematic,
 };
@@ -118,29 +118,29 @@ pub enum EngineError {
     #[error("invalid parameters: {0}")]
     InvalidParams(String),
     #[error("format error: {0}")]
-    Format(#[from] ferroschem_format::FormatError),
+    Format(#[from] lunarschem_format::FormatError),
     #[error("netlist error: {0}")]
-    Netlist(#[from] ferroschem_netlist::NetlistError),
+    Netlist(#[from] lunarschem_netlist::NetlistError),
     #[error("render error: {0}")]
-    Render(#[from] ferroschem_render::RenderError),
+    Render(#[from] lunarschem_render::RenderError),
     #[error("script error: {0}")]
-    Script(#[from] ferroschem_script::ScriptError),
+    Script(#[from] lunarschem_script::ScriptError),
     #[error("simulation error: {0}")]
-    Sim(#[from] ferroschem_sim::SimError),
+    Sim(#[from] lunarschem_sim::SimError),
     #[error("layout error: {0}")]
-    Verify(#[from] ferrolayout_verify::VerifyError),
+    Verify(#[from] lunarlayout_verify::VerifyError),
     #[error("layout error: {0}")]
-    LayoutEdit(#[from] ferrolayout_engine::EditError),
+    LayoutEdit(#[from] lunarlayout_engine::EditError),
     #[error("waveform error: {0}")]
-    Waveform(#[from] ferrosignal::WaveformError),
+    Waveform(#[from] lunarwave::WaveformError),
     #[error("HDL: {0}")]
-    Hdl(#[from] ferroschem_hdl::HdlError),
+    Hdl(#[from] lunarschem_hdl::HdlError),
     #[error("cannot read the waveform file: {0}")]
     WaveFile(String),
     #[error("model file: {0}")]
-    Model(#[from] ferroschem_sim::extmodel::ModelError),
+    Model(#[from] lunarschem_sim::extmodel::ModelError),
     #[error("workspace: {0}")]
-    Workspace(#[from] ferroschem_script::WorkspaceError),
+    Workspace(#[from] lunarschem_script::WorkspaceError),
 }
 
 /// An open design, its symbol/subcircuit library, canonical selection, undo history,
@@ -192,7 +192,7 @@ pub struct Session {
     sim_dataset: Option<std::sync::Arc<WaveformDataset>>,
     sim_last_deck: Option<String>,
     /// What the SPICE netlister did for the HDL blocks of the last prepared deck.
-    sim_cosim: ferroschem_netlist::CosimReport,
+    sim_cosim: lunarschem_netlist::CosimReport,
     /// The parts of the last prepared deck that are not on the chip, by cell.
     sim_off_chip: BTreeMap<String, Vec<String>>,
     /// The circuit of the loaded results, and of the decks an app was last given to run.
@@ -209,11 +209,11 @@ pub struct Session {
     /// The loaded results are still arriving (`sim_live.rs`).
     sim_live: bool,
     sim_backend: Option<Arc<dyn SimBackend>>,
-    script_runtime: ferroschem_script::ScriptRuntime,
+    script_runtime: lunarschem_script::ScriptRuntime,
     /// The open workspace (`documents/workspace.rs`).
     workspace: Option<workspace::WorkspaceState>,
     /// Files and tools for `layout.*` and `verify.*`.
-    tool_host: Option<Arc<dyn ferrolayout_verify::ToolHost>>,
+    tool_host: Option<Arc<dyn lunarlayout_verify::ToolHost>>,
     /// Cells of other files for the layout editor (`verification/cells.rs`).
     cell_source: verification::cells::CellSource,
     layout: Option<LoadedLayout>,
@@ -221,7 +221,7 @@ pub struct Session {
     verify_log: Option<String>,
     layout_netlist: Option<String>,
     /// The last extraction, for `verify.pex.decks`.
-    last_pex: Option<ferrolayout_verify::PexReport>,
+    last_pex: Option<lunarlayout_verify::PexReport>,
     /// The Verilog and VHDL sources that the app has open (`simulation/hdl_sources.rs`).
     lent_sources: simulation::hdl_sources::LentSources,
     /// Work left for the host, such as a layout reset (`host.rs`).
@@ -231,7 +231,7 @@ pub struct Session {
     /// The app's update state, shared by every tab (`app_update.rs`).
     app_updates: app_update::AppUpdates,
     /// The digital simulators `hdl.*` runs (`simulation/hdl_run.rs`).
-    hdl_backends: Vec<Arc<dyn ferroschem_hdl::HdlBackend>>,
+    hdl_backends: Vec<Arc<dyn lunarschem_hdl::HdlBackend>>,
     hdl_last_run: Option<Value>,
     /// The waveform of the last testbench run, which a one-way analog run replays.
     hdl_last_wave: Option<WaveformDataset>,
@@ -293,7 +293,7 @@ impl Default for Session {
             sim_corners: Vec::new(),
             sim_dataset: None,
             sim_last_deck: None,
-            sim_cosim: ferroschem_netlist::CosimReport::default(),
+            sim_cosim: lunarschem_netlist::CosimReport::default(),
             sim_off_chip: BTreeMap::new(),
             sim_circuit: SimulatedCircuit::default(),
             prepared_circuit: SimulatedCircuit::default(),
@@ -305,7 +305,7 @@ impl Default for Session {
             sim_mark: None,
             sim_live: false,
             sim_backend: None,
-            script_runtime: ferroschem_script::ScriptRuntime::new(),
+            script_runtime: lunarschem_script::ScriptRuntime::new(),
             workspace: None,
             tool_host: None,
             cell_source: verification::cells::CellSource::default(),
@@ -393,19 +393,19 @@ impl Session {
         self.script_runtime.include_dirs = dirs;
     }
 
-    /// Read-only view of the active canonical [`ferroschem_script::ProjectConfig`].
+    /// Read-only view of the active canonical [`lunarschem_script::ProjectConfig`].
     #[must_use]
-    pub const fn project_config(&self) -> &ferroschem_script::ProjectConfig {
+    pub const fn project_config(&self) -> &lunarschem_script::ProjectConfig {
         &self.script_runtime.config
     }
 
-    /// Source file paths loaded into the active [`ferroschem_script::ProjectConfig`].
+    /// Source file paths loaded into the active [`lunarschem_script::ProjectConfig`].
     #[must_use]
     pub fn project_loaded_sources(&self) -> &[String] {
         &self.script_runtime.loaded_sources
     }
 
-    /// Layered [`ferroschem_core::SymbolResolver`] checking `Project > External (PDK/User) > Built-in Fundamentals`.
+    /// Layered [`lunarschem_core::SymbolResolver`] checking `Project > External (PDK/User) > Built-in Fundamentals`.
     #[must_use]
     pub fn resolver(&self) -> SessionResolver<'_> {
         SessionResolver {
@@ -419,8 +419,8 @@ impl Session {
     /// badges when `view.compact_helpers` is on (ADR 0033). Netlists and files use
     /// [`Self::resolver`].
     #[must_use]
-    pub fn display_resolver(&self) -> ferroschem_core::DisplayResolver<SessionResolver<'_>> {
-        ferroschem_core::DisplayResolver {
+    pub fn display_resolver(&self) -> lunarschem_core::DisplayResolver<SessionResolver<'_>> {
+        lunarschem_core::DisplayResolver {
             inner: self.resolver(),
             compact: self.compact_helpers(),
         }
@@ -453,7 +453,7 @@ impl Session {
     pub fn ensure_symbol_loaded(&mut self, sym_ref: &str) -> bool {
         // A PDK file that only shares a built-in's file name does not stand in for it.
         let named = is_builtin_path(sym_ref);
-        let held = |layer: &ferroschem_core::MemoryLibrary| {
+        let held = |layer: &lunarschem_core::MemoryLibrary| {
             if named {
                 layer.contains_symbol_path(sym_ref)
             } else {
@@ -465,7 +465,7 @@ impl Session {
         }
         if let Some(provider) = &self.library_provider
             && let Ok(Some((canonical_key, sym))) = provider.load_symbol(sym_ref)
-            && (!named || ferroschem_core::same_ref_path(&canonical_key, sym_ref))
+            && (!named || lunarschem_core::same_ref_path(&canonical_key, sym_ref))
         {
             self.external_symbols.insert_symbol(canonical_key, sym);
             return true;
@@ -480,7 +480,7 @@ impl Session {
             return false;
         }
         let named = is_builtin_path(schematic_ref);
-        let held = |layer: &ferroschem_core::MemoryLibrary| {
+        let held = |layer: &lunarschem_core::MemoryLibrary| {
             if named {
                 layer.contains_schematic_path(schematic_ref)
             } else {
@@ -492,7 +492,7 @@ impl Session {
         }
         if let Some(provider) = &self.library_provider
             && let Ok(Some((canonical_key, sch))) = provider.load_schematic(schematic_ref)
-            && (!named || ferroschem_core::same_ref_path(&canonical_key, schematic_ref))
+            && (!named || lunarschem_core::same_ref_path(&canonical_key, schematic_ref))
         {
             self.external_symbols.insert_schematic(canonical_key, sch);
             return true;
@@ -504,7 +504,7 @@ impl Session {
     pub(crate) fn ensure_instance_subcircuit_loaded(
         &mut self,
         inst_symbol: &str,
-        inst_props: &ferroschem_core::Properties,
+        inst_props: &lunarschem_core::Properties,
         attempted_schs: &mut BTreeSet<String>,
     ) -> bool {
         let mut loaded_any = false;
@@ -527,14 +527,14 @@ impl Session {
             let mut attempted_syms = BTreeSet::new();
             let mut attempted_schs = BTreeSet::new();
             for _pass in 0..MAX_HIERARCHY_PASSES {
-                let mut pending_insts: Vec<(String, ferroschem_core::Properties)> = Vec::new();
+                let mut pending_insts: Vec<(String, lunarschem_core::Properties)> = Vec::new();
                 if let Some(sch) = self.document.as_schematic() {
                     for inst in &sch.instances {
                         if pending_insts.len() >= MAX_LAZY_SHEET_SYMBOLS {
                             break;
                         }
                         if inst.embedded_symbol.is_none()
-                            && !ferroschem_core::is_generator_ref(&inst.symbol)
+                            && !lunarschem_core::is_generator_ref(&inst.symbol)
                         {
                             pending_insts.push((inst.symbol.clone(), inst.props.clone()));
                         }
@@ -546,7 +546,7 @@ impl Session {
                             break;
                         }
                         if inst.embedded_symbol.is_none()
-                            && !ferroschem_core::is_generator_ref(&inst.symbol)
+                            && !lunarschem_core::is_generator_ref(&inst.symbol)
                         {
                             pending_insts.push((inst.symbol.clone(), inst.props.clone()));
                         }
@@ -558,7 +558,7 @@ impl Session {
                             break;
                         }
                         if inst.embedded_symbol.is_none()
-                            && !ferroschem_core::is_generator_ref(&inst.symbol)
+                            && !lunarschem_core::is_generator_ref(&inst.symbol)
                         {
                             pending_insts.push((inst.symbol.clone(), inst.props.clone()));
                         }
@@ -586,10 +586,10 @@ impl Session {
 
     pub(crate) fn materialize_generator_symbols(&mut self) {
         const MAX_GENERATOR_INVOCATIONS: usize = 512;
-        let mut pending: Vec<(String, ferroschem_core::Properties)> = Vec::new();
+        let mut pending: Vec<(String, lunarschem_core::Properties)> = Vec::new();
         if let Some(sch) = self.document.as_schematic() {
             for inst in &sch.instances {
-                if inst.embedded_symbol.is_none() && ferroschem_core::is_generator_ref(&inst.symbol)
+                if inst.embedded_symbol.is_none() && lunarschem_core::is_generator_ref(&inst.symbol)
                 {
                     pending.push((inst.symbol.clone(), inst.props.clone()));
                 }
@@ -597,7 +597,7 @@ impl Session {
         }
         for (_, sub_sch) in self.library.schematics() {
             for inst in &sub_sch.instances {
-                if inst.embedded_symbol.is_none() && ferroschem_core::is_generator_ref(&inst.symbol)
+                if inst.embedded_symbol.is_none() && lunarschem_core::is_generator_ref(&inst.symbol)
                 {
                     pending.push((inst.symbol.clone(), inst.props.clone()));
                 }
@@ -605,7 +605,7 @@ impl Session {
         }
         for (_, sub_sch) in self.external_symbols.schematics() {
             for inst in &sub_sch.instances {
-                if inst.embedded_symbol.is_none() && ferroschem_core::is_generator_ref(&inst.symbol)
+                if inst.embedded_symbol.is_none() && lunarschem_core::is_generator_ref(&inst.symbol)
                 {
                     pending.push((inst.symbol.clone(), inst.props.clone()));
                 }
@@ -621,7 +621,7 @@ impl Session {
             if invocations >= MAX_GENERATOR_INVOCATIONS {
                 break;
             }
-            let Some(expanded_ref) = ferroschem_core::expand_generator_ref(&sym_ref, &props) else {
+            let Some(expanded_ref) = lunarschem_core::expand_generator_ref(&sym_ref, &props) else {
                 continue;
             };
             if self.library.contains_symbol(&expanded_ref)
@@ -629,7 +629,7 @@ impl Session {
             {
                 continue;
             }
-            let Some((script_path, args)) = ferroschem_core::parse_generator_ref(&expanded_ref)
+            let Some((script_path, args)) = lunarschem_core::parse_generator_ref(&expanded_ref)
             else {
                 continue;
             };
@@ -648,7 +648,7 @@ impl Session {
             let stdout = {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
-                    let fb = ferroschem_script::NativeTclFallbackHost::default();
+                    let fb = lunarschem_script::NativeTclFallbackHost::default();
                     self.script_runtime.eval_generator_script_with_fallback(
                         &script_path,
                         &script_source,
@@ -672,7 +672,7 @@ impl Session {
             let Ok(sym_text) = stdout else {
                 continue;
             };
-            if let Ok(sym) = ferroschem_format::parse_symbol(&sym_text) {
+            if let Ok(sym) = lunarschem_format::parse_symbol(&sym_text) {
                 self.external_symbols.insert_symbol(expanded_ref, sym);
             }
         }

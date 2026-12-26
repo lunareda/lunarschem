@@ -5,13 +5,13 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use ferroschem_hdl::{
+use lunarschem_hdl::{
     HdlSyntax, PYTHON_KEYWORDS, SymbolKind, VERILOG_KEYWORDS, VHDL_KEYWORDS, VHDL_TYPES, WordSpan,
     outline, tested_module, word_at, words,
 };
 use serde_json::{Value, json};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::digital::state::DigitalFile;
 use crate::digital::typing;
 
@@ -273,7 +273,7 @@ pub(crate) struct RenameDraft {
     pub(crate) problem: Option<String>,
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Put the chosen name into the source `tab`. Returns where the cursor goes.
     pub(crate) fn accept_completion(&mut self, tab: u64) -> Option<usize> {
         let completion = self.digital.completion.take()?;

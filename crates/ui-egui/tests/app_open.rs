@@ -3,17 +3,17 @@
 //! with the document it was saved as, found by its entry id, not by a position
 //! in the history.
 
-use ferroschem_core::Point;
+use lunarschem_core::Point;
 
-use ferroschem_ui_egui::app::FerroSchemUi;
-use ferroschem_ui_egui::app::types::WireElbowMode;
+use lunarschem_ui_egui::app::LunarSchemUi;
+use lunarschem_ui_egui::app::types::WireElbowMode;
 
-const NAME: &str = "kept.fsch";
-const PATH: &str = "/designs/kept.fsch";
-const TEXT: &str = "(ferroschem_sch (version 1))\n";
+const NAME: &str = "kept.lsch";
+const PATH: &str = "/designs/kept.lsch";
+const TEXT: &str = "(lunarschem_sch (version 1))\n";
 
 /// One wire at height `y` on the shown sheet, as one history step.
-fn draw(ui: &mut FerroSchemUi, y: f64) {
+fn draw(ui: &mut LunarSchemUi, y: f64) {
     ui.commit_wire(
         Point::new(0.0, y),
         Point::new(40.0, y),
@@ -22,8 +22,8 @@ fn draw(ui: &mut FerroSchemUi, y: f64) {
 }
 
 /// A file opened in its own tab, and that tab's index.
-fn opened() -> Result<(FerroSchemUi, usize), String> {
-    let mut ui = FerroSchemUi::new();
+fn opened() -> Result<(LunarSchemUi, usize), String> {
+    let mut ui = LunarSchemUi::new();
     ui.open_document(NAME, TEXT, Some(PATH.to_owned()))?;
     let index = ui.find_open_path(PATH).ok_or("the file did not open")?;
     Ok((ui, index))

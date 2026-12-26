@@ -4,11 +4,11 @@
 //! runs it with ngspice and brings back its digital waveform. The run skips when
 //! ngspice or a simulator that can build blocks is missing.
 
-use ferroschem_engine::Session;
-use ferroschem_hdl::Simulator;
-use ferroschem_hdl::native::{native_backends, skip_live_check};
-use ferroschem_sim::measure::parse_meas_results;
-use ferroschem_sim::{NativeNgspiceBackend, SimBackend, SimRequest};
+use lunarschem_engine::Session;
+use lunarschem_hdl::Simulator;
+use lunarschem_hdl::native::{native_backends, skip_live_check};
+use lunarschem_sim::measure::parse_meas_results;
+use lunarschem_sim::{NativeNgspiceBackend, SimBackend, SimRequest};
 use serde_json::{Value, json};
 
 const COUNTER_V: &str = include_str!("../../hdl/tests/fixtures/counter.v");
@@ -46,7 +46,7 @@ fn mixed_session_with(files: &Value) -> Result<Session, Box<dyn std::error::Erro
     )?;
     let mut text = String::from(
         "v {xschem version=3.4.8}\n\
-         C {counter.fsym} 400 0 0 0 {name=U1}\n\
+         C {counter.lsym} 400 0 0 0 {name=U1}\n\
          C {devices/vsource.sym} 0 0 0 0 {name=Vclk value=\"PULSE(0 1.8 2n 0.1n 0.1n 5n 10n)\"}\n\
          C {devices/vsource.sym} 100 0 0 0 {name=Vrst value=\"PULSE(1.8 0 12n 0.1n 0.1n 1 2)\"}\n\
          C {devices/vsource.sym} 200 0 0 0 {name=Ven value=1.8}\n\
@@ -83,7 +83,7 @@ fn the_netlist_adds_converters_and_prepare_lists_the_block() -> TestResult {
     let out = s.execute("sim.prepare", &json!({ "hdl_files": files() }))?;
     let deck = out["deck"].as_str().unwrap_or("");
     assert!(
-        deck.contains("d_cosim simulation=\"ferro-cosim:counter\""),
+        deck.contains("d_cosim simulation=\"lunar-cosim:counter\""),
         "{deck}"
     );
     assert!(deck.contains("adc_bridge"), "{deck}");
@@ -98,7 +98,7 @@ fn the_netlist_adds_converters_and_prepare_lists_the_block() -> TestResult {
     assert_eq!(cosim["jobs"][0]["module"], "counter");
     // What the app has open counts, with the headers and without a file on the disk.
     let edited = format!("// not saved\n{COUNTER_V}");
-    let open = |path: &str, text: &str| ferroschem_hdl::HdlFile {
+    let open = |path: &str, text: &str| lunarschem_hdl::HdlFile {
         path: path.into(),
         text: text.into(),
     };
@@ -112,7 +112,7 @@ fn the_netlist_adds_converters_and_prepare_lists_the_block() -> TestResult {
     assert_eq!(staged[1]["path"], "rtl/defs.vh");
     s.lend_sources(Vec::new());
     // A schematic opened on its own finds the Verilog file beside it.
-    let folder = std::env::temp_dir().join(format!("ferroschem-beside-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("lunarschem-beside-{}", std::process::id()));
     std::fs::create_dir_all(folder.join("rtl"))?;
     std::fs::write(folder.join("rtl/counter.v"), COUNTER_V)?;
     let alone = s.execute(
@@ -134,7 +134,7 @@ fn project_connect_rules_set_the_converter_levels() -> TestResult {
     )?;
     let out = s.execute("sim.prepare", &json!({ "hdl_files": files() }))?;
     let deck = out["deck"].as_str().unwrap_or("");
-    assert!(deck.contains("ferro_adc_io33 adc_bridge"), "{deck}");
+    assert!(deck.contains("lunar_adc_io33 adc_bridge"), "{deck}");
     let bridges = out["cosim"]["bridges"]
         .as_array()
         .cloned()

@@ -3,8 +3,8 @@
 //! `gfx.*`, `doc.new`, `doc.netlist_block.*`), generalized selection/move/delete/diff,
 //! and "Make Symbol from Schematic" (`sym.generate_from_schematic`).
 
-use ferroschem_core::Document;
-use ferroschem_engine::{EngineError, Session, compute_document_diff};
+use lunarschem_core::Document;
+use lunarschem_engine::{EngineError, Session, compute_document_diff};
 use serde_json::{Value, json};
 
 #[test]
@@ -12,7 +12,7 @@ fn symbol_editor_commands_graphics_pins_diff_render_and_undo_round_trip()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut s = Session::new();
 
-    let created = s.execute("doc.new", &json!({ "kind": "symbol", "name": "amp.fsym" }))?;
+    let created = s.execute("doc.new", &json!({ "kind": "symbol", "name": "amp.lsym" }))?;
     assert_eq!(created["kind"], json!("symbol"));
     assert!(s.is_enabled("sym.pin.add"));
     assert!(s.is_enabled("edit.batch"));
@@ -140,11 +140,11 @@ fn symbol_editor_commands_graphics_pins_diff_render_and_undo_round_trip()
     s.execute("edit.undo", &Value::Null)?;
     assert_eq!(s.document, before_move);
 
-    // Export to both native (.fsym) and xschem (.sym) and re-parse cleanly.
+    // Export to both native (.lsym) and xschem (.sym) and re-parse cleanly.
     for fmt in ["native", "xschem"] {
         let exported = s.execute("doc.export", &json!({ "format": fmt }))?;
         let text = exported["text"].as_str().ok_or("missing exported text")?;
-        let reparsed = ferroschem_format::parse_document(text)?;
+        let reparsed = lunarschem_format::parse_document(text)?;
         let reparsed_sym = reparsed.as_symbol().ok_or("expected symbol")?;
         assert_eq!(reparsed_sym.pins.len(), 3);
         assert_eq!(reparsed_sym.pins[2].name, "Y");
@@ -223,11 +223,11 @@ fn symbol_editor_commands_graphics_pins_diff_render_and_undo_round_trip()
 }
 
 trait SessionTestExt {
-    fn session_first_proposal(&self) -> Option<ferroschem_engine::StagedProposal>;
+    fn session_first_proposal(&self) -> Option<lunarschem_engine::StagedProposal>;
 }
 
 impl SessionTestExt for Session {
-    fn session_first_proposal(&self) -> Option<ferroschem_engine::StagedProposal> {
+    fn session_first_proposal(&self) -> Option<lunarschem_engine::StagedProposal> {
         self.proposals().front().cloned()
     }
 }
@@ -237,7 +237,7 @@ fn shared_gfx_commands_work_on_schematics_too() -> Result<(), Box<dyn std::error
     let mut s = Session::new();
     s.execute(
         "doc.new",
-        &json!({ "kind": "schematic", "name": "notes.fsch" }),
+        &json!({ "kind": "schematic", "name": "notes.lsch" }),
     )?;
     assert!(!s.is_enabled("sym.pin.add"));
     assert!(s.is_enabled("gfx.rect.add"));
@@ -272,23 +272,23 @@ fn make_symbol_from_schematic_layouts_preserves_props_and_netlists_cleanly()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut s = Session::new();
 
-    let inv_sch = "(ferroschem_sch\n  (version 1)\n\
+    let inv_sch = "(lunarschem_sch\n  (version 1)\n\
       (wire (from 0 0) (to 60 0) (prop \"lab\" \"IN\"))\n\
       (wire (from 120 0) (to 180 0) (prop \"lab\" \"OUT\"))\n\
       (wire (from 90 -60) (to 90 -30) (prop \"lab\" \"VDD\"))\n\
       (wire (from 90 30) (to 90 60) (prop \"lab\" \"VSS\"))\n\
-      (instance \"ipin.fsym\" (at 0 0) (rot 0) (flip false) (prop \"name\" \"p1\") (prop \"lab\" \"IN\"))\n\
-      (instance \"opin.fsym\" (at 180 0) (rot 0) (flip false) (prop \"name\" \"p2\") (prop \"lab\" \"OUT\"))\n\
-      (instance \"iopin.fsym\" (at 90 -60) (rot 0) (flip false) (prop \"name\" \"p3\") (prop \"lab\" \"VDD\"))\n\
-      (instance \"iopin.fsym\" (at 90 60) (rot 0) (flip false) (prop \"name\" \"p4\") (prop \"lab\" \"VSS\"))\n\
-      (instance \"ipin.fsym\" (at 0 20) (rot 0) (flip false) (prop \"name\" \"p5\") (prop \"lab\" \"IN\"))\n\
-      (instance \"opin.fsym\" (at 180 40) (rot 0) (flip false) (prop \"name\" \"p6\"))\n\
-      (instance \"res.fsym\" (at 90 0) (rot 90) (flip false) (prop \"name\" \"R1\") (prop \"value\" \"1k\") (prop \"m\" \"1\"))\n\
+      (instance \"ipin.lsym\" (at 0 0) (rot 0) (flip false) (prop \"name\" \"p1\") (prop \"lab\" \"IN\"))\n\
+      (instance \"opin.lsym\" (at 180 0) (rot 0) (flip false) (prop \"name\" \"p2\") (prop \"lab\" \"OUT\"))\n\
+      (instance \"iopin.lsym\" (at 90 -60) (rot 0) (flip false) (prop \"name\" \"p3\") (prop \"lab\" \"VDD\"))\n\
+      (instance \"iopin.lsym\" (at 90 60) (rot 0) (flip false) (prop \"name\" \"p4\") (prop \"lab\" \"VSS\"))\n\
+      (instance \"ipin.lsym\" (at 0 20) (rot 0) (flip false) (prop \"name\" \"p5\") (prop \"lab\" \"IN\"))\n\
+      (instance \"opin.lsym\" (at 180 40) (rot 0) (flip false) (prop \"name\" \"p6\"))\n\
+      (instance \"res.lsym\" (at 90 0) (rot 90) (flip false) (prop \"name\" \"R1\") (prop \"value\" \"1k\") (prop \"m\" \"1\"))\n\
       (wire (from 60 0) (to 120 0) (prop \"lab\" \"IN\"))\n\
     )";
     s.execute(
         "doc.load",
-        &json!({ "text": inv_sch, "name": "inv_sub.fsch" }),
+        &json!({ "text": inv_sch, "name": "inv_sub.lsch" }),
     )?;
 
     // Classic layout: IN left, VDD/OUT/VSS right sorted by Y, duplicate & unnamed warnings emitted.
@@ -296,12 +296,12 @@ fn make_symbol_from_schematic_layouts_preserves_props_and_netlists_cleanly()
         "sym.generate_from_schematic",
         &json!({ "pin_layout": "classic" }),
     )?;
-    assert_eq!(classic["symbol_name"], json!("inv_sub.fsym"));
+    assert_eq!(classic["symbol_name"], json!("inv_sub.lsym"));
     assert_eq!(classic["format"], json!("native"));
     assert_eq!(classic["pin_count"], json!(4));
     assert_eq!(classic["warnings"].as_array().map(Vec::len), Some(2));
     let classic_sym =
-        ferroschem_format::parse_symbol(classic["text"].as_str().ok_or("missing classic text")?)?;
+        lunarschem_format::parse_symbol(classic["text"].as_str().ok_or("missing classic text")?)?;
     assert!(classic_sym.pins.iter().all(|p| p.pos.x.abs() == 150.0));
 
     // Power top/bottom layout: VDD on top (y < body_top), VSS on bottom (y > body_bot), IN left, OUT right.
@@ -312,7 +312,7 @@ fn make_symbol_from_schematic_layouts_preserves_props_and_netlists_cleanly()
     let power_tb = s.execute(
         "sym.generate_from_schematic",
         &json!({
-            "symbol_name": "inv_sub.fsym",
+            "symbol_name": "inv_sub.lsym",
             "pin_layout": "power_tb",
             "preserve_existing_props": true,
             "existing_symbol_text": existing_sym,
@@ -323,7 +323,7 @@ fn make_symbol_from_schematic_layouts_preserves_props_and_netlists_cleanly()
     assert_eq!(power_tb["registered"], json!(true));
 
     let gen_sym =
-        ferroschem_format::parse_symbol(power_tb["text"].as_str().ok_or("missing power_tb text")?)?;
+        lunarschem_format::parse_symbol(power_tb["text"].as_str().ok_or("missing power_tb text")?)?;
     assert_eq!(gen_sym.props.get("custom_tag"), Some("keep_me"));
     assert_eq!(
         gen_sym.netlist_blocks.get("spice"),
@@ -352,26 +352,26 @@ fn make_symbol_from_schematic_layouts_preserves_props_and_netlists_cleanly()
     );
 
     // Register subcircuit schematic and use the newly generated symbol in a parent schematic.
-    let sub_clean_sch = "(ferroschem_sch\n  (version 1)\n\
+    let sub_clean_sch = "(lunarschem_sch\n  (version 1)\n\
       (wire (from 0 0) (to 60 0) (prop \"lab\" \"IN\"))\n\
       (wire (from 120 0) (to 180 0) (prop \"lab\" \"OUT\"))\n\
-      (instance \"ipin.fsym\" (at 0 0) (rot 0) (flip false) (prop \"name\" \"p1\") (prop \"lab\" \"IN\"))\n\
-      (instance \"opin.fsym\" (at 180 0) (rot 0) (flip false) (prop \"name\" \"p2\") (prop \"lab\" \"OUT\"))\n\
-      (instance \"iopin.fsym\" (at 90 -60) (rot 0) (flip false) (prop \"name\" \"p3\") (prop \"lab\" \"VDD\"))\n\
-      (instance \"iopin.fsym\" (at 90 60) (rot 0) (flip false) (prop \"name\" \"p4\") (prop \"lab\" \"VSS\"))\n\
-      (instance \"res.fsym\" (at 90 0) (rot 90) (flip false) (prop \"name\" \"R1\") (prop \"value\" \"1k\") (prop \"m\" \"1\"))\n\
+      (instance \"ipin.lsym\" (at 0 0) (rot 0) (flip false) (prop \"name\" \"p1\") (prop \"lab\" \"IN\"))\n\
+      (instance \"opin.lsym\" (at 180 0) (rot 0) (flip false) (prop \"name\" \"p2\") (prop \"lab\" \"OUT\"))\n\
+      (instance \"iopin.lsym\" (at 90 -60) (rot 0) (flip false) (prop \"name\" \"p3\") (prop \"lab\" \"VDD\"))\n\
+      (instance \"iopin.lsym\" (at 90 60) (rot 0) (flip false) (prop \"name\" \"p4\") (prop \"lab\" \"VSS\"))\n\
+      (instance \"res.lsym\" (at 90 0) (rot 90) (flip false) (prop \"name\" \"R1\") (prop \"value\" \"1k\") (prop \"m\" \"1\"))\n\
     )";
     s.execute(
         "lib.register_schematic",
-        &json!({ "name": "inv_sub.fsch", "text": sub_clean_sch }),
+        &json!({ "name": "inv_sub.lsch", "text": sub_clean_sch }),
     )?;
     s.execute(
         "doc.new",
-        &json!({ "kind": "schematic", "name": "top.fsch" }),
+        &json!({ "kind": "schematic", "name": "top.lsch" }),
     )?;
     s.execute(
         "sch.instance.place",
-        &json!({ "symbol": "inv_sub.fsym", "pos": [0.0, 0.0], "snap": false }),
+        &json!({ "symbol": "inv_sub.lsym", "pos": [0.0, 0.0], "snap": false }),
     )?;
     let x_in = p_in.pos.x;
     let y_in = p_in.pos.y;

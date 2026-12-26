@@ -37,17 +37,17 @@ pub fn wrap_board_model(text: &str) -> String {
 /// parameters are dropped; a vertical power MOSFET (`VDMOS`) has no body pin.
 #[must_use]
 pub fn primitive_symbol(
-    builtin_fsym: &str,
+    builtin_lsym: &str,
     name: &str,
     device_type: &str,
     model_card: &str,
     description: &str,
 ) -> String {
-    let is_mos = builtin_fsym.contains("(prop \"type\" \"nmos\")")
-        || builtin_fsym.contains("(prop \"type\" \"pmos\")");
+    let is_mos = builtin_lsym.contains("(prop \"type\" \"nmos\")")
+        || builtin_lsym.contains("(prop \"type\" \"pmos\")");
     let three_pin = device_type.eq_ignore_ascii_case("vdmos");
     let mut out = String::new();
-    for line in builtin_fsym.lines() {
+    for line in builtin_lsym.lines() {
         let t = line.trim_start();
         if t.starts_with("(prop \"template\"") {
             let template = t
@@ -109,7 +109,7 @@ pub fn subckt_symbol(
 ) -> String {
     let triangle = matches!(entry.part_kind, PartKind::OpAmp | PartKind::Comparator);
     let mut out = String::new();
-    out.push_str("(ferroschem_sym\n  (version 1)\n");
+    out.push_str("(lunarschem_sym\n  (version 1)\n");
     out.push_str("  (prop \"type\" \"subcircuit\")\n");
     out.push_str("  (prop \"format\" \"@name @pinlist @model\")\n");
     let _ = writeln!(

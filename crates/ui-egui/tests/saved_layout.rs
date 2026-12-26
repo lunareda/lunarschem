@@ -6,7 +6,7 @@ mod dock_support;
 
 use dock_support::Harness;
 use egui::{Pos2, Rect, Vec2};
-use ferroschem_ui_egui::{FerroSchemUi, PanelId, PanelPlacement, SavedLayout, builtin_samples};
+use lunarschem_ui_egui::{LunarSchemUi, PanelId, PanelPlacement, SavedLayout, builtin_samples};
 use serde_json::{Value, json};
 
 use PanelId::{Assistant, Browser, Erc, FindReplace, Inspector, Netlist, Waveforms};
@@ -15,8 +15,8 @@ use PanelPlacement::{DockBottom, DockLeft, DockRight, Floating, FullTab};
 const LARGE: (f32, f32) = (1440.0, 900.0);
 
 /// A workspace with the RC low-pass sample open, as a user would have it.
-fn sheet() -> Result<FerroSchemUi, String> {
-    let mut app = FerroSchemUi::new();
+fn sheet() -> Result<LunarSchemUi, String> {
+    let mut app = LunarSchemUi::new();
     let sample = builtin_samples()
         .iter()
         .find(|s| s.id == "rc_lowpass")
@@ -26,7 +26,7 @@ fn sheet() -> Result<FerroSchemUi, String> {
 }
 
 /// A window of `width` x `height` showing `app`, after the usual settling frames.
-fn start(app: FerroSchemUi, width: f32, height: f32) -> Harness {
+fn start(app: LunarSchemUi, width: f32, height: f32) -> Harness {
     let mut h = Harness {
         ctx: egui::Context::default(),
         app,
@@ -46,7 +46,7 @@ fn restored(saved: &SavedLayout, ai: bool, width: f32, height: f32) -> Result<Ha
     Ok(start(app, width, height))
 }
 
-fn stored(app: &FerroSchemUi) -> Result<Value, String> {
+fn stored(app: &LunarSchemUi) -> Result<Value, String> {
     serde_json::to_value(app.saved_layout()).map_err(|e| e.to_string())
 }
 

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_files::search` through the public API.
+//! Tests for `lunarschem_files::search` through the public API.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use ferroschem_files::AssetSearch;
+use lunarschem_files::AssetSearch;
 use std::fs;
 use std::path::Path;
 
@@ -13,7 +13,7 @@ fn touch(path: &Path) {
 }
 
 fn scratch(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("ferroschem-search-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("lunarschem-search-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     dir
 }

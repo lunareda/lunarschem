@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Semantic typography scale, bundled SIL OFL-1.1 typefaces, and user font preferences
-//! for `ferroschem-ui-egui`.
+//! for `lunarschem-ui-egui`.
 
 use std::sync::Arc;
 
@@ -367,8 +367,8 @@ impl TypographyConfig {
     /// Apply font definitions (cached per family pair) and the semantic `text_styles` scale.
     pub fn apply(&self, ctx: &egui::Context) {
         let cfg = self.sanitized();
-        let cache_id = egui::Id::new("ferroschem_applied_font_families");
-        let ready_pass_id = egui::Id::new("ferroschem_fonts_queued_pass");
+        let cache_id = egui::Id::new("lunarschem_applied_font_families");
+        let ready_pass_id = egui::Id::new("lunarschem_fonts_queued_pass");
         let requested_pair = (cfg.ui_font, cfg.code_font);
         let cur_pass = ctx.cumulative_pass_nr();
         let already_loaded = ctx.data(|d| d.get_temp::<(UiFontFamily, CodeFontFamily)>(cache_id));
@@ -497,7 +497,7 @@ pub fn section_heading_style() -> TextStyle {
     TextStyle::Name(Arc::from(SECTION_HEADING_STYLE_NAME))
 }
 
-/// Styled page-level heading (`Start`, `Preferences`, `Keyboard Shortcuts`, `About FerroSchem`).
+/// Styled page-level heading (`Start`, `Preferences`, `Keyboard Shortcuts`, `About LunarSchem`).
 #[must_use]
 pub fn page_heading(text: impl Into<String>, theme: &UiTheme) -> RichText {
     RichText::new(text)
@@ -538,7 +538,7 @@ pub fn muted_caption(text: impl Into<String>, theme: &UiTheme) -> RichText {
 }
 
 fn clamp_canvas_text(percent: u16) -> u16 {
-    let range = ferroschem_render::TEXT_SCALE_PERCENT_RANGE;
+    let range = lunarschem_render::TEXT_SCALE_PERCENT_RANGE;
     percent.clamp(*range.start(), *range.end())
 }
 

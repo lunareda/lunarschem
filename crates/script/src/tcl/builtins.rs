@@ -129,7 +129,7 @@ fn cmd_sim_is(
 
 fn active_spice_simulator(interp: &TclInterp, vfs: &dyn ScriptVfs) -> String {
     if let Some(explicit) = interp
-        .get_global("ferroschem_spice_simulator")
+        .get_global("lunarschem_spice_simulator")
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
@@ -1294,7 +1294,7 @@ fn cmd_file(args: &[String], vfs: &dyn ScriptVfs) -> Result<String, ScriptError>
         "isdirectory" | "isdir" => {
             Ok(i64::from(args.get(1).is_some_and(|p| vfs.is_dir(p))).to_string())
         }
-        // Start-up files often make their output folder. FerroSchem makes its own when it needs
+        // Start-up files often make their output folder. LunarSchem makes its own when it needs
         // one, and a script never writes to the disk.
         "mkdir" => Ok(String::new()),
         "isfile" => Ok(i64::from(args.get(1).is_some_and(|p| vfs.is_file(p))).to_string()),

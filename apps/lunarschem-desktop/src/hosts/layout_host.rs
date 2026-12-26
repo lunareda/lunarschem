@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Runs the Layout Checks panel's DRC, LVS and extraction on worker threads, and reads library cells for
+//! the layout editor there.
+//!
+//! Each run gets its own stop flag, handed to the tool host, so Stop ends Magic, KLayout or
+//! Netgen at once; the answer of a stopped run is dropped when it arrives.
+
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread;
+
+use lunarschem_engine::native_tool_host;
+use lunarschem_ui_egui::{CellAnswer, CellRead, LunarSchemUi, VerifyDone, VerifyRun};
+
+use super::stops::Stops;
+
+type Wake = Arc<Mutex<Box<dyn Fn() + Send + Sync>>>;
+
+struct CheckEvent {
+    run_id: u64,
+    tab_id: u64,
+    done: VerifyDone,
+}
+
+/// Cells that were read for a layout tab.
+type CellEvent = (u64, CellAnswer);
+
+/// The layout checks under way.
+pub(crate) struct DesktopLayoutHost {
+    tx: mpsc::Sender<CheckEvent>,
+    rx: mpsc::Receiver<CheckEvent>,
+    cells: (mpsc::Sender<CellEvent>, mpsc::Receiver<CellEvent>),
+    stops: Stops,
+    wake: Wake,
+}
+
+impl DesktopLayoutHost {
+    #[must_use]
+    pub(crate) fn new(wake: Wake) -> Self {
+        let (tx, rx) = mpsc::channel();
+        Self {
+            tx,
+            rx,
+            cells: mpsc::channel(),
+            stops: Stops::default(),
+            wake,
+        }
+    }
+
+    /// Start `run` on a worker thread, with programs it can stop.
+    pub(crate) fn dispatch(&self, run_id: u64, tab_id: u64, mut run: VerifyRun) {
+        let stop = self.stops.start(run_id);
+        run.set_tool_host(Arc::new(native_tool_host().stoppable(stop)));
+        let tx = self.tx.clone();
+        let wake = Arc::clone(&self.wake);
+        thread::spawn(move || {
+            let done = run.run();
+            let _ = tx.send(CheckEvent {
+                run_id,
+                tab_id,
+                done,
+            });
+            if let Ok(cb) = wake.lock() {
+                cb();
+            }
+        });
+    }
+
+    /// Read cells for the Cell tool of layout `tab_id` on a worker thread.
+    pub(crate) fn read_cells(&self, tab_id: u64, read: CellRead) {
+        let tx = self.cells.0.clone();
+        let wake = Arc::clone(&self.wake);
+        thread::spawn(move || {
+            if let Some(answer) = read.answer() {
+                let _ = tx.send((tab_id, answer));
+            }
+            if let Ok(cb) = wake.lock() {
+                cb();
+            }
+        });
+    }
+
+    /// Stop `run_id`: its program is killed and its answer dropped.
+    pub(crate) fn cancel(&self, run_id: u64) {
+        self.stops.stop(run_id);
+    }
+
+    /// Hand finished checks and cells to `ui`, returning how many there were.
+    pub(crate) fn pump(&self, ui: &mut LunarSchemUi) -> usize {
+        let mut count = 0usize;
+        while let Ok(event) = self.rx.try_recv() {
+            if self.stops.finish(event.run_id) {
+                continue;
+            }
+            ui.deliver_layout_check(event.run_id, event.tab_id, event.done);
+            count = count.saturating_add(1);
+        }
+        while let Ok((tab_id, answer)) = self.cells.1.try_recv() {
+            ui.deliver_cells(tab_id, answer);
+            count = count.saturating_add(1);
+        }
+        count
+    }
+}

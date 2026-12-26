@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Project configuration, `xschemrc` / `ferroschem.toml` loading, and
+//! Project configuration, `xschemrc` / `lunarschem.toml` loading, and
 //! [`ScriptHost`] bridge (`project.config.*`, `project.migrate_xschemrc`).
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use ferroschem_script::{ConfinedVfs, MemoryVfs, ScriptError, ScriptHost};
+use lunarschem_script::{ConfinedVfs, MemoryVfs, ScriptError, ScriptHost};
 #[cfg(not(target_arch = "wasm32"))]
-use ferroschem_script::{
+use lunarschem_script::{
     DEFAULT_DISCOVERY_MAX_DEPTH, NativeVfs, ScriptVfs, discover_project_files,
 };
-use ferrosignal::WaveformDataset;
+use lunarwave::WaveformDataset;
 use serde_json::{Value, json};
 
 use crate::{EngineError, Session};
@@ -124,7 +124,7 @@ impl Session {
         let max_bytes = self.script_runtime.limits.max_script_bytes;
         if text.len() > max_bytes {
             return Err(EngineError::Script(
-                ferroschem_script::ScriptError::InputTooLarge {
+                lunarschem_script::ScriptError::InputTooLarge {
                     size: text.len(),
                     max: max_bytes,
                 },
@@ -132,7 +132,7 @@ impl Session {
         }
         let source =
             match params.get("source") {
-                None | Some(Value::Null) => Some("inline:ferroschem.toml"),
+                None | Some(Value::Null) => Some("inline:lunarschem.toml"),
                 Some(v) => Some(v.as_str().ok_or_else(|| {
                     EngineError::InvalidParams("`source` must be a string".into())
                 })?),
@@ -165,7 +165,7 @@ impl Session {
         let max_bytes = self.script_runtime.limits.max_script_bytes;
         if text.len() > max_bytes {
             return Err(EngineError::Script(
-                ferroschem_script::ScriptError::InputTooLarge {
+                lunarschem_script::ScriptError::InputTooLarge {
                     size: text.len(),
                     max: max_bytes,
                 },
@@ -215,23 +215,23 @@ impl Session {
         let max_bytes = self.script_runtime.limits.max_script_bytes;
         if text.len() > max_bytes {
             return Err(EngineError::Script(
-                ferroschem_script::ScriptError::InputTooLarge {
+                lunarschem_script::ScriptError::InputTooLarge {
                     size: text.len(),
                     max: max_bytes,
                 },
             ));
         }
         let vfs = build_memory_vfs_from_params(path, text, params, max_bytes)?;
-        let toml_text = ferroschem_script::tcl::migrate_xschemrc_to_toml(path, &vfs)?;
-        let cfg = ferroschem_script::ProjectConfig::from_toml(&toml_text)?;
+        let toml_text = lunarschem_script::tcl::migrate_xschemrc_to_toml(path, &vfs)?;
+        let cfg = lunarschem_script::ProjectConfig::from_toml(&toml_text)?;
         Ok(json!({
             "toml": toml_text,
             "config": cfg,
         }))
     }
 
-    /// Load explicit `xschemrc` and/or `ferroschem.toml` files from disk (`NativeVfs`),
-    /// layering `ferroschem.toml` over `xschemrc` if both are supplied.
+    /// Load explicit `xschemrc` and/or `lunarschem.toml` files from disk (`NativeVfs`),
+    /// layering `lunarschem.toml` over `xschemrc` if both are supplied.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn load_project_files_from_disk(
         &mut self,
@@ -282,7 +282,7 @@ impl Session {
         }
 
         let vfs = NativeVfs;
-        let resolved_start = ferroschem_files::real_path(start_dir).unwrap_or_else(|_| {
+        let resolved_start = lunarschem_files::real_path(start_dir).unwrap_or_else(|_| {
             if start_dir.is_relative() {
                 std::env::current_dir()
                     .map_or_else(|_| start_dir.to_path_buf(), |cwd| cwd.join(start_dir))
@@ -310,7 +310,7 @@ impl Session {
             // A found workspace (TOML or YAML, with its local file and any parent that
             // lists it as a member) loads as a whole, over the `xschemrc` beside it.
             let workspace_file = discovered
-                .ferroschem_toml
+                .lunarschem_toml
                 .as_ref()
                 .or(discovered.workspace_yaml.as_ref())
                 .or(discovered.local.as_ref());
@@ -318,7 +318,7 @@ impl Session {
                 && let Some(root) = Path::new(file).parent()
             {
                 self.load_project_files_from_disk(rc_buf.as_deref(), None)?;
-                let loaded = ferroschem_script::load_workspace(&root.to_string_lossy(), &vfs)?;
+                let loaded = lunarschem_script::load_workspace(&root.to_string_lossy(), &vfs)?;
                 self.install_workspace(loaded);
                 return Ok(());
             }
@@ -334,7 +334,7 @@ impl Session {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn open_workspace(&mut self, dir: &Path) -> Result<Value, EngineError> {
         let vfs = NativeVfs;
-        let dir = ferroschem_files::real_path(dir).map_err(|e| {
+        let dir = lunarschem_files::real_path(dir).map_err(|e| {
             EngineError::InvalidParams(format!("cannot open the folder {}: {e}", dir.display()))
         })?;
         if !dir.is_dir() {
@@ -343,7 +343,7 @@ impl Session {
                 dir.display()
             )));
         }
-        let loaded = ferroschem_script::load_workspace(&dir.to_string_lossy(), &vfs)?;
+        let loaded = lunarschem_script::load_workspace(&dir.to_string_lossy(), &vfs)?;
         self.workspace = None;
         self.script_runtime.reset();
         let rc = dir.join("xschemrc");
@@ -432,7 +432,7 @@ fn build_memory_vfs_from_params(
                 .saturating_add(val_str.len());
             if total_bytes > max_total_bytes {
                 return Err(EngineError::Script(
-                    ferroschem_script::ScriptError::InputTooLarge {
+                    lunarschem_script::ScriptError::InputTooLarge {
                         size: total_bytes,
                         max: max_total_bytes,
                     },
@@ -464,7 +464,7 @@ fn build_memory_vfs_from_params(
                 .saturating_add(content.len());
             if total_bytes > max_total_bytes {
                 return Err(EngineError::Script(
-                    ferroschem_script::ScriptError::InputTooLarge {
+                    lunarschem_script::ScriptError::InputTooLarge {
                         size: total_bytes,
                         max: max_total_bytes,
                     },

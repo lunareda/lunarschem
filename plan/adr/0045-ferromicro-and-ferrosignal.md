@@ -8,7 +8,7 @@ Before the first public release, a search found both names in use. Another proje
 GitHub, and RFID labels, a speaker and a Wi-Fi scanner for Windows are called FerroWave.
 
 ## Decision
-1. The organisation and umbrella brand is **FerroMicro** (`github.com/ferromicro`, domain `ferromicro.org`).
+1. The organisation and umbrella brand is **FerroMicro** (`github.com/lunareda`, domain `ferromicro.org`).
 2. The waveform viewer is **FerroSignal**: repository, crates, program and names on screen. FerroSchem uses it from tag `v0.5.0`.
 3. FerroSchem and FerroLayout keep their names.
 4. The brand policy covers the four whole names. It claims no rights in "Ferro" by itself, and the names are not registered.

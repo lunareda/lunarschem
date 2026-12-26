@@ -4,20 +4,20 @@
 //! up; the real list lives in the assistant crate's data file.
 
 use egui::{Pos2, RawInput, Rect};
-use ferroschem_assistant::acp::{
+use lunarschem_assistant::acp::{
     AcpEvent, AgentModel, FormField, FormFieldKind, FormOption, FormReply, FormValue,
     PermissionChoice,
 };
-use ferroschem_assistant::local::{AssistantFound, AssistantState, LocalDetection, Runs};
-use ferroschem_ui_egui::assistant::agent::AgentLine;
-use ferroschem_ui_egui::{FerroSchemUi, PlatformRequest};
+use lunarschem_assistant::local::{AssistantFound, AssistantState, LocalDetection, Runs};
+use lunarschem_ui_egui::assistant::agent::AgentLine;
+use lunarschem_ui_egui::{LunarSchemUi, PlatformRequest};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 /// A window with AI features on, a host that can run assistants, and one
 /// found assistant called `helper`.
-fn app_with_found_assistant() -> Result<FerroSchemUi, Box<dyn std::error::Error>> {
-    let mut app = FerroSchemUi::new();
+fn app_with_found_assistant() -> Result<LunarSchemUi, Box<dyn std::error::Error>> {
+    let mut app = LunarSchemUi::new();
     app.set_show_ai_features(true);
     app.assistant.agent.supported = true;
     let request_id = app.detect_local_ai_tools().ok_or("detect was refused")?;
@@ -72,7 +72,7 @@ fn start_asks_the_host_and_refuses_what_was_not_found() -> TestResult {
 #[test]
 fn new_chat_starts_a_fresh_assistant_session_in_the_current_folder() -> TestResult {
     let mut app = app_with_found_assistant()?;
-    app.source_path = Some("/work/ldo/top.fsch".to_owned());
+    app.source_path = Some("/work/ldo/top.lsch".to_owned());
     assert!(app.start_coding_assistant("helper"));
     app.handle_agent_events(vec![
         AcpEvent::SessionReady,
@@ -118,9 +118,9 @@ fn prompt_and_answer_build_the_conversation() -> TestResult {
     assert!(app.assistant.agent.turn_active());
     assert!(app.send_agent_prompt().is_err(), "one turn at a time");
     // The first prompt tells the assistant which schematic is open, so "this
-    // circuit" leads it to the FerroSchem tools; the conversation shows only
+    // circuit" leads it to the LunarSchem tools; the conversation shows only
     // what the user typed.
-    let sent = |app: &mut FerroSchemUi| -> Vec<String> {
+    let sent = |app: &mut LunarSchemUi| -> Vec<String> {
         app.drain_platform_requests()
             .into_iter()
             .filter_map(|r| match r {
@@ -132,8 +132,8 @@ fn prompt_and_answer_build_the_conversation() -> TestResult {
     let first = sent(&mut app);
     assert!(matches!(
         first.as_slice(),
-        [text] if text.starts_with("[FerroSchem]")
-            && text.contains("`ferroschem` tools")
+        [text] if text.starts_with("[LunarSchem]")
+            && text.contains("`lunarschem` tools")
             && text.ends_with("\n\nLabel the output net")
     ));
 
@@ -142,7 +142,7 @@ fn prompt_and_answer_build_the_conversation() -> TestResult {
         AcpEvent::AgentText("a label.".to_owned()),
         AcpEvent::ToolCall {
             id: "t1".to_owned(),
-            title: "ferroschem edit".to_owned(),
+            title: "lunarschem edit".to_owned(),
             status: "pending".to_owned(),
         },
         AcpEvent::ToolCallStatus {
@@ -439,7 +439,7 @@ fn offered_models_fill_the_provider_and_a_pick_waits_for_the_session() -> TestRe
             })
             .collect(),
     };
-    let saved = |app: &FerroSchemUi| {
+    let saved = |app: &LunarSchemUi| {
         app.assistant
             .settings
             .provider("assistant.helper")
@@ -489,14 +489,14 @@ fn offered_models_fill_the_provider_and_a_pick_waits_for_the_session() -> TestRe
 #[test]
 fn the_first_message_starts_the_assistant_picked_in_an_earlier_launch() -> TestResult {
     let mut settings = app_with_found_assistant()?.assistant.settings;
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.set_show_ai_features(true);
     app.assistant.agent.supported = true;
     settings.active = Some("assistant.opencode".to_owned());
     for provider in &mut settings.providers {
         if provider.id == "assistant.helper" {
             provider.id = "assistant.opencode".to_owned();
-            provider.kind = ferroschem_assistant::AiProviderKind::CodingAssistant {
+            provider.kind = lunarschem_assistant::AiProviderKind::CodingAssistant {
                 assistant_id: "opencode".to_owned(),
             };
         }

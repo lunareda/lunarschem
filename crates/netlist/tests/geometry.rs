@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_netlist::geometry` through the public API.
+//! Tests for `lunarschem_netlist::geometry` through the public API.
 
-use ferroschem_core::Point;
-use ferroschem_netlist::geometry::{
+use lunarschem_core::Point;
+use lunarschem_netlist::geometry::{
     COORD_EPSILON, point_on_segment, points_coincident, wires_touch,
 };
 

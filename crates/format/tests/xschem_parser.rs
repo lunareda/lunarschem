@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_format::xschem::parser` through the public API.
+//! Tests for `lunarschem_format::xschem::parser` through the public API.
 
-use ferroschem_core::{LayerRole, PinDirection, Point, Rotation};
-use ferroschem_format::xschem::parser::{parse_document, parse_schematic, parse_symbol};
-use ferroschem_format::{FormatError, ParseLimits};
+use lunarschem_core::{LayerRole, PinDirection, Point, Rotation};
+use lunarschem_format::xschem::parser::{parse_document, parse_schematic, parse_symbol};
+use lunarschem_format::{FormatError, ParseLimits};
 
 #[test]
 fn parses_real_res_sym_into_first_class_pins_and_semantic_layers() -> Result<(), FormatError> {
@@ -173,9 +173,9 @@ fn skips_notes_typed_into_a_file_but_not_other_files() -> Result<(), FormatError
     assert_eq!(sch.wires.len(), 1);
     // Labels on wires in such a file are notes, also after saving it.
     assert!(sch.wire_labels_cached);
-    let again = parse_schematic(&ferroschem_format::xschem::write_schematic(&sch))?;
+    let again = parse_schematic(&lunarschem_format::xschem::write_schematic(&sch))?;
     assert_eq!(again, sch);
-    // The header FerroSchem writes, which an early 3.4.8 of xschem also wrote: labels stay
+    // The header LunarSchem writes, which an early 3.4.8 of xschem also wrote: labels stay
     // labels, as the developer decided for the 17 downloaded files of this kind.
     let ours =
         parse_schematic("v {xschem version=3.4.8RC file_version=1.2}\nN 0 0 10 0 {lab=A}\n")?;
@@ -207,7 +207,7 @@ C {arch_declarations.sym} 750 -630 0 0 {constant RAM_DEPTH :integer := 2**dim;\n
             "constant RAM_DEPTH :integer := 2**dim;\nsignal data : std_logic_vector(width-1 downto 0);"
         )
     );
-    let rewritten = ferroschem_format::xschem::write_schematic(&sch);
+    let rewritten = lunarschem_format::xschem::write_schematic(&sch);
     let reparsed = parse_schematic(&rewritten)?;
     assert_eq!(sch, reparsed);
     Ok(())

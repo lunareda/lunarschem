@@ -5,8 +5,8 @@
 //! auto-descend, and ERC Diagnostics panel jump-to-issue.
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
-use ferroschem_core::{Point, Rotation};
-use ferroschem_ui_egui::{ActiveTool, FerroSchemUi, PanelId};
+use lunarschem_core::{Point, Rotation};
+use lunarschem_ui_egui::{ActiveTool, LunarSchemUi, PanelId};
 use serde_json::{Value, json};
 
 fn default_input(width: f32, height: f32) -> RawInput {
@@ -16,13 +16,13 @@ fn default_input(width: f32, height: f32) -> RawInput {
     }
 }
 
-fn run_frame(ui_state: &mut FerroSchemUi, ctx: &egui::Context, input: RawInput) {
+fn run_frame(ui_state: &mut LunarSchemUi, ctx: &egui::Context, input: RawInput) {
     let _ = ctx.run(input, |ctx| {
         ui_state.ui(ctx);
     });
 }
 
-fn press_key(ui_state: &mut FerroSchemUi, ctx: &egui::Context, key: Key, mods: Modifiers) {
+fn press_key(ui_state: &mut LunarSchemUi, ctx: &egui::Context, key: Key, mods: Modifiers) {
     let mut input = default_input(1280.0, 800.0);
     input.modifiers = mods;
     input.events.push(Event::Key {
@@ -36,7 +36,7 @@ fn press_key(ui_state: &mut FerroSchemUi, ctx: &egui::Context, key: Key, mods: M
 }
 
 fn click_world_with_mods(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     world: Point,
     mods: Modifiers,
@@ -66,12 +66,12 @@ fn click_world_with_mods(
     run_frame(ui_state, ctx, release);
 }
 
-fn click_world(ui_state: &mut FerroSchemUi, ctx: &egui::Context, world: Point) {
+fn click_world(ui_state: &mut LunarSchemUi, ctx: &egui::Context, world: Point) {
     click_world_with_mods(ui_state, ctx, world, Modifiers::NONE);
 }
 
 fn double_click_world(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     world: Point,
     mods: Modifiers,
@@ -80,7 +80,7 @@ fn double_click_world(
     click_world_with_mods(ui_state, ctx, world, mods);
 }
 
-fn advance_time(ui_state: &mut FerroSchemUi, ctx: &egui::Context, seconds: f64) {
+fn advance_time(ui_state: &mut LunarSchemUi, ctx: &egui::Context, seconds: f64) {
     let next = ctx.input(|i| i.time) + seconds;
     let mut input = default_input(1280.0, 800.0);
     input.time = Some(next);
@@ -89,12 +89,12 @@ fn advance_time(ui_state: &mut FerroSchemUi, ctx: &egui::Context, seconds: f64) 
 
 #[test]
 fn copy_paste_across_tabs_and_modal_move_with_rotate_and_rubberband() -> Result<(), String> {
-    let mut ui = FerroSchemUi::new();
+    let mut ui = LunarSchemUi::new();
     let ctx = egui::Context::default();
     run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
 
     // Switch to Edit ribbon and verify Phase 4 buttons register.
-    ui.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Edit);
+    ui.toolbar_menu.open = Some(lunarschem_ui_egui::ToolMenu::Edit);
     run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
     assert!(
         ui.last_layout
@@ -159,7 +159,7 @@ fn copy_paste_across_tabs_and_modal_move_with_rotate_and_rubberband() -> Result<
     press_key(&mut ui, &ctx, Key::Tab, Modifiers::NONE);
     assert_eq!(
         ui.active_move_rubberband(),
-        ferroschem_ui_egui::UiRubberbandMode::Orthogonal
+        lunarschem_ui_egui::UiRubberbandMode::Orthogonal
     );
     press_key(&mut ui, &ctx, Key::R, Modifiers::COMMAND);
     assert_eq!(ui.drag_move.as_ref().map(|d| d.rot), Some(Rotation::Deg90));
@@ -178,7 +178,7 @@ fn copy_paste_across_tabs_and_modal_move_with_rotate_and_rubberband() -> Result<
 
 #[test]
 fn inspect_ribbon_cross_sheet_highlight_find_replace_and_erc_jump() -> Result<(), String> {
-    let mut ui = FerroSchemUi::new();
+    let mut ui = LunarSchemUi::new();
     let ctx = egui::Context::default();
 
     ui.register_symbol_text(
@@ -202,7 +202,7 @@ fn inspect_ribbon_cross_sheet_highlight_find_replace_and_erc_jump() -> Result<()
         "v {xschem version=3.4.8}\nC {ipin.sym} 0 0 0 0 {name=p0 lab=VIN}\nC {sub.sym} 40 0 0 0 {name=Xsub}\nN 0 0 40 0 {lab=VIN}\n",
     )?;
 
-    ui.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Inspect);
+    ui.toolbar_menu.open = Some(lunarschem_ui_egui::ToolMenu::Inspect);
     run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
     assert!(
         ui.last_layout
@@ -260,7 +260,7 @@ fn inspect_ribbon_cross_sheet_highlight_find_replace_and_erc_jump() -> Result<()
 
 #[test]
 fn double_click_element_expands_collapsed_inspector() -> Result<(), String> {
-    let mut ui = FerroSchemUi::new();
+    let mut ui = LunarSchemUi::new();
     let ctx = egui::Context::default();
     ui.new_schematic();
     ui.register_symbol_text(
@@ -299,7 +299,7 @@ fn double_click_element_expands_collapsed_inspector() -> Result<(), String> {
 
 #[test]
 fn double_click_empty_canvas_keeps_inspector_collapsed() -> Result<(), String> {
-    let mut ui = FerroSchemUi::new();
+    let mut ui = LunarSchemUi::new();
     let ctx = egui::Context::default();
     ui.new_schematic();
     run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
@@ -316,7 +316,7 @@ fn double_click_empty_canvas_keeps_inspector_collapsed() -> Result<(), String> {
 
 #[test]
 fn command_double_click_subcircuit_descends() -> Result<(), String> {
-    let mut ui = FerroSchemUi::new();
+    let mut ui = LunarSchemUi::new();
     let ctx = egui::Context::default();
     ui.register_symbol_text(
         "sub.sym",
@@ -339,7 +339,7 @@ fn command_double_click_subcircuit_descends() -> Result<(), String> {
 
 #[test]
 fn command_double_click_leaf_and_macro_model_opens_inspector_without_error() -> Result<(), String> {
-    let mut ui = FerroSchemUi::new();
+    let mut ui = LunarSchemUi::new();
     let ctx = egui::Context::default();
     ui.new_schematic();
     ui.register_symbol_text(
@@ -387,7 +387,7 @@ fn command_double_click_leaf_and_macro_model_opens_inspector_without_error() -> 
 
 #[test]
 fn command_double_click_missing_explicit_subcircuit_reports_error() -> Result<(), String> {
-    let mut ui = FerroSchemUi::new();
+    let mut ui = LunarSchemUi::new();
     let ctx = egui::Context::default();
     ui.register_symbol_text(
         "sub_missing.sym",

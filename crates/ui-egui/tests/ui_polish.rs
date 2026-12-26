@@ -8,9 +8,9 @@ mod dock_support;
 
 use dock_support::Harness;
 use egui::{Key, Modifiers};
-use ferroschem_ui_egui::app::startup::{StartupMode, StartupView};
-use ferroschem_ui_egui::components::panel::PanelId;
-use ferroschem_ui_egui::{ActiveTool, AppView, FerroSchemUi, HomeSection, PlatformRequest};
+use lunarschem_ui_egui::app::startup::{StartupMode, StartupView};
+use lunarschem_ui_egui::components::panel::PanelId;
+use lunarschem_ui_egui::{ActiveTool, AppView, HomeSection, LunarSchemUi, PlatformRequest};
 
 #[test]
 fn an_empty_document_offers_first_steps_until_one_is_taken() -> Result<(), String> {
@@ -94,7 +94,7 @@ fn a_clean_start_collapses_the_side_cards_and_folds_the_toolbar() {
 
 #[test]
 fn new_on_home_starts_blank_on_home_and_startup_view_switches() {
-    let mut ui = FerroSchemUi::new_on_home();
+    let mut ui = LunarSchemUi::new_on_home();
     assert_eq!(ui.view, AppView::Home);
     assert!(ui.is_active_blank());
     assert!(ui.recent_docs.is_empty());
@@ -113,7 +113,7 @@ fn new_on_home_starts_blank_on_home_and_startup_view_switches() {
 fn empty_canvas_hint_opens_examples_and_file_dialog_on_desktop_and_phone() -> Result<(), String> {
     let mut h = Harness {
         ctx: egui::Context::default(),
-        app: FerroSchemUi::new_blank(),
+        app: LunarSchemUi::new_blank(),
         size: egui::Vec2::new(1280.0, 800.0),
     };
     h.idle(3);

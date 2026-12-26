@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use super::*;
 use crate::remote::tests::gds_with_layers;
 use crate::sim::test_fixtures::{MockSimBackend, sample_ascii_multiplot};
-use ferrolayout_verify::{Tool, ToolOutput, ToolRequest, VerifyError};
+use lunarlayout_verify::{Tool, ToolOutput, ToolRequest, VerifyError};
 
 /// A PDK, a layout with a cell `sub` placed at (1, 0) um, and a Magic that finds one violation.
 #[derive(Debug, Default)]
@@ -37,9 +37,9 @@ impl ToolHost for FakeTools {
             }),
         }
     }
-    fn stamp(&self, path: &str) -> Option<ferrolayout_verify::FileStamp> {
+    fn stamp(&self, path: &str) -> Option<lunarlayout_verify::FileStamp> {
         path.ends_with(".gds")
-            .then(|| ferrolayout_verify::FileStamp {
+            .then(|| lunarlayout_verify::FileStamp {
                 modified: std::time::UNIX_EPOCH,
                 bytes: self.changes.load(Ordering::Relaxed),
             })
@@ -91,14 +91,14 @@ impl ToolHost for FakeTools {
                 ),
             ],
             _ if request.outputs.iter().any(|o| o == "layout.spice") => vec![
-                ("ferrolayout_result.txt", "done\n"),
+                ("lunarlayout_result.txt", "done\n"),
                 (
                     "layout.spice",
                     ".subckt top a b\nR0 a b rpoly w=1 l=2\n.ends\n",
                 ),
             ],
             _ => vec![(
-                "ferrolayout_result.txt",
+                "lunarlayout_result.txt",
                 "rule\tMetal1 width < 0.14um (met1.1)\nbox\t0\t0\t0.1\t1\ndone\n",
             )],
         };
@@ -239,7 +239,7 @@ fn extraction_runs_the_testbench_with_and_without_the_wires() -> Result<(), Engi
     Ok(())
 }
 
-/// FerroSchem issue 25: Run with the layouts of the testbench's cells.
+/// LunarSchem issue 25: Run with the layouts of the testbench's cells.
 #[test]
 fn a_run_takes_cells_from_their_layouts_and_extracts_again_only_after_a_change()
 -> Result<(), EngineError> {
@@ -255,7 +255,7 @@ fn a_run_takes_cells_from_their_layouts_and_extracts_again_only_after_a_change()
     // The digital block goes with the schematic of the cell, so nothing has to build it.
     let deck = "* tb\n.subckt top b a\nX1 a b inner\n.ends\n\
                 .subckt inner b a\nA1 [a] [b] null m\n\
-                .model m d_cosim simulation=\"ferro-cosim:gone\"\n.ends\n\
+                .model m d_cosim simulation=\"lunar-cosim:gone\"\n.ends\n\
                 X1 0 in top\nV1 in 0 1\n.op\n.end\n";
     let mut params = json!({ "deck": deck, "working_dir": "/d", "pdk": "sky130A" });
     let listed = s.execute("sim.layouts.list", &params)?;
@@ -271,7 +271,7 @@ fn a_run_takes_cells_from_their_layouts_and_extracts_again_only_after_a_change()
     assert_eq!(report["layouts"][0]["cell"], "top", "{report}");
     let ran = s.sim_last_deck.clone().unwrap_or_default();
     assert!(
-        ran.contains("rpoly") && !ran.contains("ferro-cosim"),
+        ran.contains("rpoly") && !ran.contains("lunar-cosim"),
         "{ran}"
     );
     let extracted = || tools.runs.load(Ordering::Relaxed);
@@ -350,7 +350,7 @@ fn a_drawn_layout_is_checked_before_and_after_it_is_saved() -> Result<(), Engine
     assert_eq!(report.get("status"), Some(&json!("violations")));
     let missing = |what: &str| EngineError::InvalidParams(what.to_owned());
     let gds = handed(&tools).ok_or_else(|| missing("no file handed over"))?;
-    let read = ferrolayout::parse_gds(&gds).map_err(ferrolayout_engine::EditError::from)?;
+    let read = lunarlayout::parse_gds(&gds).map_err(lunarlayout_engine::EditError::from)?;
     assert_eq!(read.cell("inv").map(|c| c.shapes.len()), Some(1));
     assert_eq!(s.loaded_layout().map(|l| l.markers.len()), Some(1));
 

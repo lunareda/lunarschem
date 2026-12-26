@@ -7,12 +7,12 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use egui::{Pos2, RawInput, Rect};
-use ferroschem_core::Point;
-use ferroschem_ui_egui::FerroSchemUi;
-use ferroschem_ui_egui::canvas::{hit_test_document, hit_test_indexed};
+use lunarschem_core::Point;
+use lunarschem_ui_egui::LunarSchemUi;
+use lunarschem_ui_egui::canvas::{hit_test_document, hit_test_indexed};
 
 fn run_frame(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     input: RawInput,
 ) -> egui::FullOutput {
@@ -28,14 +28,14 @@ fn default_input(width: f32, height: f32) -> RawInput {
     }
 }
 
-fn build_1500_grid_fsch() -> String {
+fn build_1500_grid_lsch() -> String {
     const COLS: usize = 50;
     const ROWS: usize = 30;
     const PITCH_X: f64 = 120.0;
     const PITCH_Y: f64 = 100.0;
 
     let mut out = String::with_capacity(160 * 1024);
-    out.push_str("(ferroschem_sch (version 1)\n");
+    out.push_str("(lunarschem_sch (version 1)\n");
     let mut wire_count = 0usize;
     for row in 0..ROWS {
         for col in 0..COLS {
@@ -62,9 +62,9 @@ fn build_1500_grid_fsch() -> String {
 fn large_1500_grid_culls_corner_viewport_caches_arc_and_skips_lod_when_zoomed_out()
 -> Result<(), String> {
     let ctx = egui::Context::default();
-    let mut ui = FerroSchemUi::new();
-    let grid_fsch = build_1500_grid_fsch();
-    ui.load_document_text("grid_1500.fsch", &grid_fsch)?;
+    let mut ui = LunarSchemUi::new();
+    let grid_lsch = build_1500_grid_lsch();
+    ui.load_document_text("grid_1500.lsch", &grid_lsch)?;
     assert!(ui.hidden_layers.is_empty());
 
     // Prime layout rects and clear the initial pending_fit.
@@ -129,9 +129,9 @@ fn large_1500_grid_culls_corner_viewport_caches_arc_and_skips_lod_when_zoomed_ou
 #[test]
 fn indexed_hit_test_matches_linear_reference_on_multi_primitive_schematic_and_symbol()
 -> Result<(), String> {
-    let mut ui = FerroSchemUi::new();
+    let mut ui = LunarSchemUi::new();
 
-    let multi_sch = r#"(ferroschem_sch (version 1)
+    let multi_sch = r#"(lunarschem_sch (version 1)
   (text "MULTI" (layer text) (at 20 -60) (rot 0) (flip false) (scale 0.35 0.35))
   (wire (from 0 -40) (to 0 -20) (prop "lab" "VIN"))
   (wire (from 0 20) (to 0 60) (prop "lab" "GND"))
@@ -144,7 +144,7 @@ fn indexed_hit_test_matches_linear_reference_on_multi_primitive_schematic_and_sy
   (polygon (layer symbol_body) (pts (pt 300 100) (pt 350 100) (pt 325 140)))
 )
 "#;
-    ui.load_document_text("multi_prim.fsch", multi_sch)?;
+    ui.load_document_text("multi_prim.lsch", multi_sch)?;
     let sch_indexed = ui.current_indexed_scene();
     let sch_resolver = ui.session.resolver();
     for gx in (-40..=380).step_by(20) {
@@ -160,7 +160,7 @@ fn indexed_hit_test_matches_linear_reference_on_multi_primitive_schematic_and_sy
         }
     }
 
-    let multi_sym = r#"(ferroschem_sym (version 1)
+    let multi_sym = r#"(lunarschem_sym (version 1)
   (prop "type" "subcircuit")
   (pin "IN" (dir in) (at -40 0) (size 5 5))
   (pin "OUT" (dir out) (at 40 0) (size 5 5))
@@ -171,7 +171,7 @@ fn indexed_hit_test_matches_linear_reference_on_multi_primitive_schematic_and_sy
   (text "@name" (layer text) (at 0 -70) (rot 0) (flip false) (scale 0.3 0.3))
 )
 "#;
-    ui.load_document_text("multi_sym.fsym", multi_sym)?;
+    ui.load_document_text("multi_sym.lsym", multi_sym)?;
     let sym_indexed = ui.current_indexed_scene();
     let sym_resolver = ui.session.resolver();
     for gx in (-60..=60).step_by(10) {

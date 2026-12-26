@@ -1,25 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Cells of PDK libraries and other files for the Cell tool of the layout editor.
 //!
-//! FerroLayout's view asks for what it needs ([`CellAsk`]). The host reads it away from the window, on the
+//! LunarLayout's view asks for what it needs ([`CellAsk`]). The host reads it away from the window, on the
 //! desktop with [`CellRead::answer`] and in the browser through the Local Bridge, and hands the answer to
-//! [`FerroSchemUi::deliver_cells`]. All open documents share one [`CellLibraries`], so the command that
+//! [`LunarSchemUi::deliver_cells`]. All open documents share one [`CellLibraries`], so the command that
 //! places the cell finds there what was read.
 
 use std::sync::Arc;
 
-use ferrolayout::CellFiles;
-use ferrolayout_egui::{CellAnswer, CellAsk};
-use ferrolayout_verify::CellLibraries;
-use ferroschem_engine::{remote_cells_request, take_remote_cell, take_remote_libraries};
+use lunarlayout::CellFiles;
+use lunarlayout_egui::{CellAnswer, CellAsk};
+use lunarlayout_verify::CellLibraries;
+use lunarschem_engine::{remote_cells_request, take_remote_cell, take_remote_libraries};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::layout_checks::open_layouts::LayoutOwner;
 
 /// What a web page tells a user who looks for library cells there without the Local Bridge.
 pub const CELLS_NEED_BRIDGE: &str = "The PDK is on your computer, where a web page cannot read it. \
-     Run `ferroschem-cli sim-bridge` there and choose Local Bridge in Preferences > Simulation, or pick \
+     Run `lunarschem-cli sim-bridge` there and choose Local Bridge in Preferences > Simulation, or pick \
      a GDSII file of the library with From file...";
 
 /// The cells of other files, and the PDK they are taken from.
@@ -101,7 +101,7 @@ impl CellRead {
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Follow the PDK of the Layout Checks panel, or else that of the project.
     pub(crate) fn follow_cell_pdk(&mut self) {
         let given = |text: &str| Some(text.trim().to_owned()).filter(|t| !t.is_empty());
@@ -118,7 +118,7 @@ impl FerroSchemUi {
         self.layout_cells.files.choose(root, pdk);
         self.layout_cells.files.choose_own(now.2.clone());
         self.layout_cells.chosen = now;
-        self.every_layout_view(ferrolayout_egui::LayoutViewState::forget_libraries);
+        self.every_layout_view(lunarlayout_egui::LayoutViewState::forget_libraries);
     }
 
     /// Pass on what the view of the current layout asks for.

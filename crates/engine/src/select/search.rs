@@ -4,10 +4,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferroschem_core::{
+use lunarschem_core::{
     Document, Graphics, Point, Properties, Schematic, SymbolResolver, resolve_subcircuit_sheet,
 };
-use ferroschem_render::MAX_TRANSFORM_DEPTH;
+use lunarschem_render::MAX_TRANSFORM_DEPTH;
 use regex_lite::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! App icons, all drawn from one brand SVG (`apps/ferroschem-web/icons/icon.svg`, the
-//! FerroSchem mark from the FerroMicro site's brand folder):
+//! App icons, all drawn from one brand SVG (`apps/lunarschem-web/icons/icon.svg`, the
+//! LunarSchem mark from the LunarEDA site's brand folder):
 //!
 //! - the web app's PNG icons, staged by `cargo xtask web`;
-//! - the desktop window icon (`apps/ferroschem-desktop/assets/icon-256.png`, and
+//! - the desktop window icon (`apps/lunarschem-desktop/assets/icon-256.png`, and
 //!   `icon-macos-256.png` for the macOS Dock; committed and embedded in the binary) and the
 //!   installers' icons (PNG sizes, `icon.ico`, `icon.icns`), written by `cargo xtask icons`.
 //!
@@ -19,9 +19,9 @@ use std::process::ExitCode;
 use tiny_skia::{Color, Pixmap, Transform};
 
 /// The brand SVG every icon is drawn from, relative to the repository root.
-pub const BRAND_SVG: &str = "apps/ferroschem-web/icons/icon.svg";
+pub const BRAND_SVG: &str = "apps/lunarschem-web/icons/icon.svg";
 /// The desktop window icon, relative to the repository root.
-pub const WINDOW_ICON: &str = "apps/ferroschem-desktop/assets/icon-256.png";
+pub const WINDOW_ICON: &str = "apps/lunarschem-desktop/assets/icon-256.png";
 /// The window icon macOS shows in the Dock, written next to [`WINDOW_ICON`].
 pub const MACOS_WINDOW_ICON_NAME: &str = "icon-macos-256.png";
 /// Where `cargo xtask icons` writes the installers' icons by default.
@@ -166,7 +166,7 @@ pub fn load_svg(path: &Path) -> Result<IconTrees, String> {
 /// Swap the brand tile colour (`#8ec07c`) and dark ink (`#1d2021`) so macOS Dark Mode renders a
 /// crisp bright green mark on a dark tile instead of auto-darkening dark ink onto black (issue #37).
 fn dark_mode_svg(text: &str) -> String {
-    const SENTINEL: &str = "__FERROSCHEM_TILE_TMP__";
+    const SENTINEL: &str = "__LUNARSCHEM_TILE_TMP__";
     text.replace("#8ec07c", SENTINEL)
         .replace("#1d2021", "#8ec07c")
         .replace(SENTINEL, "#1d2021")
@@ -672,7 +672,7 @@ mod tests {
     #[test]
     fn ico_and_icns_hold_every_size_as_a_png() -> Result<(), String> {
         let trees = brand_tree()?;
-        let dir = std::env::temp_dir().join(format!("ferroschem_icons_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("lunarschem_icons_{}", std::process::id()));
         write_package_icons(&trees, &dir)?;
 
         let ico = fs::read(dir.join("icon.ico")).map_err(|e| e.to_string())?;

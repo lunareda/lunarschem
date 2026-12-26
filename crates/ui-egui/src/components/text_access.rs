@@ -4,7 +4,7 @@
 //! egui reports a text field to the platform accessibility layer, but does not act on the
 //! "set value" request that screen readers, voice control and desktop agents send to fill a
 //! field in (it does so only for sliders and drag values). Without it, such a tool cannot type
-//! into any of FerroSchem's forms unless it can first give the window keyboard focus.
+//! into any of LunarSchem's forms unless it can first give the window keyboard focus.
 //! Likewise, pressing a field through the accessibility layer does not give it keyboard focus,
 //! so such a tool cannot type into it either. [`AcceptSetValue::accept_set_value`] adds both:
 //! call it on the response of every text field with the same buffer the field edits.

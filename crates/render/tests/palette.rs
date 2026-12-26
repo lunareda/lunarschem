@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_render::palette` through the public API.
+//! Tests for `lunarschem_render::palette` through the public API.
 
-use ferroschem_core::LayerRole;
-use ferroschem_render::palette::{LayerPalette, PalettePreset};
+use lunarschem_core::LayerRole;
+use lunarschem_render::palette::{LayerPalette, PalettePreset};
 
 #[test]
 fn preset_names_parse_case_insensitively() {

@@ -5,10 +5,10 @@
 //! and `Alt+Click` instantaneous device power dissipation (`P(dev)`).
 
 use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
-use ferroschem_core::{
+use lunarschem_core::{
     Document, Instance, InstanceDrillKind, Point, Symbol, classify_instance_drill,
 };
-use ferroschem_render::{
+use lunarschem_render::{
     BoundingBox, Camera2d, HasBounds, IndexedScene, SymbolResolver, symbol_body_bounds,
     transform_symbol_point,
 };

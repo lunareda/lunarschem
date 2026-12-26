@@ -3,7 +3,7 @@
 
 use egui::RichText;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::app::types::{HostRuntimeKind, ShellLayoutSnapshot};
 use crate::components::button::{ButtonVariant, UiButton};
@@ -14,7 +14,7 @@ use crate::workspace::tree::show_root_tree;
 
 /// The Search Inside Files button, and the hits of the last search.
 pub(crate) fn show_search(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -75,7 +75,7 @@ pub(crate) fn show_search(
 
 /// The workspace's files and folders, in a nested tree (plus attached folders).
 pub(crate) fn show_files(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,

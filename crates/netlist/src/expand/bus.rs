@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 FerroSchem Contributors
+// Copyright (C) 2026 LunarSchem Contributors
 // Adapted from XSCHEM, Copyright (C) 1998-2026 Stefan Frederik Schippers (GPL-2.0-or-later)
 //! Bounded recursive-descent parser and expander for xschem bus/label expressions
 //! (`A[3:0]`, `A[3..0]`, `2*(A,B)`, `(A,B)*2`, `CK,ADD[3:0],ENAB`) and vectorized

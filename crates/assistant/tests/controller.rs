@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_assistant::controller` through the public API.
+//! Tests for `lunarschem_assistant::controller` through the public API.
 
-use ferroschem_assistant::AssistantError;
-use ferroschem_assistant::config::{AssistantConfig, ProviderKind};
-use ferroschem_assistant::controller::AssistantSession;
-use ferroschem_assistant::secrets::{MemorySecretStore, SecretStore, SecretString};
-use ferroschem_assistant::transport::{ChatTransport, HttpRequest, HttpResponse};
-use ferroschem_engine::Session;
+use lunarschem_assistant::AssistantError;
+use lunarschem_assistant::config::{AssistantConfig, ProviderKind};
+use lunarschem_assistant::controller::AssistantSession;
+use lunarschem_assistant::secrets::{MemorySecretStore, SecretStore, SecretString};
+use lunarschem_assistant::transport::{ChatTransport, HttpRequest, HttpResponse};
+use lunarschem_engine::Session;
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 
@@ -33,7 +33,7 @@ impl ChatTransport for MockTransport {
     }
 }
 
-fn register_res_symbol(s: &mut Session) -> Result<(), ferroschem_engine::EngineError> {
+fn register_res_symbol(s: &mut Session) -> Result<(), lunarschem_engine::EngineError> {
     s.execute(
         "lib.register_symbol",
         &json!({
@@ -52,7 +52,7 @@ fn openai_tool_loop_coalesces_mutating_calls_into_one_staged_proposal()
 
     let mut secrets = MemorySecretStore::new();
     secrets.set_secret(
-        ferroschem_assistant::DEFAULT_API_KEY_SLOT,
+        lunarschem_assistant::DEFAULT_API_KEY_SLOT,
         &SecretString::new("sk-live-secret"),
     )?;
 
@@ -215,7 +215,7 @@ fn anthropic_tool_loop_applies_directly_when_review_off_and_blocks_forbidden_too
     let tool_msg = assistant
         .messages()
         .iter()
-        .find(|m| m.role == ferroschem_assistant::Role::Tool)
+        .find(|m| m.role == lunarschem_assistant::Role::Tool)
         .ok_or("expected tool result message")?;
     assert!(tool_msg.tool_results[0].is_error);
     assert!(!tool_msg.tool_results[1].is_error);
@@ -279,7 +279,7 @@ fn script_eval_tool_stages_directly_with_ai_source() -> Result<(), Box<dyn std::
                             "type": "function",
                             "function": {
                                 "name": "script_eval",
-                                "arguments": r#"{"code":"ferroschem.add_wire({0,0},{40,0},{lab='IN'})"}"#
+                                "arguments": r#"{"code":"lunarschem.add_wire({0,0},{40,0},{lab='IN'})"}"#
                             }
                         }]
                     }
@@ -308,8 +308,8 @@ fn script_eval_tool_stages_directly_with_ai_source() -> Result<(), Box<dyn std::
 
 #[test]
 fn a_turn_that_asks_for_a_download_waits_for_the_user() -> Result<(), Box<dyn std::error::Error>> {
-    use ferroschem_assistant::controller::StepState;
-    use ferroschem_engine::library::fetch::{DownloadKind, DownloadedModel};
+    use lunarschem_assistant::controller::StepState;
+    use lunarschem_engine::library::fetch::{DownloadKind, DownloadedModel};
 
     let mut engine = Session::new();
     engine.execute(
@@ -362,7 +362,7 @@ fn a_turn_that_asks_for_a_download_waits_for_the_user() -> Result<(), Box<dyn st
         path: "/quarantine/ab/2n3904.lib".into(),
         kind: DownloadKind::Text,
         bytes: 40,
-        sha256: ferroschem_core::sha256_hex(&text),
+        sha256: lunarschem_core::sha256_hex(&text),
     };
     engine.finish_model_download(1, Ok((file, text)));
     let resumed = assistant.resume_after_downloads(&mut engine, &secrets, false)?;
@@ -375,7 +375,7 @@ fn a_turn_that_asks_for_a_download_waits_for_the_user() -> Result<(), Box<dyn st
     let tool_msg = assistant
         .messages()
         .iter()
-        .find(|m| m.role == ferroschem_assistant::Role::Tool)
+        .find(|m| m.role == lunarschem_assistant::Role::Tool)
         .ok_or("expected tool result message")?;
     let content = &tool_msg.tool_results[0].content;
     assert_eq!(content["status"], "done");

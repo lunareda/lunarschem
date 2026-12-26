@@ -4,8 +4,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferroschem_core::{Document, InstanceDrillKind, Schematic, Symbol, classify_instance_drill};
-use ferroschem_render::{MAX_TRANSFORM_DEPTH, resolve_subcircuit_sheet};
+use lunarschem_core::{Document, InstanceDrillKind, Schematic, Symbol, classify_instance_drill};
+use lunarschem_render::{MAX_TRANSFORM_DEPTH, resolve_subcircuit_sheet};
 use serde_json::{Value, json};
 
 use crate::highlight::{propagate_highlights_on_ascend, propagate_highlights_on_descend};
@@ -130,7 +130,7 @@ impl Session {
 
     /// The library with the open sheets below the top one as they are now; they go into it only when
     /// they are left. `None` at the top sheet, where it is up to date.
-    pub(crate) fn library_with_open_sheets(&self) -> Option<ferroschem_core::MemoryLibrary> {
+    pub(crate) fn library_with_open_sheets(&self) -> Option<lunarschem_core::MemoryLibrary> {
         let below = self.hierarchy_stack.iter().skip(1).map(|e| &e.document);
         let sheets = below.chain(std::iter::once(&self.document));
         let mut library = (!self.hierarchy_stack.is_empty()).then(|| self.library.clone())?;
@@ -289,7 +289,7 @@ impl Session {
             .get("name")
             .and_then(Value::as_str)
             .map(str::to_owned);
-        let doc = ferroschem_format::parse_document_file(name.as_deref().unwrap_or(""), text)?;
+        let doc = lunarschem_format::parse_document_file(name.as_deref().unwrap_or(""), text)?;
         let summary = match &doc {
             Document::Schematic(sch) => json!({
                 "kind": "schematic",
@@ -371,7 +371,7 @@ impl Session {
                     "index": index,
                     "name": inst.instance_name(),
                     "symbol": inst.symbol,
-                    "schematic": ferroschem_core::instance_schematic_ref(&inst.symbol, &inst.props),
+                    "schematic": lunarschem_core::instance_schematic_ref(&inst.symbol, &inst.props),
                 });
                 // Position, bounds and pin positions let a caller that cannot see the
                 // drawing (an AI model, a script) place parts and wire pins exactly.
@@ -396,16 +396,16 @@ impl Session {
             .get("text")
             .and_then(Value::as_str)
             .ok_or_else(|| EngineError::InvalidParams("missing string parameter `text`".into()))?;
-        let mut sym = ferroschem_format::parse_symbol_file(name, text)?;
-        if ferroschem_core::is_sheet_ref(name)
+        let mut sym = lunarschem_format::parse_symbol_file(name, text)?;
+        if lunarschem_core::is_sheet_ref(name)
             && let Some((stem, _)) = name.rsplit_once('.')
         {
             let sibling = format!("{stem}.sym");
             self.ensure_symbol_loaded(&sibling);
             if let Some(symbol) =
-                ferroschem_core::SymbolResolver::resolve_symbol(&self.resolver(), &sibling)
+                lunarschem_core::SymbolResolver::resolve_symbol(&self.resolver(), &sibling)
             {
-                ferroschem_core::order_pins_like(&mut sym.pins, &symbol.pins);
+                lunarschem_core::order_pins_like(&mut sym.pins, &symbol.pins);
             }
         }
         let pin_count = sym.pins.len();
@@ -440,7 +440,7 @@ impl Session {
             .get("unsaved")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        let sch = ferroschem_format::parse_schematic(text)?;
+        let sch = lunarschem_format::parse_schematic(text)?;
         let wires = sch.wires.len();
         let instances = sch.instances.len();
         self.library.insert_schematic(name, sch);
@@ -476,7 +476,7 @@ impl Session {
         }
         self.generator_scripts
             .insert(clean.to_owned(), text.to_owned());
-        self.external_symbols = ferroschem_core::MemoryLibrary::new();
+        self.external_symbols = lunarschem_core::MemoryLibrary::new();
         self.bump_revision();
         Ok(json!({
             "registered": clean,

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_mcp::server` through the public API.
+//! Tests for `lunarschem_mcp::server` through the public API.
 
-use ferroschem_engine::Session;
-use ferroschem_mcp::protocol::{ERR_INVALID_PARAMS, ERR_INVALID_REQUEST, ERR_PARSE};
-use ferroschem_mcp::server::McpServer;
+use lunarschem_engine::Session;
+use lunarschem_mcp::protocol::{ERR_INVALID_PARAMS, ERR_INVALID_REQUEST, ERR_PARSE};
+use lunarschem_mcp::server::McpServer;
 use serde_json::{Value, json};
 use std::io::Cursor;
 
@@ -107,7 +107,7 @@ fn mcp_forces_ai_review_on_script_eval_and_survives_invalid_utf8()
     let mut raw_input = Vec::new();
     raw_input.extend_from_slice(&[0xff, 0xfe, b'\n']);
     raw_input.extend_from_slice(
-        br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"script_eval","arguments":{"code":"ferroschem.add_wire({0,0},{40,0},{lab='X'})"}}}"#,
+        br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"script_eval","arguments":{"code":"lunarschem.add_wire({0,0},{40,0},{lab='X'})"}}}"#,
     );
     raw_input.push(b'\n');
 

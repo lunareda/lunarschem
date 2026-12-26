@@ -98,10 +98,10 @@ jobs:
           rustup toolchain install stable --profile minimal -t ${{ matrix.target }}
           rustup default stable
 
-      # FerroSignal and FerroLayout are public; the token is used only while one is still private.
-      - name: Access to FerroSignal and FerroLayout
+      # LunarWave and LunarLayout are public; the token is used only while one is still private.
+      - name: Access to LunarWave and LunarLayout
         env:
-          TOKEN: ${{ secrets.FERROWAVE_READ_TOKEN }}
+          TOKEN: ${{ secrets.LUNARWAVE_READ_TOKEN }}
         run: bash .github/scripts/git-dependency-access.sh
 
       - name: Linux build and AppImage tools
@@ -144,7 +144,7 @@ jobs:
       - name: Build the desktop app and CLI
         run: >
           cargo build --release --locked --target ${{ matrix.target }}
-          -p ferroschem-desktop -p ferroschem-cli
+          -p lunarschem-desktop -p lunarschem-cli
 
       - name: Icons
         run: cargo xtask icons --no-window
@@ -166,50 +166,50 @@ jobs:
           chmod 755 "$tools/AppRun-$arch"
 
       # The staged ngspice goes in as a resource: Contents/Resources/ngspice in the .app,
-      # next to the program for the .msi, usr/lib/ferroschem-desktop/ngspice in the .deb and
+      # next to the program for the .msi, usr/lib/lunarschem-desktop/ngspice in the .deb and
       # AppImage. Added here, not in Cargo.toml, so packaging without it still works locally.
       - name: Installers
         if: matrix.formats != ''
         run: |
           if [ "${{ runner.os }}" = "macOS" ] && [ -f target/icons/Assets.car ]; then
-            perl -0pi -e 's/^\[package\.metadata\.packager\.macos\]/resources = [{ src = "..\/..\/dist\/ngspice", target = "ngspice" }, { src = "..\/..\/target\/icons\/Assets.car", target = "Assets.car" }]\n\n$&/m' apps/ferroschem-desktop/Cargo.toml
+            perl -0pi -e 's/^\[package\.metadata\.packager\.macos\]/resources = [{ src = "..\/..\/dist\/ngspice", target = "ngspice" }, { src = "..\/..\/target\/icons\/Assets.car", target = "Assets.car" }]\n\n$&/m' apps/lunarschem-desktop/Cargo.toml
           else
-            perl -0pi -e 's/^\[package\.metadata\.packager\.macos\]/resources = [{ src = "..\/..\/dist\/ngspice", target = "ngspice" }]\n\n$&/m' apps/ferroschem-desktop/Cargo.toml
+            perl -0pi -e 's/^\[package\.metadata\.packager\.macos\]/resources = [{ src = "..\/..\/dist\/ngspice", target = "ngspice" }]\n\n$&/m' apps/lunarschem-desktop/Cargo.toml
           fi
-          grep -q '^resources = ' apps/ferroschem-desktop/Cargo.toml
+          grep -q '^resources = ' apps/lunarschem-desktop/Cargo.toml
           cargo packager --release --target ${{ matrix.target }} \
-            -p ferroschem-desktop --formats ${{ matrix.formats }} --out-dir "$GITHUB_WORKSPACE/dist/packages"
+            -p lunarschem-desktop --formats ${{ matrix.formats }} --out-dir "$GITHUB_WORKSPACE/dist/packages"
 
       # The signature can forbid ngspice to load its code models, and then every run with a digital
       # block or an A/D bridge fails. Only an ngspice inside the signed app shows it.
       - name: The ngspice in the app loads its code models
         if: runner.os == 'macOS'
         run: |
-          app=$(find dist/packages -maxdepth 2 -name "FerroSchem.app" | head -1)
-          "$app/Contents/MacOS/ferroschem-cli" sim crates/ui-egui/assets/examples/xspice_ripple_counter.fsch \
+          app=$(find dist/packages -maxdepth 2 -name "LunarSchem.app" | head -1)
+          "$app/Contents/MacOS/lunarschem-cli" sim crates/ui-egui/assets/examples/xspice_ripple_counter.lsch \
             --tool "ngspice=$app/Contents/Resources/ngspice/bin/ngspice"
 
       - name: Portable archive
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          name="FerroSchem_${version}_${{ matrix.name }}"
+          name="LunarSchem_${version}_${{ matrix.name }}"
           bin=target/${{ matrix.target }}/release
           mkdir -p "dist/$name" dist/upload
           cp LICENSE NOTICE README.md "dist/$name/"
           mkdir -p "dist/$name/ngspice"
           cp -R dist/ngspice/* "dist/$name/ngspice/"
           if [ "${{ runner.os }}" = "Windows" ]; then
-            cp "$bin/ferroschem-desktop.exe" "$bin/ferroschem-cli.exe" "dist/$name/"
+            cp "$bin/lunarschem-desktop.exe" "$bin/lunarschem-cli.exe" "dist/$name/"
             (cd dist && 7z a -tzip "upload/$name.zip" "$name" > /dev/null)
           else
-            cp "$bin/ferroschem-desktop" "$bin/ferroschem-cli" "dist/$name/"
+            cp "$bin/lunarschem-desktop" "$bin/lunarschem-cli" "dist/$name/"
             tar -C dist -czf "dist/upload/$name.tar.gz" "$name"
           fi
 
       - name: Collect installers
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          base="FerroSchem_${version}_${{ matrix.name }}"
+          base="LunarSchem_${version}_${{ matrix.name }}"
           for ext in dmg msi deb AppImage; do
             f=$(find dist/packages -maxdepth 2 -type f -name "*.${ext}" | head -1)
             if [ -n "$f" ]; then
@@ -245,9 +245,9 @@ jobs:
           rustup toolchain install stable --profile minimal -t wasm32-unknown-unknown
           rustup default stable
 
-      - name: Access to FerroSignal and FerroLayout
+      - name: Access to LunarWave and LunarLayout
         env:
-          TOKEN: ${{ secrets.FERROWAVE_READ_TOKEN }}
+          TOKEN: ${{ secrets.LUNARWAVE_READ_TOKEN }}
         run: bash .github/scripts/git-dependency-access.sh
 
       - name: Install wasm-bindgen
@@ -268,7 +268,7 @@ jobs:
       - name: Archive
         run: |
           mkdir -p upload
-          tar -C apps/ferroschem-web -czf upload/FerroSchem_web.tar.gz dist
+          tar -C apps/lunarschem-web -czf upload/LunarSchem_web.tar.gz dist
           cp dist/pdks/sky130-core-v1.zip dist/pdks/sky130-core-v1.json upload/
 
       - uses: actions/upload-artifact@v4
@@ -282,7 +282,7 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         if: startsWith(github.ref, 'refs/tags/v')
         with:
-          path: apps/ferroschem-web/dist
+          path: apps/lunarschem-web/dist
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -306,10 +306,10 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      # xtask is in the workspace, which names the FerroSignal and FerroLayout git dependencies.
-      - name: Access to FerroSignal and FerroLayout
+      # xtask is in the workspace, which names the LunarWave and LunarLayout git dependencies.
+      - name: Access to LunarWave and LunarLayout
         env:
-          TOKEN: ${{ secrets.FERROWAVE_READ_TOKEN }}
+          TOKEN: ${{ secrets.LUNARWAVE_READ_TOKEN }}
         run: bash .github/scripts/git-dependency-access.sh
 
       # The installed apps read latest.json from the newest published release and trust it only
@@ -317,10 +317,10 @@ jobs:
       # draft is what makes the update reach users.
       - name: Signed update list
         env:
-          FERROSCHEM_UPDATE_KEY: ${{ secrets.FERROSCHEM_UPDATE_KEY }}
+          LUNARSCHEM_UPDATE_KEY: ${{ secrets.LUNARSCHEM_UPDATE_KEY }}
         run: |
-          if [ -z "$FERROSCHEM_UPDATE_KEY" ]; then
-            echo "::error::Add the FERROSCHEM_UPDATE_KEY secret (the update signing key, ADR 0036)"
+          if [ -z "$LUNARSCHEM_UPDATE_KEY" ]; then
+            echo "::error::Add the LUNARSCHEM_UPDATE_KEY secret (the update signing key, ADR 0036)"
             exit 1
           fi
           version="${GITHUB_REF_NAME#v}"
@@ -340,7 +340,7 @@ jobs:
           notes=""
           if [ -f ../CHANGELOG.md ]; then notes="--notes-file ../CHANGELOG.md"; fi
           gh release create "${GITHUB_REF_NAME}" --draft --verify-tag \
-            --title "FerroSchem ${GITHUB_REF_NAME#v}" $notes ./*
+            --title "LunarSchem ${GITHUB_REF_NAME#v}" $notes ./*
 
   pages:
     if: startsWith(github.ref, 'refs/tags/v')

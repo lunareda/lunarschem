@@ -1660,7 +1660,7 @@ fn schematic_catalog() -> Vec<CommandMeta> {
         },
         CommandMeta {
             id: "project.config.load_toml",
-            label: "Load ferroschem.toml Configuration",
+            label: "Load lunarschem.toml Configuration",
             category: "project",
             mutates_document: false,
             params_schema: json!({
@@ -1692,7 +1692,7 @@ fn schematic_catalog() -> Vec<CommandMeta> {
         },
         CommandMeta {
             id: "project.migrate_xschemrc",
-            label: "Migrate xschemrc to ferroschem.toml",
+            label: "Migrate xschemrc to lunarschem.toml",
             category: "project",
             mutates_document: false,
             params_schema: json!({
@@ -2089,8 +2089,8 @@ impl Session {
         let has_instances = sch_opt.is_some_and(|s| !s.instances.is_empty());
         let has_pins = sym_opt.is_some_and(|s| !s.pins.is_empty());
         let graphics = match &self.document {
-            ferroschem_core::Document::Schematic(s) => &s.graphics,
-            ferroschem_core::Document::Symbol(s) => &s.graphics,
+            lunarschem_core::Document::Schematic(s) => &s.graphics,
+            lunarschem_core::Document::Symbol(s) => &s.graphics,
         };
         let has_lines = !graphics.lines.is_empty();
         let has_rects = !graphics.rects.is_empty();

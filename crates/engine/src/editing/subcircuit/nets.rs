@@ -3,15 +3,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferroschem_core::{
+use lunarschem_core::{
     Instance, PinDirection, Point, Properties, Rotation, Schematic, Symbol, SymbolResolver,
     parse_template_props, resolve_instance_symbol, transform_symbol_point,
 };
-use ferroschem_netlist::{
+use lunarschem_netlist::{
     COORD_EPSILON, ConnectivityDiagnostic, ConnectivityGraph, SymbolRole, expand_label,
     extract_connectivity, point_on_segment,
 };
-use ferroschem_render::HasBounds;
+use lunarschem_render::HasBounds;
 
 use super::refused;
 use crate::EngineError;

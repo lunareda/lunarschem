@@ -2,30 +2,30 @@
 //! Preferences > Updates (ADR 0036).
 
 use egui::{CursorIcon, RichText};
-use ferroschem_engine::app_update::{CURRENT_VERSION, UpdateStatus};
+use lunarschem_engine::app_update::{CURRENT_VERSION, UpdateStatus};
 use serde_json::json;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, section_heading};
 
 pub(crate) fn render_prefs_updates(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
     let updates = ui_state.app_updates().clone();
     ui.label(section_heading(
-        format!("FerroSchem {CURRENT_VERSION}"),
+        format!("LunarSchem {CURRENT_VERSION}"),
         theme,
     ));
     ui.add_space(6.0);
     if !updates.supported() {
         // The host says why, as the answer to a check.
         ui.label(muted_caption(
-            "This version of FerroSchem does not install updates. The web app loads the \
+            "This version of LunarSchem does not install updates. The web app loads the \
              newest version when the page is reloaded.",
             theme,
         ));
@@ -42,9 +42,9 @@ pub(crate) fn render_prefs_updates(
         ui_state.run_update_command("app.update.auto_check", &json!({ "enabled": auto }));
     }
     ui.label(muted_caption(
-        "Once a day FerroSchem reads the list of the newest release from GitHub. It sends \
+        "Once a day LunarSchem reads the list of the newest release from GitHub. It sends \
          nothing about you or your designs, and downloads or installs nothing until you \
-         choose Update. Every update is checked against FerroSchem's signature first.",
+         choose Update. Every update is checked against LunarSchem's signature first.",
         theme,
     ));
     ui.add_space(8.0);

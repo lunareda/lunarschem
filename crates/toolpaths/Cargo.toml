@@ -1,6 +1,6 @@
 [package]
-name = "ferroschem-toolpaths"
-description = "Where FerroSchem finds the outside programs it runs: one lookup with layered settings (auto-detect, environment, Preferences, workspace, local file, command line)"
+name = "lunarschem-toolpaths"
+description = "Where LunarSchem finds the outside programs it runs: one lookup with layered settings (auto-detect, environment, Preferences, workspace, local file, command line)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

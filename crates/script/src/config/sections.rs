@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The workspace sections of `ferroschem.toml` / `ferroschem.yaml`: the schema version and
+//! The workspace sections of `lunarschem.toml` / `lunarschem.yaml`: the schema version and
 //! members, tool paths, named corners, testbenches with limits, and the AI provider choice.
 //!
 //! ```toml
@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::digital::text_or_number;
 
-/// The schema this FerroSchem writes. Files without `[workspace] schema` are schema 0, the
+/// The schema this LunarSchem writes. Files without `[workspace] schema` are schema 0, the
 /// project files written before workspaces, and read the same.
 pub const WORKSPACE_SCHEMA: u32 = 1;
 

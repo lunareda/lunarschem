@@ -5,7 +5,7 @@
 //! that a tool needs, as Verilator does for its waveforms.
 //!
 //! Windows looks for the libraries of a program, and compilers look for their own parts, on `PATH`.
-//! The folders of the tools FerroSchem found come first in it for the started program. A tool set in
+//! The folders of the tools LunarSchem found come first in it for the started program. A tool set in
 //! Preferences then works without a change to the user's `PATH`, and does not load an older copy of
 //! a library that another program put there.
 

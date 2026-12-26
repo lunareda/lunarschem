@@ -4,8 +4,8 @@ use serde_json::Value;
 use serde_json::json;
 
 #[cfg(unix)]
-use ferroschem_engine::EngineError;
-use ferroschem_engine::Session;
+use lunarschem_engine::EngineError;
+use lunarschem_engine::Session;
 
 const VA_RES: &str = r#"
 module va_res(p, m);
@@ -17,7 +17,7 @@ endmodule
 "#;
 
 #[test]
-fn veriloga_inspect_generates_osdi_fsym_and_netlists_device_and_model_card()
+fn veriloga_inspect_generates_osdi_lsym_and_netlists_device_and_model_card()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut s = Session::new();
     let inspected = s.execute(
@@ -25,18 +25,18 @@ fn veriloga_inspect_generates_osdi_fsym_and_netlists_device_and_model_card()
         &json!({ "source": VA_RES, "osdi_path": "/cache/va_res.osdi" }),
     )?;
     assert_eq!(inspected["module"]["name"], json!("va_res"));
-    let fsym_text = inspected["generated_fsym"]
+    let lsym_text = inspected["generated_lsym"]
         .as_str()
-        .ok_or("missing generated_fsym")?;
+        .ok_or("missing generated_lsym")?;
 
     s.execute(
         "lib.register_symbol",
-        &json!({ "name": "osdi/va_res.fsym", "text": fsym_text }),
+        &json!({ "name": "osdi/va_res.lsym", "text": lsym_text }),
     )?;
     s.execute(
         "sch.instance.place",
         &json!({
-            "symbol": "osdi/va_res.fsym",
+            "symbol": "osdi/va_res.lsym",
             "pos": [100.0, 0.0],
             "props": { "name": "N1", "model": "my_va_res", "r": "4k" }
         }),
@@ -71,7 +71,7 @@ fn compile_commands_stage_osdi_and_codemodel_and_script_blocks_them()
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
 
-    let dir = std::env::temp_dir().join(format!("ferroschem-eng-cm-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("lunarschem-eng-cm-{}", std::process::id()));
     fs::create_dir_all(&dir)?;
 
     let mock_opv = dir.join("mock_opv.sh");
@@ -103,7 +103,7 @@ fn compile_commands_stage_osdi_and_codemodel_and_script_blocks_them()
             "register_symbol": true,
         }),
     )?;
-    assert_eq!(va_res["registered_symbol"], json!("osdi/va_res.fsym"));
+    assert_eq!(va_res["registered_symbol"], json!("osdi/va_res.lsym"));
 
     let cm_res = s.execute(
         "sim.xspice.compile",
@@ -130,10 +130,10 @@ fn compile_commands_stage_osdi_and_codemodel_and_script_blocks_them()
     // A saved design opened later: the library its symbol names was not compiled here (it is
     // outside the app's own cache), so it is refused with the reason instead of being loaded.
     let mut later = Session::new();
-    let symbol = va_res["generated_fsym"].as_str().unwrap_or_default();
+    let symbol = va_res["generated_lsym"].as_str().unwrap_or_default();
     later
         .library
-        .insert_symbol("va_res.fsym", ferroschem_format::parse_symbol(symbol)?);
+        .insert_symbol("va_res.lsym", lunarschem_format::parse_symbol(symbol)?);
     let unused = later.execute(
         "sim.prepare",
         &json!({ "deck": "* t\nR1 a 0 1\n.op\n.end\n" }),
@@ -147,7 +147,7 @@ fn compile_commands_stage_osdi_and_codemodel_and_script_blocks_them()
         "script.eval",
         &json!({
             "lang": "lua",
-            "code": "return pcall(ferroschem.exec, 'sim.xspice.compile', {})"
+            "code": "return pcall(lunarschem.exec, 'sim.xspice.compile', {})"
         }),
     )?;
     assert_eq!(script_blocked["result"], json!(false));

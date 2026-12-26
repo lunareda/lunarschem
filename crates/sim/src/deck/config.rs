@@ -527,7 +527,7 @@ pub fn prepare_deck(netlist_text: &str, config: &AnalysisConfig) -> Result<Prepa
         .first()
         .is_none_or(|first| first.trim().is_empty() || first.trim_start().starts_with('.'));
     if needs_title {
-        out.push_str("* FerroSchem Simulation Deck\n");
+        out.push_str("* LunarSchem Simulation Deck\n");
     }
     for line in &body_lines {
         out.push_str(line);

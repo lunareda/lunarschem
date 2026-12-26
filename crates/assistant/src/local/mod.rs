@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Local AI tools on the user's own machine: the catalog of tools FerroSchem
+//! Local AI tools on the user's own machine: the catalog of tools LunarSchem
 //! looks for, and the host-independent half of finding them.
 //!
 //! Two kinds of tool are covered:
@@ -35,12 +35,12 @@ pub use files::{
     is_model_folder_name, parse_model_config, parse_runner_settings, parse_runner_settings_from,
 };
 
-/// The data file naming every tool FerroSchem looks for.
+/// The data file naming every tool LunarSchem looks for.
 const CATALOG_TOML: &str = include_str!("../../data/local-tools.toml");
 
-/// Keychain slot used for local runners. It is never filled by FerroSchem, so
+/// Keychain slot used for local runners. It is never filled by LunarSchem, so
 /// a key saved for an online provider is never sent to a local runner.
-pub const LOCAL_RUNNER_KEY_SLOT: &str = "ferroschem.assistant.local_runner";
+pub const LOCAL_RUNNER_KEY_SLOT: &str = "lunarschem.assistant.local_runner";
 
 /// Loopback host every runner probe and every runner endpoint uses.
 pub const LOOPBACK_HOST: &str = "127.0.0.1";
@@ -195,7 +195,7 @@ pub struct AssistantSpec {
     pub runs: Runs,
 }
 
-/// Every local tool FerroSchem looks for.
+/// Every local tool LunarSchem looks for.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LocalCatalog {

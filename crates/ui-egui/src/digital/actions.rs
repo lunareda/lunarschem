@@ -5,17 +5,17 @@
 //! request `hdl.lint` and `hdl.sim.run` build, and started by the host on a
 //! worker of its own, so the editor keeps drawing while the simulator works.
 
-use ferroschem_hdl::{HdlOutput, Severity};
+use lunarschem_hdl::{HdlOutput, Severity};
 use serde_json::{Value, json};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::components::panel::PanelId;
 use crate::digital::state::{DigitalRunStatus, ModuleEntry};
 
 /// What a web page tells a user who asks for a run there.
 pub const RUNS_NEED_HOST: &str = "Digital runs in the browser need the Local Bridge: start \
-     `ferroschem-cli sim-bridge` and choose Local Bridge in the simulation settings";
+     `lunarschem-cli sim-bridge` and choose Local Bridge in the simulation settings";
 
 /// A file the host read for the Digital panel.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,7 +27,7 @@ pub struct OpenedHdlFile {
     pub disk_path: Option<String>,
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Tell the panel whether the host can start the digital simulators.
     pub fn set_digital_runs_available(&mut self, available: bool) {
         self.digital.runs_available = available;
@@ -39,7 +39,7 @@ impl FerroSchemUi {
             .push(PlatformRequest::OpenHdlFilesDialog);
     }
 
-    /// The folder of the loaded `ferroschem.toml`, when the document has a project.
+    /// The folder of the loaded `lunarschem.toml`, when the document has a project.
     #[must_use]
     pub fn project_folder(&self) -> Option<String> {
         self.session
@@ -48,7 +48,7 @@ impl FerroSchemUi {
             .find(|src| {
                 src.rsplit(['/', '\\'])
                     .next()
-                    .is_some_and(|name| name == "ferroschem.toml")
+                    .is_some_and(|name| name == "lunarschem.toml" || name == "ferroschem.toml")
             })
             .map(|src| {
                 let cut = src.rfind(['/', '\\']).unwrap_or(0);
@@ -62,13 +62,13 @@ impl FerroSchemUi {
         let digital = &self.session.project_config().digital;
         let Some(dir) = self.session.digital_folder() else {
             self.digital.status = DigitalRunStatus::Failed(
-                "Open a schematic from a project with a ferroschem.toml first".to_owned(),
+                "Open a schematic from a project with a lunarschem.toml first".to_owned(),
             );
             return;
         };
         if digital.sources.is_empty() {
             self.digital.status = DigitalRunStatus::Failed(
-                "The project's ferroschem.toml lists no [digital] sources".to_owned(),
+                "The project's lunarschem.toml lists no [digital] sources".to_owned(),
             );
             return;
         }

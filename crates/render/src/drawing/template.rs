@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 FerroSchem Contributors
+// Copyright (C) 2026 LunarSchem Contributors
 // Adapted from XSCHEM, Copyright (C) 1998-2026 Stefan Frederik Schippers (GPL-2.0-or-later)
 //! `@prop` attribute template parser and text expander for symbol instances.
 
-pub use ferroschem_core::parse_template_props;
-use ferroschem_core::{EvalContext, InlineEvaluator, Instance, Properties, Symbol};
+pub use lunarschem_core::parse_template_props;
+use lunarschem_core::{EvalContext, InlineEvaluator, Instance, Properties, Symbol};
 
 /// Inputs used by [`expand_template`] when rendering an instance's symbol text.
 #[derive(Debug, Clone)]
@@ -178,7 +178,7 @@ fn basename_with_ext(path: &str) -> &str {
 }
 
 fn strip_cad_ext(name: &str) -> &str {
-    for ext in [".sym", ".fsym", ".sch", ".fsch"] {
+    for ext in [".sym", ".lsym", ".fsym", ".sch", ".lsch", ".fsch"] {
         if let Some(stem) = name.strip_suffix(ext) {
             return stem;
         }

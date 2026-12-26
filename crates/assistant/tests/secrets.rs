@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_assistant::secrets` through the public API.
+//! Tests for `lunarschem_assistant::secrets` through the public API.
 
-use ferroschem_assistant::AssistantError;
-use ferroschem_assistant::secrets::{MemorySecretStore, SecretStore, SecretString};
+use lunarschem_assistant::AssistantError;
+use lunarschem_assistant::secrets::{MemorySecretStore, SecretStore, SecretString};
 
 #[test]
 fn secret_string_redacts_debug_output_and_memory_store_round_trips() -> Result<(), AssistantError> {

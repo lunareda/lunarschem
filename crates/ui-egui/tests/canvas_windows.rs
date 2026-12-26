@@ -6,15 +6,15 @@ mod dock_support;
 
 use dock_support::os_windows::{Windows, key_event};
 use egui::{Key, Modifiers};
-use ferroschem_ui_egui::{ActiveTool, FerroSchemUi, PlatformRequest};
+use lunarschem_ui_egui::{ActiveTool, LunarSchemUi, PlatformRequest};
 
 /// A sheet with one wire.
 const ONE_WIRE: &str = "v {xschem version=3.4.5 file_version=1.2}\nN 0 0 40 0 {}\n";
-const B_WINDOW: &str = "b.sch - FerroSchem";
+const B_WINDOW: &str = "b.sch - LunarSchem";
 /// Its title while it has unsaved changes.
-const B_EDITED: &str = "b.sch* - FerroSchem";
+const B_EDITED: &str = "b.sch* - LunarSchem";
 
-fn wires(app: &FerroSchemUi) -> usize {
+fn wires(app: &LunarSchemUi) -> usize {
     app.session
         .document
         .as_schematic()

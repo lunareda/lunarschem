@@ -13,12 +13,12 @@ use crate::{
 };
 
 /// The folder Verilator builds in, inside the run folder.
-const BUILD_DIR: &str = "ferroschem_obj";
+const BUILD_DIR: &str = "lunarschem_obj";
 /// The built program's name, from the wrapper module's name.
 const PROGRAM: &str = if cfg!(windows) {
-    "Vferroschem_dump.exe"
+    "Vlunarschem_dump.exe"
 } else {
-    "Vferroschem_dump"
+    "Vlunarschem_dump"
 };
 
 /// Verilator, found as `verilator`. Building needs a C++ compiler and `make` on `PATH`.
@@ -32,7 +32,7 @@ pub struct VerilatorBackend {
 impl Default for VerilatorBackend {
     fn default() -> Self {
         Self {
-            verilator: program(ferroschem_toolpaths::Tool::Verilator),
+            verilator: program(lunarschem_toolpaths::Tool::Verilator),
             cache: None,
         }
     }
@@ -258,7 +258,7 @@ fn windows_script(script: &str, program: &Path) -> Result<String, HdlError> {
     const FILES: &str = "$fn_main $fn $argv";
     if !RUNS.iter().any(|run| script.contains(run)) || !script.contains(FILES) {
         return Err(HdlError::NotSupported(
-            "this ngspice's vlnggen script is not one FerroSchem can run on Windows".into(),
+            "this ngspice's vlnggen script is not one LunarSchem can run on Windows".into(),
         ));
     }
     // Its folder is first on `PATH`, so a folder with a space in its name is no problem.

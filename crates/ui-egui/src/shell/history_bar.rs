@@ -5,9 +5,9 @@
 use std::borrow::Cow;
 
 use egui::{Align, CornerRadius, CursorIcon, Layout, RichText, Stroke, Ui, Vec2};
-use ferroschem_engine::EntryId;
+use lunarschem_engine::EntryId;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::{ShellLayoutSnapshot, primary_mod_label, shift_mod_label};
 use crate::components::panel::PanelId;
 use crate::components::status::{Tone, badge};
@@ -17,7 +17,7 @@ use crate::style::theme::UiTheme;
 
 /// Dynamic tooltip for Undo buttons, naming the step to be undone when available.
 #[must_use]
-pub(crate) fn undo_tooltip(ui_state: &FerroSchemUi) -> String {
+pub(crate) fn undo_tooltip(ui_state: &LunarSchemUi) -> String {
     let mod_key = primary_mod_label();
     ui_state.step_label(false).map_or_else(
         || format!("Undo [{mod_key}Z]"),
@@ -27,7 +27,7 @@ pub(crate) fn undo_tooltip(ui_state: &FerroSchemUi) -> String {
 
 /// Dynamic tooltip for Redo buttons, naming the step to be redone when available.
 #[must_use]
-pub(crate) fn redo_tooltip(ui_state: &FerroSchemUi) -> String {
+pub(crate) fn redo_tooltip(ui_state: &LunarSchemUi) -> String {
     let shift_mod = shift_mod_label();
     ui_state.step_label(true).map_or_else(
         || format!("Redo [{shift_mod}Z]"),
@@ -37,7 +37,7 @@ pub(crate) fn redo_tooltip(ui_state: &FerroSchemUi) -> String {
 
 /// Dynamic menu label for `Edit -> Undo`.
 #[must_use]
-pub(crate) fn undo_menu_label(ui_state: &FerroSchemUi) -> Cow<'static, str> {
+pub(crate) fn undo_menu_label(ui_state: &LunarSchemUi) -> Cow<'static, str> {
     ui_state
         .step_label(false)
         .map_or(Cow::Borrowed("Undo"), |step| {
@@ -47,7 +47,7 @@ pub(crate) fn undo_menu_label(ui_state: &FerroSchemUi) -> Cow<'static, str> {
 
 /// Dynamic menu label for `Edit -> Redo`.
 #[must_use]
-pub(crate) fn redo_menu_label(ui_state: &FerroSchemUi) -> Cow<'static, str> {
+pub(crate) fn redo_menu_label(ui_state: &LunarSchemUi) -> Cow<'static, str> {
     ui_state
         .step_label(true)
         .map_or(Cow::Borrowed("Redo"), |step| {
@@ -66,7 +66,7 @@ struct MarkerEntry {
 
 /// Bottom full-width live `History` scrubber bar backed by `Session::history()`.
 pub fn show_history_scrubber(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,

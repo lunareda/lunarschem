@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The sources in the tabs and the session's copy of them, which agents read and edit.
 
-use ferroschem_hdl::HdlFile;
+use lunarschem_hdl::HdlFile;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::components::toast::Severity;
 use crate::digital::state::DigitalFile;
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Give the source `path` a new text, in its tab, where it can be saved and undone.
     pub(crate) fn put_source_text(&mut self, path: &str, text: &str) {
         let index = self.digital.files.iter().position(|f| f.path == path);

@@ -2,13 +2,13 @@
 //! Draws the panels that have an OS window of their own.
 //!
 //! Each is an egui *immediate* viewport: `show_viewport_immediate` runs a plain
-//! closure during the main window's frame, so it can borrow [`FerroSchemUi`]
+//! closure during the main window's frame, so it can borrow [`LunarSchemUi`]
 //! directly. Inside the closure the same `egui::Context` answers for the new
 //! window: its input, screen size, focus, popups and widget rectangles.
 
 use egui::{Event, Vec2, ViewportBuilder, ViewportClass, ViewportCommand, ViewportId};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::escape::popup_drawn;
 use crate::app::types::{AppView, ShellLayoutSnapshot};
 use crate::components::menu::take_menu_open;
@@ -42,7 +42,7 @@ struct Frame {
 /// Draw every panel window. Call once a frame, after the main window: a window
 /// that is not drawn in a frame is closed by egui.
 pub(crate) fn show_panel_windows(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
 ) {
@@ -76,7 +76,7 @@ pub(crate) fn show_panel_windows(
 }
 
 /// `None` if the panel has gone, for example closed by another window's body.
-fn target(ui_state: &FerroSchemUi, id: FloatingId) -> Option<Target> {
+fn target(ui_state: &LunarSchemUi, id: FloatingId) -> Option<Target> {
     match id {
         FloatingId::Main(kind) => {
             let state = ui_state.panels.get(kind);
@@ -103,7 +103,7 @@ fn target(ui_state: &FerroSchemUi, id: FloatingId) -> Option<Target> {
 }
 
 fn show_one(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     id: FloatingId,
@@ -124,7 +124,7 @@ fn show_one(
         ctx.request_repaint();
         return;
     }
-    let viewport = ViewportId::from_hash_of(("ferroschem_panel", id));
+    let viewport = ViewportId::from_hash_of(("lunarschem_panel", id));
     // The minimum height grows with the UI font, as when floating.
     let min_size = spec(kind).min_size * Vec2::new(1.0, font_scale(ctx)) + FRAME_MARGINS;
     let title = target.title.as_ref().map_or_else(
@@ -144,7 +144,7 @@ fn show_one(
         ctx.send_viewport_cmd_to(viewport, ViewportCommand::Focus);
     }
     let mut builder = ViewportBuilder::default()
-        .with_title(format!("{title} - FerroSchem"))
+        .with_title(format!("{title} - LunarSchem"))
         .with_min_inner_size(min_size);
     if let Some(size) = opening.size {
         builder = builder.with_inner_size(size);
@@ -225,7 +225,7 @@ fn show_one(
 
 /// Runs inside the window: `ctx` answers for it here.
 fn draw(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     id: FloatingId,
@@ -282,7 +282,7 @@ fn draw(
 }
 
 fn body(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     target: &Target,

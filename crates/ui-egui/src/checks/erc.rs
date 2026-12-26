@@ -2,11 +2,11 @@
 //! Content of the ERC Diagnostics panel (`Inspect` -> `Run ERC`) and canvas marker overlay.
 
 use egui::{Color32, CornerRadius, Pos2, RichText, ScrollArea, Stroke, Ui, Vec2};
-use ferroschem_engine::{EntryId, ErcIssue, ErcReport, ErcSeverity, Session};
-use ferroschem_render::Camera2d;
+use lunarschem_engine::{EntryId, ErcIssue, ErcReport, ErcSeverity, Session};
+use lunarschem_render::Camera2d;
 use serde_json::json;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::canvas::paint::to_pos2;
 use crate::components::panel::{PanelFrame, PanelId, PanelView, SlotRoom, slots_fit_header};
 use crate::style::theme::UiTheme;
@@ -80,7 +80,7 @@ impl ErcPanelState {
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Execute `erc.run` with the active [`ErcPanelState`] options and open the ERC panel.
     pub fn run_erc(&mut self) {
         // A pinned panel is already showing the report.
@@ -190,15 +190,15 @@ pub(crate) fn paint_erc_markers(
     }
 }
 
-pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
-    document: FerroSchemUi::active_document_title,
+pub(crate) const VIEW: PanelView<LunarSchemUi> = PanelView {
+    document: LunarSchemUi::active_document_title,
     caption,
     header_lead,
     header_actions,
     body,
 };
 
-fn caption(ui_state: &FerroSchemUi) -> String {
+fn caption(ui_state: &LunarSchemUi) -> String {
     if ui_state.erc_panel.is_stale_for_session(&ui_state.session) {
         return "Stale".to_owned();
     }
@@ -214,25 +214,25 @@ const SLOT_ROOM: SlotRoom = SlotRoom {
     points: 70.0,
 };
 
-fn header_lead(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn header_lead(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     if slots_fit_header(ui, frame.width, SLOT_ROOM) {
         stale_badge(ui_state, ui, frame.theme);
     }
 }
 
-fn header_actions(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn header_actions(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     if slots_fit_header(ui, frame.width, SLOT_ROOM) {
         rerun_button(ui_state, ui, frame);
     }
 }
 
-fn stale_badge(ui_state: &FerroSchemUi, ui: &mut Ui, theme: &UiTheme) {
+fn stale_badge(ui_state: &LunarSchemUi, ui: &mut Ui, theme: &UiTheme) {
     if ui_state.erc_panel.is_stale_for_session(&ui_state.session) {
         ui.label(RichText::new("Stale").color(theme.warning));
     }
 }
 
-fn rerun_button(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn rerun_button(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let resp = ui.button("Re-run ERC");
     frame.layout.register_rect("erc.rerun", resp.rect);
     if resp.clicked() {
@@ -240,7 +240,7 @@ fn rerun_button(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame
     }
 }
 
-fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn body(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let theme = frame.theme;
     ui.horizontal_wrapped(|ui| {
         if !slots_fit_header(ui, frame.width, SLOT_ROOM) {

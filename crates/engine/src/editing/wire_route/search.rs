@@ -4,8 +4,8 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-use ferroschem_core::Point;
-use ferroschem_render::BoundingBox;
+use lunarschem_core::Point;
+use lunarschem_render::BoundingBox;
 
 use super::{Avoid, CLEARANCE, EPS, Obstacles, on_segment, same, tidy};
 

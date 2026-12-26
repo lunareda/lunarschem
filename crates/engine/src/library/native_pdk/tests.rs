@@ -15,7 +15,7 @@ impl TempTestDir {
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
         let dir = env::temp_dir().join(format!(
-            "ferroschem-pdk-test-{}-{seq}-{nanos}",
+            "lunarschem-pdk-test-{}-{seq}-{nanos}",
             std::process::id()
         ));
         fs::create_dir_all(&dir).map_err(|e| format!("create temp dir: {e}"))?;
@@ -49,8 +49,8 @@ fn discovers_pdk_root_and_lazily_loads_symbols() -> Result<(), Box<dyn std::erro
         "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {type=nmos\nformat=\"@name @pinlist sky130_fd_pr__nfet_01v8\"}\nV {}\nS {}\nE {}\nB 5 -2.5 -2.5 2.5 2.5 {name=D dir=inout}\n",
     )?;
     fs::write(
-        extra_dir.join("my_part.fsym"),
-        "(ferroschem_sym (version 1) (prop \"type\" \"resistor\") (prop \"description\" \"Custom resistor\") (pin \"P\" (dir inout) (at 0 -10)))\n",
+        extra_dir.join("my_part.lsym"),
+        "(lunarschem_sym (version 1) (prop \"type\" \"resistor\") (prop \"description\" \"Custom resistor\") (pin \"P\" (dir inout) (at 0 -10)))\n",
     )?;
 
     let provider = NativeLibraryProvider::discover_with_env(

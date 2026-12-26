@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Making a layout from the open sources: the settings, the run and its results (ADR 0042).
 
-use ferroschem_hdl::{LayoutReport, LayoutStep};
+use lunarschem_hdl::{LayoutReport, LayoutStep};
 use serde_json::{Value, json};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::components::panel::PanelId;
 use crate::components::toast::Severity;
@@ -64,7 +64,7 @@ impl LayoutFlowState {
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// The folder that results go to: `layout` in the project, or beside the sources.
     fn layouts_folder(&self) -> Option<String> {
         let folder = self.session.digital_folder().or_else(|| {
@@ -191,7 +191,7 @@ impl FerroSchemUi {
         flow.report = Some(report);
         if made {
             // It is a cell to place in other layouts now.
-            self.every_layout_view(ferrolayout_egui::LayoutViewState::forget_libraries);
+            self.every_layout_view(lunarlayout_egui::LayoutViewState::forget_libraries);
             self.open_made_layout();
         }
         self.open_panel(PanelId::Digital);

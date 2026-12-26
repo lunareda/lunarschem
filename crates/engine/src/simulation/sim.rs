@@ -9,17 +9,17 @@
 use std::collections::BTreeMap;
 use std::io::BufRead;
 
-use ferroschem_netlist::{ConnectivityDiagnostic, SpiceOptions, generate_spice_with_evaluator};
-use ferroschem_sim::{
+use lunarschem_netlist::{ConnectivityDiagnostic, SpiceOptions, generate_spice_with_evaluator};
+use lunarschem_sim::{
     AcConfig, AnalysisConfig, AnalysisMode, CornerSpec, DcConfig, MAX_RAW_BYTES, PrepareDiagnostic,
     PreparedDeck, RawLoadOptions, SanitizedSpiceInit, SimError, TranConfig,
     build_spiceinit_with_models, corner_decks, default_pvt_corners, expand_pdk_model_vars,
     parse_raw_bytes_with_options, parse_raw_reader, prepare_deck, validate_corners,
 };
-use ferroschem_sim::{DEFAULT_TRTOL, IntegrationMethod};
+use lunarschem_sim::{DEFAULT_TRTOL, IntegrationMethod};
 #[cfg(not(target_arch = "wasm32"))]
-use ferroschem_sim::{MAX_SPICEINIT_BYTES, discover_pdk_spiceinit_checked, model_dirs_of_deck};
-use ferrosignal::{MAX_PLOTS_PER_DATASET, Plot, WaveformDataset};
+use lunarschem_sim::{MAX_SPICEINIT_BYTES, discover_pdk_spiceinit_checked, model_dirs_of_deck};
+use lunarwave::{MAX_PLOTS_PER_DATASET, Plot, WaveformDataset};
 use serde_json::{Value, json};
 
 use crate::library::{SessionResolver, builtin_fundamentals};
@@ -50,7 +50,7 @@ impl Session {
         Ok(json!({
             "config": config,
             "has_backend": self.sim_backend.is_some(),
-            "backend_name": self.sim_backend.as_deref().map(ferroschem_sim::SimBackend::name),
+            "backend_name": self.sim_backend.as_deref().map(lunarschem_sim::SimBackend::name),
             "has_results": self.sim_dataset.is_some(),
             "stale": self.is_sim_stale(),
             "plot_count": self.sim_dataset.as_deref().map_or(0, |d| d.plots.len()),
@@ -164,7 +164,7 @@ impl Session {
                 let b64 = v.as_str().ok_or_else(|| {
                     EngineError::InvalidParams("`vcd_base64` must be a string".into())
                 })?;
-                if b64.len() > ferroschem_sim::cosim::MAX_DIGITAL_VCD_BYTES.saturating_mul(2) {
+                if b64.len() > lunarschem_sim::cosim::MAX_DIGITAL_VCD_BYTES.saturating_mul(2) {
                     return Err(SimError::LimitExceeded("digital waveform exceeds its cap").into());
                 }
                 Some(base64::decode(b64).map_err(|e| {
@@ -518,7 +518,7 @@ impl Session {
                     .ok_or_else(|| EngineError::InvalidParams("`deck` must be a string".into()))?
                     .to_owned(),
                 Vec::new(),
-                ferroschem_netlist::CosimReport::default(),
+                lunarschem_netlist::CosimReport::default(),
                 BTreeMap::new(),
             ),
         };
@@ -640,12 +640,12 @@ pub fn outside_include_warnings<'a>(
     project_dir: &str,
     skip_roots: impl IntoIterator<Item = &'a String> + Clone,
 ) -> Vec<String> {
-    ferroschem_sim::extmodel::includes_outside_folder(deck, project_dir)
+    lunarschem_sim::extmodel::includes_outside_folder(deck, project_dir)
         .into_iter()
         .filter(|(_, path)| {
-            let clean = ferroschem_sim::extmodel::clean_path(path);
+            let clean = lunarschem_sim::extmodel::clean_path(path);
             !skip_roots.clone().into_iter().any(|root| {
-                let root = ferroschem_sim::extmodel::clean_path(root);
+                let root = lunarschem_sim::extmodel::clean_path(root);
                 !root.is_empty() && clean.starts_with(&root)
             })
         })

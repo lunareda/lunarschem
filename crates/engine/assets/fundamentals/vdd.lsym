@@ -1,0 +1,12 @@
+(lunarschem_sym
+  (version 1)
+  (comment "SPDX-License-Identifier: GPL-3.0-or-later")
+  (prop "type" "label")
+  (prop "global" "true")
+  (prop "template" "name=l1 lab=VDD")
+  (prop "description" "Global power supply rail label")
+  (pin "p" (dir inout) (at 0 0) (size 2.5 2.5))
+  (line (layer symbol_body) (from 0 0) (to 0 -20))
+  (line (layer symbol_body) (from -10 -20) (to 10 -20))
+  (text "@lab" (layer text) (at -12 -34) (rot 0) (flip false) (scale 0.22 0.22))
+)

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use ferroschem_ui_egui::shell::tools::*;
+use lunarschem_ui_egui::shell::tools::*;
 #[allow(unused_imports)]
-use ferroschem_ui_egui::*;
+use lunarschem_ui_egui::*;
 
 #[test]
 fn every_quick_bar_tool_is_in_a_menu_and_ids_are_unique() {

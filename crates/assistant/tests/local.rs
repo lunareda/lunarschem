@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_assistant::local`: the tool list file and turning
+//! Tests for `lunarschem_assistant::local`: the tool list file and turning
 //! probe answers into what the settings panel shows. Made-up tool names are
 //! used here so the tests do not depend on the real list.
 
 use std::collections::BTreeMap;
 
-use ferroschem_assistant::AssistantConfig;
-use ferroschem_assistant::local::{
+use lunarschem_assistant::AssistantConfig;
+use lunarschem_assistant::local::{
     ANY_OS, AssistantFound, FoundPaths, LOCAL_RUNNER_KEY_SLOT, LocalCatalog,
     MAIN_PROGRAM_KEY_SUFFIX, ProbeAnswer, RunnerStatus, parse_model_list,
 };
@@ -175,8 +175,8 @@ fn assistant_needs_its_adapter_and_model_lists_are_bounded()
 #[test]
 fn model_lists_carry_limits_and_runners_fill_gaps_from_details_and_folders()
 -> Result<(), Box<dyn std::error::Error>> {
-    use ferroschem_assistant::ModelLimits;
-    use ferroschem_assistant::local::{FolderModels, parse_model_entries};
+    use lunarschem_assistant::ModelLimits;
+    use lunarschem_assistant::local::{FolderModels, parse_model_entries};
 
     // The limit fields runners use, and embedding models left out.
     let entries = parse_model_entries(
@@ -267,7 +267,7 @@ fn model_lists_carry_limits_and_runners_fill_gaps_from_details_and_folders()
 
 #[test]
 fn a_runner_settings_file_gives_only_its_port_and_folders() {
-    use ferroschem_assistant::local::parse_runner_settings;
+    use lunarschem_assistant::local::parse_runner_settings;
 
     const FAKE_KEY: &str = "sk-FAKE-canary-0451";
     let text = format!(

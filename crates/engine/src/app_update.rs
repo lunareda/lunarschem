@@ -4,7 +4,7 @@
 //! The engine has no network, so it only keeps the state of an update and
 //! the requests for the host: a command leaves an [`UpdateRequest`], the
 //! desktop host checks, downloads and installs on a worker thread
-//! (`ferroschem-update`) and reports back here. The state belongs to the app,
+//! (`lunarschem-update`) and reports back here. The state belongs to the app,
 //! not to one document, so every tab's session holds the same [`AppUpdates`]
 //! handle. A host that does not install updates (the web app, the CLI) leaves
 //! the handle unsupported, and a check says why.

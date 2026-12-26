@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! FerroSchem's native `.fsch` and `.fsym` S-expression codec.
+//! LunarSchem's native `.lsch` and `.lsym` S-expression codec.
 //!
 //! Uses human-readable, git-diff-friendly KiCad-style S-expressions with zero
 //! external dependencies.

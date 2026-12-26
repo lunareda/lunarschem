@@ -65,7 +65,7 @@ fn is_lua_keyword(word: &str) -> bool {
 fn is_lua_builtin(word: &str) -> bool {
     matches!(
         word,
-        "ferroschem"
+        "lunarschem"
             | "print"
             | "pcall"
             | "xpcall"

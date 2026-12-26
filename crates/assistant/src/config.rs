@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::AssistantError;
 
 /// Default logical secret slot in [`crate::SecretStore`].
-pub const DEFAULT_API_KEY_SLOT: &str = "ferroschem.assistant.api_key";
+pub const DEFAULT_API_KEY_SLOT: &str = "lunarschem.assistant.api_key";
 /// Default completion token budget per model turn.
 pub const DEFAULT_MAX_TOKENS: u32 = 2048;
 /// Hard ceiling on requested completion tokens.
@@ -20,9 +20,9 @@ pub const DEFAULT_MAX_TOOL_ROUNDS: usize = 8;
 /// Hard ceiling on tool-calling loop iterations to prevent runaway calls.
 pub const MAX_TOOL_ROUNDS: usize = 16;
 
-/// Default system prompt grounding the model on FerroSchem's command & safety model.
+/// Default system prompt grounding the model on LunarSchem's command & safety model.
 pub const DEFAULT_SYSTEM_PROMPT: &str = "\
-You are FerroSchem's schematic capture and circuit design assistant. \
+You are LunarSchem's schematic capture and circuit design assistant. \
 Use read-only tools (doc_instances, net_list, net_inspect, netlist_spice, view_render) \
 to inspect the active circuit before proposing edits. \
 Prefer grouping multi-step schematic edits into one atomic edit_batch call. \

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Content of the FerroSignal Waveforms panel, with auto-sized cursor HUD, collapsible `Signals | Stats`
+//! Content of the LunarWave Waveforms panel, with auto-sized cursor HUD, collapsible `Signals | Stats`
 //! drawer, DC `.op` table, theme/export menus, and `.raw` / SVG / PNG export.
 
 use crate::sim::panel::LiveResults;
 use egui::{Align, Layout, RichText, Vec2};
-use ferroschem_engine::Circuit;
-use ferrosignal::{MAX_PLOT_CHIPS, WaveformDataset, render_multi_plot_png, render_multi_plot_svg};
+use lunarschem_engine::Circuit;
+use lunarwave::{MAX_PLOT_CHIPS, WaveformDataset, render_multi_plot_png, render_multi_plot_svg};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tabs::suggested_netlist_name;
 use crate::app::types::{NetlistExportFormat, ShellLayoutSnapshot, SimRunStatus};
 use crate::components::button::{ButtonVariant, UiButton};
@@ -29,15 +29,15 @@ use crate::waveform::toolbar::show_waveform_toolbar;
 const EXPORT_WIDTH: u32 = 1280;
 const EXPORT_HEIGHT: u32 = 720;
 
-pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
-    document: FerroSchemUi::active_document_title,
+pub(crate) const VIEW: PanelView<LunarSchemUi> = PanelView {
+    document: LunarSchemUi::active_document_title,
     caption,
     header_lead,
     header_actions: |_, _, _| {},
     body,
 };
 
-fn caption(ui_state: &FerroSchemUi) -> String {
+fn caption(ui_state: &LunarSchemUi) -> String {
     if ui_state.session.is_sim_stale() {
         return "Stale".to_owned();
     }
@@ -54,13 +54,13 @@ const SLOT_ROOM: SlotRoom = SlotRoom {
     points: 30.0,
 };
 
-fn header_lead(ui_state: &mut FerroSchemUi, ui: &mut egui::Ui, frame: &mut PanelFrame<'_>) {
+fn header_lead(ui_state: &mut LunarSchemUi, ui: &mut egui::Ui, frame: &mut PanelFrame<'_>) {
     if slots_fit_header(ui, frame.width, SLOT_ROOM) {
         show_stale_and_plot_select(ui_state, ui, frame);
     }
 }
 
-fn body(ui_state: &mut FerroSchemUi, ui: &mut egui::Ui, frame: &mut PanelFrame<'_>) {
+fn body(ui_state: &mut LunarSchemUi, ui: &mut egui::Ui, frame: &mut PanelFrame<'_>) {
     if !slots_fit_header(ui, frame.width, SLOT_ROOM) {
         ui.horizontal_wrapped(|ui| show_stale_and_plot_select(ui_state, ui, frame));
     }
@@ -74,7 +74,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut egui::Ui, frame: &mut PanelFrame<'
 }
 
 fn show_stale_and_plot_select(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     frame: &mut PanelFrame<'_>,
 ) {
@@ -131,7 +131,7 @@ fn show_stale_and_plot_select(
 }
 
 fn show_waveform_contents(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -271,7 +271,7 @@ fn show_waveform_contents(
 
 /// Says that the run is still going and what of it is drawn, with a way to stop it.
 fn show_preview_strip(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     preview: &LiveResults,
@@ -296,7 +296,7 @@ fn show_preview_strip(
 
 /// The layouts that the results were made with, and whether one changed since.
 fn show_circuit(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -335,13 +335,13 @@ fn show_circuit(
 }
 
 fn show_corner_overlay_strip(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
     dataset: &WaveformDataset,
     active_idx: usize,
-    active_plot: &ferrosignal::Plot,
+    active_plot: &lunarwave::Plot,
 ) {
     let compatible = dataset.compatible_plot_indices(active_idx);
     if compatible.len() <= 1 && !active_plot.downsampled {
@@ -424,7 +424,7 @@ fn show_corner_overlay_strip(
 }
 
 fn show_plot_body(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -529,7 +529,7 @@ fn every_pane(
     std::borrow::Cow::Owned(all)
 }
 
-pub(crate) fn export_active_plot_svg(ui_state: &mut FerroSchemUi) {
+pub(crate) fn export_active_plot_svg(ui_state: &mut LunarSchemUi) {
     let Some(dataset) = ui_state.session.sim_dataset() else {
         return;
     };
@@ -577,7 +577,7 @@ pub(crate) fn export_active_plot_svg(ui_state: &mut FerroSchemUi) {
     }
 }
 
-pub(crate) fn export_active_plot_png(ui_state: &mut FerroSchemUi) {
+pub(crate) fn export_active_plot_png(ui_state: &mut LunarSchemUi) {
     let Some(dataset) = ui_state.session.sim_dataset() else {
         return;
     };
@@ -622,14 +622,14 @@ pub(crate) fn export_active_plot_png(ui_state: &mut FerroSchemUi) {
 }
 
 /// The previous-run reference lives outside the dataset, so exports leave it out.
-fn drop_reference_traces(spec: &mut ferrosignal::PlotSpec, plot_count: usize) {
+fn drop_reference_traces(spec: &mut lunarwave::PlotSpec, plot_count: usize) {
     for pane in &mut spec.panes {
         pane.traces
             .retain(|t| t.plot_index.is_none_or(|idx| idx < plot_count));
     }
 }
 
-fn show_shortcuts_overlay(ui_state: &mut FerroSchemUi, ui: &egui::Ui, theme: &UiTheme) {
+fn show_shortcuts_overlay(ui_state: &mut LunarSchemUi, ui: &egui::Ui, theme: &UiTheme) {
     if !ui_state.waveform_ui.extras.show_shortcuts_help {
         return;
     }

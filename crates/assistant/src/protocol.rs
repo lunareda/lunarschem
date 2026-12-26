@@ -3,7 +3,7 @@
 //! protocol adapters for OpenAI-compatible (`/v1/chat/completions`) and
 //! Anthropic (`/v1/messages`) endpoints.
 
-use ferroschem_engine::command_catalog;
+use lunarschem_engine::command_catalog;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -34,7 +34,7 @@ pub struct ToolCall {
     pub arguments: Value,
 }
 
-/// The structured result of executing one [`ToolCall`] against `ferroschem-engine`.
+/// The structured result of executing one [`ToolCall`] against `lunarschem-engine`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolResult {
     pub tool_call_id: String,
@@ -94,7 +94,7 @@ pub struct ModelReply {
     pub finish_reason: Option<String>,
 }
 
-/// Provider-neutral tool schema projected from `ferroschem_engine::command_catalog()`.
+/// Provider-neutral tool schema projected from `lunarschem_engine::command_catalog()`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ToolDefinition {
     pub name: String,
@@ -111,7 +111,7 @@ pub fn command_id_to_tool_name(command_id: &str) -> String {
 }
 
 /// The rule now lives in the engine so the MCP server can apply it too.
-pub use ferroschem_engine::{assistant_param_refusal, is_assistant_allowed_command};
+pub use lunarschem_engine::{assistant_param_refusal, is_assistant_allowed_command};
 
 /// Resolve an underscore tool name (`sch_wire_add`) or dotted id (`sch.wire.add`)
 /// back to the canonical static engine command id.

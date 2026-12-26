@@ -6,8 +6,8 @@ mod dock_support;
 
 use dock_support::Harness;
 use egui::{Event, Pos2};
-use ferrolayout_egui::Object;
-use ferroschem_ui_egui::{PanelId, PanelPlacement, PlatformRequest};
+use lunarlayout_egui::Object;
+use lunarschem_ui_egui::{PanelId, PanelPlacement, PlatformRequest};
 use serde_json::{Value, json};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;

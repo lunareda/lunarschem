@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_assistant::protocol` through the public API.
+//! Tests for `lunarschem_assistant::protocol` through the public API.
 
-use ferroschem_assistant::AssistantError;
-use ferroschem_assistant::config::{AssistantConfig, ProviderKind};
-use ferroschem_assistant::protocol::{
+use lunarschem_assistant::AssistantError;
+use lunarschem_assistant::config::{AssistantConfig, ProviderKind};
+use lunarschem_assistant::protocol::{
     ChatMessage, ToolCall, ToolResult, assistant_tools_from_catalog, build_provider_request,
     parse_provider_response,
 };
-use ferroschem_assistant::secrets::SecretString;
-use ferroschem_assistant::transport::HttpResponse;
+use lunarschem_assistant::secrets::SecretString;
+use lunarschem_assistant::transport::HttpResponse;
 use serde_json::{Value, json};
 
 #[test]

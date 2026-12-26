@@ -2,10 +2,10 @@
 //! App updates in the UI (ADR 0036): the one update state that every tab's
 //! session shares, and what the update notice remembers.
 
-use ferroschem_engine::app_update::{AppUpdates, UpdateStatus};
+use lunarschem_engine::app_update::{AppUpdates, UpdateStatus};
 use serde_json::json;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::components::toast::Severity;
 
 /// What the update notice remembers between frames.
@@ -31,7 +31,7 @@ pub(crate) fn notice_key(status: &UpdateStatus) -> String {
     format!("{state}:{version}")
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// The app's update state. The desktop host answers its requests; a host
     /// that does not install updates leaves it unsupported, with its reason.
     #[must_use]

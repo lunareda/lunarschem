@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use egui::{Align, Context, Id, Layout, Pos2, Rect, Ui};
 use serde_json::{Value, json};
 
-use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
+use crate::app::{LunarSchemUi, ShellLayoutSnapshot};
 use crate::components::dialog::{Dialog, DialogButton, DialogOutcome};
 use crate::components::overlay::Overlay;
 use crate::components::panel::PanelId;
@@ -37,7 +37,7 @@ pub struct ComponentDialogState {
     pub(crate) multiline_focused: bool,
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Open the generic Edit Component popup for schematic instance `instance_idx`.
     pub fn open_component_dialog(&mut self, instance_idx: usize) {
         let Some(sch) = self.session.document.as_schematic() else {
@@ -71,6 +71,7 @@ impl FerroSchemUi {
                     .next()
                     .unwrap_or(&inst.symbol)
                     .trim_end_matches(".sym")
+                    .trim_end_matches(".lsym")
                     .trim_end_matches(".fsym")
             })
             .to_owned();
@@ -91,7 +92,7 @@ impl FerroSchemUi {
 
 /// Draw the blocking Edit Component popup or mobile sheet when open.
 pub(crate) fn show_component_dialog(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -349,7 +350,7 @@ fn fold_pending_new_prop_checked(dialog: &mut ComponentDialogState) -> Result<()
 }
 
 fn apply_component_edits(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     instance_idx: usize,
     instance_name: &str,
     original: &[(String, String)],

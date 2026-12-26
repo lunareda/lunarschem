@@ -22,10 +22,10 @@ use crate::limits::{
 use crate::local::{AssistantFound, LOOPBACK_HOST, LocalDetection, RunnerStatus};
 
 /// Prefix of the keychain slot of an online provider the user added.
-pub const PROVIDER_KEY_SLOT_PREFIX: &str = "ferroschem.assistant.provider.";
+pub const PROVIDER_KEY_SLOT_PREFIX: &str = "lunarschem.assistant.provider.";
 
 /// Prefix of the keychain slot of a local runner that asks for its own key.
-pub const RUNNER_KEY_SLOT_PREFIX: &str = "ferroschem.assistant.runner.";
+pub const RUNNER_KEY_SLOT_PREFIX: &str = "lunarschem.assistant.runner.";
 
 /// What kind of provider an entry is, with what that kind needs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

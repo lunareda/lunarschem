@@ -16,12 +16,12 @@ fn lua_script_generates_divider_evaluates_inline_and_groups_single_undo() -> Res
 
     let lua_code = r#"
         print("building divider")
-        ferroschem.place("lua_res.sym", {0, 0}, { props = { name = "R1", R_OHM = "2000" } })
-        ferroschem.place("lua_res.sym", {0, 60}, { props = { name = "R2", R_OHM = "4000" } })
-        ferroschem.add_wire({0, -30}, {40, -30}, { lab = "VIN" })
-        ferroschem.add_wire({0, 30}, {40, 30}, { lab = "VOUT" })
-        ferroschem.add_wire({0, 90}, {40, 90}, { lab = "0" })
-        return { count = #ferroschem.list_instances() }
+        lunarschem.place("lua_res.sym", {0, 0}, { props = { name = "R1", R_OHM = "2000" } })
+        lunarschem.place("lua_res.sym", {0, 60}, { props = { name = "R2", R_OHM = "4000" } })
+        lunarschem.add_wire({0, -30}, {40, -30}, { lab = "VIN" })
+        lunarschem.add_wire({0, 30}, {40, 30}, { lab = "VOUT" })
+        lunarschem.add_wire({0, 90}, {40, 90}, { lab = "0" })
+        return { count = #lunarschem.list_instances() }
     "#;
 
     let res = s.execute(
@@ -68,7 +68,7 @@ fn lua_script_rolls_back_on_error_and_blocks_forbidden_commands() -> Result<(), 
         "script.eval",
         &json!({
             "code": r#"
-                ferroschem.add_wire({0, 0}, {40, 0}, { lab = "TEMP" })
+                lunarschem.add_wire({0, 0}, {40, 0}, { lab = "TEMP" })
                 error("abort mid-script")
             "#
         }),
@@ -84,10 +84,10 @@ fn lua_script_rolls_back_on_error_and_blocks_forbidden_commands() -> Result<(), 
         &json!({
             "code": r#"
                 local ok, msg = pcall(function()
-                    return ferroschem.exec("script.eval", { code = "return 1" })
+                    return lunarschem.exec("script.eval", { code = "return 1" })
                 end)
                 local ok2, msg2 = pcall(function()
-                    return ferroschem.exec("ai.proposal.approve", { id = 1 })
+                    return lunarschem.exec("ai.proposal.approve", { id = 1 })
                 end)
                 return { ok = ok, msg = msg, ok2 = ok2, msg2 = msg2 }
             "#
@@ -121,8 +121,8 @@ fn ai_source_stages_lua_edits_for_review_and_applies_on_approval() -> Result<(),
             "summary": "Add VIN and VOUT wires",
             "code": r#"
                 print("staging")
-                ferroschem.add_wire({0, 0}, {40, 0}, { lab = "VIN" })
-                ferroschem.add_wire({0, 20}, {40, 20}, { lab = "VOUT" })
+                lunarschem.add_wire({0, 0}, {40, 0}, { lab = "VIN" })
+                lunarschem.add_wire({0, 20}, {40, 20}, { lab = "VOUT" })
                 return "done"
             "#
         }),
@@ -177,9 +177,9 @@ fn script_eval_blocks_config_sim_and_replays_sel_set_in_ai_proposals() -> Result
         "script.eval",
         &json!({
             "code": r#"
-                local o1, _ = pcall(function() return ferroschem.exec("project.config.load_toml", { text = "" }) end)
-                local o2, _ = pcall(function() return ferroschem.exec("lib.register_symbol", { name = "x.sym", text = "v {}" }) end)
-                local o3, _ = pcall(function() return ferroschem.exec("sim.run", {}) end)
+                local o1, _ = pcall(function() return lunarschem.exec("project.config.load_toml", { text = "" }) end)
+                local o2, _ = pcall(function() return lunarschem.exec("lib.register_symbol", { name = "x.sym", text = "v {}" }) end)
+                local o3, _ = pcall(function() return lunarschem.exec("sim.run", {}) end)
                 return { o1 = o1, o2 = o2, o3 = o3 }
             "#
         }),
@@ -195,8 +195,8 @@ fn script_eval_blocks_config_sim_and_replays_sel_set_in_ai_proposals() -> Result
             "source": "ai",
             "label": "Delete DROP wire",
             "code": r#"
-                ferroschem.exec("sel.set", { wires = { 1 } })
-                ferroschem.exec("edit.delete", {})
+                lunarschem.exec("sel.set", { wires = { 1 } })
+                lunarschem.exec("edit.delete", {})
             "#
         }),
     )?;
@@ -229,9 +229,9 @@ fn script_eval_blocks_config_sim_and_replays_sel_set_in_ai_proposals() -> Result
     assert_eq!(env_probe["result"], "0");
 
     // Every built-in behavioral preset resolves to an existing fundamental symbol.
-    use ferroschem_core::SymbolResolver;
+    use lunarschem_core::SymbolResolver;
     let builtins = crate::builtin_fundamentals();
-    for preset in ferroschem_sim::behavioral_presets() {
+    for preset in lunarschem_sim::behavioral_presets() {
         assert!(
             builtins.memory.resolve_symbol(preset.symbol_id).is_some(),
             "missing fundamental symbol `{}` for behavioral preset `{}`",

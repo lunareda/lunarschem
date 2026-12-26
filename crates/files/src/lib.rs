@@ -113,7 +113,7 @@ fn create_temporary(target: &Path, private: bool) -> io::Result<(PathBuf, File)>
     let mut attempt = 0;
     loop {
         // Short, so that a long file name cannot make it too long.
-        let name = format!(".ferroschem-{}-{attempt}.tmp", std::process::id());
+        let name = format!(".lunarschem-{}-{attempt}.tmp", std::process::id());
         let temporary = target.with_file_name(name);
         match options.open(&temporary) {
             Ok(file) => return Ok((temporary, file)),

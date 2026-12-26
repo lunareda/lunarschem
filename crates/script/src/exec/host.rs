@@ -166,7 +166,7 @@ impl ScriptVfs for NativeVfs {
     }
 
     fn real_path(&self, path: &str) -> String {
-        ferroschem_files::real_path(std::path::Path::new(path)).map_or_else(
+        lunarschem_files::real_path(std::path::Path::new(path)).map_or_else(
             |_| crate::paths::normalize_path(path, &self.current_dir()),
             |real| real.to_string_lossy().into_owned(),
         )
@@ -212,7 +212,7 @@ fn installed_xschem_sharedir() -> Option<String> {
         .chain(usual.iter().map(std::path::PathBuf::from))
         .flat_map(|dir| [dir.join("xschem"), dir.join("xschem.exe")])
         .filter(|exe| exe.is_file())
-        .flat_map(|exe| ferroschem_files::link_chain(&exe))
+        .flat_map(|exe| lunarschem_files::link_chain(&exe))
         .filter_map(|exe| Some(exe.parent()?.parent()?.join("share").join("xschem")))
         .find(|share| share.join("xschem_library").is_dir())
         .map(|share| share.to_string_lossy().into_owned())
@@ -289,7 +289,7 @@ pub struct NativeTclFallbackHost {
 #[cfg(not(target_arch = "wasm32"))]
 impl Default for NativeTclFallbackHost {
     fn default() -> Self {
-        let bin = ferroschem_toolpaths::program(ferroschem_toolpaths::Tool::Tclsh);
+        let bin = lunarschem_toolpaths::program(lunarschem_toolpaths::Tool::Tclsh);
         Self {
             tclsh_bin: bin,
             timeout_ms: 5_000,
@@ -315,7 +315,7 @@ impl TclFallbackHost for NativeTclFallbackHost {
             });
         }
 
-        let mut child = ferroschem_toolpaths::launch::prepare(&mut Command::new(&self.tclsh_bin))
+        let mut child = lunarschem_toolpaths::launch::prepare(&mut Command::new(&self.tclsh_bin))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

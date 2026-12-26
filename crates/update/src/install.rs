@@ -88,15 +88,15 @@ impl Installation {
             let text = bundle.to_string_lossy();
             if text.starts_with("/Volumes/") {
                 return Self::Manual {
-                    reason: "FerroSchem is running from its disk image. Drag it to \
+                    reason: "LunarSchem is running from its disk image. Drag it to \
                              Applications, open it from there, and update again."
                         .to_owned(),
                 };
             }
             if text.contains("/AppTranslocation/") {
                 return Self::Manual {
-                    reason: "macOS is running FerroSchem from a temporary copy. Move \
-                             FerroSchem to Applications, open it from there, and update again."
+                    reason: "macOS is running LunarSchem from a temporary copy. Move \
+                             LunarSchem to Applications, open it from there, and update again."
                         .to_owned(),
                 };
             }
@@ -177,7 +177,7 @@ pub enum FinishAction {
 
 fn not_installed() -> Installation {
     Installation::Manual {
-        reason: "This copy of FerroSchem was not installed from a release, so it cannot \
+        reason: "This copy of LunarSchem was not installed from a release, so it cannot \
                  update itself."
             .to_owned(),
     }

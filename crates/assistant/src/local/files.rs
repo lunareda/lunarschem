@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Reading a runner's own files for its models, when its server cannot list
-//! them (it is stopped, or it asks for a key FerroSchem does not have).
+//! them (it is stopped, or it asks for a key LunarSchem does not have).
 //!
 //! A runner's settings file can hold secrets such as its API key. So the
 //! settings file is parsed into a struct with **only** the fields used here
@@ -39,7 +39,7 @@ pub struct FolderModels {
     pub models: Vec<(String, ModelLimits)>,
 }
 
-/// The two things FerroSchem takes from a runner's settings file.
+/// The two things LunarSchem takes from a runner's settings file.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RunnerFileSettings {
     pub port: Option<u16>,

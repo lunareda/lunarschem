@@ -6,14 +6,14 @@
 //! sideways (phase 7), the rail, the selection column and side sheets.
 
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
-use ferroschem_ui_egui::{ActiveTool, FerroSchemUi, InputMode, PanelId, builtin_samples};
+use lunarschem_ui_egui::{ActiveTool, InputMode, LunarSchemUi, PanelId, builtin_samples};
 
 const W: f32 = 390.0;
 const H: f32 = 844.0;
 
 struct Screen {
     ctx: egui::Context,
-    app: FerroSchemUi,
+    app: LunarSchemUi,
     size: (f32, f32),
 }
 
@@ -21,7 +21,7 @@ impl Screen {
     fn new(width: f32, height: f32) -> Result<Self, &'static str> {
         let mut screen = Self {
             ctx: egui::Context::default(),
-            app: FerroSchemUi::new(),
+            app: LunarSchemUi::new(),
             size: (width, height),
         };
         let rc = builtin_samples()
@@ -302,7 +302,7 @@ fn floating_windows_open_as_pages_with_a_tab_strip() -> Result<(), String> {
 
     // A larger window keeps where the user put the console.
     let placement = phone.app.panels.get(PanelId::ScriptConsole).placement;
-    assert_ne!(placement, ferroschem_ui_egui::PanelPlacement::FullTab);
+    assert_ne!(placement, lunarschem_ui_egui::PanelPlacement::FullTab);
     Ok(())
 }
 
@@ -370,7 +370,7 @@ fn erc_opens_as_a_sheet_and_preferences_as_a_page() -> Result<(), String> {
 #[test]
 fn home_on_a_phone_has_tabs_instead_of_the_menu() -> Result<(), String> {
     let mut phone = Screen::new(W, H)?;
-    phone.app.view = ferroschem_ui_egui::AppView::Home;
+    phone.app.view = lunarschem_ui_egui::AppView::Home;
     phone.frames(3);
     for name in [
         "home.tab.Start",
@@ -384,21 +384,21 @@ fn home_on_a_phone_has_tabs_instead_of_the_menu() -> Result<(), String> {
     phone.tap("home.tab.Examples")?;
     assert_eq!(
         phone.app.home_section,
-        ferroschem_ui_egui::HomeSection::Examples
+        lunarschem_ui_egui::HomeSection::Examples
     );
     // With a document open, the Home button turns into the way back to it.
     assert!(!phone.has("top.home"), "Home shows Back on a phone's Home");
     phone.tap("top.back")?;
-    assert_eq!(phone.app.view, ferroschem_ui_egui::AppView::Workspace);
+    assert_eq!(phone.app.view, lunarschem_ui_egui::AppView::Workspace);
     assert!(phone.has("top.home"));
-    phone.app.view = ferroschem_ui_egui::AppView::Home;
+    phone.app.view = lunarschem_ui_egui::AppView::Home;
     phone.frames(2);
 
     phone.tap("home.tab.More")?;
     phone.tap("home.more.Libraries")?;
     assert_eq!(
         phone.app.home_section,
-        ferroschem_ui_egui::HomeSection::Libraries
+        lunarschem_ui_egui::HomeSection::Libraries
     );
     Ok(())
 }
@@ -530,7 +530,7 @@ fn workspace_opens_as_a_phone_sheet_and_tapping_a_file_closes_it() -> Result<(),
     let mut phone = Screen::new(W, H)?;
     phone.app.workspace_opened_with_dirs(
         "/tmp/demo-ws",
-        vec!["designs/nand.fsch".to_owned(), "tb/tb.sch".to_owned()],
+        vec!["designs/nand.lsch".to_owned(), "tb/tb.sch".to_owned()],
         vec!["designs".to_owned(), "tb".to_owned()],
     );
     phone.app.open_panel(PanelId::Workspace);
@@ -556,13 +556,13 @@ fn workspace_opens_as_a_phone_sheet_and_tapping_a_file_closes_it() -> Result<(),
     phone.app.open_panel(PanelId::Workspace);
     phone.frames(3);
     let _ = phone.app.drain_platform_requests();
-    phone.tap("workspace.file.designs/nand.fsch")?;
+    phone.tap("workspace.file.designs/nand.lsch")?;
     assert!(!phone.has("phone.sheet.workspace"));
     let reqs = phone.app.drain_platform_requests();
     assert!(reqs.iter().any(|r| matches!(
         r,
-        ferroschem_ui_egui::PlatformRequest::OpenRecent { id }
-            if id == "/tmp/demo-ws/designs/nand.fsch"
+        lunarschem_ui_egui::PlatformRequest::OpenRecent { id }
+            if id == "/tmp/demo-ws/designs/nand.lsch"
     )));
     Ok(())
 }
@@ -572,12 +572,12 @@ fn quick_open_renders_as_a_phone_sheet_above_the_keyboard() -> Result<(), String
     let mut phone = Screen::new(W, H)?;
     phone.app.workspace_opened_with_dirs(
         "/tmp/demo-ws",
-        vec!["designs/inv.fsch".to_owned()],
+        vec!["designs/inv.lsch".to_owned()],
         vec!["designs".to_owned()],
     );
     phone.app.attach_workspace_folder(
         "/tmp/ip-lib".to_owned(),
-        vec!["cells/buf.fsym".to_owned()],
+        vec!["cells/buf.lsym".to_owned()],
         vec!["cells".to_owned()],
     );
     phone.frames(2);
@@ -597,13 +597,13 @@ fn quick_open_renders_as_a_phone_sheet_above_the_keyboard() -> Result<(), String
     );
 
     let _ = phone.app.drain_platform_requests();
-    phone.tap("quick_open.item.cells/buf.fsym")?;
+    phone.tap("quick_open.item.cells/buf.lsym")?;
     assert!(!phone.app.workspace_ui.quick_open.open);
     let reqs = phone.app.drain_platform_requests();
     assert!(reqs.iter().any(|r| matches!(
         r,
-        ferroschem_ui_egui::PlatformRequest::OpenRecent { id }
-            if id == "/tmp/ip-lib/cells/buf.fsym"
+        lunarschem_ui_egui::PlatformRequest::OpenRecent { id }
+            if id == "/tmp/ip-lib/cells/buf.lsym"
     )));
     Ok(())
 }

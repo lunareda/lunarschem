@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Auto-height cursor HUD strip and collapsible `Signals | Stats` side drawer for FerroSignal.
+//! Auto-height cursor HUD strip and collapsible `Signals | Stats` side drawer for LunarWave.
 
 use egui::RichText;
-use ferrosignal::{
+use lunarwave::{
     SignalData, WaveformDataset, analyze_bode, compute_stats, format_si, resolve_trace_signal,
 };
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::search_box::SearchBox;
 use crate::style::theme::UiTheme;
@@ -110,7 +110,7 @@ pub(crate) fn show_compact_cursor_hud(
 }
 
 pub(crate) fn show_side_drawer(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -158,12 +158,12 @@ pub(crate) fn show_side_drawer(
 /// One tab of the side drawer, `width` by `height`: in the drawer, or in a phone's sheet.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn show_drawer_tab(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
     dataset: &WaveformDataset,
-    plot: &ferrosignal::Plot,
+    plot: &lunarwave::Plot,
     tab: WaveformSideTab,
     drawer_w: f32,
     drawer_h: f32,
@@ -377,7 +377,7 @@ fn signal_row(
     wf: &mut WaveformUiState,
     ui: &mut egui::Ui,
     layout: &mut ShellLayoutSnapshot,
-    plot: &ferrosignal::Plot,
+    plot: &lunarwave::Plot,
     name: &str,
     highlighted: bool,
 ) {

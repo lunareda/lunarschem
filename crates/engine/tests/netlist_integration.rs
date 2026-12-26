@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Cross-crate `format + netlist` integration tests against `reference/xschem` fixtures.
 
-use ferroschem_core::{MemoryLibrary, PinDirection};
-use ferroschem_netlist::{
+use lunarschem_core::{MemoryLibrary, PinDirection};
+use lunarschem_netlist::{
     GlobalKind, SpiceOptions, VerilogOptions, VhdlOptions, extract_connectivity, generate_spice,
     generate_verilog, generate_vhdl, map_pin_bus_to_instances,
 };
@@ -13,36 +13,36 @@ fn extracts_connectivity_on_parsed_rc_lowpass_and_xschem_cmos_inv()
     let mut lib = MemoryLibrary::new();
     lib.insert_symbol(
         "devices/ipin.sym",
-        ferroschem_format::parse_symbol(
+        lunarschem_format::parse_symbol(
             "v {xschem version=3.4.8}\nK {type=ipin template=\"name=p1 lab=xxx\"}\nB 5 -1.25 -1.25 1.25 1.25 {name=p dir=out}\n",
         )?,
     );
     lib.insert_symbol(
         "devices/opin.sym",
-        ferroschem_format::parse_symbol(
+        lunarschem_format::parse_symbol(
             "v {xschem version=3.4.8}\nK {type=opin template=\"name=p1 lab=xxx\"}\nB 5 -1.25 -1.25 1.25 1.25 {name=p dir=in}\n",
         )?,
     );
     lib.insert_symbol(
         "devices/gnd.sym",
-        ferroschem_format::parse_symbol(
+        lunarschem_format::parse_symbol(
             "v {xschem version=3.4.8}\nK {type=label global=ground template=\"name=l1 lab=0\"}\nB 5 -2.5 -2.5 2.5 2.5 {name=p dir=inout}\n",
         )?,
     );
     lib.insert_symbol(
         "devices/res.sym",
-        ferroschem_format::parse_symbol(
+        lunarschem_format::parse_symbol(
             "v {xschem version=3.4.8}\nK {type=resistor template=\"name=R1 value=1k\"}\nB 5 -2.5 -32.5 2.5 -27.5 {name=P dir=inout}\nB 5 -2.5 27.5 2.5 32.5 {name=M dir=inout}\n",
         )?,
     );
     lib.insert_symbol(
         "devices/capa.sym",
-        ferroschem_format::parse_symbol(
+        lunarschem_format::parse_symbol(
             "v {xschem version=3.4.8}\nK {type=capacitor template=\"name=C1 value=1p\"}\nB 5 -2.5 -32.5 2.5 -27.5 {name=p dir=inout}\nB 5 -2.5 27.5 2.5 32.5 {name=m dir=inout}\n",
         )?,
     );
 
-    let rc_sch = ferroschem_format::parse_schematic(
+    let rc_sch = lunarschem_format::parse_schematic(
         "v {xschem version=3.4.8}\n\
          N 0 0 40 0 {lab=VIN}\n\
          N 100 0 180 0 {lab=VOUT}\n\
@@ -88,12 +88,12 @@ fn extracts_connectivity_on_parsed_rc_lowpass_and_xschem_cmos_inv()
             "ammeter.sym",
         ] {
             let text = std::fs::read_to_string(devices_dir.join(sym_file))?;
-            let sym = ferroschem_format::parse_symbol(&text)?;
+            let sym = lunarschem_format::parse_symbol(&text)?;
             xschem_lib.insert_symbol(format!("devices/{sym_file}"), sym);
         }
 
         let cmos_text = std::fs::read_to_string(&cmos_path)?;
-        let cmos_sch = ferroschem_format::parse_schematic(&cmos_text)?;
+        let cmos_sch = lunarschem_format::parse_schematic(&cmos_text)?;
         let graph = extract_connectivity(&cmos_sch, &xschem_lib)?;
 
         assert!(
@@ -133,7 +133,7 @@ fn extracts_bus_taps_and_vectorized_instances_from_parsed_schematics()
     let mut lib = MemoryLibrary::new();
     lib.insert_symbol(
         "devices/bus_tap.sym",
-        ferroschem_format::parse_symbol(
+        lunarschem_format::parse_symbol(
             "v {xschem version=3.4.6}\nK {type=bus_tap template=\"name=l1 lab=[0]\"}\n\
              B 5 9.375 -10.625 10.625 -9.375 {name=tap dir=inout}\n\
              B 5 -0.625 -0.625 0.625 0.625 {name=bus dir=inout}\n",
@@ -141,7 +141,7 @@ fn extracts_bus_taps_and_vectorized_instances_from_parsed_schematics()
     );
     lib.insert_symbol(
         "devices/res.sym",
-        ferroschem_format::parse_symbol(
+        lunarschem_format::parse_symbol(
             "v {xschem version=3.4.8}\nK {type=resistor template=\"name=R1 value=1k\"}\n\
              B 5 -2.5 -32.5 2.5 -27.5 {name=P dir=inout}\n\
              B 5 -2.5 27.5 2.5 32.5 {name=M dir=inout}\n",
@@ -149,13 +149,13 @@ fn extracts_bus_taps_and_vectorized_instances_from_parsed_schematics()
     );
     lib.insert_symbol(
         "devices/gnd.sym",
-        ferroschem_format::parse_symbol(
+        lunarschem_format::parse_symbol(
             "v {xschem version=3.4.8}\nK {type=label global=ground template=\"name=l1 lab=0\"}\n\
              B 5 -2.5 -2.5 2.5 2.5 {name=p dir=inout}\n",
         )?,
     );
 
-    let sch = ferroschem_format::parse_schematic(
+    let sch = lunarschem_format::parse_schematic(
         "v {xschem version=3.4.8}\n\
          N 0 0 120 0 {bus=true lab=DATA[7:0]}\n\
          N 60 10 60 50 {}\n\
@@ -188,11 +188,11 @@ fn extracts_bus_taps_and_vectorized_instances_from_parsed_schematics()
             let text = std::fs::read_to_string(devices_dir.join(sym_file))?;
             xschem_lib.insert_symbol(
                 format!("devices/{sym_file}"),
-                ferroschem_format::parse_symbol(&text)?,
+                lunarschem_format::parse_symbol(&text)?,
             );
         }
 
-        let bus_sch = ferroschem_format::parse_schematic(&std::fs::read_to_string(&bus_path)?)?;
+        let bus_sch = lunarschem_format::parse_schematic(&std::fs::read_to_string(&bus_path)?)?;
         let bus_graph = extract_connectivity(&bus_sch, &xschem_lib)?;
         assert!(
             !bus_graph.has_shorts(),
@@ -222,62 +222,62 @@ fn generates_spice_netlists_for_parsed_hierarchy_and_xschem_cmos_inv()
     let mut lib = MemoryLibrary::new();
     lib.insert_symbol(
         "devices/vsource.sym",
-        ferroschem_format::parse_symbol(
+        lunarschem_format::parse_symbol(
             "v {xschem version=3.4.8}\nK {type=vsource format=\"@name @pinlist @value@savecurrent\" template=\"name=V1 value=3 savecurrent=false\"}\n\
              B 5 -2.5 -32.5 2.5 -27.5 {name=p dir=inout}\nB 5 -2.5 27.5 2.5 32.5 {name=m dir=inout}\n",
         )?,
     );
     lib.insert_symbol(
         "devices/res.sym",
-        ferroschem_format::parse_symbol(
+        lunarschem_format::parse_symbol(
             "v {xschem version=3.4.8}\nK {type=resistor format=\"@name @pinlist @value m=@m\" template=\"name=R1 value=1k m=1\"}\n\
              B 5 -2.5 -32.5 2.5 -27.5 {name=P dir=inout}\nB 5 -2.5 27.5 2.5 32.5 {name=M dir=inout}\n",
         )?,
     );
     lib.insert_symbol(
         "devices/gnd.sym",
-        ferroschem_format::parse_symbol(
+        lunarschem_format::parse_symbol(
             "v {xschem version=3.4.8}\nK {type=label global=ground template=\"name=l1 lab=0\"}\n\
              B 5 -2.5 -2.5 2.5 2.5 {name=p dir=inout}\n",
         )?,
     );
     lib.insert_symbol(
         "devices/vdd.sym",
-        ferroschem_format::parse_symbol(
+        lunarschem_format::parse_symbol(
             "v {xschem version=3.4.8}\nK {type=label global=true template=\"name=l1 lab=VDD\"}\n\
              B 5 -2.5 -2.5 2.5 2.5 {name=p dir=inout}\n",
         )?,
     );
     lib.insert_symbol(
         "devices/ipin.sym",
-        ferroschem_format::parse_symbol(
+        lunarschem_format::parse_symbol(
             "v {xschem version=3.4.8}\nK {type=ipin format=\"*.ipin @lab\" template=\"name=p1 lab=xxx\"}\n\
              B 5 -1.25 -1.25 1.25 1.25 {name=p dir=out}\n",
         )?,
     );
     lib.insert_symbol(
         "devices/opin.sym",
-        ferroschem_format::parse_symbol(
+        lunarschem_format::parse_symbol(
             "v {xschem version=3.4.8}\nK {type=opin format=\"*.opin @lab\" template=\"name=p1 lab=xxx\"}\n\
              B 5 -1.25 -1.25 1.25 1.25 {name=p dir=in}\n",
         )?,
     );
     lib.insert_symbol(
         "devices/code.sym",
-        ferroschem_format::parse_symbol(
+        lunarschem_format::parse_symbol(
             "v {xschem version=3.4.8}\nK {type=netlist_commands format=\"\n@value\n\" template=\"name=s1 only_toplevel=false value=\"}\n",
         )?,
     );
     lib.insert_symbol(
         "inv.sym",
-        ferroschem_format::parse_symbol(
+        lunarschem_format::parse_symbol(
             "v {xschem version=3.4.8}\nK {type=subcircuit format=\"@name @pinlist @symname RVAL=@RVAL\" template=\"name=X1 RVAL=1k\"}\n\
              B 5 -22.5 -2.5 -17.5 2.5 {name=A dir=in}\nB 5 17.5 -2.5 22.5 2.5 {name=Z dir=out}\n",
         )?,
     );
     lib.insert_schematic(
         "inv.sch",
-        ferroschem_format::parse_schematic(
+        lunarschem_format::parse_schematic(
             "v {xschem version=3.4.8}\n\
              N 0 0 0 10 {lab=A}\nN 0 70 0 80 {lab=Z}\nN 50 0 80 0 {}\n\
              C {devices/ipin.sym} 0 0 0 0 {name=p1 lab=A}\n\
@@ -287,7 +287,7 @@ fn generates_spice_netlists_for_parsed_hierarchy_and_xschem_cmos_inv()
         )?,
     );
 
-    let top = ferroschem_format::parse_schematic(
+    let top = lunarschem_format::parse_schematic(
         "v {xschem version=3.4.8}\n\
          N 0 0 40 0 {lab=IN}\nN 80 0 120 0 {lab=OUT}\nN 0 60 20 60 {}\n\
          C {devices/vsource.sym} 0 30 0 0 {name=V1 value=\"DC 1.2\"}\n\
@@ -331,11 +331,11 @@ fn generates_spice_netlists_for_parsed_hierarchy_and_xschem_cmos_inv()
             let text = std::fs::read_to_string(devices_dir.join(sym_file))?;
             xschem_lib.insert_symbol(
                 format!("devices/{sym_file}"),
-                ferroschem_format::parse_symbol(&text)?,
+                lunarschem_format::parse_symbol(&text)?,
             );
         }
 
-        let cmos_sch = ferroschem_format::parse_schematic(&std::fs::read_to_string(&cmos_path)?)?;
+        let cmos_sch = lunarschem_format::parse_schematic(&std::fs::read_to_string(&cmos_path)?)?;
         let flat = generate_spice(
             &cmos_sch,
             &xschem_lib,
@@ -384,16 +384,16 @@ fn generates_spice_netlists_for_parsed_hierarchy_and_xschem_cmos_inv()
                     continue;
                 };
                 if name.ends_with(".sym") {
-                    let sym = ferroschem_format::parse_symbol(&std::fs::read_to_string(&path)?)?;
+                    let sym = lunarschem_format::parse_symbol(&std::fs::read_to_string(&path)?)?;
                     xlib.insert_symbol(name, sym);
                 } else if name.ends_with(".sch") {
-                    let sch = ferroschem_format::parse_schematic(&std::fs::read_to_string(&path)?)?;
+                    let sch = lunarschem_format::parse_schematic(&std::fs::read_to_string(&path)?)?;
                     xlib.insert_schematic(name, sch);
                 }
             }
         }
         let top_sch =
-            ferroschem_format::parse_schematic(&std::fs::read_to_string(&binto7seg_path)?)?;
+            lunarschem_format::parse_schematic(&std::fs::read_to_string(&binto7seg_path)?)?;
         let verilog = generate_verilog(
             &top_sch,
             &xlib,
@@ -428,15 +428,15 @@ fn generates_spice_netlists_for_parsed_hierarchy_and_xschem_cmos_inv()
                     continue;
                 };
                 if name.ends_with(".sym") {
-                    let sym = ferroschem_format::parse_symbol(&std::fs::read_to_string(&path)?)?;
+                    let sym = lunarschem_format::parse_symbol(&std::fs::read_to_string(&path)?)?;
                     xlib.insert_symbol(name, sym);
                 } else if name.ends_with(".sch") {
-                    let sch = ferroschem_format::parse_schematic(&std::fs::read_to_string(&path)?)?;
+                    let sch = lunarschem_format::parse_schematic(&std::fs::read_to_string(&path)?)?;
                     xlib.insert_schematic(name, sch);
                 }
             }
         }
-        let ram_tb = ferroschem_format::parse_schematic(&std::fs::read_to_string(&ram_tb_path)?)?;
+        let ram_tb = lunarschem_format::parse_schematic(&std::fs::read_to_string(&ram_tb_path)?)?;
         let vhdl = generate_vhdl(
             &ram_tb,
             &xlib,
@@ -483,7 +483,7 @@ fn materializes_tcl_generator_symbols_for_netlist_and_render()
     )?;
     let sch_text = std::fs::read_to_string(&gen_sch_path)?;
 
-    let mut session = ferroschem_engine::Session::new();
+    let mut session = lunarschem_engine::Session::new();
     session.execute(
         "lib.register_symbol",
         &serde_json::json!({ "name": "lab_show.sym", "text": lab_show }),
@@ -531,7 +531,7 @@ fn materializes_tcl_generator_symbols_for_netlist_and_render()
 #[test]
 fn library_provider_loads_subcircuits_and_builtin_launcher_resolves()
 -> Result<(), Box<dyn std::error::Error>> {
-    use ferroschem_engine::{CatalogEntry, LibraryInfo, LibraryKind, LibraryProvider};
+    use lunarschem_engine::{CatalogEntry, LibraryInfo, LibraryKind, LibraryProvider};
     use std::sync::Arc;
 
     #[derive(Debug)]
@@ -552,11 +552,11 @@ fn library_provider_loads_subcircuits_and_builtin_launcher_resolves()
         fn load_symbol(
             &self,
             symbol_ref: &str,
-        ) -> Result<Option<(String, ferroschem_core::Symbol)>, String> {
+        ) -> Result<Option<(String, lunarschem_core::Symbol)>, String> {
             if symbol_ref.ends_with("sub_block.sym") || symbol_ref == "sub_block" {
                 Ok(Some((
                     "sub_block.sym".to_owned(),
-                    ferroschem_format::parse_symbol(&self.sym_text).map_err(|e| e.to_string())?,
+                    lunarschem_format::parse_symbol(&self.sym_text).map_err(|e| e.to_string())?,
                 )))
             } else {
                 Ok(None)
@@ -565,11 +565,11 @@ fn library_provider_loads_subcircuits_and_builtin_launcher_resolves()
         fn load_schematic(
             &self,
             schematic_ref: &str,
-        ) -> Result<Option<(String, ferroschem_core::Schematic)>, String> {
+        ) -> Result<Option<(String, lunarschem_core::Schematic)>, String> {
             if schematic_ref.ends_with("sub_block.sch") || schematic_ref == "sub_block" {
                 Ok(Some((
                     "sub_block.sch".to_owned(),
-                    ferroschem_format::parse_schematic(&self.sch_text)
+                    lunarschem_format::parse_schematic(&self.sch_text)
                         .map_err(|e| e.to_string())?,
                 )))
             } else {
@@ -604,7 +604,7 @@ C {devices/gnd.sym} -80 90 0 0 {name=g1 lab=0}
 N 40 0 80 0 {lab=VOUT}
 "#;
 
-    let mut session = ferroschem_engine::Session::new();
+    let mut session = lunarschem_engine::Session::new();
     let provider = Arc::new(MockSubcktProvider {
         libs: vec![LibraryInfo {
             name: "mock".to_owned(),

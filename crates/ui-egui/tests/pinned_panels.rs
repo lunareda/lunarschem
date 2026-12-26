@@ -5,12 +5,12 @@ mod dock_support;
 
 use dock_support::{Harness, RAW};
 use egui::{Key, Modifiers, Pos2};
-use ferroschem_ui_egui::{
+use lunarschem_ui_egui::{
     FloatingId, MAX_PINNED_PANELS, PanelId, PanelPlacement, PlatformRequest, SimDelivery,
     SimRunStatus,
 };
 
-const SHEET: &str = "(ferroschem_sch (version 1))\n";
+const SHEET: &str = "(lunarschem_sch (version 1))\n";
 
 /// A harness with the sample as tab A, and `key` pinned for it.
 fn pinned(kind: PanelId) -> Result<(Harness, u64), String> {
@@ -22,7 +22,7 @@ fn pinned(kind: PanelId) -> Result<(Harness, u64), String> {
 
 /// Open a second, empty schematic and make it active.
 fn open_b(h: &mut Harness) -> Result<u64, String> {
-    let id = h.app.open_document_in_new_tab("b.fsch", SHEET, None)?;
+    let id = h.app.open_document_in_new_tab("b.lsch", SHEET, None)?;
     h.idle(5);
     Ok(id)
 }
@@ -121,7 +121,7 @@ fn a_pinned_netlist_stays_with_its_document() -> Result<(), String> {
     assert!(h.has(&id(key, "netlist_preview.format.spice")));
     assert!(h.has("netlist_preview.format.spice"));
     assert_eq!(h.app.pinned_panels()[0].tab_id(), a);
-    assert_eq!(h.app.netlist_preview.top_name.as_deref(), Some("b.fsch"));
+    assert_eq!(h.app.netlist_preview.top_name.as_deref(), Some("b.lsch"));
     assert!(a_name.len() > 1);
     assert_no_id_clash(&mut h);
 
@@ -245,9 +245,9 @@ fn closing_the_document_closes_its_panels() -> Result<(), String> {
     let (mut h, _) = pinned(PanelId::Netlist)?;
     let a = h.app.active_tab_id();
     h.app.commit_wire(
-        ferroschem_core::Point::new(0.0, 0.0),
-        ferroschem_core::Point::new(40.0, 0.0),
-        ferroschem_ui_egui::WireElbowMode::HorizontalFirst,
+        lunarschem_core::Point::new(0.0, 0.0),
+        lunarschem_core::Point::new(40.0, 0.0),
+        lunarschem_ui_egui::WireElbowMode::HorizontalFirst,
     );
     open_b(&mut h)?;
     let other = h.app.pin_panel(PanelId::Netlist)?;
@@ -276,15 +276,15 @@ fn closing_the_document_closes_its_panels() -> Result<(), String> {
 #[test]
 fn a_replaced_document_keeps_its_panel() -> Result<(), String> {
     let (mut h, key) = pinned(PanelId::Netlist)?;
-    h.app.load_document_text("next.fsch", SHEET)?;
+    h.app.load_document_text("next.lsch", SHEET)?;
     open_b(&mut h)?;
     let panel = &h.app.pinned_panels()[0];
-    assert_eq!(h.app.document_title(panel.tab_id()), "next.fsch");
+    assert_eq!(h.app.document_title(panel.tab_id()), "next.lsch");
     assert!(h.has(&id(key, "netlist_preview.format.spice")));
 
     h.app.replace_workspace_tabs(
-        vec![ferroschem_ui_egui::RestoredTabInput {
-            title: "r.fsch".to_owned(),
+        vec![lunarschem_ui_egui::RestoredTabInput {
+            title: "r.lsch".to_owned(),
             source_path: None,
             text: SHEET.to_owned(),
             dirty: false,
@@ -494,12 +494,12 @@ fn a_replaced_blank_tab_hands_over_its_panels() -> Result<(), String> {
     let mut h = Harness::new();
     let blank = h.app.open_new_tab();
     let key = h.app.pin_panel(PanelId::Netlist)?;
-    let opened = h.app.open_document("c.fsch", SHEET, None)?;
+    let opened = h.app.open_document("c.lsch", SHEET, None)?;
     h.idle(3);
     assert_ne!(opened, blank);
     let panel = &h.app.pinned_panels()[0];
     assert_eq!((panel.key(), panel.tab_id()), (key, opened));
-    assert!(shown_text(&mut h).contains(&"Netlist Preview - c.fsch (copy)".to_owned()));
+    assert!(shown_text(&mut h).contains(&"Netlist Preview - c.lsch (copy)".to_owned()));
     Ok(())
 }
 
@@ -510,10 +510,10 @@ fn the_title_follows_save_as() -> Result<(), String> {
     open_b(&mut h)?;
     assert!(
         h.app
-            .mark_tab_saved(a, Some("/designs/renamed.fsch".to_owned()))
+            .mark_tab_saved(a, Some("/designs/renamed.lsch".to_owned()))
     );
     h.idle(3);
-    assert!(shown_text(&mut h).contains(&"Netlist Preview - renamed.fsch (copy)".to_owned()));
+    assert!(shown_text(&mut h).contains(&"Netlist Preview - renamed.lsch (copy)".to_owned()));
     Ok(())
 }
 

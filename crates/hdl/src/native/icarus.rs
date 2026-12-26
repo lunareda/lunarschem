@@ -14,8 +14,8 @@ use crate::{
 };
 
 /// Command file holding the default time unit: `iverilog` takes `+timescale+` only there.
-const COMMAND_FILE: &str = "ferroschem_iverilog.cmd";
-const COMPILED: &str = "ferroschem_sim.vvp";
+const COMMAND_FILE: &str = "lunarschem_iverilog.cmd";
+const COMPILED: &str = "lunarschem_sim.vvp";
 
 /// Icarus Verilog, found as `iverilog` and `vvp`.
 #[derive(Debug, Clone)]
@@ -29,8 +29,8 @@ pub struct IcarusBackend {
 impl Default for IcarusBackend {
     fn default() -> Self {
         Self {
-            iverilog: program(ferroschem_toolpaths::Tool::Iverilog),
-            vvp: program(ferroschem_toolpaths::Tool::Vvp),
+            iverilog: program(lunarschem_toolpaths::Tool::Iverilog),
+            vvp: program(lunarschem_toolpaths::Tool::Vvp),
             cache: None,
         }
     }
@@ -181,20 +181,20 @@ impl HdlBackend for IcarusBackend {
 }
 
 /// Block of the check: its output is high as long as it runs, since its input is held low.
-const CHECK_V: &str = "module ferro_check(input i, output o);\n  assign o = ~i;\nendmodule\n";
+const CHECK_V: &str = "module lunar_check(input i, output o);\n  assign o = ~i;\nendmodule\n";
 
 fn check_deck(model_params: &str) -> String {
     format!(
-        "* FerroSchem check that Icarus blocks run in ngspice\n\
+        "* LunarSchem check that Icarus blocks run in ngspice\n\
 vin in 0 0\n\
-aadc [in] [i] ferro_adc\n\
-.model ferro_adc adc_bridge(in_low=0.4 in_high=0.6)\n\
-ablock [i] [o] ferro_block\n\
-.model ferro_block d_cosim {model_params}\n\
-adac [o] [out] ferro_dac\n\
-.model ferro_dac dac_bridge(out_low=0 out_high=1 t_rise=0.1n t_fall=0.1n)\n\
+aadc [in] [i] lunar_adc\n\
+.model lunar_adc adc_bridge(in_low=0.4 in_high=0.6)\n\
+ablock [i] [o] lunar_block\n\
+.model lunar_block d_cosim {model_params}\n\
+adac [o] [out] lunar_dac\n\
+.model lunar_dac dac_bridge(out_low=0 out_high=1 t_rise=0.1n t_fall=0.1n)\n\
 .tran 0.1n 20n\n\
-.meas tran ferro_check_out find v(out) at=18n\n\
+.meas tran lunar_check_out find v(out) at=18n\n\
 .end\n"
     )
 }
@@ -202,7 +202,7 @@ adac [o] [out] ferro_dac\n\
 /// Reads the check run's log. A package can hold an `ivlng` built without its code: the run then
 /// ends well and the block's output stays at 0. Others lack Icarus's `libvvp`, which stops the run.
 fn check_answer(log: &str) -> Result<(), String> {
-    let why = match cosim::measured(log, "ferro_check_out") {
+    let why = match cosim::measured(log, "lunar_check_out") {
         Some(v) if v > 0.5 => return Ok(()),
         _ if log.contains("libvvp") => {
             "ngspice cannot load Icarus's `libvvp` library, which this Icarus Verilog may have been built without"
@@ -230,11 +230,11 @@ impl IcarusBackend {
             None => {
                 let mut request = HdlRequest::new(Simulator::Icarus);
                 request.files = vec![crate::HdlFile {
-                    path: "ferro_check.v".into(),
+                    path: "lunar_check.v".into(),
                     text: CHECK_V.into(),
                 }];
-                request.sources = vec!["ferro_check.v".into()];
-                request.top = Some("ferro_check".into());
+                request.sources = vec!["lunar_check.v".into()];
+                request.top = Some("lunar_check".into());
                 let block = self.compile_block(&request, &AtomicBool::new(false))?;
                 let answer = check_answer(&cosim::run_check(&check_deck(&block.model_params))?);
                 if let Ok(mut m) = seen.lock() {
@@ -316,10 +316,10 @@ mod tests {
     #[test]
     fn icarus_is_refused_when_its_check_block_does_not_run() {
         assert_eq!(
-            check_answer("ferro_check_out     =  1.000000e+00\n"),
+            check_answer("lunar_check_out     =  1.000000e+00\n"),
             Ok(())
         );
-        assert!(check_answer("ferro_check_out     =  0.000000e+00\n").is_err());
+        assert!(check_answer("lunar_check_out     =  0.000000e+00\n").is_err());
         let missing = check_answer("cannot open shared library libvvp: no such file\n");
         assert!(missing.is_err_and(|e| e.contains("libvvp")));
     }

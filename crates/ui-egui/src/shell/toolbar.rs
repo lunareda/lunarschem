@@ -8,7 +8,7 @@
 
 use egui::{Align, Layout, Margin, Rect, Ui, UiBuilder, Vec2};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::style::theme::UiTheme;
 
@@ -24,7 +24,7 @@ const SEPARATOR: f32 = 6.0;
 
 /// What a group draws with.
 pub(super) struct Bar<'a> {
-    pub ui_state: &'a mut FerroSchemUi,
+    pub ui_state: &'a mut LunarSchemUi,
     pub theme: &'a UiTheme,
     pub layout: &'a mut ShellLayoutSnapshot,
 }

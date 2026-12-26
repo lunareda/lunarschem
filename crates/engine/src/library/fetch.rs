@@ -299,7 +299,7 @@ impl Session {
             return;
         }
         let result = result.and_then(|(file, bytes)| {
-            if ferroschem_core::sha256_hex(&bytes) == file.sha256 {
+            if lunarschem_core::sha256_hex(&bytes) == file.sha256 {
                 Ok((file, bytes))
             } else {
                 Err("the downloaded file does not match its hash".to_owned())

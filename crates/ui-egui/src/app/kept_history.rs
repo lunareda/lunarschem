@@ -10,10 +10,10 @@
 
 use std::collections::BTreeMap;
 
-use ferroschem_engine::text_fingerprint;
+use lunarschem_engine::text_fingerprint;
 use serde_json::{Value, json};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::saving::{SheetFile, restore_sheet};
 use crate::app::tabs::{PlatformRequest, infer_export_format};
 use crate::components::toast::Severity;
@@ -56,7 +56,7 @@ pub(crate) struct KeptHistoryState {
     pub(crate) recovery: Option<RecoveryOffer>,
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// The host keeps histories per file and answers
     /// [`PlatformRequest::LoadKeptHistory`] and [`PlatformRequest::KeepHistory`].
     pub fn set_history_store_available(&mut self, available: bool) {

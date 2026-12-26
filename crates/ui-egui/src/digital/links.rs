@@ -4,7 +4,7 @@
 use egui::Ui;
 use serde_json::{Value, json};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::file_tabs::{FileTab, FileTabKind};
 use crate::components::select::Select;
 use crate::components::toast::Severity;
@@ -20,7 +20,7 @@ pub(crate) struct NamedInLayout {
     pub(crate) source: Option<(String, u32)>,
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// What the name at the character `index` of the source `tab` is called, and the module it is in. `of`
     /// says where: in a `top`, or which of the `signals` of a waveform.
     fn paths_of(&mut self, tab: u64, index: usize, of: &Value) -> Result<Value, String> {
@@ -228,17 +228,17 @@ mod tests {
     /// With two modules and none chosen, as after a restart, a layout made earlier was not found.
     #[test]
     fn the_layout_of_the_module_pointed_at_is_found() -> std::io::Result<()> {
-        let dir = std::env::temp_dir().join(format!("ferroschem_layout_of_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("lunarschem_layout_of_{}", std::process::id()));
         let made = dir.join("layout/pwm");
         std::fs::create_dir_all(&made)?;
-        let report = ferroschem_hdl::LayoutReport {
+        let report = lunarschem_hdl::LayoutReport {
             top: "pwm".to_owned(),
             files: [("gds".to_owned(), "pwm.gds".to_owned())].into(),
             ..Default::default()
         };
         std::fs::write(made.join("layout.json"), json!(report).to_string())?;
 
-        let mut ui = FerroSchemUi::new();
+        let mut ui = LunarSchemUi::new();
         let file = |name: &str| OpenedHdlFile {
             path: format!("{name}.v"),
             text: format!("module {name}(input clk);\nendmodule\n"),

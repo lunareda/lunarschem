@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::SimError;
 use crate::backend::MAX_TIMEOUT_MS;
 use crate::openvaf::{TempBuildDir, install_cached_binary, run_child_bounded};
-use crate::osdi_fsym::sha256_hex;
+use crate::osdi_lsym::sha256_hex;
 use crate::veriloga::is_safe_va_ident;
 
 /// Maximum XSPICE source file size accepted for compilation (1 MiB).
@@ -35,9 +35,9 @@ pub struct XspiceCmConfig {
 
 impl Default for XspiceCmConfig {
     fn default() -> Self {
-        let compiler = ferroschem_toolpaths::program(ferroschem_toolpaths::Tool::Cc);
+        let compiler = lunarschem_toolpaths::program(lunarschem_toolpaths::Tool::Cc);
         let cache_dir =
-            ferroschem_toolpaths::folders::cache_dir("FERROSCHEM_XSPICE_CACHE", "xspice");
+            lunarschem_toolpaths::folders::cache_dir("LUNARSCHEM_XSPICE_CACHE", "xspice");
         Self {
             compiler,
             extra_flags: Vec::new(),
@@ -88,7 +88,7 @@ impl XspiceCmCompiler {
             ));
         }
 
-        let canonical_src = ferroschem_files::real_path(source_path).map_err(|e| {
+        let canonical_src = lunarschem_files::real_path(source_path).map_err(|e| {
             SimError::InvalidConfig(format!(
                 "failed to resolve XSPICE source `{}`: {e}",
                 source_path.display()
@@ -96,7 +96,7 @@ impl XspiceCmCompiler {
         })?;
         let mut permitted = false;
         for dir in &self.config.allowed_source_dirs {
-            if let Ok(canon_dir) = ferroschem_files::real_path(dir)
+            if let Ok(canon_dir) = lunarschem_files::real_path(dir)
                 && canonical_src.starts_with(&canon_dir)
             {
                 permitted = true;
@@ -171,7 +171,7 @@ impl XspiceCmCompiler {
             });
         }
 
-        let build_dir = TempBuildDir::create("ferroschem-xspice")?;
+        let build_dir = TempBuildDir::create("lunarschem-xspice")?;
         let tmp_cm_path = build_dir.path().join(&cm_filename);
         let timeout_ms = self.config.timeout_ms.clamp(100, MAX_TIMEOUT_MS);
 
@@ -197,7 +197,7 @@ impl XspiceCmCompiler {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
 
-        ferroschem_toolpaths::launch::prepare(&mut cmd);
+        lunarschem_toolpaths::launch::prepare(&mut cmd);
         let (status, compiler_log) = run_child_bounded(cmd, timeout_ms, "XSPICE compiler")?;
         if !status.success() {
             return Err(SimError::ExecutionFailed(format!(

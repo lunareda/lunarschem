@@ -6,14 +6,14 @@
 //! the net tool clicks on in the layout is selected in the schematic, on the sheet where it is.
 
 use egui::{Label, RichText, Ui};
-use ferrolayout::circuit::Picked;
-use ferrolayout_egui::{Click, Mark, Object, schematic_list};
-use ferrolayout_engine::Editor;
-use ferroschem_core::Point;
-use ferroschem_engine::{CrossProbe, SelectionSet, expand_label};
+use lunarlayout::circuit::Picked;
+use lunarlayout_egui::{Click, Mark, Object, schematic_list};
+use lunarlayout_engine::Editor;
+use lunarschem_core::Point;
+use lunarschem_engine::{CrossProbe, SelectionSet, expand_label};
 use serde_json::{Value, json};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::UiConnectivityCache;
 use crate::canvas::overlay::highlight_color;
 use crate::components::panel::PanelFrame;
@@ -66,7 +66,7 @@ fn net_with(conn: &UiConnectivityCache, is: impl Fn(&str) -> bool) -> Option<Str
     Some(net.name.clone())
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Whether the document shown is the schematic of the layout shown.
     pub(crate) fn schematic_is_beside(&self) -> bool {
         if self.loan.is_some() || !self.has_schematic() {

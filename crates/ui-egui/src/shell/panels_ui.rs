@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Connects the panel components to the features they show.
 //!
-//! Every change of panel layout goes through [`FerroSchemUi::change_panels`],
+//! Every change of panel layout goes through [`LunarSchemUi::change_panels`],
 //! which runs the side effects that follow from it.
 
 use egui::{Rect, RichText};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::document_panels::document_bound;
 use crate::app::notices::RESULTS_READY;
 use crate::app::types::{ShellLayoutSnapshot, WaveformViewMode};
@@ -29,7 +29,7 @@ use crate::style::theme::UiTheme;
 use crate::waveform;
 
 /// What a panel shows while its document has no schematic for it to work on.
-const NO_SCHEMATIC: PanelView<FerroSchemUi> = PanelView {
+const NO_SCHEMATIC: PanelView<LunarSchemUi> = PanelView {
     caption: |_| String::new(),
     document: |_| String::new(),
     header_lead: |_, _, _| {},
@@ -46,7 +46,7 @@ const NO_SCHEMATIC: PanelView<FerroSchemUi> = PanelView {
 pub(super) fn panel_content(
     kind: PanelId,
     has_schematic: bool,
-) -> (PanelSpec, &'static PanelView<FerroSchemUi>) {
+) -> (PanelSpec, &'static PanelView<LunarSchemUi>) {
     let shown = *spec(kind);
     if has_schematic || !shown.requires_schematic {
         (shown, view(kind))
@@ -56,7 +56,7 @@ pub(super) fn panel_content(
     }
 }
 
-pub(super) const fn view(id: PanelId) -> &'static PanelView<FerroSchemUi> {
+pub(super) const fn view(id: PanelId) -> &'static PanelView<LunarSchemUi> {
     match id {
         PanelId::Browser => &library::browser::VIEW,
         PanelId::Inspector => &inspector::VIEW,
@@ -75,7 +75,7 @@ pub(super) const fn view(id: PanelId) -> &'static PanelView<FerroSchemUi> {
     }
 }
 
-const fn dock_tab(id: PanelId) -> DockTab<FerroSchemUi> {
+const fn dock_tab(id: PanelId) -> DockTab<LunarSchemUi> {
     DockTab {
         spec: spec(id),
         view: view(id),
@@ -109,7 +109,7 @@ pub(super) fn record_rect(layout: &mut ShellLayoutSnapshot, id: PanelId, rect: O
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     pub(crate) fn has_schematic(&self) -> bool {
         self.session.document.as_schematic().is_some()
     }
@@ -473,7 +473,7 @@ pub(super) fn drawn(layout: &ShellLayoutSnapshot, id: PanelId) -> bool {
 
 /// Draw the side and bottom docks. Call before the canvas or the tab in front.
 pub(crate) fn show_docks(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -534,7 +534,7 @@ pub(crate) fn show_docks(
 ///
 /// Only that one is raised: egui keeps the order of the others, which earlier
 /// calls and presses already set.
-pub(crate) fn restack_floating(ui_state: &mut FerroSchemUi, ctx: &egui::Context) {
+pub(crate) fn restack_floating(ui_state: &mut LunarSchemUi, ctx: &egui::Context) {
     // Overlays stay on top; the request is kept until they are gone.
     if ui_state.command_palette_open
         || ui_state.component_picker.open
@@ -588,7 +588,7 @@ pub(crate) fn restack_floating(ui_state: &mut FerroSchemUi, ctx: &egui::Context)
 
 /// Draw `id` if it is floating; `canvas` bounds the window.
 pub(crate) fn show_floating(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     id: PanelId,
@@ -630,7 +630,7 @@ pub(crate) fn show_floating(
     release_hidden_console_focus(ui_state);
 }
 
-pub(super) fn release_hidden_console_focus(ui_state: &mut FerroSchemUi) {
+pub(super) fn release_hidden_console_focus(ui_state: &mut LunarSchemUi) {
     if !ui_state
         .panels
         .is_expanded(PanelId::ScriptConsole, ui_state.has_schematic())

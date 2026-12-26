@@ -83,7 +83,7 @@ pub fn check_untrusted_code(path: &str, text: &str) -> Result<(), HdlError> {
 
 fn refuse(path: &str, line: u32, what: &str) -> HdlError {
     HdlError::Invalid(format!(
-        "{path} line {line} {what}; FerroSchem runs this only when the run is marked as trusted"
+        "{path} line {line} {what}; LunarSchem runs this only when the run is marked as trusted"
     ))
 }
 

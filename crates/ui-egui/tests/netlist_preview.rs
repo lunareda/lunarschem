@@ -3,13 +3,13 @@
 //! (`SPICE | Verilog | VHDL`), inline toggles, collapse/expand, and `ExportNetlistDialog`.
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
-use ferroschem_ui_egui::{
-    FerroSchemUi, NetlistExportFormat, PlatformRequest, UiTheme, UiThemeId,
+use lunarschem_ui_egui::{
+    LunarSchemUi, NetlistExportFormat, PlatformRequest, UiTheme, UiThemeId,
     netlist::highlight::highlight_netlist_layout_job,
 };
 
 fn run_frame(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     input: RawInput,
 ) -> egui::FullOutput {
@@ -25,7 +25,7 @@ fn default_input(w: f32, h: f32) -> RawInput {
     }
 }
 
-fn click_at(ui_state: &mut FerroSchemUi, ctx: &egui::Context, w: f32, h: f32, pos: Pos2) {
+fn click_at(ui_state: &mut LunarSchemUi, ctx: &egui::Context, w: f32, h: f32, pos: Pos2) {
     let mut hover = default_input(w, h);
     hover.events.push(Event::PointerMoved(pos));
     run_frame(ui_state, ctx, hover);
@@ -54,7 +54,7 @@ fn click_at(ui_state: &mut FerroSchemUi, ctx: &egui::Context, w: f32, h: f32, po
 #[test]
 fn netlist_preview_switches_formats_toggles_and_exports_all_three_formats() -> Result<(), String> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.open_netlist_preview(NetlistExportFormat::Spice);
 
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
@@ -146,7 +146,7 @@ fn netlist_preview_switches_formats_toggles_and_exports_all_three_formats() -> R
 #[test]
 fn netlist_preview_collapses_expands_and_closes_on_escape() -> Result<(), String> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.open_netlist_preview(NetlistExportFormat::Vhdl);
 
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
@@ -204,7 +204,7 @@ fn netlist_preview_collapses_expands_and_closes_on_escape() -> Result<(), String
 
 #[test]
 fn netlist_highlight_preserves_text_and_line_numbers() {
-    let dark = UiTheme::from_id(UiThemeId::FerroBlue);
+    let dark = UiTheme::from_id(UiThemeId::LunarBlue);
     let sample = "-- VHDL header\nlibrary ieee;\nentity top is\nend top ;\n";
     let job = highlight_netlist_layout_job(sample, NetlistExportFormat::Vhdl, &dark, 12.5);
     assert_eq!(job.text, sample);

@@ -4,7 +4,7 @@
 //! close at once; each one with changes is then asked about in turn, and
 //! Cancel stops the rest.
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 
 /// Which tabs a menu action closes, seen from the tab it was opened on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,7 +51,7 @@ impl TabCloseScope {
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// The tabs as they stand in the row, documents and then files: the id of each, and whether it
     /// has unsaved changes.
     pub(crate) fn tab_row(&self) -> Vec<(u64, bool)> {
@@ -135,35 +135,35 @@ impl FerroSchemUi {
 #[cfg(test)]
 mod tests {
     use super::TabCloseScope;
-    use crate::app::FerroSchemUi;
+    use crate::app::LunarSchemUi;
     use crate::app::tabs::RestoredTabInput;
 
     fn restored(title: &str, dirty: bool) -> RestoredTabInput {
         RestoredTabInput {
             title: title.to_owned(),
             source_path: Some(format!("/designs/{title}")),
-            text: "(ferroschem_sch (version 1))\n".to_owned(),
+            text: "(lunarschem_sch (version 1))\n".to_owned(),
             dirty,
             unsaved_sheets: Vec::new(),
             history: None,
         }
     }
 
-    fn titles(ui: &FerroSchemUi) -> Vec<String> {
+    fn titles(ui: &LunarSchemUi) -> Vec<String> {
         ui.tab_summaries()
             .into_iter()
             .map(|tab| tab.title)
             .collect()
     }
 
-    fn four_tabs() -> FerroSchemUi {
-        let mut ui = FerroSchemUi::new();
+    fn four_tabs() -> LunarSchemUi {
+        let mut ui = LunarSchemUi::new();
         ui.replace_workspace_tabs(
             vec![
-                restored("a.fsch", false),
-                restored("b.fsch", true),
-                restored("c.fsch", false),
-                restored("d.fsch", true),
+                restored("a.lsch", false),
+                restored("b.lsch", true),
+                restored("c.lsch", false),
+                restored("d.lsch", true),
             ],
             2,
             &[],
@@ -177,26 +177,26 @@ mod tests {
     fn closing_many_tabs_asks_about_each_unsaved_one() {
         let mut ui = four_tabs();
         ui.close_tabs_in_scope(1, TabCloseScope::Right);
-        assert_eq!(titles(&ui), ["a.fsch", "b.fsch", "d.fsch"]);
+        assert_eq!(titles(&ui), ["a.lsch", "b.lsch", "d.lsch"]);
         let asked = ui.pending_tab_close.as_ref().map(|p| p.title.clone());
-        assert_eq!(asked.as_deref(), Some("d.fsch"));
+        assert_eq!(asked.as_deref(), Some("d.lsch"));
         assert!(ui.confirm_discard_pending_tab_close());
-        assert_eq!(titles(&ui), ["a.fsch", "b.fsch"]);
+        assert_eq!(titles(&ui), ["a.lsch", "b.lsch"]);
 
         // Close All asks about `b`; Cancel keeps it and stops there.
         ui.close_tabs_in_scope(0, TabCloseScope::All);
-        assert_eq!(titles(&ui), ["b.fsch"]);
+        assert_eq!(titles(&ui), ["b.lsch"]);
         ui.stop_closing_tabs();
         assert!(ui.pending_tab_close.is_none());
         assert!(ui.tab_close_queue.is_empty());
-        assert_eq!(titles(&ui), ["b.fsch"]);
+        assert_eq!(titles(&ui), ["b.lsch"]);
     }
 
     /// Save on a tab without a file opens a dialog, and the next question waits for its end.
     #[test]
     fn the_next_question_waits_for_the_save_before_it() {
-        let mut ui = FerroSchemUi::new();
-        let tabs = ["a.fsch", "b.fsch"].map(|name| RestoredTabInput {
+        let mut ui = LunarSchemUi::new();
+        let tabs = ["a.lsch", "b.lsch"].map(|name| RestoredTabInput {
             source_path: None,
             ..restored(name, true)
         });
@@ -217,7 +217,7 @@ mod tests {
             _ => None,
         });
         let (tab, save) = asked.unwrap_or_default();
-        ui.finish_save(tab, save, Some("/designs/a.fsch".to_owned()));
+        ui.finish_save(tab, save, Some("/designs/a.lsch".to_owned()));
         ui.ask_next_tab_close();
         assert!(ui.pending_tab_close.is_some());
     }
@@ -233,14 +233,14 @@ mod tests {
                 disk_path: None,
             }]);
         }
-        let names = |ui: &FerroSchemUi| -> Vec<String> {
+        let names = |ui: &LunarSchemUi| -> Vec<String> {
             let tabs = ui.file_tabs().iter();
             tabs.map(|tab| tab.name().to_owned()).collect()
         };
         ui.close_tabs_in_scope(4, TabCloseScope::Right);
         assert_eq!(names(&ui), ["top.v"]);
         ui.close_tabs_in_scope(0, TabCloseScope::Saved);
-        assert_eq!(titles(&ui), ["b.fsch", "d.fsch"]);
+        assert_eq!(titles(&ui), ["b.lsch", "d.lsch"]);
         assert!(names(&ui).is_empty());
     }
 
@@ -249,7 +249,7 @@ mod tests {
     fn close_saved_keeps_every_edited_tab() {
         let mut ui = four_tabs();
         ui.close_tabs_in_scope(0, TabCloseScope::Saved);
-        assert_eq!(titles(&ui), ["b.fsch", "d.fsch"]);
+        assert_eq!(titles(&ui), ["b.lsch", "d.lsch"]);
         assert!(ui.pending_tab_close.is_none());
     }
 }

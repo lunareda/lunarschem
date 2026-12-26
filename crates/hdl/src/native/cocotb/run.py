@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Build a design and run one cocotb test file with cocotb's own runner.
 
-Started by FerroSchem in a run folder. It reads `ferroschem_cocotb.json` there and writes
-`ferroschem_results.json`: one entry for each test in the file.
+Started by LunarSchem in a run folder. It reads `lunarschem_cocotb.json` there and writes
+`lunarschem_results.json`: one entry for each test in the file.
 """
 
 import json
@@ -19,10 +19,10 @@ def main() -> int:
         print(f"error: cocotb 2 is not installed for {sys.executable}. "
               "Install it in a virtual environment.")
         return 3
-    job = json.loads(Path("ferroschem_cocotb.json").read_text(encoding="utf-8"))
+    job = json.loads(Path("lunarschem_cocotb.json").read_text(encoding="utf-8"))
     here = Path.cwd()
     sys.path.insert(0, str(here / Path(job["test"]).parent))
-    results = here / "ferroschem_results.xml"
+    results = here / "lunarschem_results.xml"
     runner = get_runner(job["simulator"])
     runner.build(
         sources=[here / source for source in job["sources"]],
@@ -64,7 +64,7 @@ def main() -> int:
             "skipped": case.find("skipped") is not None,
             "message": words[0].strip() if words else "",
         })
-    Path("ferroschem_results.json").write_text(json.dumps(cases), encoding="utf-8")
+    Path("lunarschem_results.json").write_text(json.dumps(cases), encoding="utf-8")
 
     dumps = [p for ext in ("fst", "vcd") for p in here.rglob(f"*.{ext}")]
     if dumps and not (here / job["dump"]).exists():

@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferroschem_hdl::{HdlModule, tested_module};
+use lunarschem_hdl::{HdlModule, tested_module};
 
 use super::hdl::{Sources, invalid};
 use crate::EngineError;

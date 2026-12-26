@@ -4,7 +4,7 @@
 
 use egui::Ui;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::button::UiButton;
 use crate::components::select_list::{ListRow, list_row};
@@ -18,7 +18,7 @@ use crate::style::typography::{muted_caption, section_heading};
 /// a source is open or the project names some, so a schematic-only Browser
 /// stays as it was. Returns whether it was drawn.
 pub(crate) fn show_browser_section(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -123,7 +123,7 @@ fn tree_rows(modules: &[ModuleEntry]) -> Vec<(usize, &ModuleEntry)> {
 
 /// The module tree. Returns the module clicked.
 fn module_tree(
-    ui_state: &FerroSchemUi,
+    ui_state: &LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -150,7 +150,7 @@ fn module_tree(
 
 /// A row for each source, marked while it has unsaved edits. Returns the one clicked.
 pub(crate) fn source_rows(
-    ui_state: &FerroSchemUi,
+    ui_state: &LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,

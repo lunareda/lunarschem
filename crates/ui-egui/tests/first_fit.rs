@@ -10,13 +10,13 @@ use std::time::Duration;
 
 use dock_support::Harness;
 use egui::{Event, Modifiers, MouseWheelUnit, Pos2, RawInput, Rect, Vec2, ViewportId};
-use ferroschem_ui_egui::{FerroSchemUi, PanelId, PanelPlacement, SavedLayout};
+use lunarschem_ui_egui::{LunarSchemUi, PanelId, PanelPlacement, SavedLayout};
 use serde_json::json;
 
 const LARGE: (f32, f32) = (1440.0, 900.0);
 
 /// A window showing `app` at `font` pt, after the usual settling frames.
-fn harness(app: FerroSchemUi, width: f32, height: f32, font: f32) -> Harness {
+fn harness(app: LunarSchemUi, width: f32, height: f32, font: f32) -> Harness {
     let mut h = Harness {
         ctx: egui::Context::default(),
         app,
@@ -81,7 +81,7 @@ fn user_scroll(h: &mut Harness, dy: f32) -> Result<(), String> {
 fn at_startup_without_a_saved_layout_the_automatic_fit_is_the_explicit_one() {
     // A normal window at the default font, and a small window at the largest.
     for (width, height, font) in [(LARGE.0, LARGE.1, 13.0), (640.0, 740.0, 20.0)] {
-        let mut h = harness(FerroSchemUi::new(), width, height, font);
+        let mut h = harness(LunarSchemUi::new(), width, height, font);
         assert_automatic_fit_is_explicit(&mut h, &format!("startup {width}x{height} at {font} pt"));
     }
 }
@@ -89,14 +89,14 @@ fn at_startup_without_a_saved_layout_the_automatic_fit_is_the_explicit_one() {
 #[test]
 fn a_pan_by_the_user_in_the_first_frames_is_kept() -> Result<(), String> {
     // Without the user: where the fit leaves the camera.
-    let mut reference = harness(FerroSchemUi::new(), LARGE.0, LARGE.1, 13.0);
+    let mut reference = harness(LunarSchemUi::new(), LARGE.0, LARGE.1, 13.0);
     reference.app.fit_to_view();
     let fitted = camera(&reference);
 
     // The user pans on the second frame, before the fit has settled.
     let mut h = Harness {
         ctx: egui::Context::default(),
-        app: FerroSchemUi::new(),
+        app: LunarSchemUi::new(),
         size: Vec2::new(LARGE.0, LARGE.1),
     };
     h.frame(Vec::new());
@@ -129,7 +129,7 @@ fn assert_settles(mut h: Harness, what: &str) {
 fn the_app_settles_and_stops_asking_for_frames() -> Result<(), String> {
     for (width, height, font) in [(LARGE.0, LARGE.1, 13.0), (640.0, 740.0, 20.0)] {
         assert_settles(
-            harness(FerroSchemUi::new(), width, height, font),
+            harness(LunarSchemUi::new(), width, height, font),
             &format!("startup {width}x{height} at {font} pt"),
         );
     }
@@ -140,12 +140,12 @@ fn the_app_settles_and_stops_asking_for_frames() -> Result<(), String> {
         "panels": [{ "panel": "netlist_preview", "open": true, "placement": "right" }]
     }))
     .map_err(|e| e.to_string())?;
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.apply_saved_layout(&saved);
     assert_settles(harness(app, LARGE.0, LARGE.1, 13.0), "after a restore");
 
     // A dock edge dragged while frames run settles after the release.
-    let mut h = harness(FerroSchemUi::new(), LARGE.0, LARGE.1, 13.0);
+    let mut h = harness(LunarSchemUi::new(), LARGE.0, LARGE.1, 13.0);
     h.open(PanelId::Netlist, PanelPlacement::DockRight);
     let dock = h.rect(PanelId::Netlist).ok_or("Netlist is not drawn")?;
     h.drag(
@@ -164,7 +164,7 @@ fn the_app_settles_and_stops_asking_for_frames() -> Result<(), String> {
 fn opening_and_closing_a_floating_panel_after_the_first_fit_keeps_the_camera() -> Result<(), String>
 {
     for id in [PanelId::FindReplace, PanelId::Waveforms] {
-        let mut h = harness(FerroSchemUi::new(), LARGE.0, LARGE.1, 13.0);
+        let mut h = harness(LunarSchemUi::new(), LARGE.0, LARGE.1, 13.0);
         let before = camera(&h);
         h.open(id, PanelPlacement::Floating);
         assert_eq!(camera(&h), before, "opening {id:?}");

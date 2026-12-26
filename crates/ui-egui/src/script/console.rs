@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 
 use serde_json::{Value, json};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::PythonScriptDelivery;
 use crate::components::panel::PanelId;
 pub use crate::script::snippets::{ScriptLang, ScriptSnippet, starter_snippets};
@@ -154,7 +154,7 @@ fn format_json_result(val: &Value) -> String {
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Open, expand and focus the Script Console.
     pub fn open_script_console(&mut self) {
         self.open_panel(PanelId::ScriptConsole);

@@ -4,7 +4,7 @@
 
 use egui::{CollapsingHeader, RichText};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tabs::{PlatformRequest, file_name_from_path};
 use crate::app::types::{AppView, HostRuntimeKind, ShellLayoutSnapshot};
 use crate::components::button::{ButtonVariant, UiButton};
@@ -19,7 +19,7 @@ use crate::workspace::NewFileKind;
 use crate::workspace::tree::{new_file_items, show_root_tree};
 
 /// Body of the `Workspace` Explorer panel.
-pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
+pub(crate) const VIEW: PanelView<LunarSchemUi> = PanelView {
     caption: |cx| {
         cx.workspace_name()
             .unwrap_or_else(|| "No workspace".to_owned())
@@ -31,7 +31,7 @@ pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
 };
 
 fn show_workspace_panel_body(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -84,7 +84,7 @@ fn show_workspace_panel_body(
 /// Everything below the tools: search results, the folder trees and the
 /// Problems and Testbenches sections.
 fn show_workspace_contents(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -223,7 +223,7 @@ fn show_workspace_contents(
 }
 
 fn show_no_workspace_state(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -279,7 +279,7 @@ fn show_no_workspace_state(
 }
 
 fn show_action_bar(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -405,7 +405,7 @@ fn show_action_bar(
             if !readonly
                 && !has_config
                 && ui
-                    .button("Initialize Workspace (ferroschem.toml)")
+                    .button("Initialize Workspace (lunarschem.toml)")
                     .clicked()
             {
                 ui_state
@@ -467,7 +467,7 @@ fn show_action_bar(
 
 fn primary_root_context_menu(
     response: &egui::Response,
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     root: &str,
     readonly: bool,
 ) {
@@ -503,7 +503,7 @@ fn primary_root_context_menu(
 }
 
 fn show_search_hits(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -550,7 +550,7 @@ fn show_search_hits(
 }
 
 fn show_workspace_sections(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -619,7 +619,7 @@ fn show_workspace_sections(
 
 /// The folder that new files of `kind` go to: `designs`, or `rtl` for Verilog, when the workspace
 /// has it.
-pub(crate) fn default_subdir(ui_state: &FerroSchemUi, kind: NewFileKind) -> String {
+pub(crate) fn default_subdir(ui_state: &LunarSchemUi, kind: NewFileKind) -> String {
     let folder = match kind {
         NewFileKind::Schematic | NewFileKind::Symbol => "designs",
         NewFileKind::Verilog => "rtl",
@@ -636,7 +636,7 @@ pub(crate) fn default_subdir(ui_state: &FerroSchemUi, kind: NewFileKind) -> Stri
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Ask for the name of a new file of `kind`, in the folder of the workspace for it.
     pub(crate) fn new_workspace_file(&mut self, root: &str, kind: NewFileKind) {
         let dir = default_subdir(self, kind);
@@ -655,7 +655,7 @@ impl FerroSchemUi {
 }
 
 /// Run `workspace.check` via the engine and summarize into `last_status_note` + toast.
-pub(crate) fn run_workspace_check(ui_state: &mut FerroSchemUi) {
+pub(crate) fn run_workspace_check(ui_state: &mut LunarSchemUi) {
     match ui_state
         .session
         .execute("workspace.check", &serde_json::Value::Null)

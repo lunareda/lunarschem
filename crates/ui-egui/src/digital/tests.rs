@@ -5,9 +5,9 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use egui::Ui;
-use ferroschem_hdl::{Diagnostic, HdlOutput, Severity, TestCase};
+use lunarschem_hdl::{Diagnostic, HdlOutput, Severity, TestCase};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::components::button::UiButton;
 use crate::components::panel::PanelFrame;
 use crate::components::section::Section;
@@ -92,7 +92,7 @@ impl TestResult {
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// The testbench modules, then the Python tests.
     #[must_use]
     pub fn hdl_tests(&self) -> Vec<String> {
@@ -198,7 +198,7 @@ impl FerroSchemUi {
     }
 }
 
-pub(super) fn show(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+pub(super) fn show(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let names = ui_state.hdl_tests();
     if names.is_empty() {
         return;

@@ -4,8 +4,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferroschem_core::{Document, EmptyResolver, Symbol, SymbolResolver, parse_template_props};
-use ferroschem_render::{
+use lunarschem_core::{Document, EmptyResolver, Symbol, SymbolResolver, parse_template_props};
+use lunarschem_render::{
     LayerPalette, PalettePreset, RenderOptions, Scene2d, SceneOptions, render_png,
 };
 use serde_json::{Value, json};
@@ -319,12 +319,14 @@ fn find_catalog_entry<'a>(entries: &'a [CatalogEntry], sym_ref: &str) -> Option<
     let base = clean.rsplit('/').next().unwrap_or(clean);
     let stem = base
         .strip_suffix(".sym")
+        .or_else(|| base.strip_suffix(".lsym"))
         .or_else(|| base.strip_suffix(".fsym"))
         .unwrap_or(base);
     entries.iter().find(|e| {
         let eb = e.id.rsplit('/').next().unwrap_or(&e.id);
         let estem = eb
             .strip_suffix(".sym")
+            .or_else(|| eb.strip_suffix(".lsym"))
             .or_else(|| eb.strip_suffix(".fsym"))
             .unwrap_or(eb);
         eb == base || estem == stem

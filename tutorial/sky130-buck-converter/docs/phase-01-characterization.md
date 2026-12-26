@@ -6,11 +6,11 @@
 
 ---
 
-## 0. Setup Check Inside FerroSchem
+## 0. Setup Check Inside LunarSchem
 
-1. Open **FerroSchem Desktop** → **Preferences → Tools**.
+1. Open **LunarSchem Desktop** → **Preferences → Tools**.
 2. Confirm **PDK root folder** points to `~/pdks` (or is detected from `PDK_ROOT` in `~/.zprofile`).
-3. Create a dedicated workspace folder (e.g. `~/ferroschem-projects/sky130_buck/` with subfolders `char/`, `blocks/`, `tb/`).
+3. Create a dedicated workspace folder (e.g. `~/lunarschem-projects/sky130_buck/` with subfolders `char/`, `blocks/`, `tb/`).
 4. Open the **Component Picker** and verify you can browse and place `sky130_fd_pr` symbols:
    - `nfet_01v8`, `pfet_01v8` (1.8 V core logic / analog)
    - `nfet_g5v0d10v5`, `pfet_g5v0d10v5` (5.0 V power stage, drivers, HV side of level shifter)
@@ -39,7 +39,7 @@
 
 ### 1A. Transfer Curves (`I_D` vs. `V_GS`) — Find `V_th` and Mobility Ratio
 
-Schematic: `char/char_vgs_sweep.fsch`
+Schematic: `char/char_vgs_sweep.lsch`
 - Place one `nfet_g5v0d10v5` (e.g. `W=10, L=0.5, nf=1`) with:
   - `S = 0`, `B = 0`
   - `D = vdd_d` (`5.0 V` for `g5v0d10v5`, `1.8 V` for `01v8`)
@@ -57,7 +57,7 @@ Schematic: `char/char_vgs_sweep.fsch`
 
 ### 1B. Output Curves (`I_D` vs. `V_DS`) & Power FET `R_on` Extraction
 
-Schematic: `char/char_rds_on.fsch`
+Schematic: `char/char_rds_on.lsch`
 - Fix `V_GS = 5.0 V` (full drive) for `nfet_g5v0d10v5` (and `|V_GS| = 5.0 V` for `pfet_g5v0d10v5`).
 - Sweep `V_DS` from `0` to `0.5 V` in `5 mV` steps (deep triode region, where power switches operate when ON!):
   ```spice
@@ -73,7 +73,7 @@ Schematic: `char/char_rds_on.fsch`
 
 ### 1C. Gate Charge (`Q_g`) / Effective Gate Capacitance (`C_g`)
 
-Schematic: `char/char_qg.fsch`
+Schematic: `char/char_qg.lsch`
 - Drive the gate of your candidate power FET (with `D` connected to `5.0 V` through load or resistor / voltage source) using a constant current source `I_g = 1 mA` (or `100 µA`).
 - Run a `.tran` until `V_G` reaches `5.0 V`.
 - Plot `V_G` vs. **`t · I_g`** (total charge `Q_g` in `nC`!) — you'll see the classic **three regions**:
@@ -126,12 +126,12 @@ Schematic: `char/char_qg.fsch`
 
 ---
 
-## 4. FerroSchem Features to Test in Phase 1
+## 4. LunarSchem Features to Test in Phase 1
 
 - [ ] Setting `PDK root folder` in **Preferences → Tools** and browsing `sky130_fd_pr` in Component Picker
 - [ ] Placing `nfet_g5v0d10v5`, `pfet_g5v0d10v5`, `corner.sym`, and independent sources
-- [ ] Running `.dc` sweeps and plotting `I_D` vs `V_GS` / `V_DS` in **FerroSignal**
-- [ ] Measuring slope/value directly with FerroSignal **A/B cursors** and trace math (e.g. `v(vd)/abs(i(Vds))` for `R_on`!)
+- [ ] Running `.dc` sweeps and plotting `I_D` vs `V_GS` / `V_DS` in **LunarWave**
+- [ ] Measuring slope/value directly with LunarWave **A/B cursors** and trace math (e.g. `v(vd)/abs(i(Vds))` for `R_on`!)
 - [ ] Switching corners (`tt` → `ss` → `ff`) and comparing curves (multi-corner overlay if testing)
 - [ ] Running `.tran` gate-charge sweep and checking `Q_g` Miller plateau
 
@@ -140,5 +140,5 @@ Schematic: `char/char_qg.fsch`
 ## 5. YouTube Shot List (Ep 2)
 
 - [ ] Side-by-side `I_D`-`V_GS` curve showing `nfet_g5v0d10v5` vs `pfet_g5v0d10v5` (`tt`/`ss`/`ff`)
-- [ ] FerroSignal trace math plot computing `R_on` live from `V_DS / I_D`
+- [ ] LunarWave trace math plot computing `R_on` live from `V_DS / I_D`
 - [ ] `Q_g` Miller plateau waveform explaining why power FET sizing balances conduction vs. switching loss

@@ -50,8 +50,8 @@ fn the_first_item_in_the_order_wins() {
 #[test]
 fn one_press_closes_one_of_two_dialogs() {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
-    let frame = |app: &mut FerroSchemUi, events| {
+    let mut app = LunarSchemUi::new();
+    let frame = |app: &mut LunarSchemUi, events| {
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -89,8 +89,8 @@ fn one_press_closes_one_of_two_dialogs() {
 #[test]
 fn escape_collapses_floating_inspector_while_keeping_selection() {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
-    let frame = |app: &mut FerroSchemUi, events| {
+    let mut app = LunarSchemUi::new();
+    let frame = |app: &mut LunarSchemUi, events| {
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -143,8 +143,8 @@ fn escape_collapses_floating_inspector_while_keeping_selection() {
 #[test]
 fn escape_inside_focused_inspector_field_blurs_first_then_collapses() {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
-    let frame = |app: &mut FerroSchemUi, events| {
+    let mut app = LunarSchemUi::new();
+    let frame = |app: &mut LunarSchemUi, events| {
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,

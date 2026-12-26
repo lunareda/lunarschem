@@ -8,7 +8,7 @@
 //! no `.control`, the model text inline so it runs in an empty folder) and
 //! [`judge`] reads the waveforms back and explains each check.
 
-use ferrosignal::{Plot, WaveformDataset};
+use lunarwave::{Plot, WaveformDataset};
 use serde::{Deserialize, Serialize};
 
 use super::ModelError;
@@ -140,7 +140,7 @@ pub fn build_testbench(
         }
         None => entry.pins.iter().map(|p| p.role).collect(),
     };
-    let mut deck = format!("* FerroSchem model check for {}\n", entry.name);
+    let mut deck = format!("* LunarSchem model check for {}\n", entry.name);
     deck.push_str(model_text.trim_end());
     deck.push_str("\n\n");
     let (body, description, checks) = match entry.part_kind {

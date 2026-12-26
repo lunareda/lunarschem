@@ -5,7 +5,7 @@ mod dock_support;
 
 use dock_support::{H, Harness, RAW, W, WORKSPACE, placements, prefix};
 use egui::{Key, Modifiers, Pos2, Vec2};
-use ferroschem_ui_egui::{ActiveTool, PanelId, PanelPlacement, WaveformViewMode};
+use lunarschem_ui_egui::{ActiveTool, PanelId, PanelPlacement, WaveformViewMode};
 
 #[test]
 fn header_switcher_moves_a_panel_through_every_placement() -> Result<(), String> {
@@ -352,7 +352,7 @@ fn restoring_the_workspace_returns_to_the_documents() {
     let mut h = Harness::new();
     h.open(PanelId::Netlist, PanelPlacement::FullTab);
     let restored = h.app.replace_workspace_tabs(
-        vec![ferroschem_ui_egui::RestoredTabInput {
+        vec![lunarschem_ui_egui::RestoredTabInput {
             title: "a.sch".to_owned(),
             text: "v {xschem version=3.4.8}\n".to_owned(),
             source_path: None,

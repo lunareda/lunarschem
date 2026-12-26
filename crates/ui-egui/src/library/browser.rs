@@ -2,9 +2,9 @@
 //! Content of the `Browser` panel (Canvas Palette, press-and-drag Layers,
 //! Instances with subcircuit descent, Nets, Ports, and Symbol Pins).
 
-use ferroschem_core::{Document, LayerRole};
+use lunarschem_core::{Document, LayerRole};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::canvas::HitTarget;
 use crate::components::panel::PanelView;
@@ -15,7 +15,7 @@ use crate::style::theme::UiTheme;
 use crate::style::typography::section_heading;
 
 /// Body of the `Browser` panel (Palette, Layers, Instances, Nets, Ports).
-pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
+pub(crate) const VIEW: PanelView<LunarSchemUi> = PanelView {
     caption: |_| String::new(),
     document: |_| String::new(),
     header_lead: |_, _, _| {},
@@ -24,7 +24,7 @@ pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
 };
 
 fn show_browser_body(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -69,6 +69,7 @@ fn show_browser_body(
                     .rsplit(['/', '\\'])
                     .next()
                     .unwrap_or(inst.symbol.as_str())
+                    .trim_end_matches(".lsym")
                     .trim_end_matches(".fsym")
                     .trim_end_matches(".sym");
                 let selected = ui_state.session.selection.instances.contains(&idx);
@@ -89,15 +90,15 @@ fn show_browser_body(
                     }
                     layout.register_rect(format!("browser.instance.{idx}"), resp.rect);
                     let resolver = ui_state.session.resolver();
-                    let tip = match ferroschem_core::classify_instance_drill(inst, &resolver) {
-                        ferroschem_core::InstanceDrillKind::HdlBlock => {
+                    let tip = match lunarschem_core::classify_instance_drill(inst, &resolver) {
+                        lunarschem_core::InstanceDrillKind::HdlBlock => {
                             Some("Open its Verilog or VHDL source")
                         }
-                        ferroschem_core::InstanceDrillKind::Subcircuit => {
+                        lunarschem_core::InstanceDrillKind::Subcircuit => {
                             Some("Descend into subcircuit")
                         }
-                        ferroschem_core::InstanceDrillKind::MissingSchematic
-                        | ferroschem_core::InstanceDrillKind::Leaf => None,
+                        lunarschem_core::InstanceDrillKind::MissingSchematic
+                        | lunarschem_core::InstanceDrillKind::Leaf => None,
                     };
                     if let Some(tip) = tip {
                         let descend = icon_button(ui, IconId::Descend, tip, theme.accent, true);

@@ -3,7 +3,7 @@
 
 use egui::{RichText, Ui};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tabs::file_name_from_path;
 use crate::app::types::{AppView, HostRuntimeKind, ShellLayoutSnapshot, primary_mod_label};
 use crate::components::menu::mark_menu_open;
@@ -14,7 +14,7 @@ use crate::style::typography::muted_caption;
 
 /// Render the Workspace Switcher dropdown in the Top App Bar.
 pub(crate) fn show_workspace_switcher(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,

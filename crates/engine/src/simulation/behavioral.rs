@@ -2,7 +2,7 @@
 //! Tier 1 behavioral `B`-source engine commands (`sim.behavioral.*`): preset
 //! discovery, live expression validation, and safe schematic block placement.
 
-use ferroschem_sim::{
+use lunarschem_sim::{
     BehavioralSeverity, behavioral_presets, find_behavioral_preset, format_behavioral_summary,
     validate_bsource_expr,
 };

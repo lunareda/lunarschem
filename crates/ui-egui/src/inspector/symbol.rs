@@ -3,11 +3,11 @@
 //! primitive Inspector sections (`L4 ui-egui`).
 
 use egui::{RichText, TextEdit};
-use ferroschem_core::{Document, Graphics, LayerRole, Rotation};
-use ferroschem_engine::SelectionSet;
+use lunarschem_core::{Document, Graphics, LayerRole, Rotation};
+use lunarschem_engine::SelectionSet;
 use serde_json::json;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::canvas::HitTarget;
 use crate::components::select::{Select, layer_picker};
@@ -95,7 +95,7 @@ pub(crate) fn layer_label(layer: LayerRole) -> String {
     }
 }
 
-pub(crate) fn sync_symbol_inspector_drafts(ui: &mut FerroSchemUi) {
+pub(crate) fn sync_symbol_inspector_drafts(ui: &mut LunarSchemUi) {
     let drafts = &mut ui.symbol_inspector_drafts;
     let sel = &ui.session.selection;
 
@@ -171,7 +171,7 @@ pub(crate) fn sync_symbol_inspector_drafts(ui: &mut FerroSchemUi) {
 }
 
 pub(crate) fn show_symbol_overview_inspector(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -398,7 +398,7 @@ pub(crate) fn show_symbol_overview_inspector(
 }
 
 fn show_netlist_blocks_editor(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -455,7 +455,7 @@ fn show_netlist_blocks_editor(
 }
 
 pub(crate) fn show_selected_pin_inspector(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -596,7 +596,7 @@ pub(crate) fn show_selected_pin_inspector(
 }
 
 pub(crate) fn show_selected_graphic_inspector(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -752,7 +752,7 @@ pub(crate) fn show_selected_graphic_inspector(
     true
 }
 
-fn apply_graphic_inspector(ui_state: &mut FerroSchemUi, kind: &str, idx: usize) {
+fn apply_graphic_inspector(ui_state: &mut LunarSchemUi, kind: &str, idx: usize) {
     let d = &ui_state.symbol_inspector_drafts;
     let layer = layer_label(d.gfx_layer);
     match kind {
@@ -843,14 +843,14 @@ fn show_xy_pair(ui: &mut egui::Ui, label: &str, x: &mut String, y: &mut String) 
     });
 }
 
-fn collect_props(props: &ferroschem_core::Properties) -> Vec<(String, String)> {
+fn collect_props(props: &lunarschem_core::Properties) -> Vec<(String, String)> {
     props
         .iter()
         .map(|(k, v)| (k.to_owned(), v.to_owned()))
         .collect()
 }
 
-pub(crate) fn next_unique_pin_name(ui_state: &FerroSchemUi) -> String {
+pub(crate) fn next_unique_pin_name(ui_state: &LunarSchemUi) -> String {
     let prefix = ui_state.symbol_draw.pin_prefix.trim();
     let prefix = if prefix.is_empty() { "P" } else { prefix };
     let existing: Vec<&str> = ui_state

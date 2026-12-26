@@ -2,13 +2,13 @@
 //! Catalog, verification, and safe unpacking for opt-in lazy-loaded PDK packs
 //! (such as the SkyWater 130A Apache-2.0 analog core pack).
 
-use ferroschem_sim::extmodel::archive::{ArchiveLimits, read_zip_filtered};
-use ferroschem_sim::sha256_hex;
+use lunarschem_sim::extmodel::archive::{ArchiveLimits, read_zip_filtered};
+use lunarschem_sim::sha256_hex;
 use serde::{Deserialize, Serialize};
 
 /// Extensions retained when unpacking an opt-in PDK pack archive.
 const PDK_PACK_EXTENSIONS: &[&str] = &[
-    "sym", "fsym", "spice", "lib", "inc", "mod", "cir", "txt", "md",
+    "sym", "lsym", "fsym", "spice", "lib", "inc", "mod", "cir", "txt", "md",
 ];
 /// Extensionless files retained when unpacking an opt-in PDK pack archive.
 const PDK_PACK_BASENAMES: &[&str] = &["xschemrc", "LICENSE", "NOTICE"];
@@ -68,13 +68,13 @@ const PDK_PACKS: &[PdkPackSpec] = &[PdkPackSpec {
     description: "Official sky130_fd_pr symbols, SPICE device models & xschemrc (excludes large standard-cell/SRAM digital sets).",
     approx_size_mb: 7,
     web_url: "./pdks/sky130-core-v1.zip",
-    desktop_url: "https://github.com/ferromicro/ferroschem/releases/latest/download/sky130-core-v1.zip",
+    desktop_url: "https://github.com/lunareda/lunarschem/releases/latest/download/sky130-core-v1.zip",
     // Of the file `scripts/build-sky130-pack.py` writes; the same PDK files always give the same
     // one. A pack with other content needs a new file name (`-v2`): released apps ask for this one.
     expected_sha256: Some("138524208b7a386cc17bf16912d6b90ca25fdb813bf7c1ae484985903846d99c"),
 }];
 
-/// Return all optional lazy-loaded PDK packs recognized by FerroSchem.
+/// Return all optional lazy-loaded PDK packs recognized by LunarSchem.
 #[must_use]
 pub fn builtin_pdk_packs() -> &'static [PdkPackSpec] {
     PDK_PACKS
@@ -114,7 +114,10 @@ pub fn unpack_pdk_pack_zip(
     let mut files = Vec::with_capacity(contents.files.len());
     for entry in contents.files {
         let lower = entry.path.to_ascii_lowercase();
-        if lower.ends_with(".sym") || lower.ends_with(".fsym") {
+        if [".sym", ".lsym", ".fsym"]
+            .iter()
+            .any(|e| lower.ends_with(e))
+        {
             symbol_count = symbol_count.saturating_add(1);
         } else if lower.ends_with(".spice")
             || lower.ends_with(".lib")

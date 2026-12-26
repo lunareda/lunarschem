@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use ferroschem_core::{DEFAULT_PIN_SIZE, Pin, PinDirection, Point};
+use lunarschem_core::{DEFAULT_PIN_SIZE, Pin, PinDirection, Point};
 use serde_json::{Value, json};
 
 use crate::edit_gfx::resolve_single_or_multi_indices;

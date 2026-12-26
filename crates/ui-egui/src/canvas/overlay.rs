@@ -5,12 +5,12 @@
 use std::collections::BTreeMap;
 
 use egui::{Color32, CornerRadius, FontId, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
-use ferroschem_core::{Document, Graphics, Point, Rotation, Schematic, Symbol};
-use ferroschem_engine::{SelectionSet, default_selection_pivot, preview_rubberband_wires};
-use ferroschem_render::stroke_font::{
+use lunarschem_core::{Document, Graphics, Point, Rotation, Schematic, Symbol};
+use lunarschem_engine::{SelectionSet, default_selection_pivot, preview_rubberband_wires};
+use lunarschem_render::stroke_font::{
     measure_text_height, measure_text_width, readable_text_layout,
 };
-use ferroschem_render::{
+use lunarschem_render::{
     BoundingBox, Camera2d, HasBounds, IndexedScene, InstanceLabelBox, SymbolResolver, Transform2d,
     instance_label_boxes, symbol_body_bounds, transform_symbol_point,
 };
@@ -223,7 +223,7 @@ pub(crate) fn find_instance_label(
         return None;
     };
     let inst = sch.instances.get(label.0)?;
-    let sym = ferroschem_core::resolve_instance_symbol(inst, resolver)?;
+    let sym = lunarschem_core::resolve_instance_symbol(inst, resolver)?;
     instance_label_boxes(inst, sym, None, "", text_scale)
         .into_iter()
         .find(|l| l.text_idx == label.1)
@@ -353,7 +353,7 @@ pub(crate) fn paint_hover_highlight(
         }
         (Document::Schematic(sch), HitTarget::InstanceLabel(idx, lbl_idx)) => {
             if let Some(inst) = sch.instances.get(idx)
-                && let Some(sym) = ferroschem_core::resolve_instance_symbol(inst, resolver)
+                && let Some(sym) = lunarschem_core::resolve_instance_symbol(inst, resolver)
                 && let Some(lb) = instance_label_boxes(inst, sym, None, "", text_scale)
                     .into_iter()
                     .find(|l| l.text_idx == lbl_idx)
@@ -780,7 +780,7 @@ pub(crate) fn paint_drag_move_ghost(
         snap_grid.unwrap_or(10.0),
     );
     let (rot_turns, flip_x, flip_y) = d4_to_move_params(rot, flip);
-    let xform = ferroschem_engine::compose_group_transform(rot_turns, flip_x, flip_y);
+    let xform = lunarschem_engine::compose_group_transform(rot_turns, flip_x, flip_y);
     let map_pt = |pt: Point| -> Point {
         let moved = if xform.rot == Rotation::Deg0 && !xform.flip {
             Point::new(pt.x + delta.x, pt.y + delta.y)

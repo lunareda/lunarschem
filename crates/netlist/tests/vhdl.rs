@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_netlist::vhdl` through the public API.
+//! Tests for `lunarschem_netlist::vhdl` through the public API.
 
-use ferroschem_core::{
+use lunarschem_core::{
     Instance, MemoryLibrary, Pin, PinDirection, Point, Properties, Rotation, Schematic, Symbol,
 };
-use ferroschem_netlist::NetlistError;
-use ferroschem_netlist::vhdl::{VhdlOptions, generate_vhdl};
+use lunarschem_netlist::NetlistError;
+use lunarschem_netlist::vhdl::{VhdlOptions, generate_vhdl};
 
 fn port_sym(kind: &str) -> Symbol {
     let mut s = Symbol::default();

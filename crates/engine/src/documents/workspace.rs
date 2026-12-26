@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The open workspace (`workspace.*`) and the tool paths in effect (`tools.*`).
 //!
-//! A workspace is a folder with `ferroschem.toml` or `ferroschem.yaml`, and an optional
+//! A workspace is a folder with `lunarschem.toml` or `lunarschem.yaml`, and an optional
 //! local file beside it. Opening one layers its merged settings over the project config and,
 //! once the host trusts it, puts its tool paths into the shared tool lookup. Tool paths and
 //! scripts in a workspace someone else wrote could run programs, so they wait for trust;
 //! everything else (PDK, libraries, simulation defaults) applies at once.
 
-use ferroschem_script::{Issue, LoadedWorkspace, MemoryVfs, Severity, load_workspace};
-use ferroschem_toolpaths::{Layer, Tool};
+use lunarschem_script::{Issue, LoadedWorkspace, MemoryVfs, Severity, load_workspace};
+use lunarschem_toolpaths::{Layer, Tool};
 use serde_json::{Value, json};
 
 use crate::registry::CommandMeta;
@@ -79,7 +79,7 @@ pub(crate) fn catalog() -> Vec<CommandMeta> {
 
 /// The value of a variable in a tool path. The paths are shown, so it does not give a likely secret.
 fn env_lookup(name: &str) -> Option<String> {
-    if ferroschem_script::is_private_env(name) {
+    if lunarschem_script::is_private_env(name) {
         return None;
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -229,12 +229,12 @@ impl Session {
             Some(state) if state.tools_trusted => {
                 let (shared, _) = state.loaded.tool_layer(false, &env_lookup);
                 let (local, _) = state.loaded.tool_layer(true, &env_lookup);
-                ferroschem_toolpaths::set_layer(Layer::Workspace, shared);
-                ferroschem_toolpaths::set_layer(Layer::Local, local);
+                lunarschem_toolpaths::set_layer(Layer::Workspace, shared);
+                lunarschem_toolpaths::set_layer(Layer::Local, local);
             }
             _ => {
-                ferroschem_toolpaths::clear_layer(Layer::Workspace);
-                ferroschem_toolpaths::clear_layer(Layer::Local);
+                lunarschem_toolpaths::clear_layer(Layer::Workspace);
+                lunarschem_toolpaths::clear_layer(Layer::Local);
             }
         }
     }
@@ -374,13 +374,13 @@ fn missing_tool(tool: Tool, path: &str) -> Option<String> {
         let bare = tool.program_name().is_some() && !path.contains(['/', '\\']);
         if bare {
             let found =
-                ferroschem_toolpaths::find_program(path, &ferroschem_toolpaths::extra_dirs())
+                lunarschem_toolpaths::find_program(path, &lunarschem_toolpaths::extra_dirs())
                     .is_some();
             return (!found).then(|| format!("tools.{}: `{path}` is not on PATH", tool.key()));
         }
         let ok = match tool.kind() {
-            ferroschem_toolpaths::ToolKind::Program => p.is_file(),
-            ferroschem_toolpaths::ToolKind::Folder => p.is_dir(),
+            lunarschem_toolpaths::ToolKind::Program => p.is_file(),
+            lunarschem_toolpaths::ToolKind::Folder => p.is_dir(),
         };
         (!ok).then(|| format!("tools.{}: `{path}` does not exist", tool.key()))
     }
@@ -397,17 +397,17 @@ pub fn tools_status(versions: bool) -> Value {
     let rows: Vec<Value> = Tool::ALL
         .iter()
         .map(|&tool| {
-            let st = ferroschem_toolpaths::status(tool, versions);
+            let st = lunarschem_toolpaths::status(tool, versions);
             json!({
                 "tool": tool.key(),
                 "label": tool.label(),
                 "kind": match tool.kind() {
-                    ferroschem_toolpaths::ToolKind::Program => "program",
-                    ferroschem_toolpaths::ToolKind::Folder => "folder",
+                    lunarschem_toolpaths::ToolKind::Program => "program",
+                    lunarschem_toolpaths::ToolKind::Folder => "folder",
                 },
                 "env_var": tool.env_var(),
                 "path": st.path().to_string_lossy(),
-                "source": st.source().map(ferroschem_toolpaths::Source::label),
+                "source": st.source().map(lunarschem_toolpaths::Source::label),
                 "found": st.found,
                 "version": st.version,
             })

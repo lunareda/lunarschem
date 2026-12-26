@@ -5,11 +5,11 @@ mod dock_support;
 
 use dock_support::{Harness, RAW};
 use egui::{Key, Modifiers};
-use ferroschem_ui_egui::{
+use lunarschem_ui_egui::{
     PanelId, PanelPlacement, PlatformRequest, ProbeRequest, SimDelivery, WaveformViewMode,
 };
 
-const SHEET: &str = "(ferroschem_sch (version 1))\n";
+const SHEET: &str = "(lunarschem_sch (version 1))\n";
 const WAVES: PanelId = PanelId::Waveforms;
 
 fn open(h: &mut Harness, name: &str) -> Result<u64, String> {
@@ -99,7 +99,7 @@ fn each_simulated_document_gets_its_own_waveforms_tab() -> Result<(), String> {
     assert_eq!(tabbed(&h, WAVES), [a]);
     assert!(showing_waveforms(&h));
 
-    let b = open(&mut h, "b.fsch")?;
+    let b = open(&mut h, "b.lsch")?;
     assert_eq!(tabbed(&h, WAVES), [a]);
     assert!(!showing_waveforms(&h), "switching selects no panel tab");
     assert!(!h.has("waveform.top_tab"));
@@ -136,7 +136,7 @@ fn shift_w_and_closing_work_on_the_document_in_front() -> Result<(), String> {
     let mut h = Harness::new();
     let a = h.app.active_tab_id();
     open_tab(&mut h, WAVES);
-    let b = open(&mut h, "b.fsch")?;
+    let b = open(&mut h, "b.lsch")?;
     h.key(Key::W, Modifiers::SHIFT);
     assert_eq!(tabbed(&h, WAVES), [a, b]);
     assert!(showing_waveforms(&h));
@@ -172,7 +172,7 @@ fn a_tab_keeps_its_documents_traces_and_netlist() -> Result<(), String> {
     open_tab(&mut h, WAVES);
     let traces = h.app.waveform_ui.total_trace_count();
     let netlist = h.app.netlist_preview.text.clone();
-    open(&mut h, "b.fsch")?;
+    open(&mut h, "b.lsch")?;
     open_tab(&mut h, PanelId::Netlist);
     assert_ne!(h.app.netlist_preview.text, netlist);
     h.click(&format!("netlist_preview.top_tab.{a}"))?;
@@ -189,7 +189,7 @@ fn background_results_and_probes_change_no_tab() -> Result<(), String> {
     h.app.set_panel_placement(WAVES, PanelPlacement::FullTab);
     h.app.trigger_run_sim();
     let (run, tab) = dispatched(&mut h)?;
-    let b = open(&mut h, "b.fsch")?;
+    let b = open(&mut h, "b.lsch")?;
     deliver(&mut h, run, tab);
     assert!(tabbed(&h, WAVES).is_empty());
     assert_eq!(h.app.active_tab_id(), b);
@@ -217,8 +217,8 @@ fn a_document_has_its_panel_in_one_place() -> Result<(), String> {
     let mut h = Harness::new();
     let a = h.app.active_tab_id();
     open_tab(&mut h, WAVES);
-    let b = open(&mut h, "b.fsch")?;
-    let c = open(&mut h, "c.fsch")?;
+    let b = open(&mut h, "b.lsch")?;
+    let c = open(&mut h, "c.lsch")?;
     // C shares the docked panel, which now becomes the preference.
     h.app.set_waveform_mode(WaveformViewMode::SplitRight);
     h.idle(5);
@@ -256,9 +256,9 @@ fn the_ribbon_marks_and_closes_only_the_active_documents_tab() -> Result<(), Str
     let mut h = Harness::new();
     let a = h.app.active_tab_id();
     open_tab(&mut h, WAVES);
-    open(&mut h, "b.fsch")?;
+    open(&mut h, "b.lsch")?;
     open_tab(&mut h, WAVES);
-    h.app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Simulate);
+    h.app.toolbar_menu.open = Some(lunarschem_ui_egui::ToolMenu::Simulate);
     h.click("waveform.top_tab")?;
     assert!(h.app.switch_tab(0));
     h.idle(3);
@@ -278,8 +278,8 @@ fn only_switching_among_documents_opens_and_closes_nothing() -> Result<(), Strin
         h.idle(2);
         h.app.set_panel_placement(WAVES, placement);
         h.app.set_panel_placement(PanelId::Netlist, placement);
-        open(&mut h, "b.fsch")?;
-        open(&mut h, "c.fsch")?;
+        open(&mut h, "b.lsch")?;
+        open(&mut h, "c.lsch")?;
         for index in [0, 1, 2, 0] {
             h.app.switch_tab(index);
             h.idle(3);
@@ -293,7 +293,7 @@ fn only_switching_among_documents_opens_and_closes_nothing() -> Result<(), Strin
 fn tab_on_a_dock_on_b(h: &mut Harness) -> Result<u64, String> {
     let a = h.app.active_tab_id();
     open_tab(h, WAVES);
-    open(h, "b.fsch")?;
+    open(h, "b.lsch")?;
     h.app.set_waveform_mode(WaveformViewMode::SplitRight);
     h.idle(5);
     assert!(h.rect(WAVES).is_some());

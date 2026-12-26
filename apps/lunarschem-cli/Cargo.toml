@@ -1,0 +1,29 @@
+[package]
+name = "lunarschem-cli"
+description = "Headless command line: netlisting, command execution, MCP server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "lunarschem-cli"
+path = "src/main.rs"
+
+[dependencies]
+lunarschem-engine.workspace = true
+lunarschem-files.workspace = true
+lunarschem-hdl.workspace = true
+lunarschem-mcp.workspace = true
+lunarschem-script.workspace = true
+lunarschem-sim.workspace = true
+lunarschem-toolpaths.workspace = true
+lunarlayout-verify.workspace = true
+serde_json.workspace = true
+ureq = "3"
+
+[dev-dependencies]
+lunarwave.workspace = true
+
+[lints]
+workspace = true

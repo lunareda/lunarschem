@@ -4,7 +4,7 @@
 //! Each is an egui immediate viewport, like a panel window
 //! ([`windows_ui`](super::windows_ui)): its closure runs during the main
 //! window's frame, with the window's document and canvas tools lent to the live
-//! fields by [`FerroSchemUi::with_canvas_window`].
+//! fields by [`LunarSchemUi::with_canvas_window`].
 //!
 //! A window holds a slim bar (the document, Save, Undo, Redo and Back to Main
 //! Window), the canvas with its ribbon and bottom toolbar, and the document's
@@ -15,7 +15,7 @@ use egui::{
     Align, Event, Layout, RichText, ViewportBuilder, ViewportClass, ViewportCommand, ViewportId,
 };
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::canvas_windows::{CANVAS_WINDOW_MIN, CANVAS_WINDOW_SIZE};
 use crate::app::types::{ShellLayoutSnapshot, primary_mod_label};
 use crate::components::panel::DockSides;
@@ -26,7 +26,7 @@ use crate::style::theme::UiTheme;
 /// Draw every schematic window. Call once a frame, after the main window: a
 /// window that is not drawn in a frame is closed by egui.
 pub(crate) fn show_canvas_windows(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
 ) {
@@ -40,7 +40,7 @@ pub(crate) fn show_canvas_windows(
     }
 }
 
-fn show_one(ui_state: &mut FerroSchemUi, ctx: &egui::Context, theme: &UiTheme, tab_id: u64) {
+fn show_one(ui_state: &mut LunarSchemUi, ctx: &egui::Context, theme: &UiTheme, tab_id: u64) {
     let Some(window) = ui_state
         .canvas_windows
         .iter_mut()
@@ -52,14 +52,14 @@ fn show_one(ui_state: &mut FerroSchemUi, ctx: &egui::Context, theme: &UiTheme, t
         .opening
         .opening(CANVAS_WINDOW_SIZE, CANVAS_WINDOW_MIN);
     let focus = std::mem::take(&mut window.focus);
-    let viewport = ViewportId::from_hash_of(("ferroschem_canvas", tab_id));
+    let viewport = ViewportId::from_hash_of(("lunarschem_canvas", tab_id));
     if focus {
         ctx.send_viewport_cmd_to(viewport, ViewportCommand::Minimized(false));
         ctx.send_viewport_cmd_to(viewport, ViewportCommand::Focus);
     }
 
     let mut builder = ViewportBuilder::default()
-        .with_title(format!("{} - FerroSchem", window_title(ui_state, tab_id)))
+        .with_title(format!("{} - LunarSchem", window_title(ui_state, tab_id)))
         .with_min_inner_size(CANVAS_WINDOW_MIN);
     if let Some(size) = opening.size {
         builder = builder.with_inner_size(size);
@@ -96,7 +96,7 @@ fn show_one(ui_state: &mut FerroSchemUi, ctx: &egui::Context, theme: &UiTheme, t
 }
 
 /// The document's file name, with `*` while it has unsaved changes.
-fn window_title(ui_state: &FerroSchemUi, tab_id: u64) -> String {
+fn window_title(ui_state: &LunarSchemUi, tab_id: u64) -> String {
     ui_state
         .tab_summaries()
         .into_iter()
@@ -112,7 +112,7 @@ fn window_title(ui_state: &FerroSchemUi, tab_id: u64) -> String {
 
 /// Runs inside the window: `ctx` answers for it here.
 fn draw(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     tab_id: u64,
@@ -162,7 +162,7 @@ fn draw(
 /// The bar at the top of the window. Returns whether Back to Main Window was
 /// pressed.
 fn show_window_bar(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 FerroSchem Contributors
+// Copyright (C) 2026 LunarSchem Contributors
 // Adapted from XSCHEM, Copyright (C) 1998-2026 Stefan Frederik Schippers (GPL-2.0-or-later)
 //! Xschem `.sym` and `.sch` ASCII record writer.
 //!
@@ -9,7 +9,7 @@
 
 use std::fmt::Write;
 
-use ferroschem_core::{
+use lunarschem_core::{
     Document, Graphics, Instance, LayerRole, Pin, Properties, Schematic, Symbol,
 };
 

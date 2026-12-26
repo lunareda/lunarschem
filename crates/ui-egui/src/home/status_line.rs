@@ -4,7 +4,7 @@
 
 use egui::{CursorIcon, RichText, Sense};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::{HomeSection, HostRuntimeKind, ShellLayoutSnapshot, ToolProbeStatus};
 use crate::components::button::UiButton;
 use crate::home::status::{derive_ai_status, render_tool_row};
@@ -12,7 +12,7 @@ use crate::style::icons::{IconId, paint_icon};
 use crate::style::theme::UiTheme;
 
 /// The tools the summary counts, with the names the rows show.
-fn tools(ui_state: &FerroSchemUi) -> Vec<(&'static str, ToolProbeStatus)> {
+fn tools(ui_state: &LunarSchemUi) -> Vec<(&'static str, ToolProbeStatus)> {
     let env = &ui_state.env_status;
     let desktop = env.runtime == HostRuntimeKind::Desktop;
     let mut list = vec![
@@ -84,7 +84,7 @@ fn summary(list: &[(&'static str, ToolProbeStatus)], probing: bool) -> String {
 /// The status line card: a chevron folds the tool rows in and out; "Environment"
 /// opens the page with every card.
 pub(crate) fn show_status_line(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,

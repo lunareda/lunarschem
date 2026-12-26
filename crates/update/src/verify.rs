@@ -30,7 +30,7 @@ pub fn verify_manifest(manifest: &[u8], signature: &str, keys: &[String]) -> Res
         }
     }
     Err(format!(
-        "the update list is not signed by FerroSchem's key ({last}); nothing was installed"
+        "the update list is not signed by LunarSchem's key ({last}); nothing was installed"
     ))
 }
 

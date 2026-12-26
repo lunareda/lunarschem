@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `verify.pex.extract` and `verify.pex.simulate`: the wires of the layout, and what they change.
 
-use ferrolayout_verify::{PexOptions, PexReport, has_subckt, lvs::subckt_names, run_pex};
-use ferroschem_sim::{CornerSpec, corner_decks};
+use lunarlayout_verify::{PexOptions, PexReport, has_subckt, lvs::subckt_names, run_pex};
+use lunarschem_sim::{CornerSpec, corner_decks};
 use serde_json::{Value, json};
 
 use crate::check_run::{CheckKind, Checked, VerifyRun};

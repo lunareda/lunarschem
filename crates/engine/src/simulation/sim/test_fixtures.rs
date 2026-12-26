@@ -2,14 +2,14 @@
 //! A stand-in simulator and sample results shared by the engine's tests.
 
 use super::*;
-use ferroschem_sim::{SimOutput, SimRequest};
+use lunarschem_sim::{SimOutput, SimRequest};
 
 #[derive(Debug)]
 pub(crate) struct MockSimBackend {
     pub(crate) raw: Vec<u8>,
 }
 
-impl ferroschem_sim::SimBackend for MockSimBackend {
+impl lunarschem_sim::SimBackend for MockSimBackend {
     fn name(&self) -> &'static str {
         "mock-spice"
     }

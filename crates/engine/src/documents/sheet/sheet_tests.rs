@@ -5,7 +5,7 @@
 //! edit was kept in the library and not saved to a file, until the host writes
 //! the child sheet to its own file.
 
-use ferroschem_core::{Point, Properties, SymbolResolver, Wire};
+use lunarschem_core::{Point, Properties, SymbolResolver, Wire};
 use serde_json::{Value, json};
 
 use crate::{EngineError, Session};
@@ -174,7 +174,7 @@ fn subcircuit_refs_name_the_sheets_and_symbols_the_session_lacks() -> TestResult
     assert_eq!(refs.get("symbols"), Some(&json!(["subcell.sym"])));
     assert_eq!(
         refs.get("schematics"),
-        Some(&json!([["subcell.sch", "subcell.fsch"]]))
+        Some(&json!([["subcell.sch", "subcell.lsch", "subcell.fsch"]]))
     );
 
     // Once the sheet is there, what it refers to is asked for next.
@@ -185,14 +185,14 @@ fn subcircuit_refs_name_the_sheets_and_symbols_the_session_lacks() -> TestResult
     let refs = s.execute("doc.subcircuit_refs", &Value::Null)?;
     assert_eq!(
         refs.get("schematics"),
-        Some(&json!([["inner.sch", "inner.fsch"]]))
+        Some(&json!([["inner.sch", "inner.lsch", "inner.fsch"]]))
     );
     Ok(())
 }
 
 #[test]
 fn subcircuit_refs_name_a_symbol_that_only_a_built_in_answers() -> TestResult {
-    // `nand2.fsym` matches the built-in digital gate by name; the host still has to look for a
+    // `nand2.lsym` matches the built-in digital gate by name; the host still has to look for a
     // file of that name, or a child sheet's own `nand2` is drawn and netlisted as the gate.
     let mut s = Session::new();
     s.execute(

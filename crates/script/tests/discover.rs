@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_script::discover` through the public API.
+//! Tests for `lunarschem_script::discover` through the public API.
 
-use ferroschem_script::discover::{
+use lunarschem_script::discover::{
     DEFAULT_DISCOVERY_MAX_DEPTH, DiscoveredProjectFiles, discover_project_files,
 };
-use ferroschem_script::host::MemoryVfs;
+use lunarschem_script::host::MemoryVfs;
 
 #[test]
 fn finds_one_level_up_pdk_xschemrc_and_colocated_toml() {
     let mut vfs = MemoryVfs::new("/pdks/sky130A/libs.tech/xschem/sky130_tests");
     vfs.insert_file("/pdks/sky130A/libs.tech/xschem/xschemrc", "set PDK sky130A");
     vfs.insert_file(
-        "/pdks/sky130A/libs.tech/xschem/ferroschem.toml",
+        "/pdks/sky130A/libs.tech/xschem/lunarschem.toml",
         "[pdk]\nname = \"sky130A\"\n",
     );
 
@@ -25,8 +25,17 @@ fn finds_one_level_up_pdk_xschemrc_and_colocated_toml() {
         Some("/pdks/sky130A/libs.tech/xschem/xschemrc")
     );
     assert_eq!(
-        found.ferroschem_toml.as_deref(),
-        Some("/pdks/sky130A/libs.tech/xschem/ferroschem.toml")
+        found.lunarschem_toml.as_deref(),
+        Some("/pdks/sky130A/libs.tech/xschem/lunarschem.toml")
+    );
+
+    // A project made by FerroSchem keeps its settings.
+    let mut old = MemoryVfs::new("/old");
+    old.insert_file("/old/ferroschem.toml", "[pdk]\nname = \"sky130A\"\n");
+    let found = discover_project_files("/old", &old, DEFAULT_DISCOVERY_MAX_DEPTH);
+    assert_eq!(
+        found.lunarschem_toml.as_deref(),
+        Some("/old/ferroschem.toml")
     );
 }
 
@@ -37,16 +46,16 @@ fn closer_toml_blocks_ancestor_xschemrc_and_stops_at_git_and_home() {
     vfs.insert_file("/home/dev/xschemrc", "set STRAY 1");
     vfs.insert_file("/home/dev/work/xschemrc", "set ANCESTOR 1");
     vfs.insert_file(
-        "/home/dev/work/proj/ferroschem.toml",
+        "/home/dev/work/proj/lunarschem.toml",
         "[project]\nname = \"p\"\n",
     );
 
-    // Closer ferroschem.toml does not mix in parent xschemrc.
+    // Closer lunarschem.toml does not mix in parent xschemrc.
     let found =
         discover_project_files("/home/dev/work/proj/sub", &vfs, DEFAULT_DISCOVERY_MAX_DEPTH);
     assert_eq!(
-        found.ferroschem_toml.as_deref(),
-        Some("/home/dev/work/proj/ferroschem.toml")
+        found.lunarschem_toml.as_deref(),
+        Some("/home/dev/work/proj/lunarschem.toml")
     );
     assert_eq!(found.xschemrc, None);
 

@@ -4,7 +4,7 @@
 
 use egui::{Align2, Area, Id, Label, Order, Rect, RichText, Ui, Vec2};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::{ActiveTool, NavigationPreset, ShellLayoutSnapshot, format_grid_spacing};
 use crate::components::button::tool_button;
 use crate::shell::toolbar::{Bar, Group, show_toolbar};
@@ -45,7 +45,7 @@ const TOUCH_PHONE_GROUPS: [Group; 1] = [group(0, 0, show_fit)];
 
 /// Centered floating Bottom 2D Navigation Pill (Zoom, Fit `F`, Grid `G`, world coords).
 pub fn show_bottom_nav_pill(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     canvas_rect: Rect,
@@ -187,6 +187,7 @@ pub(super) fn show_hint(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
                     .next()
                     .unwrap_or(&bar.ui_state.place_tool.symbol)
                     .trim_end_matches(".sym")
+                    .trim_end_matches(".lsym")
                     .trim_end_matches(".fsym");
                 let flip = if bar.ui_state.place_tool.flip {
                     " F"

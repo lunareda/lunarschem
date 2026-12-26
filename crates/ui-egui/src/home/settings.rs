@@ -3,7 +3,7 @@
 
 use egui::{CornerRadius, Frame, Margin, RichText, Stroke};
 
-use crate::app::{FerroSchemUi, ShellLayoutSnapshot, ToolMenu};
+use crate::app::{LunarSchemUi, ShellLayoutSnapshot, ToolMenu};
 use crate::components::search_box::SearchBox;
 use crate::shell::tools::TOOLS;
 use crate::style::theme::UiTheme;
@@ -144,7 +144,7 @@ pub(crate) fn shortcut_categories() -> Vec<(&'static str, Vec<(String, &'static 
 
 /// Categorized & searchable `Keyboard Shortcuts` page.
 pub(crate) fn show_home_shortcuts(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,

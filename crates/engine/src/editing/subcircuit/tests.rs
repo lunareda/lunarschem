@@ -25,7 +25,7 @@ fn wire(s: &mut Session, a: [i32; 2], b: [i32; 2]) -> TestResult {
 fn select(s: &mut Session, names: &[&str]) -> Result<Vec<usize>, EngineError> {
     let sheet = s.document.as_schematic().cloned().unwrap_or_default();
     let named =
-        |i: &ferroschem_core::Instance| i.instance_name().is_some_and(|n| names.contains(&n));
+        |i: &lunarschem_core::Instance| i.instance_name().is_some_and(|n| names.contains(&n));
     let all = sheet.instances.iter().enumerate();
     Ok(all.filter(|(_, i)| named(i)).map(|(i, _)| i).collect())
 }
@@ -71,7 +71,7 @@ fn circuit(s: &mut Session) -> Result<BTreeMap<String, Vec<String>>, EngineError
 /// IN. `a` has no name.
 fn ladder() -> Result<Session, EngineError> {
     let mut s = Session::new();
-    s.document_name = Some("ladder.fsch".to_owned());
+    s.document_name = Some("ladder.lsch".to_owned());
     for (name, value, x) in [("R1", "1k", 0), ("R2", "2k", 100), ("R3", "3k", 200)] {
         place(&mut s, "devices/res.sym", name, value, [x, 0])?;
     }
@@ -181,12 +181,12 @@ fn making_a_subcircuit_is_one_step_that_adds_and_removes_its_files() -> TestResu
             .filter_map(|f| f["name"].as_str().map(str::to_owned))
             .collect())
     };
-    assert_eq!(names(&mut s)?, ["part.fsch", "part.fsym"]);
+    assert_eq!(names(&mut s)?, ["part.lsch", "part.lsym"]);
     s.execute("edit.undo", &json!({}))?;
     assert_eq!(s.document, before);
     assert_eq!(names(&mut s)?, Vec::<String>::new());
     s.execute("edit.redo", &json!({}))?;
-    assert_eq!(names(&mut s)?, ["part.fsch", "part.fsym"]);
+    assert_eq!(names(&mut s)?, ["part.lsch", "part.lsym"]);
 
     // In a batch it is part of the one step.
     s.execute("edit.undo", &json!({}))?;
@@ -429,7 +429,7 @@ fn scripts_and_batches_take_back_the_cells_they_made_or_took_away() -> TestResul
     let mut s = ladder()?;
     let unsaved = |s: &mut Session| s.execute("doc.sheets.unsaved", &json!({}));
     let count = |list: &Value| list.as_array().map(Vec::len);
-    let make = "ferroschem.exec('sch.subcircuit.make', { name = 'part', indices = {1, 3} })";
+    let make = "lunarschem.exec('sch.subcircuit.make', { name = 'part', indices = {1, 3} })";
     let failing = json!({ "code": format!("{make}\nerror('stop')") });
     assert!(s.execute("script.eval", &failing).is_err());
     assert_eq!(unsaved(&mut s)?, json!([]));
@@ -475,7 +475,7 @@ fn a_supply_that_only_a_label_names_is_one_in_the_new_sheet_too() -> TestResult 
     assert_eq!(circuit(&mut s)?, before);
     s.execute("hier.descend", &json!({ "instance": made["name"] }))?;
     let sheet = s.document.as_schematic().cloned().unwrap_or_default();
-    let supplies = |i: &&ferroschem_core::Instance| i.symbol.contains("vdd");
+    let supplies = |i: &&lunarschem_core::Instance| i.symbol.contains("vdd");
     assert_eq!(sheet.instances.iter().filter(supplies).count(), 1);
     Ok(())
 }

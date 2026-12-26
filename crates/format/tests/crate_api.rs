@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_format` through the public API.
+//! Tests for `lunarschem_format` through the public API.
 
-use ferroschem_format::{FormatError, parse_document, parse_schematic, parse_symbol};
+use lunarschem_format::{FormatError, parse_document, parse_schematic, parse_symbol};
 
 #[test]
 fn parses_minimal_schematic_and_symbol_headers() -> Result<(), FormatError> {
@@ -17,7 +17,7 @@ fn parses_minimal_schematic_and_symbol_headers() -> Result<(), FormatError> {
 
 #[test]
 fn auto_detects_xschem_and_native_formats() -> Result<(), FormatError> {
-    let native_sch = "; leading comment\n(ferroschem_sch (version 1) (wire (from 0 0) (to 50 0) (prop \"lab\" \"IN\")))\n";
+    let native_sch = "; leading comment\n(lunarschem_sch (version 1) (wire (from 0 0) (to 50 0) (prop \"lab\" \"IN\")))\n";
     let doc_native = parse_document(native_sch)?;
     assert_eq!(doc_native.as_schematic().map(|s| s.wires.len()), Some(1));
 

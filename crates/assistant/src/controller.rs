@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Stateful [`AssistantSession`] orchestrating multi-round BYOA tool loops
-//! safely over `ferroschem_engine::Session`.
+//! safely over `lunarschem_engine::Session`.
 //!
 //! Safety guarantees enforced here:
 //! 1. Read-only inspection commands execute immediately so the model can verify
@@ -12,10 +12,10 @@
 //! 3. All mutating tool calls emitted in a single assistant turn are coalesced
 //!    into **one** atomic `edit.batch` tagged `"source": "ai"`. When
 //!    `ai.review_before_apply` is enabled, the entire turn becomes one staged
-//!    [`ferroschem_engine::StagedProposal`] with a unified diff; when disabled,
+//!    [`lunarschem_engine::StagedProposal`] with a unified diff; when disabled,
 //!    it applies as one grouped undo step.
 
-use ferroschem_engine::{EngineError, LongDone, LongRun, Session, command_edits};
+use lunarschem_engine::{EngineError, LongDone, LongRun, Session, command_edits};
 use serde_json::{Value, json};
 
 use crate::AssistantError;
@@ -92,7 +92,7 @@ struct ActiveTurn {
     tools: ToolRound,
 }
 
-/// UI-independent conversation controller for FerroSchem's built-in assistant.
+/// UI-independent conversation controller for LunarSchem's built-in assistant.
 #[derive(Debug, Clone)]
 pub struct AssistantSession {
     pub config: AssistantConfig,

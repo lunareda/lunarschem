@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! FerroSignal waveform viewer as FerroSchem hosts it.
+//! LunarWave waveform viewer as LunarSchem hosts it.
 //!
 //! The widget (state, plot specs, painting, interaction) comes from the
-//! `ferrosignal-egui` crate in the FerroSignal repository. This module re-exports its
+//! `lunarwave-egui` crate in the LunarWave repository. This module re-exports its
 //! top-level modules, keeps the host's own drawing (drawer, dialogs, toolbar, phone sheets)
-//! and adapts FerroSchem's theme, view modes and layout snapshot to the widget.
+//! and adapts LunarSchem's theme, view modes and layout snapshot to the widget.
 
-pub use ferrosignal_egui::{analysis, interact, menus, paint, spec, state};
+pub use lunarwave_egui::{analysis, interact, menus, paint, spec, state};
 
 pub(crate) mod dialog;
 pub(crate) mod drawer;
@@ -15,14 +15,14 @@ pub mod phone;
 pub(crate) mod toolbar;
 pub mod viewer;
 
-use ferroschem_render::PalettePreset;
-use ferrosignal::PlotTheme;
-use ferrosignal_egui::{ControlSink, Placement, WaveChrome};
+use lunarschem_render::PalettePreset;
+use lunarwave::PlotTheme;
+use lunarwave_egui::{ControlSink, Placement, WaveChrome};
 
 use crate::app::types::{ShellLayoutSnapshot, WaveformViewMode};
 use crate::style::theme::{UiTheme, UiThemeId};
 
-/// Choose a [`PlotTheme`] matching the active FerroSchem UI chrome theme and canvas palette.
+/// Choose a [`PlotTheme`] matching the active LunarSchem UI chrome theme and canvas palette.
 #[must_use]
 pub const fn plot_theme_for(theme_id: UiThemeId, palette_preset: PalettePreset) -> PlotTheme {
     // The plot follows the canvas palette, which follows the app theme unless
@@ -30,8 +30,8 @@ pub const fn plot_theme_for(theme_id: UiThemeId, palette_preset: PalettePreset) 
     match palette_preset {
         PalettePreset::Paper => PlotTheme::Paper,
         PalettePreset::LightCad => PlotTheme::Light,
-        PalettePreset::FerroWarm | PalettePreset::Gruvbox => PlotTheme::Warm,
-        PalettePreset::FerroWarmLight => PlotTheme::WarmLight,
+        PalettePreset::LunarWarm | PalettePreset::Gruvbox => PlotTheme::Warm,
+        PalettePreset::LunarWarmLight => PlotTheme::WarmLight,
         PalettePreset::DarkIc | PalettePreset::Solarized => {
             if UiTheme::from_id(theme_id).is_dark {
                 PlotTheme::Dark
@@ -42,7 +42,7 @@ pub const fn plot_theme_for(theme_id: UiThemeId, palette_preset: PalettePreset) 
     }
 }
 
-/// The widget's chrome colours, taken from a FerroSchem UI theme.
+/// The widget's chrome colours, taken from a LunarSchem UI theme.
 #[must_use]
 pub const fn wave_chrome(theme: &UiTheme) -> WaveChrome {
     WaveChrome {

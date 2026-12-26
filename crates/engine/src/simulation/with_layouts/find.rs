@@ -24,7 +24,7 @@ fn parent(path: &str) -> Option<&str> {
 impl Session {
     /// Where the layout of `cell` may be, the nearest folder first.
     pub(super) fn layout_folders(&self, cell: &str, working_dir: Option<&str>) -> Vec<String> {
-        let stem = |name: &str| ferroschem_netlist::symbol_cell_name(name).to_owned();
+        let stem = |name: &str| lunarschem_netlist::symbol_cell_name(name).to_owned();
         let sheets = self.sheet_sources.iter();
         let sheet = sheets
             .filter(|(name, _)| stem(name).eq_ignore_ascii_case(cell))

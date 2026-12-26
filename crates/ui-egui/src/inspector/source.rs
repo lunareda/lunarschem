@@ -6,7 +6,7 @@
 use egui::{Key, RichText, TextEdit};
 use serde_json::Value;
 
-use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
+use crate::app::{LunarSchemUi, ShellLayoutSnapshot};
 use crate::components::select::Select;
 use crate::components::text_access::AcceptSetValue;
 use crate::style::icons::{IconId, icon_button};
@@ -825,7 +825,7 @@ pub(crate) fn show_source_spec_form(
 
 /// Render the structured source configurator inside the Inspector for `vsource` or `isource`.
 pub(crate) fn show_source_editor(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -892,7 +892,7 @@ pub(crate) fn show_source_editor(
 }
 
 fn apply_source_value(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     target: &Value,
     instance_idx: usize,
     formatted: String,

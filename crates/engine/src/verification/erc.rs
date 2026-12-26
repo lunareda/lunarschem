@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Electrical Rule Check (`erc.run`) engine command adapter over `ferroschem_netlist::erc`.
+//! Electrical Rule Check (`erc.run`) engine command adapter over `lunarschem_netlist::erc`.
 
-use ferroschem_netlist::{ErcOptions, run_erc, run_erc_hierarchical};
+use lunarschem_netlist::{ErcOptions, run_erc, run_erc_hierarchical};
 use serde_json::{Value, json};
 
 use crate::{EngineError, Session, parse_bool_param, parse_f64_param};
@@ -37,7 +37,7 @@ impl Session {
             ..ErcOptions::default()
         };
 
-        let sheet_name = self.document_name.as_deref().unwrap_or("top.fsch");
+        let sheet_name = self.document_name.as_deref().unwrap_or("top.lsch");
         let resolver = self.resolver();
         let report = if hierarchy {
             run_erc_hierarchical(sch, &resolver, None, sheet_name, &opts)?

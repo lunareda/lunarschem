@@ -6,7 +6,7 @@ mod dock_support;
 
 use dock_support::{Harness, RAW, WORKSPACE, body_control, prefix};
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, Vec2};
-use ferroschem_ui_egui::{PanelId, PanelPlacement};
+use lunarschem_ui_egui::{PanelId, PanelPlacement};
 
 /// How a pointer gets to where it presses.
 #[derive(Debug, Clone, Copy)]

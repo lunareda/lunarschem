@@ -1,4 +1,4 @@
-* Generic single-supply op-amp macro model, written for FerroSchem tests.
+* Generic single-supply op-amp macro model, written for LunarSchem tests.
 * SPDX-License-Identifier: GPL-3.0-or-later
 *
 * connections:   non-inverting input

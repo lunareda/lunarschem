@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Reading and writing single settings: the rows of the workspace settings view and
-//! `ferroschem config get/set`.
+//! `lunarschem config get/set`.
 //!
 //! A setting is named by its dotted key (`pdk.corner`, `tools.ngspice`,
 //! `testbenches.bandgap.analysis`). Writing a TOML file keeps its comments and layout;
@@ -106,7 +106,7 @@ impl LoadedWorkspace {
     }
 
     /// The file a setting goes into, its format, and whether it exists yet. A new local file
-    /// takes the shared file's format; a folder with no shared file gets `ferroschem.toml`.
+    /// takes the shared file's format; a folder with no shared file gets `lunarschem.toml`.
     #[must_use]
     pub fn settings_file(&self, local: bool) -> (String, WorkspaceFormat, bool) {
         let chosen = if local {
@@ -123,9 +123,9 @@ impl LoadedWorkspace {
             .as_ref()
             .map_or(WorkspaceFormat::Toml, |(_, f)| *f);
         let name = if local {
-            "ferroschem.local"
+            "lunarschem.local"
         } else {
-            "ferroschem"
+            "lunarschem"
         };
         let root = self.root.trim_end_matches('/');
         (

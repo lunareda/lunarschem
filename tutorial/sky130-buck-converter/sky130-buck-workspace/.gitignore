@@ -1,6 +1,6 @@
-# FerroSchem: this machine's settings and generated files
-ferroschem.local.toml
-ferroschem.local.yaml
-ferroschem.local.yml
+# LunarSchem: this machine's settings and generated files
+lunarschem.local.toml
+lunarschem.local.yaml
+lunarschem.local.yml
 /simulation/
 /netlist/

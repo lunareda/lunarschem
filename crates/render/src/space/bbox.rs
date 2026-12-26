@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 FerroSchem Contributors
+// Copyright (C) 2026 LunarSchem Contributors
 // Adapted from XSCHEM, Copyright (C) 1998-2026 Stefan Frederik Schippers (GPL-2.0-or-later)
 //! Axis-aligned bounding boxes ([`BoundingBox`]), [`HasBounds`], and instance
-//! coordinate transforms over [`ferroschem_core`] primitives.
+//! coordinate transforms over [`lunarschem_core`] primitives.
 
 use serde::{Deserialize, Serialize};
 
-use ferroschem_core::{
+use lunarschem_core::{
     Arc, Document, Graphics, Instance, Line, Pin, Point, Polygon, Rect, Rotation, Schematic,
     Symbol, Text, Wire,
 };
@@ -19,7 +19,7 @@ const fn is_finite_point(pt: Point) -> bool {
 /// Non-empty, finite, axis-aligned 2D bounding box (`min.x <= max.x`, `min.y <= max.y`).
 ///
 /// Instead of using a magic sentinel like `(0, 0, 0, 0)` for empty shapes, functions in
-/// FerroSchem return `Option<BoundingBox>` (`None` when a primitive or document has no
+/// LunarSchem return `Option<BoundingBox>` (`None` when a primitive or document has no
 /// finite geometry). That prevents `(0, 0)` from accidentally stretching off-origin
 /// circuits toward the origin.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -152,7 +152,7 @@ impl BoundingBox {
 
     /// Transform this axis-aligned box by a placed symbol's `(origin, rot, flip)`.
     ///
-    /// Because FerroSchem rotations are quarter-turns (`0°`, `90°`, `180°`, `270°`),
+    /// Because LunarSchem rotations are quarter-turns (`0°`, `90°`, `180°`, `270°`),
     /// transforming the two opposite corners `min` and `max` and re-normalizing gives the
     /// exact transformed axis-aligned bounding box.
     #[must_use]
@@ -163,9 +163,9 @@ impl BoundingBox {
     }
 }
 
-pub use ferroschem_core::transform_symbol_point;
+pub use lunarschem_core::transform_symbol_point;
 
-/// Trait implemented by any [`ferroschem_core`] primitive or document whose 2D world-space
+/// Trait implemented by any [`lunarschem_core`] primitive or document whose 2D world-space
 /// bounding box can be computed.
 pub trait HasBounds {
     /// Compute the tight axis-aligned bounding box in world coordinates, or `None` if empty.

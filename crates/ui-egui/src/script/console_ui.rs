@@ -7,7 +7,7 @@ use egui::{
     Vec2,
 };
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::{PythonRunStatus, primary_mod_label};
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::code_view::CodeView;
@@ -21,15 +21,15 @@ use crate::style::typography::{code_font_id, small_mono_font_id};
 
 const TAB_SPACES: &str = "    ";
 
-pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
-    document: FerroSchemUi::active_document_title,
+pub(crate) const VIEW: PanelView<LunarSchemUi> = PanelView {
+    document: LunarSchemUi::active_document_title,
     caption,
     header_lead,
     header_actions: |_, _, _| {},
     body,
 };
 
-fn caption(ui_state: &FerroSchemUi) -> String {
+fn caption(ui_state: &LunarSchemUi) -> String {
     ui_state.script_console.lang.label().to_owned()
 }
 
@@ -59,7 +59,7 @@ const SLOT_ROOM: SlotRoom = SlotRoom {
     points: 60.0,
 };
 
-fn header_lead(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn header_lead(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     if slots_fit_header(ui, frame.width, SLOT_ROOM) {
         ui.separator();
         language_controls(ui_state, ui, frame);
@@ -67,7 +67,7 @@ fn header_lead(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<
 }
 
 /// `Lua | Tcl` pills and the starter snippet menu.
-fn language_controls(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn language_controls(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let mut picked: Option<(ScriptLang, &'static str)> = None;
     let langs = Segmented::new(Some(ui_state.script_console.lang))
         .single_line()
@@ -103,7 +103,7 @@ fn language_controls(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut Panel
     }
 }
 
-fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn body(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let theme = frame.theme;
     if !slots_fit_header(ui, frame.width, SLOT_ROOM) {
         ui.horizontal_wrapped(|ui| language_controls(ui_state, ui, frame));

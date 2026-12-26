@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
 use crate::raw::parse_raw_bytes;
-use ferrosignal::{SignalData, TraceProjection, analyze_bode};
+use lunarwave::{SignalData, TraceProjection, analyze_bode};
 
 fn ngspice_available() -> bool {
     NativeNgspiceBackend::default().probe_version().is_ok()
@@ -14,7 +14,7 @@ fn live_ngspice_runs_rc_op_ac_and_tran() -> Result<(), Box<dyn std::error::Error
     }
     let backend = NativeNgspiceBackend::default();
     let deck = "\
-* FerroSchem RC low-pass verification
+* LunarSchem RC low-pass verification
 V1 in 0 DC 1 AC 1 PULSE(0 1 0 1n 1n 5u 10u)
 R1 in out 1k
 C1 out 0 1n
@@ -220,7 +220,7 @@ fn default_backend_resolves_ngspice_when_a_run_starts() {
     assert_eq!(backend.ngspice_bin, None);
     assert_eq!(
         backend.program(),
-        ferroschem_toolpaths::program(ferroschem_toolpaths::Tool::Ngspice)
+        lunarschem_toolpaths::program(lunarschem_toolpaths::Tool::Ngspice)
     );
     let pinned = NativeNgspiceBackend::with_binary("/opt/x/ngspice");
     assert_eq!(pinned.program(), PathBuf::from("/opt/x/ngspice"));
@@ -235,17 +235,17 @@ fn moved_ngspice_gets_its_scripts_and_code_models() -> Result<(), Box<dyn std::e
     fs::create_dir_all(&scripts)?;
     fs::write(
         scripts.join("spinit"),
-        "codemodel $FERROSCHEM_NGSPICE_LIB/analog.cm\n",
+        "codemodel $LUNARSCHEM_NGSPICE_LIB/analog.cm\n",
     )?;
-    let env = ferroschem_toolpaths::ngspice_env(&root.path().join("bin/ngspice"));
+    let env = lunarschem_toolpaths::ngspice_env(&root.path().join("bin/ngspice"));
     assert_eq!(
         env,
         vec![
             ("SPICE_SCRIPTS", scripts),
-            ("FERROSCHEM_NGSPICE_LIB", root.path().join("lib/ngspice")),
+            ("LUNARSCHEM_NGSPICE_LIB", root.path().join("lib/ngspice")),
         ]
     );
-    assert!(ferroschem_toolpaths::ngspice_env(Path::new("ngspice")).is_empty());
+    assert!(lunarschem_toolpaths::ngspice_env(Path::new("ngspice")).is_empty());
     Ok(())
 }
 

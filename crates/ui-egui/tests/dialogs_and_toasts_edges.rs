@@ -8,9 +8,9 @@ mod dock_support;
 
 use dock_support::Harness;
 use egui::{Context, Event, Id, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, Vec2};
-use ferroschem_core::Point;
-use ferroschem_ui_egui::components::overlay::Overlay;
-use ferroschem_ui_egui::{ActiveTool, PlatformRequest, UiTheme, UiThemeId, WireElbowMode};
+use lunarschem_core::Point;
+use lunarschem_ui_egui::components::overlay::Overlay;
+use lunarschem_ui_egui::{ActiveTool, PlatformRequest, UiTheme, UiThemeId, WireElbowMode};
 
 const NONE: Modifiers = Modifiers::NONE;
 
@@ -185,7 +185,7 @@ fn palette_enter_runs_the_first_match_or_nothing() {
 /// Where an overlay with no top edge ends up when drawn alone in `screen`.
 fn centred_overlay(bounds: Rect, screen: Rect) -> Option<Rect> {
     let ctx = Context::default();
-    let theme = UiTheme::from_id(UiThemeId::FerroBlue);
+    let theme = UiTheme::from_id(UiThemeId::LunarBlue);
     let mut rect = None;
     let input = RawInput {
         screen_rect: Some(screen),

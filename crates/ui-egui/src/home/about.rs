@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Home > About FerroSchem: version, the legal notices GPLv3 section 5(d)
+//! Home > About LunarSchem: version, the legal notices GPLv3 section 5(d)
 //! asks an interactive program to show, the licence, the third-party
 //! licences and the privacy notice.
 //!
@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 
 use egui::Ui;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::code_view::CodeView;
 use crate::components::search_box::SearchBox;
@@ -24,9 +24,9 @@ const LICENSE: &str = include_str!("../../../../LICENSE");
 const PRIVACY: &str = include_str!("../../../../PRIVACY.md");
 const THIRD_PARTY: &str = include_str!("../../assets/licenses/THIRD-PARTY.txt");
 
-const WEBSITE: &str = "https://ferromicro.org";
-const SOURCE: &str = "https://github.com/ferromicro/ferroschem";
-const ISSUES: &str = "https://github.com/ferromicro/ferroschem/issues";
+const WEBSITE: &str = "https://lunareda.org";
+const SOURCE: &str = "https://github.com/lunareda/lunarschem";
+const ISSUES: &str = "https://github.com/lunareda/lunarschem/issues";
 
 /// One entry of the third-party file: a heading and the text under it.
 struct Entry {
@@ -45,10 +45,10 @@ pub struct AboutState {
     entry_open: Option<usize>,
 }
 
-pub(crate) fn show_home_about(ui_state: &mut FerroSchemUi, ui: &mut Ui, theme: &UiTheme) {
+pub(crate) fn show_home_about(ui_state: &mut LunarSchemUi, ui: &mut Ui, theme: &UiTheme) {
     let runtime = ui_state.env_status.runtime.label();
     let state = &mut ui_state.home_ui.about;
-    ui.label(page_heading("About FerroSchem", theme));
+    ui.label(page_heading("About LunarSchem", theme));
     ui.label(muted_caption(
         "Schematic capture, simulation and layout checks for chip and board design.",
         theme,
@@ -60,7 +60,7 @@ pub(crate) fn show_home_about(ui_state: &mut FerroSchemUi, ui: &mut Ui, theme: &
         ui.set_width(width);
         ui.horizontal_wrapped(|ui| {
             ui.label(panel_title(
-                format!("FerroSchem {}", env!("CARGO_PKG_VERSION")),
+                format!("LunarSchem {}", env!("CARGO_PKG_VERSION")),
                 theme,
             ));
             muted_tag(ui, "GPL-3.0-or-later", theme);
@@ -71,19 +71,19 @@ pub(crate) fn show_home_about(ui_state: &mut FerroSchemUi, ui: &mut Ui, theme: &
             egui::Label::new(
                 "Draws schematics and symbols, opens and saves xschem files, writes SPICE, \
                  Verilog and VHDL netlists, runs ngspice and digital simulations, shows \
-                 waveforms in FerroSignal, views layouts in FerroLayout and runs DRC, LVS and \
+                 waveforms in LunarWave, views layouts in LunarLayout and runs DRC, LVS and \
                  extraction on them, and can be driven by scripts and AI agents.",
             )
             .wrap(),
         );
         ui.add_space(6.0);
         ui.label(muted_caption(
-            "Copyright (C) 2026 FerroMicro Contributors",
+            "Copyright (C) 2026 LunarEDA Contributors",
             theme,
         ));
         ui.add(
             egui::Label::new(muted_caption(
-                "FerroSchem is free software: you can redistribute it and change it under \
+                "LunarSchem is free software: you can redistribute it and change it under \
                  the terms of the GNU General Public License, version 3 or later. It comes \
                  with ABSOLUTELY NO WARRANTY. Check designs, netlists and simulation \
                  results before you build anything from them.",
@@ -163,7 +163,7 @@ fn third_party(
     entry_open: &mut Option<usize>,
 ) {
     ui.label(muted_caption(
-        "FerroSchem is built with this open-source software, each part under its own \
+        "LunarSchem is built with this open-source software, each part under its own \
          licence. Pick one to read its licence.",
         theme,
     ));

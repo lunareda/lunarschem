@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use ferroschem_hdl::{
+use lunarschem_hdl::{
     HdlSyntax, NamedSource, Place, definition, is_python, outline, rename, word_at,
 };
 use serde_json::{Value, json};
@@ -84,7 +84,7 @@ pub(super) fn format(params: &Value) -> Result<Value, EngineError> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn format_source(path: &str, text: &str) -> Result<String, EngineError> {
-    Ok(ferroschem_hdl::native::format_source(path, text)?)
+    Ok(lunarschem_hdl::native::format_source(path, text)?)
 }
 
 #[cfg(target_arch = "wasm32")]

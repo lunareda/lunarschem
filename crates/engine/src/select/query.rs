@@ -2,11 +2,11 @@
 //! Read-only connectivity, SPICE netlist, and rendering query commands
 //! (`net.*`, `netlist.*`, `view.render`).
 
-use ferroschem_netlist::{
+use lunarschem_netlist::{
     SpiceOptions, VerilogOptions, VhdlOptions, extract_connectivity, generate_spice_with_evaluator,
     generate_verilog_with_evaluator, generate_vhdl_with_evaluator,
 };
-use ferroschem_render::{
+use lunarschem_render::{
     LayerPalette, PalettePreset, RenderOptions, Scene2d, SceneOptions, render_png, render_svg,
 };
 use serde_json::{Value, json};
@@ -24,7 +24,7 @@ impl Session {
         palette: &LayerPalette,
         options: &SceneOptions,
     ) -> Scene2d {
-        let vfs = ferroschem_script::MemoryVfs {
+        let vfs = lunarschem_script::MemoryVfs {
             env: self.script_runtime.config.pdk.vars.clone(),
             ..Default::default()
         };
@@ -35,11 +35,11 @@ impl Session {
         &mut self,
         palette: &LayerPalette,
         options: &SceneOptions,
-        vfs: &dyn ferroschem_script::ScriptVfs,
+        vfs: &dyn lunarschem_script::ScriptVfs,
     ) -> Scene2d {
         self.ensure_all_sheet_symbols_loaded();
         let hier_path = self.hier_path();
-        let resolver = ferroschem_core::DisplayResolver {
+        let resolver = lunarschem_core::DisplayResolver {
             inner: SessionResolver {
                 project: &self.library,
                 external: &self.external_symbols,
@@ -381,7 +381,7 @@ impl Session {
         let text_scale_percent = parse_u32_param(params, "text_scale_percent", 100)?;
         let text_scale_percent = u16::try_from(text_scale_percent)
             .ok()
-            .filter(|p| ferroschem_render::TEXT_SCALE_PERCENT_RANGE.contains(p))
+            .filter(|p| lunarschem_render::TEXT_SCALE_PERCENT_RANGE.contains(p))
             .ok_or_else(|| {
                 EngineError::InvalidParams("`text_scale_percent` must be between 50 and 300".into())
             })?;

@@ -15,8 +15,8 @@ mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferroschem_core::{Document, Schematic};
-use ferroschem_netlist::SymbolRole;
+use lunarschem_core::{Document, Schematic};
+use lunarschem_netlist::SymbolRole;
 
 use crate::history::LibraryDelta;
 use crate::selection::SelectionSet;

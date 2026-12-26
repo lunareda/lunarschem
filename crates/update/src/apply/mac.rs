@@ -17,7 +17,7 @@ fn stem(bundle: &Path) -> String {
     bundle
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "FerroSchem".to_owned())
+        .unwrap_or_else(|| "LunarSchem".to_owned())
 }
 
 fn staged_path(bundle: &Path) -> PathBuf {
@@ -84,7 +84,7 @@ fn copy_app(mount: &Path, staged: &Path) -> Result<(), String> {
     )
     .map_err(|e| {
         format!(
-            "{e}; FerroSchem may not be allowed to write to {}",
+            "{e}; LunarSchem may not be allowed to write to {}",
             staged.parent().unwrap_or(staged).display()
         )
     })?;

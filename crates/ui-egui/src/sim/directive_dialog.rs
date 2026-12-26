@@ -4,11 +4,11 @@
 //! Directives (free text).
 
 use egui::{Align, Context, Id, Layout, Pos2, Rect, RichText, TextEdit, Ui};
-use ferroschem_core::{Document, Point};
-use ferroschem_sim::{AcSweepKind, AnalysisMode, validate_deck_safety};
+use lunarschem_core::{Document, Point};
+use lunarschem_sim::{AcSweepKind, AnalysisMode, validate_deck_safety};
 use serde_json::json;
 
-use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
+use crate::app::{LunarSchemUi, ShellLayoutSnapshot};
 use crate::components::dialog::{Dialog, DialogButton, DialogOutcome};
 use crate::components::overlay::Overlay;
 use crate::components::segmented::Segmented;
@@ -45,7 +45,7 @@ const SNIPPETS: &[(&str, &str)] = &[
     (".include", ".include models.lib"),
 ];
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Open the Simulation Command / SPICE Directive popup for `target_instance`,
     /// or for the active schematic analysis directive (or a blank command if none).
     pub fn open_directive_dialog(&mut self, target_instance: Option<usize>) {
@@ -89,7 +89,7 @@ impl FerroSchemUi {
 
 /// Draw the blocking Simulation Command / SPICE Directive popup or mobile sheet.
 pub(crate) fn show_directive_dialog(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -284,13 +284,13 @@ pub(crate) fn show_directive_dialog(
 
 #[allow(clippy::too_many_arguments)]
 fn show_sim_command_tab(
-    ui_state: &FerroSchemUi,
+    ui_state: &LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
     dialog: &mut DirectiveDialogState,
     sources: &[String],
-    resolver: &dyn ferroschem_core::SymbolResolver,
+    resolver: &dyn lunarschem_core::SymbolResolver,
     body_w: f32,
 ) {
     let kinds = Segmented::new(Some(dialog.spec.kind))
@@ -624,7 +624,7 @@ fn validate_candidate(text: &str) -> Option<String> {
 }
 
 fn apply_saved_directive(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     target_instance: Option<usize>,
     text: &str,
     run_after: bool,
@@ -676,7 +676,7 @@ fn apply_saved_directive(
     }
 }
 
-fn default_directive_position(ui_state: &mut FerroSchemUi) -> Point {
+fn default_directive_position(ui_state: &mut LunarSchemUi) -> Point {
     let indexed = ui_state.current_indexed_scene();
     if let Some(bounds) = indexed.scene.bounds {
         let x = ((bounds.min.x / 10.0).round() * 10.0).clamp(-800.0, 800.0);

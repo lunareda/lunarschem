@@ -47,7 +47,7 @@ fn job(url: &str) -> Result<ModelDownloadJob, String> {
 
 fn temp_dir(name: &str) -> PathBuf {
     let dir = env::temp_dir().join(format!(
-        "ferroschem-model-fetch-{name}-{}",
+        "lunarschem-model-fetch-{name}-{}",
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&dir);

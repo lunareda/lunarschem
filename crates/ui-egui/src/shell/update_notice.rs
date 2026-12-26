@@ -5,10 +5,10 @@
 //! changes, and an automatic check that finds nothing shows nothing.
 
 use egui::{Context, Id, RichText, Ui};
-use ferroschem_engine::app_update::{CURRENT_VERSION, UpdateFinish, UpdateOffer, UpdateStatus};
+use lunarschem_engine::app_update::{CURRENT_VERSION, UpdateFinish, UpdateOffer, UpdateStatus};
 use serde_json::json;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::app::updates::notice_key;
 use crate::components::button::{ButtonVariant, UiButton};
@@ -35,7 +35,7 @@ enum Action {
 
 /// Draw the notice for the current update state.
 pub(crate) fn show_update_notice(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -48,7 +48,7 @@ pub(crate) fn show_update_notice(
         UpdateStatus::UpToDate { manual: true, .. } => {
             ui_state.toasts.push(
                 Severity::Success,
-                format!("FerroSchem {CURRENT_VERSION} is up to date."),
+                format!("LunarSchem {CURRENT_VERSION} is up to date."),
             );
             updates.dismiss();
             return;
@@ -139,7 +139,7 @@ fn card_body(
             heading(
                 ui,
                 theme,
-                &format!("FerroSchem {} is available", offer.version),
+                &format!("LunarSchem {} is available", offer.version),
             );
             version_line(ui, theme, offer);
             notes(ui, theme, offer, notes_open);
@@ -191,7 +191,7 @@ fn card_body(
             heading(
                 ui,
                 theme,
-                &format!("Downloading FerroSchem {}", offer.version),
+                &format!("Downloading LunarSchem {}", offer.version),
             );
             let fraction = if *total > 0 {
                 (*received as f32 / *total as f32).clamp(0.0, 1.0)
@@ -213,10 +213,10 @@ fn card_body(
             );
         }
         UpdateStatus::Ready { offer } => {
-            heading(ui, theme, &format!("FerroSchem {} is ready", offer.version));
+            heading(ui, theme, &format!("LunarSchem {} is ready", offer.version));
             let (text, label) = match offer.finish {
                 UpdateFinish::RunInstaller => (
-                    "FerroSchem closes and the installer runs; Windows asks for permission. \
+                    "LunarSchem closes and the installer runs; Windows asks for permission. \
                      It asks about unsaved changes first.",
                     "Install Now",
                 ),
@@ -225,7 +225,7 @@ fn card_body(
                     "Open Installer",
                 ),
                 _ => (
-                    "FerroSchem restarts to finish. It asks about unsaved changes first.",
+                    "LunarSchem restarts to finish. It asks about unsaved changes first.",
                     "Restart Now",
                 ),
             };
@@ -251,7 +251,7 @@ fn card_body(
         UpdateStatus::Installing { offer } => {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(format!("Installing FerroSchem {}...", offer.version));
+                ui.label(format!("Installing LunarSchem {}...", offer.version));
             });
         }
         UpdateStatus::Handed {
@@ -259,7 +259,7 @@ fn card_body(
             opened,
             command,
         } => {
-            heading(ui, theme, &format!("Install FerroSchem {}", offer.version));
+            heading(ui, theme, &format!("Install LunarSchem {}", offer.version));
             let text = if *opened {
                 "The package was opened in your software installer. If nothing opened, run \
                  this in a terminal:"

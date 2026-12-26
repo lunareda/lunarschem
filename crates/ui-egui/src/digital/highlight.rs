@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Colouring of Verilog, SystemVerilog and VHDL in source tabs, from the stretches that
-//! `ferroschem-hdl` finds. Text past a size limit is shown plain.
+//! `lunarschem-hdl` finds. Text past a size limit is shown plain.
 
 use egui::text::LayoutJob;
 use egui::{Color32, FontId, Stroke, TextFormat};
-use ferroschem_hdl::Severity;
-pub use ferroschem_hdl::{HdlSyntax, Token, tokens};
+use lunarschem_hdl::Severity;
+pub use lunarschem_hdl::{HdlSyntax, Token, tokens};
 
 use crate::style::theme::UiTheme;
 

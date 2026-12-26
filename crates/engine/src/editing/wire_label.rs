@@ -12,8 +12,8 @@
 //! or a ground or supply part), no second label is placed, so a net drawn in
 //! several `add_wire` calls is labelled once.
 
-use ferroschem_core::{Point, Schematic};
-use ferroschem_netlist::{ConnectivityGraph, extract_connectivity};
+use lunarschem_core::{Point, Schematic};
+use lunarschem_netlist::{ConnectivityGraph, extract_connectivity};
 use serde_json::{Value, json};
 
 use crate::{EngineError, Session};
@@ -141,7 +141,7 @@ impl Session {
             return (None, None);
         };
         let label = label_on_net(sch, &graph, &net, |inst| {
-            ferroschem_core::resolve_instance_symbol(inst, &resolver)
+            lunarschem_core::resolve_instance_symbol(inst, &resolver)
                 .and_then(|sym| sym.props.get("type"))
                 .is_some_and(|t| t == "label")
         });
@@ -154,7 +154,7 @@ fn label_on_net(
     sch: &Schematic,
     graph: &ConnectivityGraph,
     net: &str,
-    is_label: impl Fn(&ferroschem_core::Instance) -> bool,
+    is_label: impl Fn(&lunarschem_core::Instance) -> bool,
 ) -> Option<usize> {
     graph
         .pin_to_net

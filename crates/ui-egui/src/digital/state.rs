@@ -9,9 +9,9 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use ferroschem_engine::FileStamp;
-use ferroschem_hdl::{Diagnostic, DumpFormat, MAX_RUN_FILES, MAX_SOURCE_BYTES, Severity};
-use ferroschem_hdl::{HdlSyntax, Outline, outline};
+use lunarschem_engine::FileStamp;
+use lunarschem_hdl::{Diagnostic, DumpFormat, MAX_RUN_FILES, MAX_SOURCE_BYTES, Severity};
+use lunarschem_hdl::{HdlSyntax, Outline, outline};
 use serde_json::{Map, Value, json};
 
 use crate::digital::assist::{Completion, RenameDraft};

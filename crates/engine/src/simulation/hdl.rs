@@ -3,13 +3,13 @@
 //! sources with a simulator, and run a testbench whose waveform loads as `wave.load` does.
 //!
 //! Sources come either as `files` (path and text, as the browser keeps them) or, outside a
-//! browser, from a `project_dir` read through the `[digital]` patterns of `ferroschem.toml`.
+//! browser, from a `project_dir` read through the `[digital]` patterns of `lunarschem.toml`.
 //! The simulators are separate programs the host attaches with
-//! [`Session::set_hdl_backends`]; FerroSchem never fetches or bundles them (ADR 0024).
+//! [`Session::set_hdl_backends`]; LunarSchem never fetches or bundles them (ADR 0024).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use ferroschem_hdl::{
+use lunarschem_hdl::{
     DumpFormat, HdlError, HdlFile, HdlLanguage, HdlModule, HdlRequest, HdlSyntax, MAX_RUN_BYTES,
     MAX_RUN_FILES, MAX_TIMEOUT_MS, Simulator, SymbolKind, VerilogReadOptions, check_relative_path,
     glob_match, has_cocotb_test, is_python, outline, read_hdl_modules,
@@ -350,7 +350,7 @@ fn read_project_dir(
     include_dirs: &[String],
     data: &[String],
 ) -> Result<(Vec<HdlFile>, Vec<String>), EngineError> {
-    let found = ferroschem_hdl::native::collect_project_files(
+    let found = lunarschem_hdl::native::collect_project_files(
         std::path::Path::new(dir),
         patterns,
         include_dirs,
@@ -448,7 +448,7 @@ impl Session {
                 (Vec::new(), Vec::new())
             } else if patterns.is_empty() {
                 return Err(invalid(
-                    "give `sources` patterns or set `sources` under [digital] in ferroschem.toml",
+                    "give `sources` patterns or set `sources` under [digital] in lunarschem.toml",
                 ));
             } else {
                 read_project_dir(&dir, &patterns, &include_dirs, &data)?

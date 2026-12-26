@@ -13,10 +13,10 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use ferroschem_toolpaths::group::Group;
+use lunarschem_toolpaths::group::Group;
 
 use crate::backend::MAX_TIMEOUT_MS;
-use crate::osdi_fsym::veriloga_cache_key;
+use crate::osdi_lsym::veriloga_cache_key;
 use crate::run::launch::retry_busy;
 use crate::veriloga::{
     MAX_VERILOGA_BYTES, VerilogAModule, is_safe_va_ident, parse_veriloga_module,
@@ -39,8 +39,8 @@ pub struct OpenVafConfig {
 
 impl Default for OpenVafConfig {
     fn default() -> Self {
-        let binary = ferroschem_toolpaths::program(ferroschem_toolpaths::Tool::Openvaf);
-        let cache_dir = ferroschem_toolpaths::folders::cache_dir("FERROSCHEM_OSDI_CACHE", "osdi");
+        let binary = lunarschem_toolpaths::program(lunarschem_toolpaths::Tool::Openvaf);
+        let cache_dir = lunarschem_toolpaths::folders::cache_dir("LUNARSCHEM_OSDI_CACHE", "osdi");
         Self {
             binary,
             cache_dir,
@@ -78,7 +78,7 @@ impl OpenVafCompiler {
     pub fn probe_version(&self) -> Result<String, SimError> {
         let mut cmd = Command::new(&self.config.binary);
         cmd.arg("--version").stdin(Stdio::null());
-        ferroschem_toolpaths::launch::prepare(&mut cmd);
+        lunarschem_toolpaths::launch::prepare(&mut cmd);
         let out = retry_busy(|| cmd.output()).map_err(|e| {
             SimError::BackendUnavailable(format!(
                 "failed to launch OpenVAF `{}`: {e}",
@@ -149,7 +149,7 @@ impl OpenVafCompiler {
             });
         }
 
-        let build_dir = TempBuildDir::create("ferroschem-opv")?;
+        let build_dir = TempBuildDir::create("lunarschem-opv")?;
         let stem = sanitize_filename_stem(filename_hint, &module.name);
         let va_path = build_dir.path().join(format!("{stem}.va"));
         let tmp_osdi_path = build_dir.path().join(&osdi_filename);
@@ -173,7 +173,7 @@ impl OpenVafCompiler {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
 
-        ferroschem_toolpaths::launch::prepare(&mut cmd);
+        lunarschem_toolpaths::launch::prepare(&mut cmd);
         let (status, compiler_log) = run_child_bounded(cmd, timeout_ms, "OpenVAF")?;
         if !status.success() {
             return Err(SimError::ExecutionFailed(format!(
@@ -202,7 +202,7 @@ impl OpenVafCompiler {
 
     /// Read and compile an on-disk `.va` file, enforcing optional `allowed_source_dirs` containment.
     pub fn compile_file(&self, va_path: &Path) -> Result<CompiledOsdi, SimError> {
-        let canonical = ferroschem_files::real_path(va_path).map_err(|e| {
+        let canonical = lunarschem_files::real_path(va_path).map_err(|e| {
             SimError::InvalidConfig(format!(
                 "failed to resolve Verilog-A file `{}`: {e}",
                 va_path.display()
@@ -212,7 +212,7 @@ impl OpenVafCompiler {
         if let Some(allowed_dirs) = &self.config.allowed_source_dirs {
             let mut permitted = false;
             for dir in allowed_dirs {
-                if let Ok(canon_dir) = ferroschem_files::real_path(dir)
+                if let Ok(canon_dir) = lunarschem_files::real_path(dir)
                     && canonical.starts_with(&canon_dir)
                 {
                     permitted = true;

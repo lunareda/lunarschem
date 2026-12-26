@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Saving, restoring and resetting the panel layout (ADR 0014).
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::panel::{PanelId, SavedLayout, forget_dock_sizes};
 use crate::shell::auto_collapse::SideDocks;
 use crate::shell::toolbar_prefs::ToolbarPrefs;
-use ferroschem_engine::HostRequest;
+use lunarschem_engine::HostRequest;
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// The layout to store. What a dock or a narrow window collapsed is stored
     /// as the user left it.
     #[must_use]

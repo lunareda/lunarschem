@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use ferroschem_core::SymbolResolver;
-use ferroschem_format::xschem;
-use ferroschem_render::HasBounds;
+use lunarschem_core::SymbolResolver;
+use lunarschem_format::xschem;
+use lunarschem_render::HasBounds;
 
 use super::*;
 

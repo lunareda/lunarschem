@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_render::options` through the public API.
+//! Tests for `lunarschem_render::options` through the public API.
 
-use ferroschem_render::options::{
+use lunarschem_render::options::{
     MAX_RENDER_DIM, RenderError, RenderOptions, adaptive_grid_step, validate_and_resolve_camera,
 };
-use ferroschem_render::scene::Scene2d;
+use lunarschem_render::scene::Scene2d;
 
 #[test]
 fn validates_render_dimensions_and_caps() {

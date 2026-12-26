@@ -16,7 +16,7 @@
 pub mod native;
 pub mod xschem;
 
-use ferroschem_core::{Document, Schematic, Symbol};
+use lunarschem_core::{Document, Schematic, Symbol};
 
 /// Safety limits for format parsers, configurable by user settings or `Session`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,7 +73,7 @@ fn is_native_s_exp(text: &str) -> bool {
     }
 }
 
-/// Auto-detect and parse schematic text (`.fsch` S-expression or xschem `.sch`)
+/// Auto-detect and parse schematic text (`.lsch` S-expression or xschem `.sch`)
 /// into a canonical [`Schematic`].
 pub fn parse_schematic(text: &str) -> Result<Schematic, FormatError> {
     if is_native_s_exp(text) {
@@ -83,7 +83,7 @@ pub fn parse_schematic(text: &str) -> Result<Schematic, FormatError> {
     }
 }
 
-/// Auto-detect and parse symbol text (`.fsym` S-expression or xschem `.sym`)
+/// Auto-detect and parse symbol text (`.lsym` S-expression or xschem `.sym`)
 /// into a canonical [`Symbol`].
 pub fn parse_symbol(text: &str) -> Result<Symbol, FormatError> {
     if is_native_s_exp(text) {
@@ -96,7 +96,7 @@ pub fn parse_symbol(text: &str) -> Result<Symbol, FormatError> {
 /// Parse the file behind the symbol reference `name`. A sheet placed as a symbol gets its pins
 /// from its ports and its wires as drawing.
 pub fn parse_symbol_file(name: &str, text: &str) -> Result<Symbol, FormatError> {
-    if !ferroschem_core::is_sheet_ref(name) {
+    if !lunarschem_core::is_sheet_ref(name) {
         return parse_symbol(text);
     }
     let sheet = parse_schematic(text)?;
@@ -111,15 +111,15 @@ pub fn parse_symbol_file(name: &str, text: &str) -> Result<Symbol, FormatError> 
     if symbol.props.get("format").is_none() {
         symbol.props.set("format", "@name @pinlist @symname");
     }
-    symbol.pins = ferroschem_core::sheet_pins(&sheet);
+    symbol.pins = lunarschem_core::sheet_pins(&sheet);
     symbol
         .graphics
         .lines
-        .extend(sheet.wires.iter().map(|wire| ferroschem_core::Line {
-            layer: ferroschem_core::LayerRole::Wire,
+        .extend(sheet.wires.iter().map(|wire| lunarschem_core::Line {
+            layer: lunarschem_core::LayerRole::Wire,
             a: wire.a,
             b: wire.b,
-            props: ferroschem_core::Properties::new(),
+            props: lunarschem_core::Properties::new(),
         }));
     Ok(symbol)
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use ferroschem_core::SymbolResolver;
+use lunarschem_core::SymbolResolver;
 use serde_json::json;
 
 use super::*;
@@ -24,7 +24,7 @@ impl LibraryProvider for MockProvider {
 
     fn load_symbol(&self, symbol_ref: &str) -> Result<Option<(String, Symbol)>, String> {
         if symbol_ref == "sky130_fd_pr/nfet_01v8.sym" || symbol_ref == "nfet_01v8.sym" {
-            let sym = ferroschem_format::parse_symbol(&self.sym_text)
+            let sym = lunarschem_format::parse_symbol(&self.sym_text)
                 .map_err(|e| format!("parse error: {e}"))?;
             return Ok(Some(("sky130_fd_pr/nfet_01v8.sym".to_owned(), sym)));
         }
@@ -108,7 +108,7 @@ fn lib_commands_list_search_inspect_with_precedence_and_png() -> Result<(), Engi
         "lib.register_symbol",
         &json!({
             "name": "devices/res.sym",
-            "text": "(ferroschem_sym (version 1) (prop \"type\" \"resistor\") (prop \"description\" \"Project custom resistor\") (pin \"A\" (dir inout) (at 0 -10)))"
+            "text": "(lunarschem_sym (version 1) (prop \"type\" \"resistor\") (prop \"description\" \"Project custom resistor\") (pin \"A\" (dir inout) (at 0 -10)))"
         }),
     )?;
     let resolved = s.resolver().resolve_symbol("devices/res.sym").cloned();

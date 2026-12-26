@@ -9,8 +9,8 @@
 //! low bit first, so a block built with one has each bus reversed in place as well.
 
 /// The comment the netlister writes before each block line, naming its ports by direction in
-/// the order the line lists their nodes: `* ferro-cosim-ports <module> in=a:1,b:4 out=y:1 inout=`.
-pub const COSIM_PORTS_COMMENT: &str = "* ferro-cosim-ports ";
+/// the order the line lists their nodes: `* lunar-cosim-ports <module> in=a:1,b:4 out=y:1 inout=`.
+pub const COSIM_PORTS_COMMENT: &str = "* lunar-cosim-ports ";
 
 /// One direction's ports, by name and width, in the order a simulator binds them.
 pub type CosimPortList = Vec<(String, u32)>;
@@ -287,8 +287,8 @@ mod tests {
         [list(ins), list(outs), Vec::new()]
     }
 
-    const PLL: &str = "* ferro-cosim-ports pll in=refclk:1,vco:1 out=up:1,dn:1,fb:1 inout=\n\
-                       AU1 [r v] [u d f] null ferro_cosim_pll\n\
+    const PLL: &str = "* lunar-cosim-ports pll in=refclk:1,vco:1 out=up:1,dn:1,fb:1 inout=\n\
+                       AU1 [r v] [u d f] null lunar_cosim_pll\n\
                        R1 a b 1k\n";
 
     #[test]
@@ -304,8 +304,8 @@ mod tests {
         assert_eq!(
             done.as_deref(),
             Ok(
-                "* ferro-cosim-ports pll in=refclk:1,vco:1 out=up:1,dn:1,fb:1 inout=\n\
-                AU1 [r v] [f u d] null ferro_cosim_pll\n\
+                "* lunar-cosim-ports pll in=refclk:1,vco:1 out=up:1,dn:1,fb:1 inout=\n\
+                AU1 [r v] [f u d] null lunar_cosim_pll\n\
                 R1 a b 1k\n"
             )
         );
@@ -318,38 +318,38 @@ mod tests {
 
     #[test]
     fn bus_bits_move_together() {
-        let deck = "* ferro-cosim-ports sar in=clk:1 out=done:1,code:3 inout=\n\
-                    AU1 [c] [dn c2 c1 c0] null ferro_cosim_sar\n";
+        let deck = "* lunar-cosim-ports sar in=clk:1 out=done:1,code:3 inout=\n\
+                    AU1 [c] [dn c2 c1 c0] null lunar_cosim_sar\n";
         let done = apply_cosim_port_order(deck, |_| {
             Some(order(&[("clk", 1)], &[("code", 3), ("done", 1)]))
         });
         assert_eq!(
             done.as_deref(),
             Ok(
-                "* ferro-cosim-ports sar in=clk:1 out=done:1,code:3 inout=\n\
-                AU1 [c] [c2 c1 c0 dn] null ferro_cosim_sar\n"
+                "* lunar-cosim-ports sar in=clk:1 out=done:1,code:3 inout=\n\
+                AU1 [c] [c2 c1 c0 dn] null lunar_cosim_sar\n"
             )
         );
     }
 
     #[test]
     fn a_low_bit_first_block_gets_each_bus_reversed_in_place() {
-        let deck = "* ferro-cosim-ports counter in=clk:1,load:2 out=q:4,done:1 inout=\n\
-                    AU1 [c l1 l0] [q3 q2 q1 q0 dn] null ferro_cosim_counter\n";
+        let deck = "* lunar-cosim-ports counter in=clk:1,load:2 out=q:4,done:1 inout=\n\
+                    AU1 [c l1 l0] [q3 q2 q1 q0 dn] null lunar_cosim_counter\n";
         let outputs_only = apply_cosim_bit_order(deck, |_| Some([false, true, false]));
         assert_eq!(
             outputs_only.as_deref(),
             Ok(
-                "* ferro-cosim-ports counter in=clk:1,load:2 out=q:4,done:1 inout=\n\
-                AU1 [c l1 l0] [q0 q1 q2 q3 dn] null ferro_cosim_counter\n"
+                "* lunar-cosim-ports counter in=clk:1,load:2 out=q:4,done:1 inout=\n\
+                AU1 [c l1 l0] [q0 q1 q2 q3 dn] null lunar_cosim_counter\n"
             )
         );
         let both = apply_cosim_bit_order(deck, |_| Some([true, true, true]));
         assert_eq!(
             both.as_deref(),
             Ok(
-                "* ferro-cosim-ports counter in=clk:1,load:2 out=q:4,done:1 inout=\n\
-                AU1 [c l0 l1] [q0 q1 q2 q3 dn] null ferro_cosim_counter\n"
+                "* lunar-cosim-ports counter in=clk:1,load:2 out=q:4,done:1 inout=\n\
+                AU1 [c l0 l1] [q0 q1 q2 q3 dn] null lunar_cosim_counter\n"
             )
         );
         assert_eq!(

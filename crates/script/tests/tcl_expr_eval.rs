@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_script::tcl::expr_eval` through the public API.
+//! Tests for `lunarschem_script::tcl::expr_eval` through the public API.
 
 #![cfg(feature = "compat-xschem")]
 
-use ferroschem_script::tcl::expr::{ExprValue, eval_expr, eval_expr_with_vars};
-use ferroschem_script::{ScriptError, ScriptLimits};
+use lunarschem_script::tcl::expr::{ExprValue, eval_expr, eval_expr_with_vars};
+use lunarschem_script::{ScriptError, ScriptLimits};
 
 #[test]
 fn evaluates_sky130_and_ihp_geometry_expressions() {

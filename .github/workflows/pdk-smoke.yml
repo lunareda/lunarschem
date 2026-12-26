@@ -29,7 +29,7 @@ jobs:
       - uses: ./.github/actions/pdk-setup
         with:
           pdks: sky130
-          ferrosignal-token: ${{ secrets.FERROWAVE_READ_TOKEN }}
+          lunarwave-token: ${{ secrets.LUNARWAVE_READ_TOKEN }}
 
       - name: Designs
         uses: actions/cache@v4

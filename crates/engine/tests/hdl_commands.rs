@@ -3,9 +3,9 @@
 //! they pick, the code they refuse, and a run whose waveform loads as the results. Runs skip
 //! a simulator that is not installed.
 
-use ferroschem_engine::Session;
-use ferroschem_hdl::Simulator;
-use ferroschem_hdl::native::{native_backends, skip_live_check};
+use lunarschem_engine::Session;
+use lunarschem_hdl::Simulator;
+use lunarschem_hdl::native::{native_backends, skip_live_check};
 use serde_json::{Value, json};
 
 const COUNTER_V: &str = include_str!("../../hdl/tests/fixtures/counter.v");
@@ -45,11 +45,11 @@ fn scopes(summary: &Value) -> Vec<String> {
 /// The top, its clock and the sources it needs are worked out, and a testbench is left out.
 #[test]
 fn a_layout_run_is_prepared_from_the_sources() -> TestResult {
-    let pdks = std::env::temp_dir().join(format!("ferroschem_layout_pdks_{}", std::process::id()));
+    let pdks = std::env::temp_dir().join(format!("lunarschem_layout_pdks_{}", std::process::id()));
     std::fs::create_dir_all(pdks.join("sky130A/libs.tech/magic"))?;
     let mut s = Session::new();
     s.set_tool_host(Some(std::sync::Arc::new(
-        ferroschem_engine::native_tool_host(),
+        lunarschem_engine::native_tool_host(),
     )));
     let chip = "module chip(input sys_clk, output [7:0] q);\n  counter u (.clk(sys_clk), .q(q));\nendmodule\n";
     let files = json!([
@@ -67,7 +67,7 @@ fn a_layout_run_is_prepared_from_the_sources() -> TestResult {
     params["top"] = json!("chip");
     s.execute(
         "project.config.load_toml",
-        &json!({ "text": "[digital.layout]\nclock_period_ns = 8.5\n", "source": "/p/ferroschem.toml" }),
+        &json!({ "text": "[digital.layout]\nclock_period_ns = 8.5\n", "source": "/p/lunarschem.toml" }),
     )?;
     let request = s.hdl_layout_prepare(&params)?;
     assert_eq!(request.design.sources, ["rtl/counter.v", "rtl/chip.v"]);
@@ -138,7 +138,7 @@ fn sources_are_listed_and_the_run_is_prepared_from_them() -> TestResult {
             .is_err()
     );
 
-    // VHDL sources go to GHDL, whatever ferroschem.toml names.
+    // VHDL sources go to GHDL, whatever lunarschem.toml names.
     s.execute(
         "project.config.load_toml",
         &json!({ "text": "[digital]\nsimulator = \"verilator\"\n" }),
@@ -237,7 +237,7 @@ fn a_project_folder_is_read_through_its_digital_settings() -> TestResult {
         skip_live_check("Icarus Verilog is not installed", false)?;
         return Ok(());
     }
-    let root = std::env::temp_dir().join(format!("ferroschem-hdl-project-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("lunarschem-hdl-project-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("rtl"))?;
     std::fs::create_dir_all(root.join("tb"))?;
@@ -264,14 +264,14 @@ fn a_project_folder_is_read_through_its_digital_settings() -> TestResult {
 /// place of the layout leads back to the source.
 #[test]
 fn a_signal_is_found_in_its_layout_and_back() -> TestResult {
-    let dir = std::env::temp_dir().join(format!("ferroschem_links_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("lunarschem_links_{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     let def = "VERSION 5.8 ;\nDESIGN top ;\nUNITS DISTANCE MICRONS 1000 ;\n\
         SPECIALNETS 1 ;\n - a.state\\[1\\] + ROUTED met1 200 ( 0 0 ) ( 5000 * ) ;\nEND SPECIALNETS\nEND DESIGN\n";
     std::fs::write(dir.join("top.def"), def)?;
     let layout = dir.join("top.gds");
     let mut session = Session::new();
-    let host = ferrolayout_verify::NativeToolHost::default();
+    let host = lunarlayout_verify::NativeToolHost::default();
     session.set_tool_host(Some(std::sync::Arc::new(host)));
 
     let files = json!([

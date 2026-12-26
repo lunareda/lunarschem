@@ -2,15 +2,15 @@
 //! Interactive clipboard (`Copy`/`Cut`/`Paste`/`Duplicate`), modal `Move [M]`,
 //! live D4 rotate/flip (`R`/`X`/`Y`/`Shift+F`), and rubberband mode actions.
 
-use ferroschem_core::{Document, Point, Rotation};
-use ferroschem_engine::{RubberbandMode, default_selection_pivot, document_snippet_anchor};
-use ferroschem_render::Transform2d;
+use lunarschem_core::{Document, Point, Rotation};
+use lunarschem_engine::{RubberbandMode, default_selection_pivot, document_snippet_anchor};
+use lunarschem_render::Transform2d;
 use serde_json::json;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::{ActiveTool, DragMoveState};
 
-/// UI wrapper over [`ferroschem_engine::RubberbandMode`] with ribbon labels & cycling.
+/// UI wrapper over [`lunarschem_engine::RubberbandMode`] with ribbon labels & cycling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum UiRubberbandMode {
     #[default]
@@ -114,7 +114,7 @@ pub const fn compose_d4_op(
     (next.rot, next.flip)
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Copy the active selection to the workspace clipboard (and OS clipboard if `ctx` provided).
     pub fn copy_selection(&mut self, ctx: Option<&egui::Context>) -> Result<(), String> {
         let res = self.session.execute("edit.copy", &json!({})).map_err(|e| {
@@ -159,8 +159,8 @@ impl FerroSchemUi {
                 msg
             })?;
 
-        let parsed = ferroschem_engine::parse_clipboard_snippet(&snippet).map_err(|e| {
-            let msg = format!("Clipboard does not contain a valid FerroSchem snippet: {e}");
+        let parsed = lunarschem_engine::parse_clipboard_snippet(&snippet).map_err(|e| {
+            let msg = format!("Clipboard does not contain a valid LunarSchem snippet: {e}");
             self.report_error(msg.clone());
             msg
         })?;

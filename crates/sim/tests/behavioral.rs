@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use ferroschem_sim::behavioral::*;
+use lunarschem_sim::behavioral::*;
 #[allow(unused_imports)]
-use ferroschem_sim::*;
+use lunarschem_sim::*;
 
 #[test]
 fn validates_multiline_bsource_and_extracts_nodes_and_params() {

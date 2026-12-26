@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_core::geometry` through the public API.
+//! Tests for `lunarschem_core::geometry` through the public API.
 
-use ferroschem_core::geometry::{Point, Rotation, transform_symbol_point};
+use lunarschem_core::geometry::{Point, Rotation, transform_symbol_point};
 
 #[test]
 fn rotation_converts_valid_quarter_turns_and_rejects_invalid() {

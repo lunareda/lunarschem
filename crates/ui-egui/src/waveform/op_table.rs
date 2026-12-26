@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Searchable, grouped DC Operating Point (`.op`) table view for FerroSignal.
+//! Searchable, grouped DC Operating Point (`.op`) table view for LunarWave.
 
 use egui::{Align, Layout, RichText};
-use ferrosignal::{Plot, Signal, SignalData, format_si};
+use lunarwave::{Plot, Signal, SignalData, format_si};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::search_box::SearchBox;
 use crate::style::theme::UiTheme;
@@ -12,7 +12,7 @@ use crate::style::typography::{muted_caption, panel_title, section_heading_style
 
 /// The box that filters the table's rows by name.
 fn op_filter_box(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -27,7 +27,7 @@ fn op_filter_box(
 
 /// Render a searchable, grouped DC Operating Point (`.op`) table with schematic highlight.
 pub(crate) fn show_op_table_view(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,

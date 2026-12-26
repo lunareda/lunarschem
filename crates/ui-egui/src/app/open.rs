@@ -5,16 +5,16 @@
 //! switched to (with its unsaved edits), anything else gets its own tab, and
 //! only an untouched blank "Untitled" tab is reused.
 
-use ferroschem_core::Document;
-use ferroschem_engine::Session;
+use lunarschem_core::Document;
+use lunarschem_engine::Session;
 use serde_json::json;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tabs::{TabSlot, infer_export_format};
 use crate::app::types::AppView;
 use crate::home::samples::{BuiltinSample, builtin_samples};
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Index of the tab whose document came from `path`.
     #[must_use]
     pub fn find_open_path(&self, path: &str) -> Option<usize> {
@@ -144,7 +144,7 @@ impl FerroSchemUi {
             .session
             .document_name
             .as_deref()
-            .is_none_or(|n| n == "Untitled.fsch" || n == "Untitled.fsym");
+            .is_none_or(|n| n == "Untitled.lsch" || n == "Untitled.lsym");
         let empty = match &self.session.document {
             Document::Schematic(sch) => {
                 sch.wires.is_empty()

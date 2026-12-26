@@ -8,7 +8,7 @@ use PanelId::{Assistant, SimSetup};
 use PanelPlacement::{DockLeft, DockRight, Floating};
 use dock_support::{Harness, RAW};
 use egui::{Pos2, Vec2};
-use ferroschem_ui_egui::{ActiveTool, PanelId, PanelPlacement};
+use lunarschem_ui_egui::{ActiveTool, PanelId, PanelPlacement};
 
 const WIDE: Vec2 = Vec2::new(1440.0, 900.0);
 const SYMBOL: &str = "v {xschem version=3.4.8}\nK {type=resistor template=\"name=R1\"}\n";

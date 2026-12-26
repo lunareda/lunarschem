@@ -10,9 +10,9 @@ mod dock_support;
 
 use egui::epaint::PathStroke;
 use egui::{Color32, Context, FullOutput, Pos2, RawInput, Rect, Shape, Vec2};
-use ferroschem_ui_egui::components::button::UiButton;
-use ferroschem_ui_egui::style::icons::IconId;
-use ferroschem_ui_egui::{FerroSchemUi, UiTheme, UiThemeId};
+use lunarschem_ui_egui::components::button::UiButton;
+use lunarschem_ui_egui::style::icons::IconId;
+use lunarschem_ui_egui::{LunarSchemUi, UiTheme, UiThemeId};
 
 /// Every shape painted in `out`, nested vectors flattened.
 fn painted(out: &FullOutput) -> Vec<&Shape> {
@@ -101,7 +101,7 @@ fn channel_gap(a: Color32, b: Color32) -> u8 {
 /// that colour is clearly different from the enabled text colour.
 #[test]
 fn a_disabled_icon_and_label_share_one_faded_colour_in_every_theme() {
-    for id in [UiThemeId::FerroBlue, UiThemeId::FerroLight] {
+    for id in [UiThemeId::LunarBlue, UiThemeId::LunarLight] {
         let theme = UiTheme::from_id(id);
         let both = || {
             UiButton::new()
@@ -142,8 +142,8 @@ fn a_disabled_icon_and_label_share_one_faded_colour_in_every_theme() {
 
 #[test]
 fn the_window_background_is_painted_first_in_every_theme() -> Result<(), String> {
-    for id in [UiThemeId::FerroBlue, UiThemeId::FerroLight] {
-        let mut app = FerroSchemUi::new();
+    for id in [UiThemeId::LunarBlue, UiThemeId::LunarLight] {
+        let mut app = LunarSchemUi::new();
         app.set_theme(id);
         let ctx = Context::default();
         let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0));

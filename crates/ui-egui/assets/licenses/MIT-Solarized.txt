@@ -1,7 +1,7 @@
 Solarized colour scheme
 https://ethanschoonover.com/solarized/
 
-FerroSchem's "Solarized" theme and its canvas palette use colour values from
+LunarSchem's "Solarized" theme and its canvas palette use colour values from
 Solarized.
 
 The MIT License (MIT)

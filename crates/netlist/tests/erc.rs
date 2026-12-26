@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_netlist::erc` through the public API.
+//! Tests for `lunarschem_netlist::erc` through the public API.
 
-use ferroschem_core::{
+use lunarschem_core::{
     Instance, MemoryLibrary, Pin, PinDirection, Point, Properties, Rotation, Schematic, Symbol,
     Wire,
 };
-use ferroschem_netlist::NetlistError;
-use ferroschem_netlist::erc::{ErcOptions, ErcRule, ErcSeverity, run_erc, run_erc_hierarchical};
+use lunarschem_netlist::NetlistError;
+use lunarschem_netlist::erc::{ErcOptions, ErcRule, ErcSeverity, run_erc, run_erc_hierarchical};
 use std::collections::BTreeSet;
 
 fn make_symbol(sym_type: &str, pins: &[(&str, PinDirection, Point)], tmpl: Option<&str>) -> Symbol {
@@ -162,7 +162,7 @@ fn analog_resistor_divider_has_zero_erc_issues() -> Result<(), NetlistError> {
         None,
     ));
 
-    let report = run_erc(&sch, &lib, None, "divider.fsch", &ErcOptions::default())?;
+    let report = run_erc(&sch, &lib, None, "divider.lsch", &ErcOptions::default())?;
     assert!(
         report.issues.is_empty(),
         "expected clean analog divider, got: {:?}",
@@ -276,7 +276,7 @@ fn detects_all_core_erc_rules_and_respects_erc_ignore() -> Result<(), NetlistErr
         strict_drivers: true,
         ..ErcOptions::default()
     };
-    let report = run_erc(&sch, &lib, None, "top.fsch", &opts)?;
+    let report = run_erc(&sch, &lib, None, "top.lsch", &opts)?;
     let rules: BTreeSet<ErcRule> = report.issues.iter().map(|i| i.rule).collect();
 
     assert!(rules.contains(&ErcRule::DuplicateDesignator));
@@ -352,8 +352,8 @@ fn hierarchical_erc_tracks_subcircuit_hier_path() -> Result<(), NetlistError> {
         &[("A", PinDirection::In, Point::new(0.0, 0.0))],
         Some("name=X1"),
     );
-    sub_sym.props.set("schematic", "sub.fsch");
-    lib.insert_symbol("sub.fsym", sub_sym);
+    sub_sym.props.set("schematic", "sub.lsch");
+    lib.insert_symbol("sub.lsym", sub_sym);
 
     let mut sub_sch = Schematic::default();
     sub_sch
@@ -365,7 +365,7 @@ fn hierarchical_erc_tracks_subcircuit_hier_path() -> Result<(), NetlistError> {
         Point::new(80.0, 40.0),
         Some("DEAD"),
     ));
-    lib.insert_schematic("sub.fsch", sub_sch);
+    lib.insert_schematic("sub.lsch", sub_sch);
 
     let mut top = Schematic::default();
     top.instances.push(make_inst(
@@ -374,7 +374,7 @@ fn hierarchical_erc_tracks_subcircuit_hier_path() -> Result<(), NetlistError> {
         &[("lab", "TOP_IN")],
     ));
     top.instances.push(make_inst(
-        "sub.fsym",
+        "sub.lsym",
         Point::new(40.0, 0.0),
         &[("name", "Xsub")],
     ));
@@ -385,12 +385,12 @@ fn hierarchical_erc_tracks_subcircuit_hier_path() -> Result<(), NetlistError> {
         hierarchy: true,
         ..ErcOptions::default()
     };
-    let report = run_erc_hierarchical(&top, &lib, None, "top.fsch", &opts)?;
+    let report = run_erc_hierarchical(&top, &lib, None, "top.lsch", &opts)?;
     assert_eq!(report.sheets_checked, 2);
     let sub_issue = report
         .issues
         .iter()
-        .find(|i| i.sheet == "sub.fsch" && i.rule == ErcRule::FloatingNet);
+        .find(|i| i.sheet == "sub.lsch" && i.rule == ErcRule::FloatingNet);
     assert!(sub_issue.is_some());
     assert_eq!(
         sub_issue.map(|i| i.hier_path.clone()),

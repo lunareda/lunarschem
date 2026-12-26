@@ -10,10 +10,10 @@ use std::io::Read as _;
 use std::path::PathBuf;
 
 #[cfg(not(target_arch = "wasm32"))]
-use ferroschem_sim::{
+use lunarschem_sim::{
     MAX_VERILOGA_BYTES, OpenVafCompiler, OpenVafConfig, XspiceCmCompiler, XspiceCmConfig,
 };
-use ferroschem_sim::{SimError, generate_osdi_fsym, parse_veriloga_module};
+use lunarschem_sim::{SimError, generate_osdi_lsym, parse_veriloga_module};
 use serde_json::{Value, json};
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -25,10 +25,10 @@ impl Session {
         let source = resolve_veriloga_source(params)?;
         let osdi_path = optional_non_empty_str(params, "osdi_path")?;
         let module = parse_veriloga_module(&source)?;
-        let generated_fsym = generate_osdi_fsym(&module, osdi_path.as_deref());
+        let generated_lsym = generate_osdi_lsym(&module, osdi_path.as_deref());
         Ok(json!({
             "module": module,
-            "generated_fsym": generated_fsym,
+            "generated_lsym": generated_lsym,
         }))
     }
 
@@ -81,13 +81,13 @@ impl Session {
             libs.retain(|lib| !super::osdi_libs::holds(lib, &compiled.module.name));
             libs.push(osdi_path_str.clone());
 
-            let generated_fsym = generate_osdi_fsym(&compiled.module, Some(&osdi_path_str));
+            let generated_lsym = generate_osdi_lsym(&compiled.module, Some(&osdi_path_str));
             let register_symbol = parse_bool_param(params, "register_symbol", false)?;
             let mut registered_symbol: Option<String> = None;
             if register_symbol {
                 let sym_name = optional_non_empty_str(params, "symbol_name")?
-                    .unwrap_or_else(|| format!("osdi/{}.fsym", compiled.module.name));
-                let sym = ferroschem_format::parse_symbol(&generated_fsym)?;
+                    .unwrap_or_else(|| format!("osdi/{}.lsym", compiled.module.name));
+                let sym = lunarschem_format::parse_symbol(&generated_lsym)?;
                 self.library.insert_symbol(&sym_name, sym);
                 registered_symbol = Some(sym_name);
             }
@@ -100,7 +100,7 @@ impl Session {
                 "cache_hit": compiled.cache_hit,
                 "openvaf_version": compiled.openvaf_version,
                 "compiler_log": compiled.compiler_log,
-                "generated_fsym": generated_fsym,
+                "generated_lsym": generated_lsym,
                 "registered_symbol": registered_symbol,
             }))
         }

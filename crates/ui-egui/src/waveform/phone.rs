@@ -8,9 +8,9 @@
 //! expression dialog opens as a sheet too.
 
 use egui::{Color32, CornerRadius, Id, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
-use ferrosignal::{Plot, PlotTheme, ScaleMode, WaveformDataset};
+use lunarwave::{Plot, PlotTheme, ScaleMode, WaveformDataset};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::button::stacked_button;
 use crate::components::sheet::{Sheet, SheetStop};
@@ -29,10 +29,10 @@ use crate::waveform::viewer::{export_active_plot_png, export_active_plot_svg};
 const ROW: f32 = 44.0;
 /// Height of the row of sheet buttons.
 const BAR: f32 = 52.0;
-pub use ferrosignal_egui::state::phone::{CURSOR_GRAB, PhoneWaveSheet, WaveformPhone};
+pub use lunarwave_egui::state::phone::{CURSOR_GRAB, PhoneWaveSheet, WaveformPhone};
 
 /// Bottom edge sheets keep clear of: the screen less the on-screen keyboard.
-fn sheet_bounds(ui_state: &FerroSchemUi, ui: &Ui) -> Rect {
+fn sheet_bounds(ui_state: &LunarSchemUi, ui: &Ui) -> Rect {
     let mut bounds = ui.ctx().screen_rect();
     bounds.max.y = (bounds.max.y - ui_state.keyboard_inset).max(bounds.min.y + 160.0);
     bounds
@@ -48,7 +48,7 @@ fn pane_name(pane: &WaveformPaneConfig, idx: usize) -> String {
 
 /// The switcher of pane names, then the row of buttons that open the sheets.
 pub(crate) fn show_phone_bar(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -118,7 +118,7 @@ pub(crate) fn show_phone_bar(
 
 /// The open sheet and the long-press menu, drawn above the viewer.
 pub(crate) fn show_phone_sheets(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -220,7 +220,7 @@ fn action_row(
 
 /// The keyboard's actions and the toolbar's menus as rows. Returns the sheet to show next.
 fn show_more(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -483,7 +483,7 @@ fn show_more(
 
 /// The trace or pane menu a long press opened, as an action sheet.
 fn show_menu_sheet(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,

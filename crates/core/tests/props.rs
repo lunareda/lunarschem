@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_core::props` through the public API.
+//! Tests for `lunarschem_core::props` through the public API.
 
-use ferroschem_core::props::{Properties, parse_template_props};
+use lunarschem_core::props::{Properties, parse_template_props};
 
 #[test]
 fn properties_preserve_insertion_order_and_update_in_place() {

@@ -1,19 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The FerroSignal and FerroLayout marks, from the FerroMicro brand files (`ferrosignal.svg`,
-//! `ferrolayout.svg` and its small `ferrolayout-favicon.svg`), drawn as shapes on their 64x64 grid
+//! The LunarWave and LunarLayout marks, from the LunarEDA brand files (`lunarwave.svg`,
+//! `lunarlayout.svg` and their small `-favicon.svg` versions), drawn as shapes on their 64x64 grid
 //! so they stay sharp at any size and need no image decoder. Colours are the marks' own Gruvbox
 //! values, not theme colours: a mark looks the same in every theme.
 
-use egui::epaint::QuadraticBezierShape;
+use egui::epaint::CubicBezierShape;
 use egui::{Color32, CornerRadius, Painter, Pos2, Rect, Shape, Stroke};
 
 use super::icons::IconId;
 
 const LAYOUT_TILE: Color32 = Color32::from_rgb(0xd3, 0x86, 0x9b);
-const WAVE_TILE: Color32 = Color32::from_rgb(0xfa, 0xbd, 0x2f);
+/// The LunarWave tile and its output signal.
+const WAVE: Color32 = Color32::from_rgb(0xfa, 0xbd, 0x2f);
+const STEP: Color32 = Color32::from_rgb(0xfb, 0xf1, 0xc7);
 const INK: Color32 = Color32::from_rgb(0x1d, 0x20, 0x21);
 
-/// Below this many points the detailed FerroLayout mark turns to mush; its favicon is used.
+/// Below this many points the detailed marks turn to mush; their bolder favicons are used.
 const DETAIL_PX: f32 = 28.0;
 
 /// Paint `icon` if it is a product mark. Returns whether it was.
@@ -24,8 +26,8 @@ pub(super) fn paint(painter: &Painter, rect: Rect, icon: IconId) -> bool {
         scale: side / 64.0,
     };
     match icon {
-        IconId::FerroSignal => ferrosignal(painter, &grid, side),
-        IconId::FerroLayout => ferrolayout(painter, &grid, side),
+        IconId::LunarWave => lunarwave(painter, &grid, side),
+        IconId::LunarLayout => lunarlayout(painter, &grid, side),
         _ => return false,
     }
     true
@@ -77,75 +79,85 @@ fn clamp_u8(v: f32) -> u8 {
     out
 }
 
-/// A yellow tile with a dark F whose top bar is a sine wave and whose middle bar is an arrow.
-fn ferrosignal(painter: &Painter, g: &Grid, side: f32) {
-    g.tile(painter, WAVE_TILE);
-    if side >= DETAIL_PX {
-        faint_grid(painter, g);
-    }
-    let thin = g.pen(4.5, INK);
-    g.round_line(painter, &[(13.0, 32.0), (21.0, 32.0)], thin);
-    g.round_line(painter, &[(21.0, 20.0), (21.0, 44.0)], thin);
-    g.round_line(painter, &[(29.0, 14.0), (29.0, 50.0)], g.pen(5.5, INK));
-    g.round_line(painter, &[(29.0, 34.0), (45.0, 34.0)], thin);
-    // `M29 18 Q32.5 9 36 18 T43 18 T50 18`: each `T` mirrors the last control point.
-    for [a, c, b] in [
-        [(29.0, 18.0), (32.5, 9.0), (36.0, 18.0)],
-        [(36.0, 18.0), (39.5, 27.0), (43.0, 18.0)],
-        [(43.0, 18.0), (46.5, 9.0), (50.0, 18.0)],
-    ] {
-        painter.add(QuadraticBezierShape::from_points_stroke(
-            [g.p(a.0, a.1), g.p(c.0, c.1), g.p(b.0, b.1)],
-            false,
-            Color32::TRANSPARENT,
-            thin,
-        ));
-    }
-    painter.circle_filled(g.p(50.0, 18.0), thin.width * 0.5, INK);
-    painter.add(Shape::convex_polygon(
-        vec![g.p(31.0, 34.0), g.p(38.0, 30.0), g.p(38.0, 38.0)],
-        INK,
-        Stroke::NONE,
-    ));
-}
-
-/// The thin grid behind a mark.
-fn faint_grid(painter: &Painter, g: &Grid) {
-    let faint = g.pen(1.0, INK.gamma_multiply(0.22));
-    for x in [13.0, 29.0, 45.0] {
-        painter.line_segment([g.p(x, 3.0), g.p(x, 61.0)], faint);
-    }
-    for y in [18.0, 34.0, 50.0] {
-        painter.line_segment([g.p(3.0, y), g.p(61.0, y)], faint);
-    }
-}
-
-/// A transistor layout drawn as an F: the column with two metal bars, the gate across it, and
-/// three contacts.
-fn ferrolayout(painter: &Painter, g: &Grid, side: f32) {
-    g.tile(painter, LAYOUT_TILE);
-    let fill = |x: f32, y: f32, w: f32, h: f32, color: Color32| {
-        painter.rect_filled(g.rect(x, y, w, h), 0.0, color);
+/// A dark moon with an input step and the amplifier output that follows it.
+fn lunarwave(painter: &Painter, g: &Grid, side: f32) {
+    g.tile(painter, WAVE);
+    let small = side < DETAIL_PX;
+    let moon = if small { 28.0 } else { 25.0 };
+    painter.circle_filled(g.p(32.0, 32.0), moon * g.scale, INK);
+    // The amplifier's output behind the input step, both as in the SVG. The small mark is bolder
+    // and leaves the end points out.
+    let (curve, step, out_pen, in_pen) = if small {
+        (
+            [
+                (23.5, 43.0),
+                (33.0, 32.0),
+                (37.0, 26.0),
+                (42.0, 22.0),
+                (51.0, 21.5),
+            ],
+            [(12.0, 46.0), (20.5, 46.0), (20.5, 16.0), (39.0, 16.0)],
+            g.pen(6.4, WAVE),
+            g.pen(4.6, STEP),
+        )
+    } else {
+        (
+            [
+                (25.5, 41.0),
+                (32.0, 32.0),
+                (36.0, 26.0),
+                (40.0, 22.5),
+                (48.0, 22.0),
+            ],
+            [(16.0, 44.0), (23.5, 44.0), (23.5, 20.0), (41.0, 20.0)],
+            g.pen(4.4, WAVE),
+            g.pen(3.2, STEP),
+        )
     };
-    if side < DETAIL_PX {
-        fill(24.0, 10.0, 10.0, 44.0, INK);
-        fill(10.0, 24.0, 14.0, 5.0, INK);
-        fill(34.0, 12.0, 20.0, 9.0, INK);
-        fill(34.0, 31.0, 12.0, 8.0, INK);
-        return;
+    let [start, bend, c1, c2, end] = curve;
+    g.round_line(painter, &[start, bend], out_pen);
+    painter.add(CubicBezierShape::from_points_stroke(
+        [bend, c1, c2, end].map(|(x, y)| g.p(x, y)),
+        false,
+        Color32::TRANSPARENT,
+        out_pen,
+    ));
+    painter.circle_filled(g.p(end.0, end.1), out_pen.width * 0.5, WAVE);
+    g.round_line(painter, &step, in_pen);
+    if !small {
+        painter.circle_filled(g.p(15.5, 44.0), 3.6 * g.scale, STEP);
+        painter.circle_filled(g.p(49.0, 22.0), 4.2 * g.scale, WAVE);
     }
-    faint_grid(painter, g);
-    fill(24.0, 12.0, 10.0, 40.0, INK);
-    fill(24.0, 12.0, 29.0, 10.0, INK);
-    fill(24.0, 30.0, 23.0, 10.0, INK);
-    // The gate, set off by a gap in the tile's colour.
-    fill(8.4, 18.4, 13.2, 15.2, LAYOUT_TILE);
-    fill(8.4, 22.4, 32.2, 7.2, LAYOUT_TILE);
-    fill(10.0, 20.0, 10.0, 12.0, INK);
-    fill(10.0, 24.0, 29.0, 4.0, INK);
-    let pen = g.pen(1.7, LAYOUT_TILE);
-    for (x, y) in [(26.0, 14.0), (26.0, 32.0), (12.0, 23.0)] {
-        painter.line_segment([g.p(x, y), g.p(x + 6.0, y + 6.0)], pen);
-        painter.line_segment([g.p(x + 6.0, y), g.p(x, y + 6.0)], pen);
+}
+
+/// A dark moon with two chip layers and their contacts.
+fn lunarlayout(painter: &Painter, g: &Grid, side: f32) {
+    g.tile(painter, LAYOUT_TILE);
+    let small = side < DETAIL_PX;
+    let dot = |x: f32, y: f32, r: f32, color: Color32| {
+        painter.circle_filled(g.p(x, y), r * g.scale, color);
+    };
+    dot(32.0, 32.0, if small { 28.0 } else { 25.0 }, INK);
+    let layers = if small {
+        [
+            (16.0, 15.0, 12.0, 31.0),
+            (16.0, 34.0, 34.0, 12.0),
+            (35.0, 15.0, 13.0, 13.0),
+        ]
+    } else {
+        [
+            (20.0, 17.0, 9.0, 27.0),
+            (20.0, 35.0, 29.0, 9.0),
+            (35.0, 18.0, 12.0, 12.0),
+        ]
+    };
+    for (x, y, w, h) in layers {
+        painter.rect_filled(g.rect(x, y, w, h), 1.5 * g.scale, LAYOUT_TILE);
+    }
+    if !small {
+        dot(24.5, 22.0, 2.2, INK);
+        dot(24.5, 39.5, 2.2, INK);
+        dot(44.0, 39.5, 2.2, INK);
+        dot(41.0, 24.0, 2.8, INK);
     }
 }

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 FerroSchem Contributors
+// Copyright (C) 2026 LunarSchem Contributors
 // Adapted from XSCHEM, Copyright (C) 1998-2026 Stefan Frederik Schippers (GPL-2.0-or-later)
 //! Hostile-float-safe 2D geometric touch predicates for schematic connectivity
 //! extraction (`points_coincident`, `point_on_segment`, `wires_touch`).
 
-use ferroschem_core::Point;
+use lunarschem_core::Point;
 
 /// Default spatial tolerance in schematic user coordinates when matching wire
 /// endpoints, T-junctions, and transformed symbol pin coordinates.

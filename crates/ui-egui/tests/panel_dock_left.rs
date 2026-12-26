@@ -6,7 +6,7 @@ mod dock_support;
 
 use dock_support::{Harness, RAW, WORKSPACE};
 use egui::{Key, Modifiers, Pos2, Rect, Vec2};
-use ferroschem_ui_egui::{ActiveTool, PanelId, PanelPlacement};
+use lunarschem_ui_egui::{ActiveTool, PanelId, PanelPlacement};
 
 /// The side docks that may stand on the left, and two that may stand opposite.
 const LEFT: [PanelId; 2] = [PanelId::SimSetup, PanelId::Assistant];

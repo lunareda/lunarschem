@@ -11,13 +11,13 @@ mod tests;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use ferroschem_core::text_metrics::{measure_text_width, text_font_size};
-use ferroschem_core::{
+use lunarschem_core::text_metrics::{measure_text_width, text_font_size};
+use lunarschem_core::{
     Document, Instance, Point, Properties, Rotation, Schematic, Symbol, SymbolResolver, Wire,
 };
-use ferroschem_hdl::{
+use lunarschem_hdl::{
     CellLook, HdlLanguage, HdlModule, HdlParam, HdlPort, HdlRequest, PortDir, RtlCell, RtlModule,
-    RtlPin, Simulator, cell_look, generate_hdl_fsym, hdl_symbol_file_name,
+    RtlPin, Simulator, cell_look, generate_hdl_lsym, hdl_symbol_file_name,
 };
 use serde_json::{Value, json};
 
@@ -42,7 +42,7 @@ const LABEL: f64 = 0.27;
 
 #[cfg(not(target_arch = "wasm32"))]
 fn read_design(design: &HdlRequest) -> Result<RtlModule, EngineError> {
-    Ok(ferroschem_hdl::native::read_design(design)?)
+    Ok(lunarschem_hdl::native::read_design(design)?)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -80,12 +80,12 @@ impl Session {
             .collect();
         let resolver = self.resolver();
         let drawn = draw(&module, &path, &homes, &resolver)?;
-        let text = ferroschem_format::native::write_document(&Document::Schematic(drawn.sheet));
+        let text = lunarschem_format::native::write_document(&Document::Schematic(drawn.sheet));
         Ok(json!({
             "module": top,
             "path": path,
-            "file_name": format!("{top}.fsch"),
-            "fsch": text,
+            "file_name": format!("{top}.lsch"),
+            "lsch": text,
             "parts": module.cells.len(),
             "only_shown": drawn.only_shown,
         }))
@@ -313,8 +313,8 @@ fn part_of(symbol: &Symbol, label: impl Fn(usize) -> Option<String>, nets: &mut 
     for (i, pin) in symbol.pins.iter().enumerate() {
         let Some(label) = label(i) else { continue };
         let side = match pin.dir {
-            ferroschem_core::PinDirection::In if pin.pos.x < middle => Side::In,
-            ferroschem_core::PinDirection::Out if pin.pos.x > middle => Side::Out,
+            lunarschem_core::PinDirection::In if pin.pos.x < middle => Side::In,
+            lunarschem_core::PinDirection::Out if pin.pos.x > middle => Side::Out,
             _ => Side::Other,
         };
         part.pins.push(Pin {
@@ -367,8 +367,8 @@ fn module_draft(
         line: cell.place.as_ref().map_or(1, |(_, line)| *line),
         is_testbench_like: false,
     };
-    let fsym = generate_hdl_fsym(&module, &[source], &[])?;
-    let symbol = ferroschem_format::parse_symbol(&fsym)?;
+    let lsym = generate_hdl_lsym(&module, &[source], &[])?;
+    let symbol = lunarschem_format::parse_symbol(&lsym)?;
     let label = |i: usize| {
         let name = symbol.pins.get(i)?.name.split('[').next()?.to_owned();
         cell.pin(&name)?.label()
@@ -400,7 +400,7 @@ fn parameter(digits: &str) -> String {
         return value.cast_signed().to_string();
     }
     if !digits.is_empty() && digits.chars().all(|c| "01xz".contains(c)) {
-        return ferroschem_hdl::verilog_constant(digits);
+        return lunarschem_hdl::verilog_constant(digits);
     }
     format!("\"{digits}\"")
 }
@@ -422,7 +422,7 @@ fn hide_clocks(part: &Part, cell: &RtlCell, symbol: &Symbol, nets: &mut Nets) {
             matches!(name.as_str(), "clk" | "arst" | "srst")
         };
         if clock
-            && drawn.dir == ferroschem_core::PinDirection::In
+            && drawn.dir == lunarschem_core::PinDirection::In
             && let Some(net) = nets.list.get_mut(pin.net)
         {
             net.named = true;
@@ -458,7 +458,7 @@ fn cell_draft(
             }
             symbol
         }
-        None => ferroschem_format::parse_symbol(&boxed(cell, look, &pin_name))?,
+        None => lunarschem_format::parse_symbol(&boxed(cell, look, &pin_name))?,
     };
     symbol.props.set("type", "primitive");
     symbol.props.set("template", "name=u1");
@@ -511,7 +511,7 @@ fn boxed(cell: &RtlCell, look: &CellLook, pin_name: &dyn Fn(&RtlPin) -> String) 
     };
     let tall = i64::try_from(rows).unwrap_or(1) * HALF_ROW + HALF_ROW;
     let tall = tall.max(2 * HALF_ROW);
-    let mut out = String::from("(ferroschem_sym\n  (version 1)\n");
+    let mut out = String::from("(lunarschem_sym\n  (version 1)\n");
     let mut line = |x0: i64, y0: i64, x1: i64, y1: i64| {
         let _ = writeln!(
             out,

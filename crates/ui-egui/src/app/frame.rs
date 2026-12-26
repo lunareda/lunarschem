@@ -5,12 +5,12 @@
 use std::sync::Arc;
 
 use egui::Rect;
-use ferroschem_core::Point;
-use ferroschem_render::{
+use lunarschem_core::Point;
+use lunarschem_render::{
     BoundingBox, IndexedScene, LayerPalette, Scene2d, SceneOptions, ViewportRect,
 };
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::{ActiveTool, AppView, ShellLayoutSnapshot};
 use crate::canvas::{CanvasToolInput, compute_unoccluded_viewport, draw_canvas};
 use crate::components::panel::{DockSides, PanelId};
@@ -36,7 +36,7 @@ use crate::shell::{
 use crate::style::layout::InputMode;
 use crate::style::theme::UiTheme;
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Build and cache the spatially-indexed [`IndexedScene`] using the active document,
     /// library, and palette, returning a cheap `Arc` clone with zero display-list copying.
     #[must_use]
@@ -131,12 +131,12 @@ impl FerroSchemUi {
 
     /// The area that the selected items take.
     fn selection_bounds(&self) -> Option<BoundingBox> {
-        use ferroschem_render::{HasBounds, instance_world_bounds};
+        use lunarschem_render::{HasBounds, instance_world_bounds};
         let sel = &self.session.selection;
         let resolver = self.session.display_resolver();
         let mut bounds: Option<BoundingBox> = None;
         let graphics = match &self.session.document {
-            ferroschem_core::Document::Schematic(sch) => {
+            lunarschem_core::Document::Schematic(sch) => {
                 for &idx in &sel.instances {
                     if let Some(inst) = sch.instances.get(idx) {
                         bounds =
@@ -150,7 +150,7 @@ impl FerroSchemUi {
                 }
                 &sch.graphics
             }
-            ferroschem_core::Document::Symbol(sym) => {
+            lunarschem_core::Document::Symbol(sym) => {
                 for &idx in &sel.pins {
                     if let Some(p) = sym.pins.get(idx) {
                         bounds = BoundingBox::union_opt(bounds, HasBounds::bounds(p));
@@ -562,12 +562,12 @@ impl FerroSchemUi {
         }
         if let Some(idx) = canvas_out.descend_instance {
             match self.session.classify_instance_drill(idx) {
-                ferroschem_core::InstanceDrillKind::Leaf => {
+                lunarschem_core::InstanceDrillKind::Leaf => {
                     self.open_panel(PanelId::Inspector);
                 }
-                ferroschem_core::InstanceDrillKind::Subcircuit
-                | ferroschem_core::InstanceDrillKind::HdlBlock
-                | ferroschem_core::InstanceDrillKind::MissingSchematic => {
+                lunarschem_core::InstanceDrillKind::Subcircuit
+                | lunarschem_core::InstanceDrillKind::HdlBlock
+                | lunarschem_core::InstanceDrillKind::MissingSchematic => {
                     let inst_name = self
                         .session
                         .document

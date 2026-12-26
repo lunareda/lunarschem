@@ -3,7 +3,7 @@
 //! pin references as wire endpoints, pin geometry in `doc.instances`, and lenient
 //! reading of `edit.batch` steps written by language models.
 
-use ferroschem_engine::Session;
+use lunarschem_engine::Session;
 use serde_json::{Value, json};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;

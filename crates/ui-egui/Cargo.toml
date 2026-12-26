@@ -1,5 +1,5 @@
 [package]
-name = "ferroschem-ui-egui"
+name = "lunarschem-ui-egui"
 description = "egui/eframe/wgpu front end (swappable; nothing below this layer depends on it)"
 version.workspace = true
 edition.workspace = true
@@ -8,20 +8,20 @@ rust-version.workspace = true
 
 [dependencies]
 egui.workspace = true
-ferroschem-assistant.workspace = true
-ferroschem-core.workspace = true
-ferroschem-engine.workspace = true
-ferroschem-hdl.workspace = true
-ferrolayout.workspace = true
-ferrolayout-engine.workspace = true
-ferrolayout-egui.workspace = true
-ferroschem-render.workspace = true
-ferroschem-script.workspace = true
-ferroschem-sim.workspace = true
-ferroschem-toolpaths.workspace = true
-ferrolayout-verify.workspace = true
-ferrosignal.workspace = true
-ferrosignal-egui.workspace = true
+lunarschem-assistant.workspace = true
+lunarschem-core.workspace = true
+lunarschem-engine.workspace = true
+lunarschem-hdl.workspace = true
+lunarlayout.workspace = true
+lunarlayout-engine.workspace = true
+lunarlayout-egui.workspace = true
+lunarschem-render.workspace = true
+lunarschem-script.workspace = true
+lunarschem-sim.workspace = true
+lunarschem-toolpaths.workspace = true
+lunarlayout-verify.workspace = true
+lunarwave.workspace = true
+lunarwave-egui.workspace = true
 pulldown-cmark.workspace = true
 serde.workspace = true
 serde_json.workspace = true

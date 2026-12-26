@@ -16,7 +16,7 @@ pub use catalog::{
     is_builtin_path, score_catalog_entry, symbol_display_name,
 };
 pub use fundamentals::{
-    BuiltinFundamentals, FUNDAMENTALS_LIBRARY_NAME, builtin_fsym_text, builtin_fundamentals,
+    BuiltinFundamentals, FUNDAMENTALS_LIBRARY_NAME, builtin_fundamentals, builtin_lsym_text,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use native_pdk::NativeLibraryProvider;

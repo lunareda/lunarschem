@@ -7,7 +7,7 @@ mod dock_support;
 
 use dock_support::Harness;
 use egui::{Event, Pos2, Rect, Vec2};
-use ferroschem_ui_egui::{FerroSchemUi, PanelId, PanelPlacement};
+use lunarschem_ui_egui::{LunarSchemUi, PanelId, PanelPlacement};
 
 use PanelId::{Assistant, Browser, Inspector};
 use PanelPlacement::{DockLeft, DockRight};
@@ -20,7 +20,7 @@ const CANVAS_MARGIN: f32 = 8.0;
 fn sized(width: f32, height: f32, font: f32) -> Harness {
     let mut h = Harness {
         ctx: egui::Context::default(),
-        app: FerroSchemUi::new(),
+        app: LunarSchemUi::new(),
         size: Vec2::new(width, height),
     };
     h.app.set_ui_font_size(font);

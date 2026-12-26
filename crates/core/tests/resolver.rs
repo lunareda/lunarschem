@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_core::resolver` through the public API.
+//! Tests for `lunarschem_core::resolver` through the public API.
 
-use ferroschem_core::document::{Instance, Schematic, Symbol};
-use ferroschem_core::geometry::{Point, Rotation};
-use ferroschem_core::props::Properties;
-use ferroschem_core::resolver::{
+use lunarschem_core::document::{Instance, Schematic, Symbol};
+use lunarschem_core::geometry::{Point, Rotation};
+use lunarschem_core::props::Properties;
+use lunarschem_core::resolver::{
     MemoryLibrary, SymbolResolver, expand_generator_ref, instance_schematic_ref, is_generator_ref,
     parse_generator_ref, resolve_instance_symbol, resolve_subcircuit_sheet,
 };
@@ -19,10 +19,15 @@ fn resolves_symbols_across_exact_extension_swap_and_basename() {
     assert_eq!(lib.symbol_count(), 1);
     assert_eq!(lib.symbol_names(), vec!["devices/res.sym"]);
     assert!(lib.resolve_symbol("devices/res.sym").is_some());
-    assert!(lib.resolve_symbol("devices/res.fsym").is_some());
+    assert!(lib.resolve_symbol("devices/res.lsym").is_some());
     assert!(lib.resolve_symbol("res.sym").is_some());
     assert!(lib.resolve_symbol("res").is_some());
     assert!(lib.resolve_symbol("missing.sym").is_none());
+    // Names from FerroSchem designs find the new files, and the other way round.
+    assert!(lib.resolve_symbol("devices/res.fsym").is_some());
+    lib.insert_symbol("old/cell.fsym", Symbol::default());
+    assert!(lib.resolve_symbol("old/cell.lsym").is_some());
+    assert!(lib.resolve_symbol("cell").is_some());
 }
 
 #[test]
@@ -34,7 +39,7 @@ fn resolves_subcircuit_sheet_from_sibling_or_explicit_property() {
 
     let mut custom_sch = Schematic::default();
     custom_sch.props.set("name", "custom_sub");
-    lib.insert_schematic("alt/custom.fsch", custom_sch);
+    lib.insert_schematic("alt/custom.lsch", custom_sch);
 
     let inst_sibling = Instance {
         symbol: "Q1.sym".to_owned(),
@@ -59,15 +64,15 @@ fn resolves_subcircuit_sheet_from_sibling_or_explicit_property() {
         Some("Q1_sub")
     );
 
-    // A native symbol's sheet is its `.fsch`, never a `.sch` of the same stem.
-    lib.insert_schematic("buffer.fsch", Schematic::default());
+    // A native symbol's sheet is its `.lsch`, never a `.sch` of the same stem.
+    lib.insert_schematic("buffer.lsch", Schematic::default());
     let inst_native = Instance {
-        symbol: "buffer.fsym".to_owned(),
+        symbol: "buffer.lsym".to_owned(),
         ..inst_sibling.clone()
     };
     assert_eq!(
         resolve_subcircuit_sheet(&inst_native, &lib).map(|t| t.name),
-        Some("buffer.fsch".to_owned())
+        Some("buffer.lsch".to_owned())
     );
 
     let mut explicit_props = Properties::default();
@@ -86,7 +91,7 @@ fn resolves_subcircuit_sheet_from_sibling_or_explicit_property() {
     let resolved_explicit = resolve_subcircuit_sheet(&inst_explicit, &lib);
     assert_eq!(
         resolved_explicit.as_ref().map(|t| t.name.as_str()),
-        Some("alt/custom.fsch")
+        Some("alt/custom.lsch")
     );
     assert_eq!(
         resolved_explicit.and_then(|t| t.schematic.props.get("name")),
@@ -145,7 +150,7 @@ fn parses_expands_and_resolves_generator_symbol_refs() {
 /// A PDK corner selector as `sky130_fd_pr/corner.sym` draws it: a 100 x 110 body under one
 /// line of text (issue #15).
 fn corner_symbol() -> Symbol {
-    use ferroschem_core::graphics::{LayerRole, Line, Text};
+    use lunarschem_core::graphics::{LayerRole, Line, Text};
     let mut sym = Symbol::default();
     sym.props.set("type", "netlist_commands");
     sym.props
@@ -182,7 +187,7 @@ fn corner_symbol() -> Symbol {
 
 #[test]
 fn helper_symbols_get_a_compact_badge_only_for_display() -> Result<(), Box<dyn std::error::Error>> {
-    use ferroschem_core::DisplayResolver;
+    use lunarschem_core::DisplayResolver;
     let corner = corner_symbol();
     let mut code_shown = corner_symbol();
     code_shown.graphics.texts[0].text = "@value".to_owned();

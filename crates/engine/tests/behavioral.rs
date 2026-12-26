@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use ferroschem_sim::{NativeNgspiceBackend, SimBackend, SimRequest};
+use lunarschem_sim::{NativeNgspiceBackend, SimBackend, SimRequest};
 use serde_json::{Value, json};
 
-use ferroschem_engine::{EngineError, Session};
+use lunarschem_engine::{EngineError, Session};
 
 #[test]
 fn presets_and_validate_commands_cover_categories_and_reject_unsafe_exprs()
@@ -215,7 +215,7 @@ fn multipin_behavioral_blocks_netlist_and_optionally_simulate_in_ngspice()
             cosim: Default::default(),
             spiceinit: None,
         })?;
-        let ds = ferroschem_sim::parse_raw_bytes(&out.raw_bytes)?;
+        let ds = lunarschem_sim::parse_raw_bytes(&out.raw_bytes)?;
         let plot = ds.plots.first().ok_or("missing OP plot")?;
         let diff_v = plot
             .signals

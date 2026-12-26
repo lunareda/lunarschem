@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Zero-dependency S-expression AST, parser, and formatter for FerroSchem's
-//! native `.fsch` and `.fsym` file formats.
+//! Zero-dependency S-expression AST, parser, and formatter for LunarSchem's
+//! native `.lsch` and `.lsym` file formats.
 //!
 //! Syntax rules:
 //! - Lists are parenthesized expressions: `(head arg1 arg2 ...)`.
@@ -15,8 +15,8 @@ use crate::{FormatError, ParseLimits};
 
 /// A node in an S-expression syntax tree (`atom` or `(item1 item2 ...)`).
 ///
-/// Used as the intermediate representation for FerroSchem's native `.fsch`
-/// and `.fsym` files. Because `Vec<SExp>` allocates its elements on the heap,
+/// Used as the intermediate representation for LunarSchem's native `.lsch`
+/// and `.lsym` files. Because `Vec<SExp>` allocates its elements on the heap,
 /// `SExp` has a known compile-time size even though it is recursive.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SExp {

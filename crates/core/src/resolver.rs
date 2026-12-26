@@ -6,21 +6,21 @@ use std::collections::BTreeMap;
 
 use crate::document::{Instance, Pin, PinDirection, Schematic, Symbol};
 
-/// Trait decoupling `L1` crates (`ferroschem-render`, `ferroschem-netlist`) from disk/network
+/// Trait decoupling `L1` crates (`lunarschem-render`, `lunarschem-netlist`) from disk/network
 /// I/O so both native CLI and `wasm32` browser targets can supply symbols and subcircuit sheets.
 pub trait SymbolResolver {
     /// Look up a placed instance's symbol blueprint by reference (e.g. `"devices/res.sym"`
     /// or `"res.sym"`).
     fn resolve_symbol(&self, symbol_ref: &str) -> Option<&Symbol>;
 
-    /// Look up a subcircuit schematic sheet by reference (e.g. `"Q1.sch"` or `"Q1.fsch"`).
+    /// Look up a subcircuit schematic sheet by reference (e.g. `"Q1.sch"` or `"Q1.lsch"`).
     fn resolve_subcircuit(&self, schematic_ref: &str) -> Option<&Schematic> {
         let _ = schematic_ref;
         None
     }
 
     /// The key [`SymbolResolver::resolve_subcircuit`] finds `schematic_ref` under, which
-    /// may differ from the reference: `"Q1.sch"` finds a sheet stored as `"Q1.fsch"`.
+    /// may differ from the reference: `"Q1.sch"` finds a sheet stored as `"Q1.lsch"`.
     fn subcircuit_key(&self, schematic_ref: &str) -> Option<&str> {
         let _ = schematic_ref;
         None
@@ -187,20 +187,21 @@ impl MemoryLibrary {
 
 impl SymbolResolver for MemoryLibrary {
     fn resolve_symbol(&self, symbol_ref: &str) -> Option<&Symbol> {
-        resolve_in_map(&self.symbols, symbol_ref, &[".sym", ".fsym"])
+        resolve_in_map(&self.symbols, symbol_ref, &[".sym", ".lsym", ".fsym"])
     }
 
     fn resolve_display_symbol(&self, symbol_ref: &str) -> Option<&Symbol> {
-        let (key, sym) = resolve_entry_in_map(&self.symbols, symbol_ref, &[".sym", ".fsym"])?;
+        let (key, sym) =
+            resolve_entry_in_map(&self.symbols, symbol_ref, &[".sym", ".lsym", ".fsym"])?;
         self.badges.get(key).or(Some(sym))
     }
 
     fn resolve_subcircuit(&self, schematic_ref: &str) -> Option<&Schematic> {
-        resolve_in_map(&self.schematics, schematic_ref, &[".sch", ".fsch"])
+        resolve_in_map(&self.schematics, schematic_ref, &[".sch", ".lsch", ".fsch"])
     }
 
     fn subcircuit_key(&self, schematic_ref: &str) -> Option<&str> {
-        resolve_entry_in_map(&self.schematics, schematic_ref, &[".sch", ".fsch"])
+        resolve_entry_in_map(&self.schematics, schematic_ref, &[".sch", ".lsch", ".fsch"])
             .map(|(key, _)| key.as_str())
     }
 }
@@ -364,13 +365,13 @@ fn split_generator_args(inner: &str) -> Vec<String> {
 /// Resolve the subcircuit schematic corresponding to `inst`, checking:
 /// 1. `inst.props.get("schematic")`
 /// 2. Resolved symbol's `sym.props.get("schematic")`
-/// 3. Sibling `.sch` / `.fsch` derived from `inst.symbol` (e.g. `"Q1.sym"` -> `"Q1.sch"`).
+/// 3. Sibling `.sch` / `.lsch` derived from `inst.symbol` (e.g. `"Q1.sym"` -> `"Q1.sch"`).
 #[must_use]
 pub fn resolve_subcircuit_sheet<'a>(
     inst: &'a Instance,
     resolver: &'a dyn SymbolResolver,
 ) -> Option<SubcircuitTarget<'a>> {
-    // Under the sheet's own name: `Q1.sch` also finds a sheet stored as `Q1.fsch`, and edits made in
+    // Under the sheet's own name: `Q1.sch` also finds a sheet stored as `Q1.lsch`, and edits made in
     // it belong in that file.
     let named = |name: String| {
         let schematic = resolver.resolve_subcircuit(&name)?;
@@ -399,12 +400,14 @@ pub fn resolve_subcircuit_sheet<'a>(
     let norm = normalize_ref(&inst.symbol);
     let stem = norm
         .strip_suffix(".sym")
+        .or_else(|| norm.strip_suffix(".lsym"))
         .or_else(|| norm.strip_suffix(".fsym"))
         .or_else(|| norm.strip_suffix(".sch"))
+        .or_else(|| norm.strip_suffix(".lsch"))
         .or_else(|| norm.strip_suffix(".fsch"))
         .unwrap_or(&norm);
 
-    for ext in [".sch", ".fsch"] {
+    for ext in [".sch", ".lsch", ".fsch"] {
         if let Some(target) = named(format!("{stem}{ext}")) {
             return Some(target);
         }
@@ -417,19 +420,19 @@ pub fn resolve_subcircuit_sheet<'a>(
 #[must_use]
 pub fn is_sheet_ref(symbol_ref: &str) -> bool {
     let name = symbol_ref.trim();
-    name.ends_with(".sch") || name.ends_with(".fsch")
+    name.ends_with(".sch") || name.ends_with(".lsch")
 }
 
 /// Whether a schematic [`Instance`] can be descended into, explicitly references a missing
 /// backing schematic, or is a leaf component (primitive or SPICE macro-model).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InstanceDrillKind {
-    /// Resolves to a backing subcircuit schematic (`.sch` / `.fsch`).
+    /// Resolves to a backing subcircuit schematic (`.sch` / `.lsch`).
     Subcircuit,
     /// Symbol declares an HDL module (`hdl_module=...`), or the part was drawn from a line of one
     /// (`hdl_src=...`).
     HdlBlock,
-    /// Explicitly names a schematic (`schematic=...` on instance or symbol, or a `.sch`/`.fsch`
+    /// Explicitly names a schematic (`schematic=...` on instance or symbol, or a `.sch`/`.lsch`
     /// sheet reference), but no matching schematic is registered.
     MissingSchematic,
     /// Normal leaf component (primitive device or SPICE macro-model without a schematic sheet).
@@ -513,7 +516,7 @@ pub fn static_symbol_ref(raw: &str) -> &str {
         .rsplit(|c: char| c.is_whitespace() || matches!(c, '/' | '(' | '[' | '{' | ']' | '}'))
         .next()
         .unwrap_or_default();
-    let is_file = [".sym", ".fsym", ".sch", ".fsch"]
+    let is_file = [".sym", ".lsym", ".fsym", ".sch", ".lsch", ".fsch"]
         .iter()
         .any(|ext| last.len() > ext.len() && last.ends_with(ext));
     if is_file && !last.contains(['$', '@']) {
@@ -560,7 +563,7 @@ fn same_normalized_path(a: &str, b: &str) -> bool {
 
 /// A reference without its symbol or sheet extension.
 fn ref_stem(path: &str) -> &str {
-    [".sym", ".fsym", ".sch", ".fsch"]
+    [".sym", ".lsym", ".fsym", ".sch", ".lsch", ".fsch"]
         .iter()
         .find_map(|ext| path.strip_suffix(ext))
         .unwrap_or(path)
@@ -573,7 +576,7 @@ fn basename(path: &str) -> &str {
 fn resolve_in_map<'a, T>(
     map: &'a BTreeMap<String, T>,
     raw_ref: &str,
-    exts: &[&str; 2],
+    exts: &[&str],
 ) -> Option<&'a T> {
     resolve_entry_in_map(map, raw_ref, exts).map(|(_, v)| v)
 }
@@ -582,7 +585,7 @@ fn resolve_in_map<'a, T>(
 fn resolve_entry_in_map<'a, T>(
     map: &'a BTreeMap<String, T>,
     raw_ref: &str,
-    exts: &[&str; 2],
+    exts: &[&str],
 ) -> Option<(&'a String, &'a T)> {
     let norm = normalize_ref(raw_ref);
     if norm.is_empty() {
@@ -618,15 +621,11 @@ fn resolve_entry_in_map<'a, T>(
     None
 }
 
-fn extension_variants(path: &str, exts: &[&str; 2]) -> Vec<String> {
-    let mut out = Vec::with_capacity(2);
-    if let Some(stem) = path.strip_suffix(exts[0]) {
-        out.push(format!("{stem}{}", exts[1]));
-    } else if let Some(stem) = path.strip_suffix(exts[1]) {
-        out.push(format!("{stem}{}", exts[0]));
-    } else {
-        out.push(format!("{path}{}", exts[0]));
-        out.push(format!("{path}{}", exts[1]));
-    }
-    out
+fn extension_variants(path: &str, exts: &[&str]) -> Vec<String> {
+    let own = exts.iter().find(|e| path.ends_with(*e));
+    let stem = own.and_then(|e| path.strip_suffix(e)).unwrap_or(path);
+    exts.iter()
+        .filter(|e| Some(*e) != own)
+        .map(|e| format!("{stem}{e}"))
+        .collect()
 }

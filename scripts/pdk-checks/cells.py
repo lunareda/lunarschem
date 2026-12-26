@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Runs DRC, extraction and LVS on every cell of the installed PDKs with ferroschem-cli, and counts
+"""Runs DRC, extraction and LVS on every cell of the installed PDKs with lunarschem-cli, and counts
 what happened.
 
 Cells come from the `.mag` files (SKY130, GF180MCU) or the GDS files (IHP). LVS runs where the PDK
 ships a netlist naming the cell, its SPICE netlist before its CDL one. Takes over an hour on 30
 cores; large memory cells reach the time limit.
 
-    cargo build --release -p ferroschem-cli
+    cargo build --release -p lunarschem-cli
     python3 scripts/pdk-checks/cells.py
     python3 scripts/pdk-checks/cells.py --only nand2 --checks lvs
 
@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-CLI = str(Path(os.environ.get("FERROSCHEM_CLI", REPO / "target/release/ferroschem-cli")).resolve())
+CLI = str(Path(os.environ.get("LUNARSCHEM_CLI", REPO / "target/release/lunarschem-cli")).resolve())
 ROOT = os.environ.get("PDK_ROOT", str(Path.home() / "pdks"))
 PDKS = ("sky130A", "gf180mcuD", "ihp-sg13g2")
 

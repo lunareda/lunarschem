@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Transport-agnostic HTTP envelope and [`ChatTransport`] trait.
 //!
-//! Keeping HTTP I/O behind [`ChatTransport`] ensures `ferroschem-assistant`
+//! Keeping HTTP I/O behind [`ChatTransport`] ensures `lunarschem-assistant`
 //! stays 100% `wasm32`-clean and unit-testable with mock transports while
 //! desktop (native HTTP) and web (`fetch`) plug in cleanly in Phase 4.
 

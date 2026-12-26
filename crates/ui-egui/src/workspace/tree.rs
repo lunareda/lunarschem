@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use egui::{CollapsingHeader, RichText};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::menu::mark_menu_open;
@@ -79,7 +79,7 @@ struct WorkspaceDragPayload {
 /// Draw a recursive folder + file tree for one workspace root.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn show_root_tree(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -518,7 +518,7 @@ fn file_context_menu(
 
 fn apply_actions(
     ctx: &egui::Context,
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     root: &str,
     actions: Vec<TreeAction>,
 ) {

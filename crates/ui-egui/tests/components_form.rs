@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use egui::{Event, Key, Modifiers, RawInput};
 
-use ferroschem_ui_egui::components::form::*;
+use lunarschem_ui_egui::components::form::*;
 #[allow(unused_imports)]
-use ferroschem_ui_egui::*;
+use lunarschem_ui_egui::*;
 
 #[test]
 fn a_draft_commits_on_enter_only_when_it_changed() {

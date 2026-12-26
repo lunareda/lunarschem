@@ -206,7 +206,7 @@ if [ -n "$old" ]; then rm -rf "$old"; fi
     Command::new("/bin/sh")
         .arg("-c")
         .arg(script)
-        .arg("ferroschem-update")
+        .arg("lunarschem-update")
         .arg(pid.to_string())
         .arg(old)
         .args(launch)

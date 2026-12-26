@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Telling whether a model file may ship with FerroSchem or a user's repository.
+//! Telling whether a model file may ship with LunarSchem or a user's repository.
 //!
 //! Only files under an open license may be bundled, kept in a test suite, or
 //! committed without a note. Vendor terms and unknown terms mean the file is

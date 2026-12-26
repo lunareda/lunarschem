@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! A schematic symbol (`.fsym`) for a Verilog module or VHDL entity.
+//! A schematic symbol (`.lsym`) for a Verilog module or VHDL entity.
 //!
 //! Inputs go on the left, outputs on the right and inouts along the bottom.
 //! Buses become bus pins such as `d[7:0]`. The symbol says where its code
 //! lives (`hdl_module`, `hdl_sources`), so a run can compile it and Descend can
 //! open it. It has no `format`, so the netlisters write it as an instance of the
-//! module of the same name as the file (`counter.fsym` for `module counter`).
+//! module of the same name as the file (`counter.lsym` for `module counter`).
 
 use std::fmt::Write as _;
 
-use ferroschem_core::file_list_entry;
+use lunarschem_core::file_list_entry;
 
 use crate::{HdlError, HdlLanguage, HdlModule, PortDir};
 
@@ -24,7 +24,7 @@ const STUB: i64 = 20;
 /// Fails for a port that cannot be a pin: a bus whose width depends on something
 /// the header reader could not work out, or a VHDL port of a type that is not a
 /// logic type.
-pub fn generate_hdl_fsym(
+pub fn generate_hdl_lsym(
     module: &HdlModule,
     sources: &[&str],
     supplies: &[String],
@@ -83,7 +83,7 @@ pub fn generate_hdl_fsym(
     let half_h = round_up(rows * STEP / 2 + 10, 10).max(30);
 
     let mut out = String::new();
-    out.push_str("(ferroschem_sym\n  (version 1)\n");
+    out.push_str("(lunarschem_sym\n  (version 1)\n");
     prop(&mut out, "type", "hdl");
     let mut template = vec!["name=U1".to_owned()];
     template.extend(
@@ -178,10 +178,10 @@ pub fn generate_hdl_fsym(
     Ok(out)
 }
 
-/// The `.fsym` file name for `module`: the netlisters name the instance's module after it.
+/// The `.lsym` file name for `module`: the netlisters name the instance's module after it.
 #[must_use]
 pub fn hdl_symbol_file_name(module: &str) -> String {
-    format!("{module}.fsym")
+    format!("{module}.lsym")
 }
 
 fn round_up(value: i64, step: i64) -> i64 {

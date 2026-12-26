@@ -2,9 +2,9 @@
 //! The Layout part of the Digital panel: from the sources to a finished layout.
 
 use egui::{RichText, TextEdit, Ui};
-use ferroschem_hdl::{LayoutReport, LayoutStep};
+use lunarschem_hdl::{LayoutReport, LayoutStep};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::panel::PanelFrame;
 use crate::components::section::Section;
@@ -14,7 +14,7 @@ use crate::digital::layout_flow::LayoutFlowStatus;
 use crate::style::icons::IconId;
 use crate::style::theme::UiTheme;
 
-pub(super) fn show(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+pub(super) fn show(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     // Without a module there is nothing to make, and a browser cannot start the tools.
     let design = ui_state.digital.modules.iter().any(|m| !m.testbench);
     if !design || ui_state.web_sim.is_some() {
@@ -42,7 +42,7 @@ pub(super) fn show(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFr
     ui_state.digital.layout.open = open;
 }
 
-fn settings(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn settings(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let theme = frame.theme;
     let modules = ui_state.digital.modules.iter().filter(|m| !m.testbench);
     let mut tops: Vec<(Option<String>, String)> = vec![(None, "Top module (found)".to_owned())];
@@ -114,7 +114,7 @@ fn settings(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>
     });
 }
 
-fn run_row(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn run_row(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let theme = frame.theme;
     let (mut make, mut stop) = (false, false);
     let flow = &ui_state.digital.layout;
@@ -261,7 +261,7 @@ fn facts(report: &LayoutReport, theme: &UiTheme) -> Vec<(String, egui::Color32)>
     lines
 }
 
-fn results(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn results(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let theme = frame.theme;
     let flow = &ui_state.digital.layout;
     let Some(report) = flow.report.as_ref().filter(|_| !flow.is_running()) else {

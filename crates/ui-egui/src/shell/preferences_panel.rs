@@ -5,7 +5,7 @@
 
 use egui::{Id, Rect};
 
-use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
+use crate::app::{LunarSchemUi, ShellLayoutSnapshot};
 use crate::components::card_header::CardHeader;
 use crate::components::overlay::Overlay;
 use crate::components::page::Page;
@@ -15,7 +15,7 @@ use crate::style::theme::UiTheme;
 
 /// Show the panel while `ui_state.preferences_open` is true.
 pub fn show_preferences_panel(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     bounds: Rect,
@@ -67,7 +67,7 @@ pub fn show_preferences_panel(
 /// On a phone, Preferences take all of `bounds` as a page, with Back to the
 /// canvas, and the categories stacked above their settings.
 fn show_preferences_page(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     bounds: Rect,
@@ -102,7 +102,7 @@ fn show_preferences_page(
 
 /// The gear: Preferences open as a Home page on Home, and as the floating
 /// panel over a document.
-pub(crate) fn toggle_preferences(ui_state: &mut FerroSchemUi) {
+pub(crate) fn toggle_preferences(ui_state: &mut LunarSchemUi) {
     use crate::app::types::AppView;
     use crate::app::types::HomeSection;
     if ui_state.view == AppView::Workspace {

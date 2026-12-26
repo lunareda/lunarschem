@@ -3,14 +3,14 @@
 //! Home-view toast visibility, SPICE preview layout clearance, and responsive Home views.
 
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
-use ferroschem_core::LayerRole;
-use ferroschem_ui_egui::{
-    AppView, FerroSchemUi, HomeSection, InputMode, NetlistExportFormat, PlatformRequest, UiThemeId,
+use lunarschem_core::LayerRole;
+use lunarschem_ui_egui::{
+    AppView, HomeSection, InputMode, LunarSchemUi, NetlistExportFormat, PlatformRequest, UiThemeId,
     WaveformViewMode, builtin_samples,
 };
 
 fn run_frame(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     input: RawInput,
 ) -> egui::FullOutput {
@@ -26,7 +26,7 @@ fn default_input(width: f32, height: f32) -> RawInput {
     }
 }
 
-fn click_at(ui_state: &mut FerroSchemUi, ctx: &egui::Context, width: f32, height: f32, pos: Pos2) {
+fn click_at(ui_state: &mut LunarSchemUi, ctx: &egui::Context, width: f32, height: f32, pos: Pos2) {
     let mut hover = default_input(width, height);
     hover.events.push(Event::PointerMoved(pos));
     run_frame(ui_state, ctx, hover);
@@ -55,7 +55,7 @@ fn click_at(ui_state: &mut FerroSchemUi, ctx: &egui::Context, width: f32, height
 #[test]
 fn browser_layer_single_click_and_press_drag_toggle_reliably() -> Result<(), &'static str> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     // Run two warmup frames so floating `Area` rects settle.
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
@@ -121,7 +121,7 @@ fn browser_layer_single_click_and_press_drag_toggle_reliably() -> Result<(), &'s
 #[test]
 fn toast_notice_renders_and_dismisses_on_home_view() -> Result<(), &'static str> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new_on_home();
+    let mut app = LunarSchemUi::new_on_home();
     app.report_error("Browser file picker arrives in M7.".to_owned());
 
     run_frame(&mut app, &ctx, default_input(928.0, 740.0));
@@ -151,7 +151,7 @@ fn toast_notice_renders_and_dismisses_on_home_view() -> Result<(), &'static str>
 fn spice_preview_card_clears_browser_and_inspector_panels() -> Result<(), &'static str> {
     for (w, h) in [(928.0_f32, 740.0_f32), (1280.0_f32, 800.0_f32)] {
         let ctx = egui::Context::default();
-        let mut app = FerroSchemUi::new();
+        let mut app = LunarSchemUi::new();
         app.open_netlist_preview(NetlistExportFormat::Spice);
 
         // Two frames so floating `Window` panels converge to final rects.
@@ -187,7 +187,7 @@ fn spice_preview_card_clears_browser_and_inspector_panels() -> Result<(), &'stat
 #[test]
 fn home_sample_cards_and_shortcuts_fit_within_narrow_viewport() -> Result<(), &'static str> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new_on_home();
+    let mut app = LunarSchemUi::new_on_home();
 
     // Start page at narrow 638x740 viewport: all 3 sample cards must stay inside 638px
     // and wrap vertically into multiple rows instead of overflowing horizontally.
@@ -197,7 +197,7 @@ fn home_sample_cards_and_shortcuts_fit_within_narrow_viewport() -> Result<(), &'
     let mut card_tops = Vec::new();
     for id in [
         "home.sample.rc_lowpass",
-        "home.sample.divider_fsch",
+        "home.sample.divider_lsch",
         "home.sample.res_sym",
     ] {
         let rect = app
@@ -245,7 +245,7 @@ fn spice_preview_card_clears_assistant_panel_and_exposes_export_button() -> Resu
 {
     for (w, h) in [(1280.0_f32, 800.0_f32), (1500.0_f32, 900.0_f32)] {
         let ctx = egui::Context::default();
-        let mut app = FerroSchemUi::new();
+        let mut app = LunarSchemUi::new();
         app.set_show_ai_features(true);
         app.toggle_assistant_panel();
         app.open_netlist_preview(NetlistExportFormat::Spice);
@@ -301,7 +301,7 @@ fn spice_preview_card_clears_assistant_panel_and_exposes_export_button() -> Resu
 #[test]
 fn spice_preview_clears_assistant_panel_at_1280x800_with_split_right() -> Result<(), &'static str> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     let sample_raw = b"Title: test\nDate: today\nPlotname: Transient Analysis\nFlags: real\nNo. Variables: 2\nNo. Points: 2\nVariables:\n\t0\ttime\ttime\n\t1\tv(vin)\tvoltage\nValues:\n0\t0.0\n\t0.0\n1\t1.0e-3\n\t5.0\n";
     app.deliver_raw_import("test.raw", sample_raw);
     app.set_waveform_mode(WaveformViewMode::SplitRight);
@@ -334,7 +334,7 @@ fn spice_preview_clears_assistant_panel_at_1280x800_with_split_right() -> Result
 fn narrow_638x740_workspace_auto_collapses_side_panels_leaving_usable_canvas()
 -> Result<(), &'static str> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     let rc = builtin_samples()
         .iter()
         .find(|s| s.id == "rc_lowpass")
@@ -372,7 +372,7 @@ fn narrow_638x740_workspace_auto_collapses_side_panels_leaving_usable_canvas()
 #[test]
 fn narrow_640x740_top_bar_controls_and_tabs_do_not_overlap() -> Result<(), &'static str> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     let rc = builtin_samples()
         .iter()
         .find(|s| s.id == "rc_lowpass")
@@ -380,7 +380,7 @@ fn narrow_640x740_top_bar_controls_and_tabs_do_not_overlap() -> Result<(), &'sta
     app.load_sample(rc);
     app.open_new_tab();
     app.load_sample(rc);
-    app.persistence_status = Some(ferroschem_ui_egui::PersistenceStatus::Error {
+    app.persistence_status = Some(lunarschem_ui_egui::PersistenceStatus::Error {
         message: "full".to_owned(),
         offline: false,
     });
@@ -434,7 +434,7 @@ fn phone_top_bar_moves_its_right_buttons_into_more_and_keeps_new_tab_clear()
     // At 360 pt the tab's close button sat over Run and New Tab under the
     // console button, out of reach (2026-12-13).
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     let rc = builtin_samples()
         .iter()
         .find(|s| s.id == "rc_lowpass")
@@ -476,7 +476,7 @@ fn phone_more_menu_lists_themes_in_reach_and_picks_one() -> Result<(), &'static 
     // theme could be picked (2026-12-13).
     let (w, h) = (390.0, 844.0);
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     let rc = builtin_samples()
         .iter()
         .find(|s| s.id == "rc_lowpass")
@@ -532,7 +532,7 @@ fn phone_tab_list_opens_rows_and_switches_tabs() -> Result<(), &'static str> {
     // strip was hard to scroll sideways with a finger (2026-12-13).
     let (w, h) = (390.0, 844.0);
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     let rc = builtin_samples()
         .iter()
         .find(|s| s.id == "rc_lowpass")
@@ -582,7 +582,7 @@ fn desktop_tabs_that_overflow_get_a_list_of_every_tab() -> Result<(), &'static s
     // were out of reach (2026-12-21).
     let (w, h) = (1280.0, 800.0);
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     let rc = builtin_samples()
         .iter()
         .find(|s| s.id == "rc_lowpass")
@@ -617,7 +617,7 @@ fn phone_tab_list_is_narrow_and_shows_every_row() -> Result<(), &'static str> {
     // rows on an iPhone (2026-12-13).
     let (w, h) = (390.0, 844.0);
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     let rc = builtin_samples()
         .iter()
         .find(|s| s.id == "rc_lowpass")
@@ -666,7 +666,7 @@ fn sideways_phone_collapses_both_side_cards() -> Result<(), &'static str> {
     // An 844x390 phone is wider than the narrow-canvas limit, so both cards
     // opened over a canvas only 316 pt tall (2026-12-13).
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     let rc = builtin_samples()
         .iter()
         .find(|s| s.id == "rc_lowpass")
@@ -688,7 +688,7 @@ fn sideways_phone_collapses_both_side_cards() -> Result<(), &'static str> {
 #[test]
 fn a_touch_switches_to_touch_mode_and_a_mouse_move_switches_back() {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     run_frame(&mut app, &ctx, default_input(800.0, 600.0));
     assert_eq!(app.input_mode, InputMode::Pointer);
 
@@ -719,17 +719,17 @@ fn a_touch_switches_to_touch_mode_and_a_mouse_move_switches_back() {
 
 #[test]
 fn home_sample_preserves_dirty_tab_in_new_tab() -> Result<(), &'static str> {
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     let divider = builtin_samples()
         .iter()
-        .find(|s| s.id == "divider_fsch")
-        .ok_or("missing divider_fsch sample")?;
+        .find(|s| s.id == "divider_lsch")
+        .ok_or("missing divider_lsch sample")?;
 
     // Make the initial active tab dirty.
     app.commit_wire(
-        ferroschem_core::Point::new(0.0, 0.0),
-        ferroschem_core::Point::new(40.0, 0.0),
-        ferroschem_ui_egui::WireElbowMode::HorizontalFirst,
+        lunarschem_core::Point::new(0.0, 0.0),
+        lunarschem_core::Point::new(40.0, 0.0),
+        lunarschem_ui_egui::WireElbowMode::HorizontalFirst,
     );
     assert!(app.is_active_dirty());
     let dirty_tab_id = app.active_tab_id();
@@ -753,13 +753,13 @@ fn home_sample_preserves_dirty_tab_in_new_tab() -> Result<(), &'static str> {
 fn closing_dirty_tab_prompts_confirmation_and_discard_or_cancel_works() -> Result<(), &'static str>
 {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     let tab1_id = app.active_tab_id();
     let tab2_id = app.open_new_tab();
     app.commit_wire(
-        ferroschem_core::Point::new(0.0, 0.0),
-        ferroschem_core::Point::new(40.0, 0.0),
-        ferroschem_ui_egui::WireElbowMode::HorizontalFirst,
+        lunarschem_core::Point::new(0.0, 0.0),
+        lunarschem_core::Point::new(40.0, 0.0),
+        lunarschem_ui_egui::WireElbowMode::HorizontalFirst,
     );
     assert!(app.is_active_dirty());
     assert_eq!(app.tab_count(), 2);
@@ -803,9 +803,9 @@ fn closing_dirty_tab_prompts_confirmation_and_discard_or_cancel_works() -> Resul
 fn preferences_typography_controls_register_and_scale_workspace_chrome() -> Result<(), &'static str>
 {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new_on_home();
-    app.home_section = ferroschem_ui_egui::HomeSection::Preferences;
-    app.set_prefs_category(ferroschem_ui_egui::PrefsCategory::Typography);
+    let mut app = LunarSchemUi::new_on_home();
+    app.home_section = lunarschem_ui_egui::HomeSection::Preferences;
+    app.set_prefs_category(lunarschem_ui_egui::PrefsCategory::Typography);
 
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
@@ -824,9 +824,9 @@ fn preferences_typography_controls_register_and_scale_workspace_chrome() -> Resu
         );
     }
 
-    app.set_ui_font(ferroschem_ui_egui::UiFontFamily::IbmPlexSans);
+    app.set_ui_font(lunarschem_ui_egui::UiFontFamily::IbmPlexSans);
     app.set_ui_font_size(15.0);
-    app.view = ferroschem_ui_egui::AppView::Workspace;
+    app.view = lunarschem_ui_egui::AppView::Workspace;
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
@@ -853,7 +853,7 @@ fn preferences_typography_controls_register_and_scale_workspace_chrome() -> Resu
 fn toolbars_at_640_points_and_wider_keep_labels_and_readout() -> Result<(), &'static str> {
     for width in [640.0_f32, 700.0, 900.0, 1280.0] {
         let ctx = egui::Context::default();
-        let mut app = FerroSchemUi::new();
+        let mut app = LunarSchemUi::new();
         run_frame(&mut app, &ctx, default_input(width, 740.0));
         let out = run_frame(&mut app, &ctx, default_input(width, 740.0));
         let rects = &app.last_layout.control_rects;

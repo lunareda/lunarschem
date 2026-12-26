@@ -4,17 +4,17 @@
 //! Each open layout has a tab, and its results, cell and view stay with it. One is current: the
 //! layout tab in front, or else the layout of the document shown. That is the one opened or
 //! chosen for the document, or an open layout with the schematic's name (`inv.gds` for
-//! `inv.fsch`). The document's session is handed the current layout, so commands, the panel and
+//! `inv.lsch`). The document's session is handed the current layout, so commands, the panel and
 //! an agent all work on what is on screen, and a check never runs on another schematic's layout.
 
 use std::collections::BTreeMap;
 use std::mem;
 
-use ferrolayout_verify::PexReport;
-use ferroschem_engine::LoadedLayout;
+use lunarlayout_verify::PexReport;
+use lunarschem_engine::LoadedLayout;
 use serde_json::Value;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::file_tabs::{FileTab, FileTabKind};
 use crate::app::tabs::{TabSlot, TabSummary, file_name_from_path};
 use crate::components::panel::{PanelId, PanelPlacement};
@@ -45,7 +45,7 @@ pub(crate) struct LayoutFileChecks {
     pex_report: Option<PexReport>,
     log: String,
     focus: Option<([f64; 4], Option<usize>)>,
-    view: ferrolayout_egui::LayoutViewState,
+    view: lunarlayout_egui::LayoutViewState,
     editing: bool,
 }
 
@@ -62,7 +62,7 @@ impl Default for LayoutFileChecks {
             pex_report: None,
             log: String::new(),
             focus: None,
-            view: ferrolayout_egui::LayoutViewState::new(),
+            view: lunarlayout_egui::LayoutViewState::new(),
             editing: false,
         }
     }
@@ -144,7 +144,7 @@ fn folder(path: &str) -> Option<&str> {
     path.rfind(['/', '\\']).and_then(|end| path.get(..end))
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Take in what commands did to the active session's layout, then make the layout of what is
     /// on screen the current one. Called every frame, and by whatever needs it to be so at once.
     pub(crate) fn settle_layouts(&mut self) {
@@ -555,7 +555,7 @@ impl FerroSchemUi {
     /// Do `act` with the view of each open layout.
     pub(crate) fn every_layout_view(
         &mut self,
-        act: impl Fn(&mut ferrolayout_egui::LayoutViewState),
+        act: impl Fn(&mut lunarlayout_egui::LayoutViewState),
     ) {
         act(&mut self.layout_checks.view);
         for part in self.open_layouts.parked.values_mut() {

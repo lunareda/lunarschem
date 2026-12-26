@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_netlist::union_find` through the public API.
+//! Tests for `lunarschem_netlist::union_find` through the public API.
 
-use ferroschem_netlist::union_find::DisjointSet;
+use lunarschem_netlist::union_find::DisjointSet;
 
 #[test]
 fn singletons_start_disconnected_and_merge_transitively() {

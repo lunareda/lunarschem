@@ -9,17 +9,17 @@
 
 use std::collections::BTreeMap;
 
-use ferroschem_hdl::{CosimJob, CosimLibrary, HdlLanguage};
-use ferroschem_netlist::{
+use lunarschem_hdl::{CosimJob, CosimLibrary, HdlLanguage};
+use lunarschem_netlist::{
     ConnectRule, CosimPortList, CosimReport, DEFAULT_LOGIC_FAMILY, LogicFamily,
     apply_cosim_bit_order, apply_cosim_port_order, cosim_placeholder_modules,
     replace_cosim_placeholders,
 };
-use ferroschem_script::LogicFamilyConfig;
-use ferroschem_script::eng::{format_sig_figs, from_eng};
-use ferroschem_sim::{CosimRun, RawLoadOptions};
-use ferrosignal::model::digital::DigitalGroup;
-use ferrosignal::{SignalKind, WaveformDataset};
+use lunarschem_script::LogicFamilyConfig;
+use lunarschem_script::eng::{format_sig_figs, from_eng};
+use lunarschem_sim::{CosimRun, RawLoadOptions};
+use lunarwave::model::digital::DigitalGroup;
+use lunarwave::{SignalKind, WaveformDataset};
 use serde_json::{Value, json};
 
 use super::hdl::{Sources, files_param};
@@ -79,7 +79,7 @@ pub fn finish_cosim_deck(
     deck: &str,
     libraries: &[CosimLibrary],
 ) -> Result<(String, Vec<String>), EngineError> {
-    let list = |ports: &[ferroschem_hdl::CosimPort]| -> CosimPortList {
+    let list = |ports: &[lunarschem_hdl::CosimPort]| -> CosimPortList {
         ports.iter().map(|p| (p.name.clone(), p.width)).collect()
     };
     let bits = apply_cosim_bit_order(deck, |module| {
@@ -125,7 +125,7 @@ pub fn finish_cosim_deck(
 /// # Errors
 /// No backend can build a block, a build failed, or the deck names a block with no job.
 pub fn build_cosim_deck(
-    backends: &[std::sync::Arc<dyn ferroschem_hdl::HdlBackend>],
+    backends: &[std::sync::Arc<dyn lunarschem_hdl::HdlBackend>],
     deck: &str,
     jobs: &[CosimJob],
     digital_nodes: &[String],
@@ -138,7 +138,7 @@ pub fn build_cosim_deck(
     }
     let mut libraries = Vec::with_capacity(jobs.len());
     for job in jobs {
-        let lib = ferroschem_hdl::build_cosim(backends, job, stop).map_err(|e| {
+        let lib = lunarschem_hdl::build_cosim(backends, job, stop).map_err(|e| {
             invalid(format!(
                 "digital block `{}` could not be built: {e}. Without co-simulation you can \
                  still run one-way: run the block's testbench, then turn on the one-way \
@@ -200,12 +200,12 @@ pub fn merge_digital_waveform(
     match target {
         Some(plot) => plot.digital.push(group),
         None => {
-            let plot = ferrosignal::Plot {
+            let plot = lunarwave::Plot {
                 title: "Digital blocks".to_owned(),
                 plot_name: "digital".to_owned(),
                 date: String::new(),
                 x_index: 0,
-                default_x_scale: ferrosignal::ScaleMode::default(),
+                default_x_scale: lunarwave::ScaleMode::default(),
                 signals: Vec::new(),
                 corner: None,
                 source_points: None,
@@ -233,7 +233,7 @@ fn is_header(path: &str) -> bool {
 /// [`build_cosim_deck`], where programs can be started.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn build_blocks(
-    backends: &[std::sync::Arc<dyn ferroschem_hdl::HdlBackend>],
+    backends: &[std::sync::Arc<dyn lunarschem_hdl::HdlBackend>],
     deck: &str,
     jobs: &[CosimJob],
     digital_nodes: &[String],
@@ -244,7 +244,7 @@ pub(crate) fn build_blocks(
 
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn build_blocks(
-    _backends: &[std::sync::Arc<dyn ferroschem_hdl::HdlBackend>],
+    _backends: &[std::sync::Arc<dyn lunarschem_hdl::HdlBackend>],
     _deck: &str,
     _jobs: &[CosimJob],
     _digital_nodes: &[String],
@@ -459,12 +459,12 @@ mod tests {
 
     #[test]
     fn a_block_whose_simulator_takes_buses_low_bit_first_gets_them_reversed() {
-        let deck = "* ferro-cosim-ports counter in=clk:1 out=q:4 inout=\n\
-                    AU1 [clk_d] [q_3 q_2 q_1 q_0] null ferro_cosim_counter\n\
-                    .model ferro_cosim_counter d_cosim simulation=\"ferro-cosim:counter\"\n";
+        let deck = "* lunar-cosim-ports counter in=clk:1 out=q:4 inout=\n\
+                    AU1 [clk_d] [q_3 q_2 q_1 q_0] null lunar_cosim_counter\n\
+                    .model lunar_cosim_counter d_cosim simulation=\"lunar-cosim:counter\"\n";
         let library = CosimLibrary {
             module: "counter".into(),
-            simulator: ferroschem_hdl::Simulator::Ghdl,
+            simulator: lunarschem_hdl::Simulator::Ghdl,
             model_params: "simulation=\"/c/counter.so\"".into(),
             files: vec!["/c/counter.so".into()],
             cache_hit: false,
@@ -484,7 +484,7 @@ mod tests {
 
     #[test]
     fn a_missing_build_is_named() {
-        let deck = ".model ferro_cosim_c d_cosim simulation=\"ferro-cosim:counter\"\n";
+        let deck = ".model lunar_cosim_c d_cosim simulation=\"lunar-cosim:counter\"\n";
         let err = finish_cosim_deck(deck, &[]).err().map(|e| e.to_string());
         assert!(err.is_some_and(|e| e.contains("`counter` was not built")));
     }

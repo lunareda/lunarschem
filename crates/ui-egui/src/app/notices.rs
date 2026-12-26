@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The messages shown to the user, all held by `FerroSchemUi::toasts`.
+//! The messages shown to the user, all held by `LunarSchemUi::toasts`.
 
 use egui::{Context, Rect};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::{AppView, ShellLayoutSnapshot};
 use crate::components::toast::{Severity, ToastFilter, ToastView};
 use crate::style::theme::UiTheme;
@@ -13,7 +13,7 @@ pub(crate) const PROBE_SLOT: &str = "probe";
 
 pub(crate) const RESULTS_READY: &str = "Waveform results are ready";
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Show an error until it is dismissed or cleared.
     pub fn report_error(&mut self, text: impl Into<String>) {
         self.toasts.push(Severity::Error, text);

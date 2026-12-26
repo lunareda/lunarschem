@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Model Context Protocol (MCP) JSON-RPC 2.0 server over `ferroschem-engine`.
+//! Model Context Protocol (MCP) JSON-RPC 2.0 server over `lunarschem-engine`.
 //!
-//! Layer `L3` (non-UI sibling to `ferroschem-ui-egui`): never depends on
+//! Layer `L3` (non-UI sibling to `lunarschem-ui-egui`): never depends on
 //! `egui`, `eframe`, `winit`, `wgpu`, or `rfd`. Protocol framing in [`protocol`]
 //! and [`server`] is `wasm32`-clean.
 #![deny(

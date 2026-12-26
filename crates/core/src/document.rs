@@ -48,7 +48,7 @@ pub const DEFAULT_PIN_SIZE: Point = Point::new(5.0, 5.0);
 
 /// A first-class electrical pin on a [`Symbol`].
 ///
-/// In FerroSchem's canonical model, a pin is a dedicated domain object with a
+/// In LunarSchem's canonical model, a pin is a dedicated domain object with a
 /// connection point (`pos`), direction (`dir`), and name—not a rectangle hidden
 /// on a magic layer number.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -158,7 +158,7 @@ impl Instance {
     }
 }
 
-/// A reusable component symbol blueprint (`.fsym`, `.sym`, etc.).
+/// A reusable component symbol blueprint (`.lsym`, `.sym`, etc.).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Symbol {
     /// Electrical connection pins exposed by this symbol.
@@ -173,7 +173,7 @@ pub struct Symbol {
     pub netlist_blocks: Properties,
 }
 
-/// A circuit schematic design (`.fsch`, `.sch`, etc.).
+/// A circuit schematic design (`.lsch`, `.sch`, etc.).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Schematic {
     /// Electrical wires connecting pins and net labels.
@@ -199,7 +199,7 @@ pub const LIVE_WIRE_LABEL: &str = "net_label";
 
 impl Schematic {
     /// The net name this wire gives, if any. In a file written by xschem only wires that were
-    /// labelled in FerroSchem give one: an old note must not connect two nets.
+    /// labelled in LunarSchem give one: an old note must not connect two nets.
     #[must_use]
     pub fn wire_net_label<'a>(&self, wire: &'a Wire) -> Option<&'a str> {
         (!self.wire_labels_cached || wire.props.get(LIVE_WIRE_LABEL) == Some("true"))
@@ -231,7 +231,7 @@ impl Schematic {
     }
 }
 
-/// A top-level FerroSchem document: either a [`Schematic`] or a [`Symbol`].
+/// A top-level LunarSchem document: either a [`Schematic`] or a [`Symbol`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Document {
     Schematic(Schematic),

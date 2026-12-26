@@ -3,7 +3,7 @@
 
 use egui::{Rect, Vec2};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::pinned::cascade_step;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::panel::{
@@ -14,7 +14,7 @@ use crate::style::theme::UiTheme;
 
 /// Draw every pinned panel; `canvas` bounds the windows.
 pub(crate) fn show_pinned(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     canvas: Rect,
@@ -33,7 +33,7 @@ fn over_middle(canvas: Rect, size: Vec2, slot: usize) -> egui::Pos2 {
 }
 
 fn show_one(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     canvas: Rect,

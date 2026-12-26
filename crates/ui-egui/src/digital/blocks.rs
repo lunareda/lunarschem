@@ -5,17 +5,17 @@
 
 use std::collections::BTreeMap;
 
-use ferroschem_engine::HdlBlock;
+use lunarschem_engine::HdlBlock;
 use serde_json::{Value, json};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::components::panel::PanelId;
 use crate::digital::state::DigitalRunStatus;
 use crate::workspace::panel::default_subdir;
 use crate::workspace::{NewFileKind, join_rel, normalize_path};
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// The blocks on the open schematic that stand for Verilog or VHDL modules.
     #[must_use]
     pub fn hdl_blocks(&self) -> Vec<HdlBlock> {
@@ -27,8 +27,8 @@ impl FerroSchemUi {
     #[must_use]
     pub fn hdl_includes_schematic(&self) -> bool {
         // A schematic that was drawn from a source is that module once more.
-        let drawn = |sheet: &ferroschem_core::Schematic| {
-            sheet.props.get(ferroschem_engine::DRAWN_FROM).is_some()
+        let drawn = |sheet: &lunarschem_core::Schematic| {
+            sheet.props.get(lunarschem_engine::DRAWN_FROM).is_some()
         };
         let sheet = self.session.document.as_schematic();
         sheet.is_some()
@@ -76,7 +76,7 @@ impl FerroSchemUi {
 
     /// Make a symbol from `module`'s header and start placing it on the schematic.
     ///
-    /// The host saves `<module>.fsym` in the project, in `designs` when it has that folder; when there is none, or a
+    /// The host saves `<module>.lsym` in the project, in `designs` when it has that folder; when there is none, or a
     /// symbol of that name is already known, the desktop asks where and the web page
     /// downloads it.
     pub fn make_hdl_symbol(&mut self, module: &str) {
@@ -93,9 +93,9 @@ impl FerroSchemUi {
         module: &str,
         source: Option<&str>,
     ) -> Result<String, String> {
-        let file_name = ferroschem_hdl::hdl_symbol_file_name(module);
+        let file_name = lunarschem_hdl::hdl_symbol_file_name(module);
         let known = {
-            use ferroschem_core::SymbolResolver;
+            use lunarschem_core::SymbolResolver;
             self.session.resolver().resolve_symbol(&file_name).is_some()
         };
         let mut params = json!({ "files": self.digital.files_param(), "module": module });
@@ -108,7 +108,7 @@ impl FerroSchemUi {
             .session
             .execute("hdl.symbol.generate", &params)
             .map_err(|e| e.to_string())?;
-        let text = made["fsym"].as_str().unwrap_or("").to_owned();
+        let text = made["lsym"].as_str().unwrap_or("").to_owned();
         let disk_path = if known || self.web_sim.is_some() {
             None
         } else {
@@ -205,7 +205,7 @@ impl FerroSchemUi {
         Some(HdlBlock {
             instance: instance.to_owned(),
             module: instance.to_owned(),
-            language: ferroschem_hdl::HdlLanguage::from_path(path)?,
+            language: lunarschem_hdl::HdlLanguage::from_path(path)?,
             sources: vec![path.to_owned()],
             line: line.parse().ok(),
         })

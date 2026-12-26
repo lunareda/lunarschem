@@ -4,7 +4,7 @@
 //!
 //! SPICE `B`-sources (`ASRC`) are part of `ngspice`'s core solver and run
 //! identically on Desktop native `ngspice` and WebAssembly `ngspice-wasm`,
-//! forming Tier 1 of FerroSchem's dual-tier custom component system.
+//! forming Tier 1 of LunarSchem's dual-tier custom component system.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;

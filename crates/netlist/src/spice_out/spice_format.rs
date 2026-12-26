@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 FerroSchem Contributors
+// Copyright (C) 2026 LunarSchem Contributors
 // Adapted from XSCHEM, Copyright (C) 1998-2026 Stefan Frederik Schippers (GPL-2.0-or-later)
 //! SPICE instance `format=` string and `@token` expander (`@name`, `@pinlist`,
 //! `@@pin`, `@#n:attr`, `@spiceprefix`, `@savecurrent`, and vectorized instances).
@@ -7,7 +7,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use ferroschem_core::{
+use lunarschem_core::{
     EvalContext, InlineEvaluator, Instance, Pin, Properties, Symbol, instance_schematic_ref,
     is_generator_ref, parse_template_props, sim_pin_order, static_symbol_ref,
 };
@@ -113,7 +113,7 @@ pub fn is_pin_spice_ignored(pin: &Pin) -> bool {
 #[must_use]
 pub fn symbol_cell_name(symbol_ref: &str) -> &str {
     let base = basename(symbol_ref);
-    for ext in [".sym", ".fsym", ".sch", ".fsch"] {
+    for ext in [".sym", ".lsym", ".fsym", ".sch", ".lsch", ".fsch"] {
         if let Some(stem) = base.strip_suffix(ext) {
             return stem;
         }

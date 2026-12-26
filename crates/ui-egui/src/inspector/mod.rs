@@ -10,10 +10,10 @@ pub(crate) mod source_dialog;
 pub(crate) mod symbol;
 
 use egui::{Align, Layout};
-use ferroschem_core::{Document, SymbolResolver};
+use lunarschem_core::{Document, SymbolResolver};
 use serde_json::{Value, json};
 
-use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
+use crate::app::{LunarSchemUi, ShellLayoutSnapshot};
 use crate::components::panel::PanelView;
 use crate::components::prop_rows::{NewProp, PropRow, PropRows};
 use crate::components::text_access::AcceptSetValue;
@@ -22,7 +22,7 @@ use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, panel_title_accent, section_heading};
 
 /// Body of the context `Inspector` panel.
-pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
+pub(crate) const VIEW: PanelView<LunarSchemUi> = PanelView {
     caption: |_| String::new(),
     document: |_| String::new(),
     header_lead: |_, _, _| {},
@@ -34,7 +34,7 @@ pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
 };
 
 fn show_inspector_body(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -131,7 +131,7 @@ fn show_inspector_body(
                         .as_ref()
                         .or_else(|| resolver.resolve_symbol(&inst.symbol));
                     let label_entries = sym
-                        .map(|s| ferroschem_render::instance_label_info(inst, s, None, ""))
+                        .map(|s| lunarschem_render::instance_label_info(inst, s, None, ""))
                         .unwrap_or_default();
                     let all_texts_hidden = inst
                         .props
@@ -452,11 +452,11 @@ fn show_inspector_body(
 }
 
 fn show_multi_selection(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
-    sel: &ferroschem_engine::SelectionSet,
+    sel: &lunarschem_engine::SelectionSet,
 ) {
     ui.label(panel_title_accent("Multi-Selection", theme.accent));
     ui.label(format!("Total Selected: {}", sel.len()));
@@ -526,7 +526,7 @@ fn is_multiline_property(key: &str, orig_val: &str, draft: &str) -> bool {
 }
 
 pub(crate) fn show_editable_properties(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -567,7 +567,7 @@ pub(crate) fn show_editable_properties(
         )
     });
 
-    let FerroSchemUi {
+    let LunarSchemUi {
         inspector_prop_drafts: drafts,
         inspector_new_key: new_key,
         inspector_new_value: new_value,

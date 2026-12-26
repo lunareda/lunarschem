@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_netlist::hdl` through the public API.
+//! Tests for `lunarschem_netlist::hdl` through the public API.
 
-use ferroschem_core::{
+use lunarschem_core::{
     Instance, MemoryLibrary, Pin, PinDirection, Point, Properties, Schematic, Symbol, Wire,
 };
-use ferroschem_netlist::NetlistError;
-use ferroschem_netlist::hdl::{
+use lunarschem_netlist::NetlistError;
+use lunarschem_netlist::hdl::{
     collapse_verilog_bus, collect_verilog_signals, parse_spice_eng_number, sanitize_hdl_ident,
     split_bus_name,
 };
@@ -88,7 +88,7 @@ fn collects_internal_verilog_signals_and_skips_ports() -> Result<(), NetlistErro
     sch.instances.push(Instance {
         symbol: "ipin.sym".into(),
         pos: Point::new(0.0, 0.0),
-        rot: ferroschem_core::Rotation::default(),
+        rot: lunarschem_core::Rotation::default(),
         flip: false,
         props: p_in.take(),
         raw_text: None,
@@ -104,7 +104,7 @@ fn collects_internal_verilog_signals_and_skips_ports() -> Result<(), NetlistErro
     sch.instances.push(Instance {
         symbol: "lab_pin.sym".into(),
         pos: Point::new(40.0, 0.0),
-        rot: ferroschem_core::Rotation::default(),
+        rot: lunarschem_core::Rotation::default(),
         flip: false,
         props: reg_lab.take(),
         raw_text: None,
@@ -118,7 +118,7 @@ fn collects_internal_verilog_signals_and_skips_ports() -> Result<(), NetlistErro
         props: Properties::default(),
     });
 
-    let graph = ferroschem_netlist::extract_connectivity(&sch, &lib)?;
+    let graph = lunarschem_netlist::extract_connectivity(&sch, &lib)?;
     let (decls, widths) = collect_verilog_signals(&graph, &sch, &lib);
     assert_eq!(decls.len(), 1);
     assert_eq!(decls[0].base_name, "ibinh");
@@ -143,7 +143,7 @@ fn collects_internal_verilog_signals_and_skips_ports() -> Result<(), NetlistErro
     sch2.instances.push(Instance {
         symbol: "lab_pin.sym".into(),
         pos: Point::new(0.0, 0.0),
-        rot: ferroschem_core::Rotation::default(),
+        rot: lunarschem_core::Rotation::default(),
         flip: false,
         props: reg_only.take(),
         raw_text: None,
@@ -154,7 +154,7 @@ fn collects_internal_verilog_signals_and_skips_ports() -> Result<(), NetlistErro
     sch2.instances.push(Instance {
         symbol: "noconn.sym".into(),
         pos: Point::new(0.0, 0.0),
-        rot: ferroschem_core::Rotation::default(),
+        rot: lunarschem_core::Rotation::default(),
         flip: false,
         props: Properties::default(),
         raw_text: None,
@@ -162,7 +162,7 @@ fn collects_internal_verilog_signals_and_skips_ports() -> Result<(), NetlistErro
         label_offsets: Default::default(),
         hidden_labels: Default::default(),
     });
-    let g2 = ferroschem_netlist::extract_connectivity(&sch2, &lib)?;
+    let g2 = lunarschem_netlist::extract_connectivity(&sch2, &lib)?;
     let (decls2, _) = collect_verilog_signals(&g2, &sch2, &lib);
     assert_eq!(decls2.len(), 1);
     assert_eq!(decls2[0].base_name, "A_A");

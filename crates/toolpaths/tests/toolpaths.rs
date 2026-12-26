@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use ferroschem_toolpaths::search::parse_marked_env;
-use ferroschem_toolpaths::{Layer, Source, Tool, ToolPaths, expand_path};
+use lunarschem_toolpaths::search::parse_marked_env;
+use lunarschem_toolpaths::{Layer, Source, Tool, ToolPaths, expand_path};
 
 fn layer(tool: Tool, value: &str) -> BTreeMap<Tool, String> {
     BTreeMap::from([(tool, value.to_owned())])
@@ -96,7 +96,7 @@ fn folders_are_found_next_to_ngspice_and_pdk_root_from_login_shell_or_home() {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-    let root = std::env::temp_dir().join(format!("ferroschem_toolpaths_{nanos}"));
+    let root = std::env::temp_dir().join(format!("lunarschem_toolpaths_{nanos}"));
     let prefix = root.join("prefix");
     let scripts = prefix.join("share/ngspice/scripts");
     let libs = prefix.join("lib/ngspice");
@@ -211,7 +211,7 @@ fn windows_program_names_are_found_and_ngspice_is_the_console_one() {
     }
 
     // A path that names the windowed program uses the console one beside it.
-    let dir = std::env::temp_dir().join(format!("ferroschem_twin_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("lunarschem_twin_{}", std::process::id()));
     std::fs::create_dir_all(&dir).ok();
     std::fs::write(dir.join("ngspice_con.exe"), "").ok();
     let named = dir.join("ngspice.exe").to_string_lossy().into_owned();
@@ -237,25 +237,25 @@ fn a_tool_is_found_by_the_name_its_package_uses() {
 /// started through a link in `~/.local/bin` it looked beside the link.
 #[test]
 fn the_ngspice_beside_the_program_is_found() -> std::io::Result<()> {
-    let dir = std::env::temp_dir().join(format!("ferroschem-bundled-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("lunarschem-bundled-{}", std::process::id()));
     let root = dir.join("ngspice");
     std::fs::create_dir_all(root.join("bin"))?;
     std::fs::create_dir_all(root.join("share/ngspice/scripts"))?;
-    assert!(ferroschem_toolpaths::bundled_beside(&dir).is_empty());
+    assert!(lunarschem_toolpaths::bundled_beside(&dir).is_empty());
     let name = if cfg!(windows) {
         "bin/ngspice_con.exe"
     } else {
         "bin/ngspice"
     };
     std::fs::write(root.join(name), "")?;
-    let found = ferroschem_toolpaths::bundled_beside(&dir);
+    let found = lunarschem_toolpaths::bundled_beside(&dir);
     #[cfg(unix)]
     {
         let links = dir.join("links");
         std::fs::create_dir_all(&links)?;
-        std::fs::write(dir.join("ferroschem-cli"), "")?;
-        std::os::unix::fs::symlink(dir.join("ferroschem-cli"), links.join("ferroschem-cli"))?;
-        let linked = ferroschem_toolpaths::bundled_with(&links.join("ferroschem-cli"));
+        std::fs::write(dir.join("lunarschem-cli"), "")?;
+        std::os::unix::fs::symlink(dir.join("lunarschem-cli"), links.join("lunarschem-cli"))?;
+        let linked = lunarschem_toolpaths::bundled_with(&links.join("lunarschem-cli"));
         assert!(linked.contains_key(&Tool::Ngspice));
     }
     std::fs::remove_dir_all(&dir)?;
@@ -271,6 +271,6 @@ fn the_version_of_a_program_that_prints_much_is_found() {
     let sh = Path::new("/bin/sh");
     let script = "echo tool version 4; i=0; while [ $i -lt 9000 ]; do echo 0123456789abcdef; i=$((i+1)); done";
     let limit = std::time::Duration::from_secs(20);
-    let version = ferroschem_toolpaths::probe::probe_version(sh, &["-c", script], limit);
+    let version = lunarschem_toolpaths::probe::probe_version(sh, &["-c", script], limit);
     assert_eq!(version.as_deref(), Some("tool version 4"));
 }

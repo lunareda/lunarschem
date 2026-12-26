@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The validation pass for mixed runs (M11B phase 7): four designs with work on both sides of
-//! the boundary, each drawn as a schematic with a Verilog block and run through FerroSchem, then
+//! the boundary, each drawn as a schematic with a Verilog block and run through LunarSchem, then
 //! run again by hand (block built by ngspice's own route, a hand-written deck, ngspice from the
 //! command line). The two runs must agree, and each must do what the circuit is for. The live
 //! runs skip when ngspice or a simulator that can build blocks is missing.
@@ -312,7 +312,7 @@ fn each_design_gets_a_converter_on_every_boundary() -> TestResult {
         assert_eq!(bridges, converters, "{}: {}", design.module, out["cosim"]);
         let deck = out["deck"].as_str().unwrap_or_default();
         assert!(
-            deck.contains(&format!("ferro-cosim:{}", design.module)),
+            deck.contains(&format!("lunar-cosim:{}", design.module)),
             "{deck}"
         );
     }
@@ -363,7 +363,7 @@ fn a_relaxation_oscillator_keeps_its_period_both_ways() -> TestResult {
         Ok((last - first) / cycles)
     };
     let (pa, pb) = (period(&a)?, period(&b)?);
-    eprintln!("period: {pa:.4e} s through FerroSchem, {pb:.4e} s by hand");
+    eprintln!("period: {pa:.4e} s through LunarSchem, {pb:.4e} s by hand");
     assert!((pa - 7.30e-6).abs() / 7.30e-6 < 0.03, "period {pa}");
     assert!((pa - pb).abs() / pb < 0.005, "{pa} against {pb}");
     Ok(())
@@ -374,7 +374,7 @@ fn a_pll_locks_to_eight_times_its_reference_both_ways() -> TestResult {
     let Some(runs) = run_both(&pll())? else {
         return Ok(());
     };
-    for (name, raw) in [("FerroSchem", &runs.ferroschem), ("by hand", &runs.by_hand)] {
+    for (name, raw) in [("LunarSchem", &runs.lunarschem), ("by hand", &runs.by_hand)] {
         let fb = support::trace(raw, "v(fb)")?;
         let vctrl = support::trace(raw, "v(vctrl)")?;
         let edges = fb.rising_edges(0.9, 40e-6, 60e-6);
@@ -405,12 +405,12 @@ fn the_converters_added_are_listed_and_marked() -> TestResult {
     let out = session.execute("netlist.spice", &json!({}))?;
     let deck = out["spice"].as_str().unwrap_or_default();
     assert!(
-        deck.contains("* Converters FerroSchem added here (10)"),
+        deck.contains("* Converters LunarSchem added here (10)"),
         "{deck}"
     );
     assert!(
         deck.contains(
-            "* ferro-cosim-ports sar_ctrl in=clk:1,start:1,comp:1 out=done:1,code:6 inout="
+            "* lunar-cosim-ports sar_ctrl in=clk:1,start:1,comp:1 out=done:1,code:6 inout="
         ),
         "{deck}"
     );
@@ -449,7 +449,7 @@ fn a_pwm_replayed_one_way_settles_like_the_mixed_run() -> TestResult {
         deck.contains("* One-way run: 1 block output bits"),
         "{deck}"
     );
-    assert!(!deck.contains("ferro_cosim"), "{deck}");
+    assert!(!deck.contains("lunar_cosim"), "{deck}");
     let filt = support::trace(&raw, "v(filt)")?;
     let avg = mean(&filt, 64e-6, 80e-6, 4000);
     eprintln!("one-way filter average {avg:.4} V");

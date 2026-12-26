@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_core::document` through the public API.
+//! Tests for `lunarschem_core::document` through the public API.
 
-use ferroschem_core::document::{Document, Pin, PinDirection, Schematic, Symbol, Wire};
-use ferroschem_core::geometry::Point;
-use ferroschem_core::props::Properties;
+use lunarschem_core::document::{Document, Pin, PinDirection, Schematic, Symbol, Wire};
+use lunarschem_core::geometry::Point;
+use lunarschem_core::props::Properties;
 
 #[test]
 fn empty_schematic_has_no_wires() {

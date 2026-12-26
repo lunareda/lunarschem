@@ -5,8 +5,8 @@
 //! net highlighting (`net.highlight.*`), hierarchical Find/Replace (`doc.find`/`replace`),
 //! `hier.navigate`, and `erc.run`.
 
-use ferroschem_core::{Point, Rotation};
-use ferroschem_engine::{EngineError, Session};
+use lunarschem_core::{Point, Rotation};
+use lunarschem_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
 fn register_base_lib(s: &mut Session) -> Result<(), EngineError> {
@@ -98,7 +98,7 @@ fn clipboard_copy_cut_paste_duplicate_and_symbol_paste_work_cleanly() -> Result<
     );
 
     // Symbol clipboard copy/paste deduplicates pin names.
-    s.execute("doc.new", &json!({ "kind": "symbol", "name": "test.fsym" }))?;
+    s.execute("doc.new", &json!({ "kind": "symbol", "name": "test.lsym" }))?;
     s.execute(
         "sym.pin.add",
         &json!({ "name": "IN", "dir": "in", "pos": [-40.0, 0.0] }),

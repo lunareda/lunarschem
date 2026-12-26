@@ -1,5 +1,5 @@
 [package]
-name = "ferroschem-sim"
+name = "lunarschem-sim"
 description = "SPICE simulation deck preparation, ngspice .raw parser, and backend runner trait"
 version.workspace = true
 edition.workspace = true
@@ -7,16 +7,16 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-ferroschem-toolpaths.workspace = true
-ferroschem-core.workspace = true
-ferrosignal.workspace = true
-ferrosignal-raw.workspace = true
+lunarschem-toolpaths.workspace = true
+lunarschem-core.workspace = true
+lunarwave.workspace = true
+lunarwave-raw.workspace = true
 miniz_oxide.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-ferroschem-files.workspace = true
+lunarschem-files.workspace = true
 
 [lints]
 workspace = true

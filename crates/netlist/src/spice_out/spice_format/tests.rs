@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::connectivity::extract_connectivity;
-use ferroschem_core::{MemoryLibrary, PinDirection, Point, Rotation, Schematic, Wire};
+use lunarschem_core::{MemoryLibrary, PinDirection, Point, Rotation, Schematic, Wire};
 
 fn make_mos_symbol() -> Symbol {
     let mut sym = Symbol::default();

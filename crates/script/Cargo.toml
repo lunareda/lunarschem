@@ -1,5 +1,5 @@
 [package]
-name = "ferroschem-script"
+name = "lunarschem-script"
 description = "Pure-Rust canonical ProjectConfig, sandboxed Lua, and pluggable xschem Tcl compatibility"
 version.workspace = true
 edition.workspace = true
@@ -12,8 +12,8 @@ compat-xschem = ["dep:regex-lite"]
 lua = ["dep:piccolo", "dep:gc-arena"]
 
 [dependencies]
-ferroschem-toolpaths.workspace = true
-ferroschem-core.workspace = true
+lunarschem-toolpaths.workspace = true
+lunarschem-core.workspace = true
 gc-arena = { workspace = true, optional = true }
 piccolo = { workspace = true, optional = true }
 regex-lite = { workspace = true, optional = true }
@@ -25,7 +25,7 @@ toml_edit.workspace = true
 serde_yaml_ng.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-ferroschem-files.workspace = true
+lunarschem-files.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 getrandom = { version = "0.2", features = ["js"] }

@@ -20,10 +20,10 @@ pub(crate) mod workspace_files;
 pub(crate) mod workspace_settings;
 
 use egui::{CornerRadius, CursorIcon, Pos2, Rect, RichText, Stroke, StrokeKind, Vec2};
-use ferroschem_core::Document;
+use lunarschem_core::Document;
 
 use crate::app::types::RecentDocEntry;
-use crate::app::{AppView, FerroSchemUi, HomeSection, ShellLayoutSnapshot};
+use crate::app::{AppView, HomeSection, LunarSchemUi, ShellLayoutSnapshot};
 use crate::components::card_header::CardHeader;
 use crate::components::menu::menu_button;
 use crate::home::about::show_home_about;
@@ -54,7 +54,7 @@ const NAV_ITEMS: [(HomeSection, IconId, &str); 9] = [
         IconId::Keyboard,
         "Keyboard shortcuts",
     ),
-    (HomeSection::About, IconId::Info, "About FerroSchem"),
+    (HomeSection::About, IconId::Info, "About LunarSchem"),
 ];
 /// Entries from here on sit under the divider.
 const NAV_DIVIDER: usize = 6;
@@ -65,7 +65,7 @@ const RAIL_WIDTH: f32 = 52.0;
 /// Render the full-screen Start / Home page (ADR 0004): a menu card on the left that
 /// folds to an icon rail, and the selected page. The top bar is drawn before this.
 pub fn show_home_page(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -144,7 +144,7 @@ pub fn show_home_page(
 }
 
 fn show_pending_pdk_sample_dialog(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -161,7 +161,7 @@ fn show_pending_pdk_sample_dialog(
         ui_state.open_sample(sample);
         return;
     };
-    let Some(pack) = ferroschem_engine::find_pdk_pack(pack_id) else {
+    let Some(pack) = lunarschem_engine::find_pdk_pack(pack_id) else {
         ui_state.pending_pdk_sample = None;
         ui_state.open_sample(sample);
         return;
@@ -172,9 +172,9 @@ fn show_pending_pdk_sample_dialog(
         .get(pack_id)
         .cloned()
         .unwrap_or_default();
-    let downloading = matches!(status, ferroschem_engine::PdkPackStatus::Downloading);
+    let downloading = matches!(status, lunarschem_engine::PdkPackStatus::Downloading);
     let err_msg = match &status {
-        ferroschem_engine::PdkPackStatus::Error(err) => Some(err.as_str()),
+        lunarschem_engine::PdkPackStatus::Error(err) => Some(err.as_str()),
         _ => None,
     };
 
@@ -240,7 +240,7 @@ fn show_pending_pdk_sample_dialog(
 
 /// The menu card on the left that folds to an icon rail.
 fn show_home_menu(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -284,7 +284,7 @@ fn show_home_menu(
 /// On a phone, Home's menu as a row of tabs: the main sections, then More
 /// with the rest.
 fn show_phone_home_tabs(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -363,7 +363,7 @@ fn page_title(ui: &mut egui::Ui, theme: &UiTheme, title: &str, caption: &str) {
 /// The menu card: header with the fold chevron, Back, the entries, and the
 /// storage status at the bottom. Folded, only icons show, each with a tooltip.
 fn show_menu_card(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -376,7 +376,7 @@ fn show_menu_card(
         let resp = rail_icon(ui, IconId::ChevronRight, false, theme).on_hover_text("Expand menu");
         (resp.rect, resp.clicked())
     } else {
-        let header = CardHeader::new("FerroSchem")
+        let header = CardHeader::new("LunarSchem")
             .fold(false)
             .show(ui, theme, |_| ());
         (header.fold_rect, header.fold_clicked)
@@ -475,7 +475,7 @@ fn rail_icon(ui: &mut egui::Ui, icon: IconId, selected: bool, theme: &UiTheme) -
 }
 
 fn show_home_start_content(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -511,14 +511,14 @@ fn show_home_start_content(
         (
             IconId::Plus,
             "New Blank Schematic",
-            "Create an empty .fsch sheet",
+            "Create an empty .lsch sheet",
             "home.new_schematic",
             0,
         ),
         (
             IconId::EditSymbol,
             "New Blank Symbol",
-            "Design a custom .fsym part",
+            "Design a custom .lsym part",
             "home.new_symbol",
             1,
         ),
@@ -537,15 +537,15 @@ fn show_home_start_content(
             3,
         ),
         (
-            IconId::FerroLayout,
-            "FerroLayout",
+            IconId::LunarLayout,
+            "LunarLayout",
             "Open .gds, .def, .lef or Magic .mag chip layouts",
             "home.open_layout",
             4,
         ),
         (
-            IconId::FerroSignal,
-            "FerroSignal",
+            IconId::LunarWave,
+            "LunarWave",
             "Open .raw, .vcd or .fst results files",
             "home.open_waveforms",
             5,

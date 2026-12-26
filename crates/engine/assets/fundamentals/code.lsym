@@ -1,0 +1,10 @@
+(lunarschem_sym
+  (version 1)
+  (comment "SPDX-License-Identifier: GPL-3.0-or-later")
+  (prop "type" "netlist_commands")
+  (prop "format" "@value")
+  (prop "template" "name=CODE only_toplevel=false value=\"* SPICE directive\"")
+  (prop "description" "Compact SPICE directive block (hides body text on canvas)")
+  (rect (layer symbol_body) (from -20 -15) (to 20 15))
+  (text "@name" (layer text) (at -14 -3) (rot 0) (flip false) (scale 0.2 0.2))
+)

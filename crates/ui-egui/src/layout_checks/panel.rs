@@ -4,7 +4,7 @@
 
 use egui::{Color32, DragValue, Key, RichText, ScrollArea, TextEdit, Ui};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::panel::{PanelFrame, PanelView};
 use crate::components::segmented::{Segment, Segmented};
@@ -20,7 +20,7 @@ use crate::layout_checks::state::{
 use crate::style::icons::IconId;
 use crate::style::theme::UiTheme;
 
-pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
+pub(crate) const VIEW: PanelView<LunarSchemUi> = PanelView {
     document: |_| String::new(),
     caption,
     header_lead: |_, _, _| {},
@@ -28,7 +28,7 @@ pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
     body,
 };
 
-fn caption(ui_state: &FerroSchemUi) -> String {
+fn caption(ui_state: &LunarSchemUi) -> String {
     let state = &ui_state.layout_checks;
     if let CheckStatus::Running { page, .. } = state.status {
         return format!("Running {}", page.label());
@@ -72,7 +72,7 @@ struct Choices {
 }
 
 impl Choices {
-    fn of(ui_state: &FerroSchemUi) -> Self {
+    fn of(ui_state: &LunarSchemUi) -> Self {
         let layouts: Vec<(u64, String)> = ui_state
             .file_tabs()
             .iter()
@@ -100,7 +100,7 @@ impl Choices {
     }
 }
 
-fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn body(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let theme = frame.theme;
     let mut pressed = Pressed::default();
     let choices = Choices::of(ui_state);
@@ -162,7 +162,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     apply(ui_state, pressed);
 }
 
-fn apply(ui_state: &mut FerroSchemUi, pressed: Pressed) {
+fn apply(ui_state: &mut LunarSchemUi, pressed: Pressed) {
     if pressed.typed {
         ui_state.detach_typed_layout();
     }

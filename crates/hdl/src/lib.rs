@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Verilog and VHDL for FerroSchem: header readers, simulator diagnostics and, on the
+//! Verilog and VHDL for LunarSchem: header readers, simulator diagnostics and, on the
 //! desktop, the CLI and the Local Bridge, the digital simulation runners.
 //!
 //! Layer `L1`. The readers build for `wasm32-unknown-unknown`, so the browser can list a
@@ -61,7 +61,7 @@ pub use run::{
 pub use scan::{
     HdlSyntax, PYTHON_KEYWORDS, Token, VERILOG_KEYWORDS, VHDL_KEYWORDS, VHDL_TYPES, tokens,
 };
-pub use symbol::{generate_hdl_fsym, hdl_symbol_file_name};
+pub use symbol::{generate_hdl_lsym, hdl_symbol_file_name};
 pub use verilog::{VerilogReadOptions, read_verilog_modules};
 pub use verilog_pre::IncludeResolver;
 pub use vhdl::read_vhdl_entities;

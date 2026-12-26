@@ -19,7 +19,7 @@ use crate::{
 };
 
 /// The work library's folder inside the run folder.
-const WORK_DIR: &str = "ferroschem_work";
+const WORK_DIR: &str = "lunarschem_work";
 
 /// GHDL, found as `ghdl`.
 #[derive(Debug, Clone)]
@@ -30,7 +30,7 @@ pub struct GhdlBackend {
 impl Default for GhdlBackend {
     fn default() -> Self {
         Self {
-            ghdl: program(ferroschem_toolpaths::Tool::Ghdl),
+            ghdl: program(lunarschem_toolpaths::Tool::Ghdl),
         }
     }
 }
@@ -223,7 +223,7 @@ fn script_for(script: &Path, standard: &str) -> Result<String, HdlError> {
     let steps = ["shell ghdl -a ", "shell ghdl -e "];
     if !steps.iter().all(|step| text.contains(step)) {
         return Err(HdlError::NotSupported(
-            "this ngspice's ghnggen script is not one FerroSchem knows".into(),
+            "this ngspice's ghnggen script is not one LunarSchem knows".into(),
         ));
     }
     Ok(steps.iter().fold(text, |text, step| {
@@ -265,8 +265,8 @@ fn analyses(program: &Path) -> bool {
 fn try_analyse(program: &Path) -> Result<bool, HdlError> {
     let dir = RunDir::create()?;
     std::fs::write(
-        dir.path().join("ferro_probe.vhd"),
-        "entity ferro_probe is end entity;\narchitecture a of ferro_probe is begin end architecture;\n",
+        dir.path().join("lunar_probe.vhd"),
+        "entity lunar_probe is end entity;\narchitecture a of lunar_probe is begin end architecture;\n",
     )
     .map_err(|e| HdlError::Run(format!("cannot write a probe file: {e}")))?;
     let cancel = AtomicBool::new(false);
@@ -281,7 +281,7 @@ fn try_analyse(program: &Path) -> Result<bool, HdlError> {
     let step = run_step(
         "GHDL",
         program,
-        &["-a".into(), "ferro_probe.vhd".into()],
+        &["-a".into(), "lunar_probe.vhd".into()],
         dir.path(),
         &limits,
         &mut log,
@@ -294,30 +294,30 @@ fn try_analyse(program: &Path) -> Result<bool, HdlError> {
 /// two-bit output whose low bit follows a single-bit input. Single-bit ports have no order to
 /// get wrong, so each bus is read against them.
 const BIT_PROBE_VHD: &str = "library ieee;\nuse ieee.std_logic_1164.all;\n\
-entity ferro_bits is\n  port (i : in std_logic; a : in std_logic_vector(1 downto 0);\n\
+entity lunar_bits is\n  port (i : in std_logic; a : in std_logic_vector(1 downto 0);\n\
         o : out std_logic_vector(1 downto 0); a0 : out std_logic; a1 : out std_logic);\n\
 end entity;\n\
-architecture a of ferro_bits is\nbegin\n  o <= '0' & i;\n  a0 <= a(0);\n  a1 <= a(1);\nend architecture;\n";
+architecture a of lunar_bits is\nbegin\n  o <= '0' & i;\n  a0 <= a(0);\n  a1 <= a(1);\nend architecture;\n";
 
 /// An analog run around the check block. Buses are written high bit first, as the netlister
 /// writes every block: the input bus gets `a_1` low and `a_0` high, and the output bus's low
 /// bit `o_0` should follow `i`.
 fn bit_probe_deck(model_params: &str) -> String {
     format!(
-        "* FerroSchem check of how GHDL passes a bus to ngspice\n\
+        "* LunarSchem check of how GHDL passes a bus to ngspice\n\
 vin in 0 PULSE(0 1 2n 0.1n 0.1n 1 2)\n\
 vlow low 0 0\n\
-aadc [in in low] [i_d a_0 a_1] ferro_adc\n\
-.model ferro_adc adc_bridge(in_low=0.4 in_high=0.6)\n\
-ablock [i_d a_1 a_0] [o_1 o_0 b0 b1] ferro_block\n\
-.model ferro_block d_cosim {model_params}\n\
-adac [o_1 o_0 b0 b1] [out_msb out_lsb in_lsb in_msb] ferro_dac\n\
-.model ferro_dac dac_bridge(out_low=0 out_high=1 t_rise=0.1n t_fall=0.1n)\n\
+aadc [in in low] [i_d a_0 a_1] lunar_adc\n\
+.model lunar_adc adc_bridge(in_low=0.4 in_high=0.6)\n\
+ablock [i_d a_1 a_0] [o_1 o_0 b0 b1] lunar_block\n\
+.model lunar_block d_cosim {model_params}\n\
+adac [o_1 o_0 b0 b1] [out_msb out_lsb in_lsb in_msb] lunar_dac\n\
+.model lunar_dac dac_bridge(out_low=0 out_high=1 t_rise=0.1n t_fall=0.1n)\n\
 .tran 0.1n 20n\n\
-.meas tran ferro_out_msb find v(out_msb) at=18n\n\
-.meas tran ferro_out_lsb find v(out_lsb) at=18n\n\
-.meas tran ferro_in_msb find v(in_msb) at=18n\n\
-.meas tran ferro_in_lsb find v(in_lsb) at=18n\n\
+.meas tran lunar_out_msb find v(out_msb) at=18n\n\
+.meas tran lunar_out_lsb find v(out_lsb) at=18n\n\
+.meas tran lunar_in_msb find v(in_msb) at=18n\n\
+.meas tran lunar_in_lsb find v(in_lsb) at=18n\n\
 .end\n"
     )
 }
@@ -355,8 +355,8 @@ fn order_of(msb: bool, lsb: bool) -> BitOrder {
 fn bit_orders(log: &str) -> Option<BitOrders> {
     let high = |name: &str| cosim::measured(log, name).map(|v| v > 0.5);
     Some(BitOrders {
-        inputs: order_of(high("ferro_in_msb")?, high("ferro_in_lsb")?),
-        outputs: order_of(high("ferro_out_msb")?, high("ferro_out_lsb")?),
+        inputs: order_of(high("lunar_in_msb")?, high("lunar_in_lsb")?),
+        outputs: order_of(high("lunar_out_msb")?, high("lunar_out_lsb")?),
     })
 }
 
@@ -420,11 +420,11 @@ fn run_bit_probe(
 ) -> Result<BitOrders, HdlError> {
     let mut request = HdlRequest::new(Simulator::Ghdl);
     request.files = vec![crate::HdlFile {
-        path: "ferro_bits.vhd".into(),
+        path: "lunar_bits.vhd".into(),
         text: BIT_PROBE_VHD.into(),
     }];
-    request.sources = vec!["ferro_bits.vhd".into()];
-    request.top = Some("ferro_bits".into());
+    request.sources = vec!["lunar_bits.vhd".into()];
+    request.top = Some("lunar_bits".into());
     let cancel = AtomicBool::new(false);
     let versions = format!(
         "{version} {generator} / ngspice {} / bit check 2",
@@ -436,7 +436,7 @@ fn run_bit_probe(
         cosim::ScriptBuild {
             tool: "GHDL (ghnggen)",
             script,
-            args: vec!["-top".into(), "ferro_bits".into(), "ferro_bits.vhd".into()],
+            args: vec!["-top".into(), "lunar_bits".into(), "lunar_bits.vhd".into()],
             versions: &versions,
             cache: None,
             alias: Some(cosim::ToolAlias {
@@ -463,7 +463,7 @@ impl GhdlBackend {
         let (found, generator) = self.llvm_ghdl()?;
         // A GHDL started through a link can look for its own headers beside the link rather
         // than beside the program, so blocks are built with the program's real path.
-        let program = ferroschem_files::real_path(&found).unwrap_or(found);
+        let program = lunarschem_files::real_path(&found).unwrap_or(found);
         let version = probe_version("GHDL", &program, &["--version"], |line| {
             let rest = line.trim().strip_prefix("GHDL ")?;
             rest.split_whitespace().next().map(str::to_owned)
@@ -498,7 +498,7 @@ impl GhdlBackend {
         // Beside the GHDL found, then beside each link it leads through and the real program.
         let llvm = here
             .as_deref()
-            .map(ferroschem_files::link_chain)
+            .map(lunarschem_files::link_chain)
             .unwrap_or_default()
             .iter()
             .filter_map(|place| place.parent())
@@ -534,22 +534,22 @@ mod tests {
 
     #[test]
     fn the_bit_check_reads_ngspice_measurements() {
-        let log = "Measurements for Transient Analysis\n\nferro_out_msb       =  0.000000e+00\n\
-                   ferro_out_lsb       =  1.000000e+00\nferro_in_msb = 0.0e+00\nferro_in_lsb = 1.0e+00\n";
+        let log = "Measurements for Transient Analysis\n\nlunar_out_msb       =  0.000000e+00\n\
+                   lunar_out_lsb       =  1.000000e+00\nlunar_in_msb = 0.0e+00\nlunar_in_lsb = 1.0e+00\n";
         let written = BitOrders {
             inputs: BitOrder::Written,
             outputs: BitOrder::Written,
         };
         assert_eq!(bit_orders(log), Some(written));
-        let reversed = "ferro_out_msb = 1\nferro_out_lsb = 0\nferro_in_msb = 1\nferro_in_lsb = 0\n";
+        let reversed = "lunar_out_msb = 1\nlunar_out_lsb = 0\nlunar_in_msb = 1\nlunar_in_lsb = 0\n";
         let both = BitOrders {
             inputs: BitOrder::Reversed,
             outputs: BitOrder::Reversed,
         };
         assert_eq!(bit_orders(reversed), Some(both));
-        let stuck = "ferro_out_msb = 0\nferro_out_lsb = 0\nferro_in_msb = 0\nferro_in_lsb = 1\n";
+        let stuck = "lunar_out_msb = 0\nlunar_out_lsb = 0\nlunar_in_msb = 0\nlunar_in_lsb = 1\n";
         assert_eq!(bit_orders(stuck).map(|o| o.outputs), Some(BitOrder::Stuck));
-        assert_eq!(bit_orders("ferro_out_lsb = 1\n"), None);
+        assert_eq!(bit_orders("lunar_out_lsb = 1\n"), None);
     }
 
     #[test]
@@ -585,17 +585,17 @@ mod tests {
 
     #[test]
     fn the_bit_check_writes_each_bus_high_bit_first() {
-        let deck = bit_probe_deck("simulation=\"/c/ferro_bits.so\"");
+        let deck = bit_probe_deck("simulation=\"/c/lunar_bits.so\"");
         assert!(
-            deck.contains("ablock [i_d a_1 a_0] [o_1 o_0 b0 b1] ferro_block"),
+            deck.contains("ablock [i_d a_1 a_0] [o_1 o_0 b0 b1] lunar_block"),
             "{deck}"
         );
         assert!(
-            deck.contains("aadc [in in low] [i_d a_0 a_1] ferro_adc"),
+            deck.contains("aadc [in in low] [i_d a_0 a_1] lunar_adc"),
             "{deck}"
         );
         assert!(
-            deck.contains("d_cosim simulation=\"/c/ferro_bits.so\""),
+            deck.contains("d_cosim simulation=\"/c/lunar_bits.so\""),
             "{deck}"
         );
     }

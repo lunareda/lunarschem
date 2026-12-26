@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_mcp::control_server` through the public API.
+//! Tests for `lunarschem_mcp::control_server` through the public API.
 
-use ferroschem_engine::Session;
-use ferroschem_mcp::control::ControlClient;
-use ferroschem_mcp::control_server::ControlServer;
-use ferroschem_mcp::protocol::{ERR_INVALID_REQUEST, ERR_UNAUTHORIZED, MAX_RPC_LINE_BYTES};
-use ferroschem_mcp::server::{LineRead, read_bounded_line};
+use lunarschem_engine::Session;
+use lunarschem_mcp::control::ControlClient;
+use lunarschem_mcp::control_server::ControlServer;
+use lunarschem_mcp::protocol::{ERR_INVALID_REQUEST, ERR_UNAUTHORIZED, MAX_RPC_LINE_BYTES};
+use lunarschem_mcp::server::{LineRead, read_bounded_line};
 use serde_json::{Value, json};
 use std::io::{BufReader, Write};
 use std::net::TcpStream;
@@ -25,7 +25,7 @@ impl TempDirGuard {
     fn new(prefix: &str) -> Result<Self, Box<dyn std::error::Error>> {
         let id = NEXT_CONTROL_TEST_ID.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!(
-            "ferroschem_mcp_ctrl_{prefix}_{}_{}",
+            "lunarschem_mcp_ctrl_{prefix}_{}_{}",
             std::process::id(),
             id
         ));

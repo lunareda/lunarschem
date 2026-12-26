@@ -3,11 +3,11 @@
 //! hierarchical search, regex/case/whole-word filters, and click-to-descend jump.
 
 use egui::{RichText, ScrollArea, Ui};
-use ferroschem_core::Point;
-use ferroschem_engine::FindMatch;
+use lunarschem_core::Point;
+use lunarschem_engine::FindMatch;
 use serde_json::json;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::AppView;
 use crate::components::panel::{PanelFrame, PanelId, PanelView};
 use crate::components::search_box::SearchBox;
@@ -32,7 +32,7 @@ pub struct FindReplaceState {
     pub truncated: bool,
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Open the Find (or Find & Replace) bar and focus the query input.
     pub fn open_find_replace(&mut self, replace_mode: bool) {
         self.open_panel(PanelId::FindReplace);
@@ -219,15 +219,15 @@ impl FerroSchemUi {
     }
 }
 
-pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
-    document: FerroSchemUi::active_document_title,
+pub(crate) const VIEW: PanelView<LunarSchemUi> = PanelView {
+    document: LunarSchemUi::active_document_title,
     caption,
     header_lead: |_, _, _| {},
     header_actions: |_, _, _| {},
     body,
 };
 
-fn caption(ui_state: &FerroSchemUi) -> String {
+fn caption(ui_state: &LunarSchemUi) -> String {
     ui_state.find_replace.status_msg.clone().unwrap_or_else(|| {
         if ui_state.find_replace.replace_mode {
             "Replace".to_owned()
@@ -251,7 +251,7 @@ fn text_width(ui: &Ui, text: &str) -> f32 {
     galley.size().x + ui.spacing().button_padding.x * 2.0 + ui.spacing().item_spacing.x
 }
 
-fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn body(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let theme = frame.theme;
     let mut trigger_find = false;
     let mut trigger_replace = false;

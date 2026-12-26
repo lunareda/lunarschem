@@ -7,7 +7,7 @@
 
 use egui::Rect;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::panel::{DockSide, PanelId, PanelPlacement, SavedLayout, edge_of};
 
@@ -70,7 +70,7 @@ impl SideDocks {
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// The user collapsed or expanded `id`, which wins over the docks' rule.
     pub(crate) fn note_collapse_choice(&mut self, id: PanelId, collapsed: bool) {
         for ((panel, _), before) in PAIRS.into_iter().zip(&mut self.side_docks.before_narrow) {

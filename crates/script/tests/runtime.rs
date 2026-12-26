@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_script::runtime` through the public API.
+//! Tests for `lunarschem_script::runtime` through the public API.
 
-use ferroschem_core::{
+use lunarschem_core::{
     EvalContext, InlineEvaluator, Instance, Point, Properties, Rotation, Symbol,
 };
-use ferroschem_script::ScriptError;
+use lunarschem_script::ScriptError;
 #[cfg(feature = "compat-xschem")]
-use ferroschem_script::ScriptLimits;
-use ferroschem_script::host::{MemoryVfs, NoopHost};
-use ferroschem_script::runtime::{RuntimeEvaluator, ScriptRuntime};
+use lunarschem_script::ScriptLimits;
+use lunarschem_script::host::{MemoryVfs, NoopHost};
+use lunarschem_script::runtime::{RuntimeEvaluator, ScriptRuntime};
 use std::collections::BTreeMap;
 
 #[test]
@@ -112,7 +112,7 @@ fn included_files_are_found_in_the_library_before_the_sheets_folder() {
 #[test]
 fn tcl_fallback_is_opt_in_and_never_bypasses_step_limits() {
     struct MockFallback;
-    impl ferroschem_script::TclFallbackHost for MockFallback {
+    impl lunarschem_script::TclFallbackHost for MockFallback {
         fn eval_tcl(&self, script: &str) -> Result<String, ScriptError> {
             Ok(format!("fallback:{script}"))
         }
@@ -148,7 +148,7 @@ fn tcl_enforces_step_limit_with_nested_expr_and_var_bytes_and_tcleval_edges() {
         max_var_bytes: 4096,
         ..Default::default()
     };
-    let mut interp = ferroschem_script::tcl::TclInterp::new(limits);
+    let mut interp = lunarschem_script::tcl::TclInterp::new(limits);
     let vfs = MemoryVfs::new("/work");
     let mut host = NoopHost;
 
@@ -162,7 +162,7 @@ fn tcl_enforces_step_limit_with_nested_expr_and_var_bytes_and_tcleval_edges() {
     );
     assert!(matches!(oom_res, Err(ScriptError::LimitExceeded(_))));
 
-    assert!(!ferroschem_script::tcl::contains_tcleval("my_tcleval(x)"));
+    assert!(!lunarschem_script::tcl::contains_tcleval("my_tcleval(x)"));
     assert_eq!(
         interp.eval_tcleval("my_tcleval(x)", &vfs, &mut host),
         Ok("my_tcleval(x)".into())

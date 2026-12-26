@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `wave.load`: load a waveform file of any format FerroSignal reads into the session's results.
+//! `wave.load`: load a waveform file of any format LunarWave reads into the session's results.
 //!
-//! Three formats are read, each by its own FerroSignal crate:
-//! - SPICE `.raw`, the analogue results ngspice writes (`ferrosignal-raw`, through `ferroschem-sim`);
-//! - VCD, the text value change dump digital simulators write (`ferrosignal-vcd`);
-//! - FST, the compressed binary dump of open-source digital simulators (`ferrosignal-fst`).
+//! Three formats are read, each by its own LunarWave crate:
+//! - SPICE `.raw`, the analogue results ngspice writes (`lunarwave-raw`, through `lunarschem-sim`);
+//! - VCD, the text value change dump digital simulators write (`lunarwave-vcd`);
+//! - FST, the compressed binary dump of open-source digital simulators (`lunarwave-fst`).
 //!
 //! The format comes from `format`, or else from the file name's extension, or else from the
 //! first bytes of the file. A VCD or FST file gives one plot whose logic signals sit in digital
 //! groups, one group per scope, which the viewer draws as lanes next to analogue traces.
 //! `sim.load_raw` reads `.raw` data only and keeps its own parameters.
 
-use ferroschem_sim::{MAX_RAW_BYTES, RawLoadOptions, SimError, parse_raw_bytes_with_options};
-use ferrosignal::WaveformDataset;
+use lunarschem_sim::{MAX_RAW_BYTES, RawLoadOptions, SimError, parse_raw_bytes_with_options};
+use lunarwave::WaveformDataset;
 use serde_json::Value;
 
 use crate::{EngineError, Session, base64, parse_bool_param};
@@ -67,9 +67,9 @@ impl WaveFormat {
         let first = text.trim_start();
         if first.starts_with("Title:") || first.starts_with("Plotname:") {
             Some(Self::Raw)
-        } else if ferrosignal_fst::looks_like_fst(head) {
+        } else if lunarwave_fst::looks_like_fst(head) {
             Some(Self::Fst)
-        } else if ferrosignal_vcd::looks_like_vcd(head) {
+        } else if lunarwave_vcd::looks_like_vcd(head) {
             Some(Self::Vcd)
         } else {
             None
@@ -100,9 +100,9 @@ pub fn read_wave_bytes(
     }
     let mut dataset = match format {
         WaveFormat::Raw => return Ok(parse_raw_bytes_with_options(bytes, raw_opts)?),
-        WaveFormat::Vcd => ferrosignal_vcd::parse_vcd_bytes(bytes)
+        WaveFormat::Vcd => lunarwave_vcd::parse_vcd_bytes(bytes)
             .map_err(|e| EngineError::WaveFile(format!("VCD: {e}")))?,
-        WaveFormat::Fst => ferrosignal_fst::parse_fst_bytes(bytes)
+        WaveFormat::Fst => lunarwave_fst::parse_fst_bytes(bytes)
             .map_err(|e| EngineError::WaveFile(format!("FST: {e}")))?,
     };
     if let Some(label) = corner {

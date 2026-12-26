@@ -48,7 +48,7 @@ ALLOWED_EXACT = {
     "NOTICE",
 }
 EXCLUDED_REL_PREFIXES = ("libs.tech/combined/test/",)
-ALLOWED_EXTS = {".sym", ".fsym", ".spice", ".lib", ".inc", ".mod", ".cir", ".txt", ".md"}
+ALLOWED_EXTS = {".sym", ".lsym", ".spice", ".lib", ".inc", ".mod", ".cir", ".txt", ".md"}
 
 
 def collect_files(sky130_dir: Path) -> list[tuple[Path, str]]:
@@ -165,7 +165,7 @@ def build(args: argparse.Namespace) -> int:
             info.external_attr = 0o644 << 16
             zf.writestr(info, src.read_bytes(), compresslevel=9)
             lower = arcname.lower()
-            if lower.endswith(".sym") or lower.endswith(".fsym"):
+            if lower.endswith(".sym") or lower.endswith(".lsym"):
                 symbol_count += 1
             elif lower.endswith((".spice", ".lib", ".inc", ".mod", ".cir")):
                 model_count += 1

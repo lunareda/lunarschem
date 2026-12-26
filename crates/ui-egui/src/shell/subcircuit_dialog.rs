@@ -2,10 +2,10 @@
 //! Making a subcircuit from the selected parts, with a small dialog for its name, and dissolving one.
 
 use egui::{Context, Id};
-use ferroschem_core::SymbolResolver;
+use lunarschem_core::SymbolResolver;
 use serde_json::{Value, json};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::dialog::{Dialog, DialogButton, DialogOutcome};
 use crate::components::form::Form;
@@ -24,11 +24,13 @@ pub struct SubcircuitDialog {
     focused: bool,
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     pub fn open_subcircuit_dialog(&mut self) {
         let resolver = self.session.resolver();
         let free = |name: &String| {
-            let mut files = ["sym", "fsym"].iter().map(|kind| format!("{name}.{kind}"));
+            let mut files = ["sym", "lsym", "fsym"]
+                .iter()
+                .map(|kind| format!("{name}.{kind}"));
             files.all(|file| resolver.resolve_symbol(&file).is_none())
         };
         let names = (1..1000).map(|n| format!("block{n}"));
@@ -45,7 +47,7 @@ impl FerroSchemUi {
     fn change_subcircuit(&mut self, command: &str, params: &Value) -> Result<(), String> {
         let done = self.session.execute(command, params);
         let done = done.map_err(|e| match e {
-            ferroschem_engine::EngineError::InvalidParams(why) => why,
+            lunarschem_engine::EngineError::InvalidParams(why) => why,
             other => other.to_string(),
         })?;
         self.reset_transient_state();
@@ -68,7 +70,7 @@ impl FerroSchemUi {
 }
 
 pub(crate) fn show_subcircuit_dialog(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -111,7 +113,7 @@ pub(crate) fn show_subcircuit_dialog(
         let (sheet, symbol) = if xschem {
             ("sch", "sym")
         } else {
-            ("fsch", "fsym")
+            ("lsch", "lsym")
         };
         let name = dialog.name.trim();
         let files = format!("Saving writes {name}.{sheet} and {name}.{symbol} beside this file.");

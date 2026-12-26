@@ -14,7 +14,7 @@ fn request(out_dir: &Path) -> LayoutRequest {
     });
     design.sources.push("counter.v".to_owned());
     design.top = Some("counter".to_owned());
-    let root = ferroschem_toolpaths::resolve(Tool::PdkRoot).map(|r| r.path);
+    let root = lunarschem_toolpaths::resolve(Tool::PdkRoot).map(|r| r.path);
     LayoutRequest {
         design,
         pdk: "sky130A".to_owned(),
@@ -33,7 +33,7 @@ fn request(out_dir: &Path) -> LayoutRequest {
 }
 
 fn scratch(name: &str) -> Result<PathBuf, HdlError> {
-    let dir = std::env::temp_dir().join(format!("ferroschem_{name}_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("lunarschem_{name}_{}", std::process::id()));
     fs::create_dir_all(&dir).map_err(failed("make a test folder"))?;
     Ok(dir)
 }
@@ -88,8 +88,8 @@ fn a_layout_that_was_edited_is_kept() -> Result<(), HdlError> {
 /// Takes about a minute, so it runs only where the tools must be there.
 #[test]
 fn live_counter_becomes_a_clean_layout() -> Result<(), HdlError> {
-    if std::env::var_os("FERROSCHEM_LAYOUT_FLOW").is_none() {
-        eprintln!("SKIPPED, not passed: set FERROSCHEM_LAYOUT_FLOW=1 to make a layout");
+    if std::env::var_os("LUNARSCHEM_LAYOUT_FLOW").is_none() {
+        eprintln!("SKIPPED, not passed: set LUNARSCHEM_LAYOUT_FLOW=1 to make a layout");
         return Ok(());
     }
     if let Err(e) = find_layout_tools(None) {
@@ -111,7 +111,7 @@ fn live_counter_becomes_a_clean_layout() -> Result<(), HdlError> {
             result.map(|report| assert!(report.stop.is_some() && !report.ok))
         })
     })?;
-    let work = ferroschem_files::real_path(work_dir(&out.to_string_lossy()))
+    let work = lunarschem_files::real_path(work_dir(&out.to_string_lossy()))
         .map_err(failed("find the run"))?;
     let listed = Command::new(crate::native::program(Tool::Docker))
         .args(["ps", "--quiet", "--filter"])

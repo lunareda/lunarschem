@@ -16,11 +16,11 @@
 use std::collections::VecDeque;
 
 use egui::RichText;
-use ferroschem_assistant::AiProvider;
-use ferroschem_assistant::acp::{AcpEvent, AgentModel, PermissionChoice};
-use ferroschem_assistant::local::{AssistantFound, Runs};
+use lunarschem_assistant::AiProvider;
+use lunarschem_assistant::acp::{AcpEvent, AgentModel, PermissionChoice};
+use lunarschem_assistant::local::{AssistantFound, Runs};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::assistant::agent_form::{FormAsk, show_agent_form};
@@ -77,7 +77,7 @@ pub struct AgentSession {
     /// place in the whole conversation is `dropped` plus its index.
     pub dropped: usize,
     /// The open document the assistant was last told about (see
-    /// [`FerroSchemUi::schematic_note`]); a prompt sent while another one is
+    /// [`LunarSchemUi::schematic_note`]); a prompt sent while another one is
     /// open tells it again.
     pub noted_document: Option<String>,
     /// The models the assistant offered in this session, with their names.
@@ -211,7 +211,7 @@ impl AgentSession {
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Start a found coding assistant; the composer then talks to it. Returns
     /// `false` when it was not found ready by the last look-up.
     pub fn start_coding_assistant(&mut self, assistant_id: &str) -> bool {
@@ -228,7 +228,7 @@ impl FerroSchemUi {
                 .find(|a| a.id == assistant_id)
                 .filter(|a| matches!(a.found, AssistantFound::Ready { .. }))
                 .map(|a| (a.id.clone(), a.name.clone(), a.runs)),
-            None => ferroschem_assistant::local::LocalCatalog::builtin()
+            None => lunarschem_assistant::local::LocalCatalog::builtin()
                 .ok()
                 .and_then(|catalog| {
                     catalog
@@ -353,15 +353,15 @@ impl FerroSchemUi {
     /// What a coding assistant is told about the open schematic, and a key
     /// for that document. A coding assistant gets the user's words and
     /// nothing else, so without this a question about "this circuit" may not
-    /// lead it to the FerroSchem tools (named `ferroschem` in its session),
+    /// lead it to the LunarSchem tools (named `lunarschem` in its session),
     /// which read the open schematic live, unsaved edits included.
     #[must_use]
     pub fn schematic_note(&self) -> (String, String) {
         let source = self.front_source().and_then(|tab| self.source_file(tab));
         if let Some(file) = source {
             let note = format!(
-                "[FerroSchem] The user has the source \"{}\" open in FerroSchem. \"This file\" or \"this \
-                 module\" means that one. Read the sources with the `ferroschem` tools `hdl_sources_list` and \
+                "[LunarSchem] The user has the source \"{}\" open in LunarSchem. \"This file\" or \"this \
+                 module\" means that one. Read the sources with the `lunarschem` tools `hdl_sources_list` and \
                  `hdl_source_read`, which see edits that are not saved, and change them with \
                  `hdl_source_edit`, not on disk, so that the user can review it.",
                 file.path
@@ -372,7 +372,7 @@ impl FerroSchemUi {
         let Some(tab) = active else {
             return (
                 String::new(),
-                "[FerroSchem] No schematic is open in FerroSchem right now.".to_owned(),
+                "[LunarSchem] No schematic is open in LunarSchem right now.".to_owned(),
             );
         };
         let file = match (&tab.source_path, tab.dirty) {
@@ -381,9 +381,9 @@ impl FerroSchemUi {
             (None, _) => "not saved to a file yet".to_owned(),
         };
         let note = format!(
-            "[FerroSchem] The user has the schematic \"{}\" open in FerroSchem ({file}). \
+            "[LunarSchem] The user has the schematic \"{}\" open in LunarSchem ({file}). \
              \"This circuit\" or \"the schematic\" means that one. Read it and propose edits \
-             with the `ferroschem` tools: they see the open schematic as it is now, unsaved \
+             with the `lunarschem` tools: they see the open schematic as it is now, unsaved \
              edits included. Its file on disk may be older or missing.",
             tab.title
         );
@@ -465,7 +465,7 @@ impl FerroSchemUi {
 /// (the last known list while no session is open), with their names when
 /// this session gave them.
 pub(crate) fn show_agent_model_picker(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -517,7 +517,7 @@ fn parent_folder(path: &str) -> Option<String> {
 
 /// The conversation with the open assistant, drawn in place of the chat.
 pub(crate) fn show_agent_conversation(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,

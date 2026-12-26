@@ -1,5 +1,5 @@
 [package]
-name = "ferroschem-hdl"
+name = "lunarschem-hdl"
 description = "Verilog and VHDL header readers, simulator diagnostics and digital simulation runners"
 version.workspace = true
 edition.workspace = true
@@ -7,14 +7,14 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-ferroschem-toolpaths.workspace = true
-ferroschem-core.workspace = true
+lunarschem-toolpaths.workspace = true
+lunarschem-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-ferroschem-files.workspace = true
+lunarschem-files.workspace = true
 flate2.workspace = true
 
 [lints]

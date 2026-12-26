@@ -15,10 +15,10 @@ use std::mem;
 use std::sync::Arc;
 
 use egui::Vec2;
-use ferroschem_core::Point;
-use ferroschem_render::IndexedScene;
+use lunarschem_core::Point;
+use lunarschem_render::IndexedScene;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::SceneCacheKey;
 use crate::app::auto_fit::FitSettle;
 use crate::app::types::{
@@ -63,7 +63,7 @@ pub(crate) struct CanvasTools {
 }
 
 impl CanvasTools {
-    fn swap(&mut self, ui: &mut FerroSchemUi) {
+    fn swap(&mut self, ui: &mut LunarSchemUi) {
         mem::swap(&mut self.toolbar_menu, &mut ui.toolbar_menu);
         mem::swap(&mut self.active_tool, &mut ui.active_tool);
         mem::swap(&mut self.wire_draw, &mut ui.wire_draw);
@@ -100,7 +100,7 @@ pub(crate) struct CanvasWindow {
     pub(crate) focus: bool,
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Whether the document in `tab_id` is shown in a window of its own.
     #[must_use]
     pub fn in_canvas_window(&self, tab_id: u64) -> bool {

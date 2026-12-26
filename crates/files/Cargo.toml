@@ -1,5 +1,5 @@
 [package]
-name = "ferroschem-files"
+name = "lunarschem-files"
 description = "File access for the native hosts: safe file replacement, finding the files a design names in xschem's order, and following links to a program's install folders"
 version.workspace = true
 edition.workspace = true

@@ -6,7 +6,7 @@ mod dock_support;
 
 use dock_support::Harness;
 use egui::{Event, Modifiers, MouseWheelUnit, Pos2, Vec2};
-use ferroschem_ui_egui::{PanelId, PanelPlacement};
+use lunarschem_ui_egui::{PanelId, PanelPlacement};
 use serde_json::json;
 
 fn assistant(size: Vec2, placement: PanelPlacement) -> Result<Harness, String> {

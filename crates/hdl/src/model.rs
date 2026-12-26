@@ -4,7 +4,7 @@
 //! A Verilog `module` and a VHDL `entity` describe the same thing from outside: a name,
 //! a list of ports with a direction and a width, and a list of parameters (VHDL calls them
 //! generics) with default values. Both readers fill the same [`HdlModule`], so the rest of
-//! FerroSchem (symbols, netlists, co-simulation) does not care which language a block is in.
+//! LunarSchem (symbols, netlists, co-simulation) does not care which language a block is in.
 
 use serde::{Deserialize, Serialize};
 
@@ -47,9 +47,9 @@ pub enum PortDir {
 }
 
 impl PortDir {
-    /// The direction word a `.fsym` pin uses.
+    /// The direction word a `.lsym` pin uses.
     #[must_use]
-    pub const fn fsym_dir(self) -> &'static str {
+    pub const fn lsym_dir(self) -> &'static str {
         match self {
             Self::In => "in",
             Self::Out => "out",

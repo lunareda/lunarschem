@@ -2,7 +2,7 @@
 use super::*;
 
 #[test]
-fn loads_xschemrc_overlays_ferroschem_toml_and_migrates() -> Result<(), EngineError> {
+fn loads_xschemrc_overlays_lunarschem_toml_and_migrates() -> Result<(), EngineError> {
     let mut s = Session::new();
     let rc = r#"
 set XSCHEM_LIBRARY_PATH /pdk/sky130A/libs.tech/xschem
@@ -22,11 +22,11 @@ set bus_replacement_char {<>}
     );
     assert_eq!(res["config"]["netlist"]["bus_replacement_char"], "<>");
 
-    // Overlay ferroschem.toml on top; TOML wins for overridden fields.
+    // Overlay lunarschem.toml on top; TOML wins for overridden fields.
     let toml_res = s.execute(
         "project.config.load_toml",
         &json!({
-            "source": "/proj/ferroschem.toml",
+            "source": "/proj/lunarschem.toml",
             "text": "[project]\nname = \"bandgap\"\n[pdk.vars]\nSKYWATER_MODELS = \"/override/models\"\n"
         }),
     )?;
@@ -40,7 +40,7 @@ set bus_replacement_char {<>}
         toml_res["loaded_sources"],
         json!([
             "/pdk/sky130A/libs.tech/xschem/xschemrc",
-            "/proj/ferroschem.toml"
+            "/proj/lunarschem.toml"
         ])
     );
 

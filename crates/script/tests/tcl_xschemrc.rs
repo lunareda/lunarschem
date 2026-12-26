@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_script::tcl::xschemrc` through the public API.
+//! Tests for `lunarschem_script::tcl::xschemrc` through the public API.
 
 #![cfg(feature = "compat-xschem")]
 
-use ferroschem_script::host::{ExprEvaluator, MemoryVfs, NoopHost, ScriptHost, ScriptVfs};
-use ferroschem_script::project::ProjectConfig;
-use ferroschem_script::tcl::eval::TclInterp;
-use ferroschem_script::tcl::xschemrc::{load_xschemrc, migrate_xschemrc_to_toml};
-use ferroschem_script::{ConfinedVfs, ScriptError, ScriptLimits};
+use lunarschem_script::host::{ExprEvaluator, MemoryVfs, NoopHost, ScriptHost, ScriptVfs};
+use lunarschem_script::project::ProjectConfig;
+use lunarschem_script::tcl::eval::TclInterp;
+use lunarschem_script::tcl::xschemrc::{load_xschemrc, migrate_xschemrc_to_toml};
+use lunarschem_script::{ConfinedVfs, ScriptError, ScriptLimits};
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -48,7 +48,7 @@ impl ScriptHost for MockHost {
 }
 
 #[test]
-fn loads_sky130_style_xschemrc_and_migrates_to_ferroschem_toml() {
+fn loads_sky130_style_xschemrc_and_migrates_to_lunarschem_toml() {
     let mut vfs = MemoryVfs::new("/work");
     vfs.env
         .insert("XSCHEM_USER_LIBRARY_PATH".into(), "/user/extra".into());
@@ -256,7 +256,7 @@ fn start_up_file_that_sources_itself_stops_with_an_error() {
 /// `C:` was taken for a folder of its own, and `file normalize` put the working folder before it.
 #[cfg(windows)]
 #[test]
-fn a_drive_letter_is_part_of_its_folder() -> Result<(), ferroschem_script::ScriptError> {
+fn a_drive_letter_is_part_of_its_folder() -> Result<(), lunarschem_script::ScriptError> {
     let mut vfs = MemoryVfs::new("C:/work");
     let rc_path = "D:\\pdks\\sky130A\\xschemrc";
     vfs.insert_file(

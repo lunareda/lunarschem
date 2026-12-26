@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_render::raster` through the public API.
+//! Tests for `lunarschem_render::raster` through the public API.
 
-use ferroschem_core::{
+use lunarschem_core::{
     Arc, LayerRole, Line, Pin, PinDirection, Point, Properties, Rotation, Symbol, Text,
 };
-use ferroschem_render::options::{RenderError, RenderOptions};
-use ferroschem_render::palette::{LayerPalette, PalettePreset};
-use ferroschem_render::raster::render_png;
-use ferroschem_render::scene::{Scene2d, SceneOptions};
+use lunarschem_render::options::{RenderError, RenderOptions};
+use lunarschem_render::palette::{LayerPalette, PalettePreset};
+use lunarschem_render::raster::render_png;
+use lunarschem_render::scene::{Scene2d, SceneOptions};
 
 fn sample_symbol() -> Symbol {
     let mut sym = Symbol::default();

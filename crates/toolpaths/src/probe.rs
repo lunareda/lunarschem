@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Checking a tool: whether its path exists, and what version it reports.
 //!
-//! The Preferences Tools page, `ferroschem doctor` and `tools.status` all show the same
+//! The Preferences Tools page, `lunarschem doctor` and `tools.status` all show the same
 //! [`ToolStatus`], so the app and the command line never disagree about a tool.
 
 use std::path::Path;

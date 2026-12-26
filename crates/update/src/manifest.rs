@@ -2,9 +2,9 @@
 //! `latest.json`: the signed list of a release's installers.
 //!
 //! ```json
-//! { "format": 1, "product": "ferroschem", "version": "0.1.1",
+//! { "format": 1, "product": "lunarschem", "version": "0.1.1",
 //!   "date": "2026-12-29", "notes": "...", "release_page": "https://...",
-//!   "files": [ { "name": "FerroSchem_0.1.1_macos-arm64.dmg",
+//!   "files": [ { "name": "LunarSchem_0.1.1_macos-arm64.dmg",
 //!                "platform": "macos-arm64", "kind": "dmg",
 //!                "url": "https://...", "size": 61234567, "sha256": "..." } ] }
 //! ```

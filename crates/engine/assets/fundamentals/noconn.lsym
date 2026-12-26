@@ -1,0 +1,11 @@
+(lunarschem_sym
+  (version 1)
+  (comment "SPDX-License-Identifier: GPL-3.0-or-later")
+  (prop "type" "noconn")
+  (prop "template" "name=nc1")
+  (prop "description" "Explicit no-connect marker for unused pins or nets")
+  (pin "p" (dir inout) (at 0 0) (size 2.5 2.5))
+  (line (layer symbol_body) (from 0 0) (to 10 0))
+  (line (layer symbol_body) (from 6 -5) (to 14 5))
+  (line (layer symbol_body) (from 6 5) (to 14 -5))
+)

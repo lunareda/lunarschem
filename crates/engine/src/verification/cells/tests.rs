@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use ferrolayout::Layout;
+use lunarlayout::Layout;
 use serde_json::json;
 
 use super::*;
@@ -12,7 +12,7 @@ struct Pdks(std::path::PathBuf);
 
 impl Pdks {
     fn new() -> Result<Self> {
-        let dir = std::env::temp_dir().join(format!("ferroschem-cells-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("lunarschem-cells-{}", std::process::id()));
         let gds = dir.join("sky130A/libs.ref/hd/gds");
         std::fs::create_dir_all(&gds)?;
         std::fs::create_dir_all(dir.join("sky130A/libs.tech"))?;

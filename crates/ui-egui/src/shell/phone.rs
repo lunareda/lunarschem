@@ -10,7 +10,7 @@
 
 use egui::{Align2, Area, Context, Id, Order, Rect, Ui, Vec2};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::{ActiveTool, ShellLayoutSnapshot};
 use crate::components::button::stacked_button;
 use crate::components::panel::{PanelFrame, PanelId, PanelPlacement, spec};
@@ -63,7 +63,7 @@ const SIDE_SHEETS: [PanelId; 6] = [
 
 /// Put a sheet's panel away: the side panels stay open as a collapsed card
 /// for a larger window, the others close.
-fn put_away(ui_state: &mut FerroSchemUi, id: PanelId) {
+fn put_away(ui_state: &mut LunarSchemUi, id: PanelId) {
     if spec(id).closable {
         ui_state.close_panel(id);
     } else {
@@ -76,7 +76,7 @@ fn put_away(ui_state: &mut FerroSchemUi, id: PanelId) {
 /// same five slots stand in a rail on the right edge, and the canvas takes the
 /// space to its left.
 pub(crate) fn show_phone_dock(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -120,7 +120,7 @@ pub(crate) fn show_phone_dock(
 
 /// The dock's five slots, in the layout `ui` has: a row or a column.
 fn dock_slots(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     ctx: &Context,
     theme: &UiTheme,
@@ -162,7 +162,7 @@ fn dock_slots(
 }
 
 fn dock_tool(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     ctx: &Context,
     theme: &UiTheme,
@@ -181,7 +181,7 @@ fn dock_tool(
 }
 
 /// Open the part picker page, putting away any other sheet.
-fn open_part_picker(ui_state: &mut FerroSchemUi) {
+fn open_part_picker(ui_state: &mut LunarSchemUi) {
     set_tools_open(ui_state, false);
     for id in SIDE_SHEETS {
         if ui_state.panels.is_expanded(id, ui_state.has_schematic()) {
@@ -238,7 +238,7 @@ pub(crate) fn keep_focused_field_in_view(ui: &mut Ui, visible: Rect) {
 }
 
 /// Open or close the Tools sheet. Only one sheet shows at a time.
-fn set_tools_open(ui_state: &mut FerroSchemUi, open: bool) {
+fn set_tools_open(ui_state: &mut LunarSchemUi, open: bool) {
     ui_state.phone_tools_open = open;
     if open {
         ui_state.canvas_menu = None;
@@ -255,7 +255,7 @@ fn set_tools_open(ui_state: &mut FerroSchemUi, open: bool) {
 /// What floats over a phone's canvas: the selection bar, the Fit button and
 /// the sheets.
 pub(crate) fn show_phone_overlays(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &Context,
     theme: &UiTheme,
     canvas: Rect,
@@ -300,7 +300,7 @@ enum Action {
 }
 
 /// What the selection bar offers now, if anything.
-fn bar_actions(ui_state: &FerroSchemUi) -> Vec<Action> {
+fn bar_actions(ui_state: &LunarSchemUi) -> Vec<Action> {
     match ui_state.active_tool {
         ActiveTool::Wire => vec![Action::Done, Action::Cancel],
         ActiveTool::Place => vec![
@@ -331,7 +331,7 @@ fn bar_actions(ui_state: &FerroSchemUi) -> Vec<Action> {
 /// the wire or part under way; held sideways, a column beside the rail.
 /// Returns where it was drawn.
 fn show_selection_bar(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &Context,
     theme: &UiTheme,
     canvas: Rect,
@@ -423,7 +423,7 @@ fn show_selection_bar(
 
 /// Icon, label, whether it can be pressed now, and the control id's last part.
 fn action_face(
-    ui_state: &FerroSchemUi,
+    ui_state: &LunarSchemUi,
     action: &Action,
 ) -> (IconId, &'static str, bool, &'static str) {
     match action {
@@ -462,7 +462,7 @@ fn action_face(
 
 /// The round Fit button at the canvas's bottom right, in place of the zoom pill.
 fn show_fit_button(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &Context,
     theme: &UiTheme,
     canvas: Rect,
@@ -504,7 +504,7 @@ fn show_fit_button(
 
 /// The side panel to show as a sheet: Browser or Inspector, whichever was
 /// opened last. The other collapses, since one sheet shows at a time.
-fn side_sheet(ui_state: &mut FerroSchemUi) -> Option<PanelId> {
+fn side_sheet(ui_state: &mut LunarSchemUi) -> Option<PanelId> {
     let has_schematic = ui_state.has_schematic();
     let open: Vec<PanelId> = SIDE_SHEETS
         .into_iter()
@@ -541,7 +541,7 @@ fn side_sheet(ui_state: &mut FerroSchemUi) -> Option<PanelId> {
 }
 
 fn show_side_sheet(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &Context,
     theme: &UiTheme,
     id: PanelId,
@@ -593,7 +593,7 @@ fn show_side_sheet(
 
 /// The Tools sheet: command search, then the toolbar's five menus as sections.
 fn show_tools_sheet(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &Context,
     theme: &UiTheme,
     bounds: Rect,

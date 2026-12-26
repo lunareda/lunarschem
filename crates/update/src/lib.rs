@@ -45,10 +45,10 @@ use semver::Version;
 /// The manifest of the newest published release. GitHub sends `latest` to
 /// the newest release that is neither a draft nor a pre-release.
 pub const DEFAULT_ENDPOINT: &str =
-    "https://github.com/ferromicro/ferroschem/releases/latest/download/latest.json";
+    "https://github.com/lunareda/lunarschem/releases/latest/download/latest.json";
 
 /// The product named in the manifests this app accepts.
-pub const PRODUCT: &str = "ferroschem";
+pub const PRODUCT: &str = "lunarschem";
 
 /// Where to look and what to trust.
 #[derive(Debug, Clone)]
@@ -72,13 +72,13 @@ pub struct UpdateConfig {
 }
 
 impl UpdateConfig {
-    /// The configuration of the running FerroSchem: its version, platform,
-    /// installation and the built-in keys. `FERROSCHEM_UPDATE_URL` points the
+    /// The configuration of the running LunarSchem: its version, platform,
+    /// installation and the built-in keys. `LUNARSCHEM_UPDATE_URL` points the
     /// check at another manifest (a local server while testing); the keys
     /// stay the built-in ones, so only signed manifests are ever accepted.
     #[must_use]
     pub fn for_this_app(version: &str) -> Self {
-        let endpoint = std::env::var("FERROSCHEM_UPDATE_URL")
+        let endpoint = std::env::var("LUNARSCHEM_UPDATE_URL")
             .ok()
             .filter(|url| !url.trim().is_empty())
             .unwrap_or_else(|| DEFAULT_ENDPOINT.to_owned());
@@ -89,7 +89,7 @@ impl UpdateConfig {
             current: Version::parse(version).unwrap_or_else(|_| Version::new(0, 0, 0)),
             platform: platform_name(),
             installation: Installation::detect_current(),
-            user_agent: format!("FerroSchem/{version} update check"),
+            user_agent: format!("LunarSchem/{version} update check"),
         }
     }
 }

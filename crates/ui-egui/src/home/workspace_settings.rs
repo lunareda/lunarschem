@@ -4,7 +4,7 @@
 
 use egui::RichText;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::app::types::{HostRuntimeKind, ShellLayoutSnapshot};
 use crate::components::button::{ButtonVariant, UiButton};
@@ -16,7 +16,7 @@ use crate::style::typography::{muted_caption, section_heading, small_mono_font_i
 
 /// Structured workspace settings + Advanced key-value settings editor.
 pub(crate) fn show_settings(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -147,7 +147,7 @@ pub(crate) fn show_settings(
 }
 
 fn show_structured_sections(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,

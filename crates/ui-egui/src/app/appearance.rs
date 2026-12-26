@@ -3,9 +3,9 @@
 //! palette is picked as an override (phase 7).
 
 use egui::Color32;
-use ferroschem_render::{LayerPalette, PalettePreset};
+use lunarschem_render::{LayerPalette, PalettePreset};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::canvas::paint::to_color32;
 use crate::style::theme::UiThemeId;
 use crate::style::typography::{CodeFontFamily, UiFontFamily};
@@ -13,7 +13,7 @@ use crate::style::typography::{CodeFontFamily, UiFontFamily};
 /// The stored value for "the canvas follows the app theme".
 pub const MATCH_THEME: &str = "match_theme";
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Switch the app theme. While the canvas follows the theme, it changes too.
     pub fn set_theme(&mut self, id: UiThemeId) {
         self.theme_id = id;
@@ -64,7 +64,7 @@ impl FerroSchemUi {
             .map_or(MATCH_THEME, PalettePreset::as_str)
     }
 
-    /// Parse a palette slug (`match_theme`, `ferro_warm`, `dark_ic`, `paper`, ...)
+    /// Parse a palette slug (`match_theme`, `lunar_warm`, `dark_ic`, `paper`, ...)
     /// and apply it. Returns `false` for an unknown name.
     pub fn set_palette_slug(&mut self, raw: &str) -> bool {
         let raw = raw.trim().to_ascii_lowercase();

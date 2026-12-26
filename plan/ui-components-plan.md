@@ -15,14 +15,14 @@ component gets the union of their best features, and every user of it gains thos
 | React / Angular | Here |
 |---|---|
 | Props / inputs | Builder struct or `const` spec (`PanelSpec`, `SearchBox::new(&mut q).hint(..)`) |
-| State | Small plain struct owned by `FerroSchemUi` (`PanelState`), passed as `&mut` |
+| State | Small plain struct owned by `LunarSchemUi` (`PanelState`), passed as `&mut` |
 | Children / content projection | Body closure, or `match PanelId` for panel bodies |
 | Events / outputs | Returned value (`PanelEvent`, `DialogOutcome`), applied after drawing |
 | Theme context | `&UiTheme` tokens + `typography` helpers |
 
 Components never call `Session::execute` and never know about a specific feature. Panel bodies do.
 Borrowing: copy the panel state out, draw, then write back the state and events. This avoids
-borrowing `FerroSchemUi` twice. No `dyn` traits are needed.
+borrowing `LunarSchemUi` twice. No `dyn` traits are needed.
 
 ## Module layout
 `crates/ui-egui/src/components/`
@@ -122,8 +122,8 @@ working and can be committed on its own. Coder briefs may split a phase into sma
 6. **Start page in the panel style.** Home's menu and cards use the schematic view's panel frame,
    header and colours; the menu folds to an icon rail; a one-line status summary; richer recent cards
    kept across desktop restarts. Full spec in [Phase 6](#phase-6-start-page-in-the-panel-style-agreed-with-the-user-2026-12-12) below.
-7. **Default theme.** A tweaked Gruvbox Dark becomes FerroSchem's default UI theme with a matching
-   canvas palette; today's blue theme stays as Ferro Blue. Full spec in [Phase 7](#phase-7-default-theme-agreed-with-the-user-2026-12-12) below.
+7. **Default theme.** A tweaked Gruvbox Dark becomes LunarSchem's default UI theme with a matching
+   canvas palette; today's blue theme stays as Lunar Blue. Full spec in [Phase 7](#phase-7-default-theme-agreed-with-the-user-2026-12-12) below.
 8. **Advanced waveform viewer.** Panel-style toolbar, stronger cursors, a saved measurement table,
    user labels, notes and trace colours, spectrum and X-Y views, sweep families, digital lanes and buses, a saved view and live updates. Full
    spec in [Phase 8](#phase-8-advanced-waveform-viewer-agreed-with-the-user-2026-12-12) below.
@@ -282,8 +282,8 @@ Status: done (2026-12-12). Open questions took the defaults listed in `STATUS.md
 - Home draws no top bar: `app/mod.rs` calls `show_home_page` instead of `show_workspace`, so the top app
   bar (`shell/mod.rs` `show_top_app_bar`: Home, File menu, Save, Undo/Redo, the tab strip of open
   documents from `shell/top_tabs.rs`, Console, AI Assistant, theme) is missing there.
-- Desktop never stores recents (`DesktopPreferences` in `apps/ferroschem-desktop/src/prefs.rs` has no
-  field for them); web stores them in IndexedDB (`apps/ferroschem-web/src/storage.rs`). Thumbnails are an
+- Desktop never stores recents (`DesktopPreferences` in `apps/lunarschem-desktop/src/prefs.rs` has no
+  field for them); web stores them in IndexedDB (`apps/lunarschem-web/src/storage.rs`). Thumbnails are an
   in-memory cache (`HomeUiState::recent_scene_cache`), lost on restart.
 
 ### Goals
@@ -321,7 +321,7 @@ Status: done (2026-12-12). Open questions took the defaults listed in `STATUS.md
 ### Look
 Theme tokens only (`style/theme.rs`): page background `surface_base`, cards `card_frame()` with
 `surface_card` and `border_subtle`, hover border `border_active`, `text_primary` / `text_muted`, accent
-`accent` / `accent_hover`, 16x16 stroke icons. Ferro Dark, Ferro Light, Gruvbox and Solarized all follow.
+`accent` / `accent_hover`, 16x16 stroke icons. Lunar Dark, Lunar Light, Gruvbox and Solarized all follow.
 `theme.rail_frame()` is no longer used by Home; remove it if nothing else uses it.
 
 ### Persistence
@@ -348,7 +348,7 @@ Theme tokens only (`style/theme.rs`): page background `surface_base`, cards `car
    Environment page and the libraries row to the Libraries page.
 4. **Recent cards** (`home/pages.rs`, `home/thumbs.rs`, `app/mod.rs` `record_recent`): folder and time
    always shown, pin, remove, missing-file marker, pinned first.
-5. **Desktop recents across restarts** (`apps/ferroschem-desktop/src/prefs.rs`, `platform_io.rs`):
+5. **Desktop recents across restarts** (`apps/lunarschem-desktop/src/prefs.rs`, `platform_io.rs`):
    store and load recents; lazy thumbnails. Test: a damaged stored recent list loads what is valid.
 6. **Cards everywhere:** action, recent, example and section cards on `card_frame` with `CardHeader`;
    Shortcuts from the tool table; `theme.rs` clean-up.
@@ -367,13 +367,13 @@ checked by screenshot.
 Status: done (2026-12-12). Open questions took the defaults listed in `STATUS.md` item 9. This section is the full brief; it needs nothing else from the chat.
 
 ### Decisions
-- The new default UI theme is a lightly tweaked Gruvbox Dark, presented as FerroSchem's own theme.
-  Working name **FerroSchem Dark** (slug `ferroschem_dark`); see open question 1.
-- Today's blue `UiThemeId::FerroDark` stays as an option, renamed **Ferro Blue** (slug `ferro_blue`).
+- The new default UI theme is a lightly tweaked Gruvbox Dark, presented as LunarSchem's own theme.
+  Working name **LunarSchem Dark** (slug `lunarschem_dark`); see open question 1.
+- Today's blue `UiThemeId::LunarDark` stays as an option, renamed **Lunar Blue** (slug `lunar_blue`).
 - Gruvbox is MIT licensed: keep its licence notice and a credit (see Licence below).
 
 ### Today
-- `crates/ui-egui/src/style/theme.rs`: `UiThemeId` has `FerroDark` (default, blue), `FerroLight`,
+- `crates/ui-egui/src/style/theme.rs`: `UiThemeId` has `LunarDark` (default, blue), `LunarLight`,
   `Gruvbox`, `Solarized`; `UiTheme::from_id` holds the tokens. `Gruvbox` today: base `#282828`, card
   `#32302f` at 92%, elevated `#3c3836`, border `#504945`, active border `#fabd2f`, text `#ebdbb2`, muted
   `#a89984`, accent `#fe8019`, accent hover `#fabd2f`, success `#b8bb26`, danger `#fb4934`, corners 10/16.
@@ -381,32 +381,32 @@ Status: done (2026-12-12). Open questions took the defaults listed in `STATUS.md
 - Canvas palettes are separate (`crates/render/src/palette.rs`, `PalettePreset::{DarkIc, LightCad,
   Paper}`; default `DarkIc`, a cool `#12161c` background with cyan wires). The canvas selection colour is
   hard-coded `#38bdf8` and net highlights use `HIGHLIGHT_PALETTE` (`canvas/overlay.rs`).
-- Saved theme: desktop `prefs.json` key `theme` (written even when never changed, so `ferro_dark` is in
+- Saved theme: desktop `prefs.json` key `theme` (written even when never changed, so `lunar_dark` is in
   most files), web `prefs_v1`, web bridge `set_theme`; all go through `UiThemeId::from_slug`.
 - `ATTRIBUTION.md` has no row for Gruvbox or Solarized, although both themes ship today.
 
 ### Design
 - **UI tokens:** start from today's `Gruvbox` tokens. Tweaks: a slightly deeper base (`#1d2021`-`#282828`
   range) so floating cards lift off it; card fill a step lighter than the base; `card_rounding` 8 and
-  `pill_rounding` 14 to match the other Ferro themes. Exact values are tuned by screenshot.
+  `pill_rounding` 14 to match the other Lunar themes. Exact values are tuned by screenshot.
 - **States that must stand out on warm tones:** selection fill raised from 9% until selected rows clearly
   read, while `text_primary` stays at 4.5:1 on it (the existing contrast test in `theme.rs` guards this);
   hover border and focus ring in `accent_hover`; status colours (success, warning, danger, info) checked
   against the card fill.
-- **Canvas palette:** a new `PalettePreset` (working name `FerroWarm`) that matches: background the theme
+- **Canvas palette:** a new `PalettePreset` (working name `LunarWarm`) that matches: background the theme
   base, grid one step lighter, wires aqua or blue, symbols green, pins red, text `#ebdbb2`, annotations
   purple / yellow. The canvas selection colour and the 8 net highlight colours move into the palette so each
   palette picks ones that stand out; on the warm palette they must stay distinct from wires and symbols.
 - **Canvas follows the app theme (user, 2026-12-12):** today the panels change with the UI theme but the
   canvas does not, and the three palettes do not match any UI theme. From now on every UI theme ships with
   a matching canvas palette, and by default the canvas follows the theme:
-  - New default: `FerroWarm` (above). Ferro Blue: today's `DarkIc`, tuned to its tokens. Ferro Light:
+  - New default: `LunarWarm` (above). Lunar Blue: today's `DarkIc`, tuned to its tokens. Lunar Light:
     `LightCad`, tuned. Gruvbox (if kept) and Solarized: new palettes from their own colours.
   - Each `UiThemeId` names its palette (`UiThemeId::canvas_palette()` or a field on `UiTheme`, at L4; the
     render crate only gains the presets).
   - The canvas palette picker (`home/prefs.rs`, "Schematic Canvas Palette") becomes an optional override:
     a first choice "Match app theme" (the default), then every palette, with `Paper` kept for printing.
-  - State: `palette_preset: PalettePreset` in `FerroSchemUi` becomes a choice of "match theme" or a fixed
+  - State: `palette_preset: PalettePreset` in `LunarSchemUi` becomes a choice of "match theme" or a fixed
     preset; the canvas resolves it each frame, so a theme change repaints the canvas at once. The web
     bridge keeps setting a fixed palette and gains a way to set "match theme".
   - Saved prefs: `palette` gains the value `match_theme`. A stored `dark_ic` (written for everyone who never
@@ -416,18 +416,18 @@ Status: done (2026-12-12). Open questions took the defaults listed in `STATUS.md
     Turned off, the canvas palette is chosen separately. It is the same state as "Match app theme" in the
     palette dropdown: turning it off keeps the palette shown at that moment as the override.
 - **Pickers become dropdowns (user, 2026-12-12):** the top bar's theme button (`shell/mod.rs`, "Cycle UI
-  Theme", `FerroSchemUi::cycle_theme`) changes theme on every click. It becomes a dropdown that lists every
+  Theme", `LunarSchemUi::cycle_theme`) changes theme on every click. It becomes a dropdown that lists every
   theme by name, with the current one marked; same in Preferences > Appearance (`home/prefs.rs`, today a row
   of selectable labels for themes and for palettes). The canvas palette gets a dropdown too: "Match app
   theme" first, then every palette. Both use `components/menu.rs` so Esc closes only the open dropdown, and
   phase 3's `Select` where it fits. The button keeps its `top.theme` id. `cycle_theme` stays only as a
   command palette entry, or goes.
 - **Light variant:** recommended a warm light pair (Gruvbox Light base) as the new default's light mode;
-  today's cool Ferro Light stays (open question 2).
+  today's cool Lunar Light stays (open question 2).
 
 ### Migration
-- `from_slug("ferro_dark")` maps to the new default, because `ferro_dark` was written for everyone who never
-  picked a theme (open question 3). `ferro_blue`, `blue` map to Ferro Blue; `gruvbox` keeps working.
+- `from_slug("lunar_dark")` maps to the new default, because `lunar_dark` was written for everyone who never
+  picked a theme (open question 3). `lunar_blue`, `blue` map to Lunar Blue; `gruvbox` keeps working.
 - The web bridge and its tests accept the old and new slugs. A new slug is written on the next save.
 
 ### Licence
@@ -436,15 +436,15 @@ Status: done (2026-12-12). Open questions took the defaults listed in `STATUS.md
 - Their MIT notices in the repo's third-party licence notices (`NOTICE` or a `LICENSES/` file; follow
   how the font licences are kept).
 - About page (`home/settings.rs`, "Open-Source Stack & Attributions"): one credit line each.
-- The theme list in the UI shows "FerroSchem Dark", not "Gruvbox", for the new default (brand rule in
+- The theme list in the UI shows "LunarSchem Dark", not "Gruvbox", for the new default (brand rule in
   `AGENTS.md`); the credit names Gruvbox.
 
 ### Steps
-1. `UiThemeId`: add the new default, rename `FerroDark` to `FerroBlue`, slugs and aliases in `from_slug`,
+1. `UiThemeId`: add the new default, rename `LunarDark` to `LunarBlue`, slugs and aliases in `from_slug`,
    `label`, `all()` order (new default first). Test: old slugs load the intended theme.
 2. Tokens for the new theme in `from_id` and its selection strength in `apply`; screenshots of the
    workspace, floating panels, menus, dialogs and Home in dark.
-3. `PalettePreset::FerroWarm` in `crates/render/src/palette.rs`; move canvas selection and highlight colours
+3. `PalettePreset::LunarWarm` in `crates/render/src/palette.rs`; move canvas selection and highlight colours
    from `canvas/overlay.rs` into `LayerPalette`. SVG/PNG export still works.
 3a. Theme and palette dropdowns in the top bar and in Preferences, replacing the cycling button.
 3b. Canvas follows the theme: a palette per UI theme, "Match app theme" as the default choice in
@@ -455,9 +455,9 @@ Status: done (2026-12-12). Open questions took the defaults listed in `STATUS.md
 6. Live check desktop and web, every theme and palette pair at 1440x900; `STATUS.md`; handbook note.
 
 ### Open questions
-1. Name: "FerroSchem Dark", "Ferro Dark" (reusing today's name for the new look), or something else?
-2. Light mode: a warm light variant of the new default, or keep pairing with today's Ferro Light?
-3. Users who chose the blue theme on purpose are also stored as `ferro_dark`: is moving them to the new
+1. Name: "LunarSchem Dark", "Lunar Dark" (reusing today's name for the new look), or something else?
+2. Light mode: a warm light variant of the new default, or keep pairing with today's Lunar Light?
+3. Users who chose the blue theme on purpose are also stored as `lunar_dark`: is moving them to the new
    default acceptable?
 4. Keep a separate "Gruvbox" entry, now nearly the same as the default, or drop it?
 

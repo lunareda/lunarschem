@@ -2,7 +2,7 @@
 //! What Run does now: it follows what is in front. A schematic is simulated, a Verilog or VHDL source runs
 //! its testbench, and a layout is checked. The top bar, the toolbar and F5 all ask here.
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::{AppView, SimRunStatus};
 use crate::components::panel::PanelId;
 
@@ -27,7 +27,7 @@ impl RunTarget {
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// What Run does for what is in front.
     #[must_use]
     pub fn run_target(&self) -> RunTarget {

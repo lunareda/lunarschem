@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Integration checks for the curated Home Examples gallery.
 
-use ferroschem_engine::Session;
-use ferroschem_sim::{NativeNgspiceBackend, SimBackend, SimRequest, parse_raw_bytes};
-use ferroschem_toolpaths::{Tool, probe};
-use ferroschem_ui_egui::{SampleCategory, SampleDomain, SampleLevel, builtin_samples};
+use lunarschem_engine::Session;
+use lunarschem_sim::{NativeNgspiceBackend, SimBackend, SimRequest, parse_raw_bytes};
+use lunarschem_toolpaths::{Tool, probe};
+use lunarschem_ui_egui::{SampleCategory, SampleDomain, SampleLevel, builtin_samples};
 use serde_json::json;
 use std::collections::BTreeSet;
 

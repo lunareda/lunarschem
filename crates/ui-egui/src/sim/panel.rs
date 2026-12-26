@@ -5,13 +5,13 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use egui::{RichText, Ui};
-use ferroschem_core::Point;
-use ferroschem_engine::Circuit;
-use ferroschem_sim::{AcSweepKind, AnalysisMode, CornerSpec, IntegrationMethod, PrepareDiagnostic};
-use ferrosignal::format_si;
+use lunarschem_core::Point;
+use lunarschem_engine::Circuit;
+use lunarschem_sim::{AcSweepKind, AnalysisMode, CornerSpec, IntegrationMethod, PrepareDiagnostic};
+use lunarwave::format_si;
 use serde_json::{Value, json};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tabs::{PlatformRequest, suggested_netlist_name};
 use crate::app::types::{
     CosimPlan, NetlistExportFormat, OpBadge, ShellLayoutSnapshot, SimRunStatus,
@@ -35,7 +35,7 @@ use crate::waveform::state::WaveformUiState;
 /// Part of a running simulation's results.
 #[derive(Debug, Clone)]
 pub struct LiveResults {
-    pub dataset: std::sync::Arc<ferrosignal::WaveformDataset>,
+    pub dataset: std::sync::Arc<lunarwave::WaveformDataset>,
     /// Points computed so far, and one in how many of them is drawn.
     pub points: usize,
     pub every: usize,
@@ -45,7 +45,7 @@ pub struct LiveResults {
 #[derive(Debug, Clone)]
 pub struct SimUiState {
     pub status: SimRunStatus,
-    /// The [`Session::document_generation`](ferroschem_engine::Session) this
+    /// The [`Session::document_generation`](lunarschem_engine::Session) this
     /// state belongs to.
     pub document_generation: u64,
     pub active_run_id: Option<u64>,
@@ -121,8 +121,8 @@ impl Default for SimUiState {
             show_override_controls: false,
             save_currents: true,
             one_way: false,
-            timeout_ms: ferroschem_sim::DEFAULT_TIMEOUT_MS.to_string(),
-            trtol: ferroschem_sim::DEFAULT_TRTOL.to_owned(),
+            timeout_ms: lunarschem_sim::DEFAULT_TIMEOUT_MS.to_string(),
+            trtol: lunarschem_sim::DEFAULT_TRTOL.to_owned(),
             synced_config_rev: None,
             last_diagnostics: Vec::new(),
             pending_probes: Vec::new(),
@@ -166,7 +166,7 @@ pub const ALL_ANALYSIS_MODES: [AnalysisMode; 6] = [
     AnalysisMode::Custom,
 ];
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Synchronize Quick-Sim draft fields from `self.session.sim_config()` when revision changes.
     pub fn sync_sim_drafts_from_session(&mut self) {
         let rev = self.session.revision();
@@ -234,7 +234,7 @@ impl FerroSchemUi {
     /// Take over the `trtol` typed in, when it is another one. An empty field means ngspice's default.
     fn apply_trtol_draft(&mut self) -> Result<(), String> {
         let draft = match self.sim_ui.trtol.trim() {
-            "" => ferroschem_sim::DEFAULT_TRTOL.to_owned(),
+            "" => lunarschem_sim::DEFAULT_TRTOL.to_owned(),
             text => text.to_owned(),
         };
         if draft == self.session.solver_in_effect().1 {
@@ -417,7 +417,7 @@ impl FerroSchemUi {
         let timeout_ms = prepared
             .get("timeout_ms")
             .and_then(Value::as_u64)
-            .unwrap_or(ferroschem_sim::DEFAULT_TIMEOUT_MS);
+            .unwrap_or(lunarschem_sim::DEFAULT_TIMEOUT_MS);
         if let Some(diags_val) = prepared.get("diagnostics")
             && let Ok(diags) = serde_json::from_value::<Vec<PrepareDiagnostic>>(diags_val.clone())
         {
@@ -702,7 +702,7 @@ impl FerroSchemUi {
     }
 }
 
-pub(crate) fn format_dataset_status(dataset: &ferrosignal::WaveformDataset) -> String {
+pub(crate) fn format_dataset_status(dataset: &lunarwave::WaveformDataset) -> String {
     match dataset.plots.as_slice() {
         [] => "completed".to_owned(),
         [only] => format!("{} ({} pts)", only.plot_name, only.point_count()),
@@ -724,7 +724,7 @@ pub(crate) fn format_dataset_status(dataset: &ferrosignal::WaveformDataset) -> S
 
 fn find_net_anchor_point(
     net_name: &str,
-    sch: &ferroschem_core::Schematic,
+    sch: &lunarschem_core::Schematic,
     conn: &crate::app::types::UiConnectivityCache,
 ) -> Option<Point> {
     if let Some(port) = conn.ports.iter().find(|p| p.net == net_name)
@@ -756,8 +756,8 @@ fn find_net_anchor_point(
     None
 }
 
-pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
-    document: FerroSchemUi::active_document_title,
+pub(crate) const VIEW: PanelView<LunarSchemUi> = PanelView {
+    document: LunarSchemUi::active_document_title,
     caption: |ui_state| status_word(&ui_state.sim_ui.status).to_owned(),
     header_lead,
     header_actions: |_, _, _| {},
@@ -773,7 +773,7 @@ fn status_word(status: &SimRunStatus) -> &'static str {
     }
 }
 
-fn header_lead(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn header_lead(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let font_size = egui::TextStyle::Button.resolve(ui.style()).size;
     if frame.width >= font_size * 20.0 + 60.0 {
         let color = match ui_state.sim_ui.status {
@@ -790,7 +790,7 @@ fn header_lead(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<
 }
 
 /// Analysis settings, run controls, status and the log or deck, in one scroll.
-fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn body(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     ui_state.sync_sim_drafts_from_session();
     egui::ScrollArea::vertical()
         .id_salt("sim_drawer_scroll")
@@ -803,7 +803,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
 
 /// The integration method of a transient analysis.
 fn show_method_row(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -840,7 +840,7 @@ fn show_method_row(
 }
 
 fn show_settings_and_status(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -1184,7 +1184,7 @@ const LOG_MIN_HEIGHT: f32 = 170.0;
 
 /// The text preview takes the height left in view and grows with its content.
 fn show_log_or_deck(
-    ui_state: &FerroSchemUi,
+    ui_state: &LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,

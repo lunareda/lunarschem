@@ -10,7 +10,7 @@
 //! version.
 //!
 //! This module does no I/O. A host gives [`ChatStore`] its storage through
-//! [`ChatFiles`]: a folder on the desktop (`.ferroschem/chats` in the project,
+//! [`ChatFiles`]: a folder on the desktop (`.lunarschem/chats` in the project,
 //! or the user data folder), browser storage on the web. Whatever is written
 //! passes the [`scrub`] guard first, so nothing key-shaped reaches storage.
 
@@ -190,7 +190,7 @@ pub fn decode_chat(bytes: &[u8]) -> Result<SavedChat, String> {
             Some(ChatLine::Header { format, chat: head }) if chat.summary.is_none() => {
                 if format > CHAT_FORMAT_VERSION {
                     return Err(format!(
-                        "this chat was saved by a newer FerroSchem (format {format})"
+                        "this chat was saved by a newer LunarSchem (format {format})"
                     ));
                 }
                 if !is_valid_chat_id(&head.id) {
@@ -518,7 +518,7 @@ impl ChatFiles for MemoryChatFiles {
 pub enum ChatPlace {
     /// The user data folder (desktop) or browser storage (web).
     UserData,
-    /// `<folder>/.ferroschem/chats` of a project folder.
+    /// `<folder>/.lunarschem/chats` of a project folder.
     Project(String),
 }
 

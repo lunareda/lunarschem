@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Where FerroSchem finds the outside programs and folders it uses (layer L0).
+//! Where LunarSchem finds the outside programs and folders it uses (layer L0).
 //!
 //! Before this crate each runner read its own environment variable (`NGSPICE_BIN`,
 //! `GHDL_BIN`, ...) and searched `PATH` by itself, so the desktop app, the CLI and the
@@ -11,8 +11,8 @@
 //!    the ngspice in use or where PDK installers put them ([`folders`]);
 //! 2. the tool's environment variable (this process's, then the login shell's);
 //! 3. Preferences (the app's own settings);
-//! 4. the workspace file (`ferroschem.toml` or `ferroschem.yaml`);
-//! 5. the local file next to it (`ferroschem.local.toml`, not committed);
+//! 4. the workspace file (`lunarschem.toml` or `lunarschem.yaml`);
+//! 5. the local file next to it (`lunarschem.local.toml`, not committed);
 //! 6. a command line flag (`--tool ngspice=/path`).
 //!
 //! The hosts fill layers 3-6 into one process-wide [`ToolPaths`] with [`set_layer`]; the

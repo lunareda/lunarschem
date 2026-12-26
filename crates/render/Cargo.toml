@@ -1,5 +1,5 @@
 [package]
-name = "ferroschem-render"
+name = "lunarschem-render"
 description = "Framework-agnostic 2D camera, bounding boxes, scene builder, and offscreen SVG/PNG renderer"
 version.workspace = true
 edition.workspace = true
@@ -7,7 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-ferroschem-core.workspace = true
+lunarschem-core.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 tiny-skia.workspace = true

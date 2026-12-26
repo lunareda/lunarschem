@@ -7,8 +7,8 @@ mod dock_support;
 
 use dock_support::Harness;
 use egui::{Context, Key, Modifiers, Pos2, RawInput, Rect, Vec2};
-use ferroschem_core::Point;
-use ferroschem_ui_egui::{AppView, FerroSchemUi, MAX_TOASTS, Severity, WireElbowMode};
+use lunarschem_core::Point;
+use lunarschem_ui_egui::{AppView, LunarSchemUi, MAX_TOASTS, Severity, WireElbowMode};
 
 const NONE: Modifiers = Modifiers::NONE;
 
@@ -44,7 +44,7 @@ fn select_wire_on_canvas(h: &mut Harness) -> Result<(), String> {
 /// A headless app driven by its clock.
 struct Clock {
     ctx: Context,
-    app: FerroSchemUi,
+    app: LunarSchemUi,
     size: Vec2,
     now: f64,
 }
@@ -53,7 +53,7 @@ impl Clock {
     fn new() -> Self {
         let mut clock = Self {
             ctx: Context::default(),
-            app: FerroSchemUi::new(),
+            app: LunarSchemUi::new(),
             size: Vec2::new(1280.0, 800.0),
             now: 0.0,
         };

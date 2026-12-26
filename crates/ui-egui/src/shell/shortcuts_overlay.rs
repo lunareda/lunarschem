@@ -4,7 +4,7 @@
 
 use egui::{Align, Context, Id, Layout, Rect};
 
-use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
+use crate::app::{LunarSchemUi, ShellLayoutSnapshot};
 use crate::components::overlay::Overlay;
 use crate::components::search_box::SearchBox;
 use crate::components::sheet::{Sheet, SheetStop};
@@ -17,7 +17,7 @@ use crate::style::typography::{muted_caption, panel_title, section_heading};
 
 /// Render the searchable Keyboard Shortcuts overlay when `ui_state.shortcuts_overlay_open`.
 pub(crate) fn show_shortcuts_overlay(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &Context,
     theme: &UiTheme,
     bounds: Rect,

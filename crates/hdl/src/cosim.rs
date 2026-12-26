@@ -40,7 +40,7 @@ pub struct CosimLibrary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ports: Option<CosimPorts>,
     /// Whether the block's simulator takes each multi-bit input, output and inout port low bit
-    /// first, where FerroSchem writes buses high bit first. Some GHDL builds do, and which ones
+    /// first, where LunarSchem writes buses high bit first. Some GHDL builds do, and which ones
     /// is found by running a small check block.
     #[serde(default, skip_serializing_if = "plain_bit_order")]
     pub reversed_bits: [bool; 3],

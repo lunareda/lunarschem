@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Pure-Rust offscreen PNG rasterizer powered by `tiny-skia` (`wasm32`-clean).
 
-use ferroschem_core::{Point, Rotation};
+use lunarschem_core::{Point, Rotation};
 use tiny_skia::{
     Color as SkiaColor, FillRule, LineCap, LineJoin, Paint, Path, PathBuilder, Pixmap,
     Rect as SkiaRect, Stroke, StrokeDash, Transform,

@@ -6,13 +6,13 @@
 //! the chat settings (or starts a coding assistant), keys are saved per provider,
 //! and each look-up for local tools refreshes the list.
 
-use ferroschem_assistant::{AiProviderKind, AiSettings, ProviderKind, SecretStore, SecretString};
+use lunarschem_assistant::{AiProviderKind, AiSettings, ProviderKind, SecretStore, SecretString};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::home::thumbs::PrefsCategory;
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Replace the saved provider list (on launch, from the saved preferences)
     /// and point the chat at its active provider.
     pub fn set_ai_settings(&mut self, settings: AiSettings) {

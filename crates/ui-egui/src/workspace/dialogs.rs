@@ -3,10 +3,10 @@
 
 use egui::{Context, Id, RichText};
 
-use ferroschem_script::WorkspaceFormat;
-use ferroschem_script::starter::{Starter, WorkspaceKind};
+use lunarschem_script::WorkspaceFormat;
+use lunarschem_script::starter::{Starter, WorkspaceKind};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::app::workspace_ui::WorkspaceDialogState;
@@ -22,7 +22,7 @@ use crate::workspace::{join_rel, validate_entry_name, validate_move_target};
 
 /// Draw the active workspace modal dialog, if one is open.
 pub(crate) fn show_workspace_dialog(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -118,8 +118,8 @@ pub(crate) fn show_workspace_dialog(
                     });
                     form.row("Config format", |ui| {
                         let resp = Segmented::new(Some(usize::from(*format_yaml)))
-                            .option(0, "ferroschem.toml")
-                            .option(1, "ferroschem.yaml")
+                            .option(0, "lunarschem.toml")
+                            .option(1, "lunarschem.yaml")
                             .show(ui, theme);
                         if let Some(picked) = resp.picked {
                             *format_yaml = picked == 1;
@@ -576,7 +576,7 @@ mod tests {
             vec![String::new(), "sim".to_owned()]
         );
         assert_eq!(
-            move_target_options(&dirs, "blocks/sub/ota.fsch", false),
+            move_target_options(&dirs, "blocks/sub/ota.lsch", false),
             vec![
                 String::new(),
                 "blocks".to_owned(),

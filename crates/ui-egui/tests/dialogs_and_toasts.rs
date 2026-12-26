@@ -5,8 +5,8 @@ mod dock_support;
 
 use dock_support::Harness;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, Vec2};
-use ferroschem_core::Point;
-use ferroschem_ui_egui::{ActiveTool, FerroSchemUi, PlatformRequest, Severity, WireElbowMode};
+use lunarschem_core::Point;
+use lunarschem_ui_egui::{ActiveTool, LunarSchemUi, PlatformRequest, Severity, WireElbowMode};
 
 const NONE: Modifiers = Modifiers::NONE;
 
@@ -104,7 +104,7 @@ fn draw_another_wire(h: &mut Harness) {
 
 fn saved_as(h: &mut Harness, (tab, save): (u64, u64)) -> bool {
     h.app
-        .finish_save(tab, save, Some("/designs/kept.fsch".to_owned()))
+        .finish_save(tab, save, Some("/designs/kept.lsch".to_owned()))
 }
 
 #[test]
@@ -176,7 +176,7 @@ fn an_edit_after_save_keeps_the_tab_changed() -> Result<(), String> {
         assert!(saved_as(&mut h, save), "undo {undo}");
         assert_eq!(h.app.tab_count(), 2);
         assert!(h.app.is_active_dirty());
-        assert_eq!(h.app.source_path.as_deref(), Some("/designs/kept.fsch"));
+        assert_eq!(h.app.source_path.as_deref(), Some("/designs/kept.lsch"));
     }
     Ok(())
 }
@@ -186,17 +186,17 @@ fn a_replaced_document_ignores_the_answer() -> Result<(), String> {
     for by_command in [false, true] {
         let mut h = ask_to_close()?;
         let save = press_save(&mut h)?;
-        let text = "(ferroschem_sch (version 1))\n";
+        let text = "(lunarschem_sch (version 1))\n";
         if by_command {
             h.app
                 .session
                 .execute(
                     "doc.load",
-                    &serde_json::json!({ "name": "other.fsch", "text": text }),
+                    &serde_json::json!({ "name": "other.lsch", "text": text }),
                 )
                 .map_err(|e| e.to_string())?;
         } else {
-            h.app.load_document_text("other.fsch", text)?;
+            h.app.load_document_text("other.lsch", text)?;
         }
         assert!(!saved_as(&mut h, save), "{by_command}");
         assert_eq!(h.app.tab_count(), 2);
@@ -447,7 +447,7 @@ fn only_one_overlay_is_open() {
 /// A headless app driven by the clock.
 struct Clock {
     ctx: egui::Context,
-    app: FerroSchemUi,
+    app: LunarSchemUi,
     size: Vec2,
     now: f64,
     /// The repaint the last frame asked for.
@@ -458,7 +458,7 @@ impl Clock {
     fn new(size: Vec2) -> Self {
         let mut clock = Self {
             ctx: egui::Context::default(),
-            app: FerroSchemUi::new(),
+            app: LunarSchemUi::new(),
             size,
             now: 0.0,
             delay: std::time::Duration::MAX,

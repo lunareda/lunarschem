@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::{AppView, HomeSection};
 use crate::components::panel::PanelId;
 
@@ -143,7 +143,7 @@ impl StartupLayout {
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Switch to the configured [`StartupView`] (`Home` or `BlankCanvas`).
     pub fn apply_startup_view(&mut self) {
         match self.startup_layout.view {

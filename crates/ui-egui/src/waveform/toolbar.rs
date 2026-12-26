@@ -2,9 +2,9 @@
 //! The waveform viewer's icon toolbar: view, cursors, analysis tools and output, in groups.
 
 use egui::Color32;
-use ferrosignal::{ScaleMode, WaveformDataset};
+use lunarwave::{ScaleMode, WaveformDataset};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::button::UiButton;
 use crate::components::menu::menu_button;
@@ -34,7 +34,7 @@ fn tool(
 }
 
 pub(crate) fn show_waveform_toolbar(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,

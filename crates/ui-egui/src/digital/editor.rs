@@ -4,9 +4,9 @@
 //! On a phone the text is shown read-only.
 
 use egui::{Id, Key, Modifiers, RichText, TextEdit, Ui};
-use ferroschem_hdl::SymbolKind;
+use lunarschem_hdl::SymbolKind;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::code_view::CodeView;
 use crate::components::menu::mark_menu_open;
@@ -24,7 +24,7 @@ use crate::shell::phone::is_phone;
 use crate::style::icons::IconId;
 use crate::style::text_roles::code_font_id;
 
-pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
+pub(crate) const VIEW: PanelView<LunarSchemUi> = PanelView {
     document: |_| String::new(),
     caption: |_| String::new(),
     header_lead: |_, _, _| {},
@@ -33,14 +33,14 @@ pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
 };
 
 /// Something to do with the name at a character of a source.
-type AtName = fn(&mut FerroSchemUi, u64, usize);
+type AtName = fn(&mut LunarSchemUi, u64, usize);
 
 /// The text field of source file `file`.
 fn field_id(file: u64) -> Id {
     Id::new(("source_editor", file))
 }
 
-fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn body(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let Some(tab) = ui_state.front_source() else {
         return;
     };
@@ -65,7 +65,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
 }
 
 fn toolbar(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     frame: &mut PanelFrame<'_>,
     tab: u64,
@@ -186,7 +186,7 @@ fn toolbar(
 }
 
 /// Another program changed the file while it has unsaved edits here.
-fn disk_note(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>, tab: u64) {
+fn disk_note(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>, tab: u64) {
     if ui_state
         .source_file(tab)
         .is_none_or(|f| f.disk_text.is_none())
@@ -211,7 +211,7 @@ fn disk_note(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_
     });
 }
 
-fn find_row(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>, phone: bool) {
+fn find_row(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>, phone: bool) {
     let theme = frame.theme;
     ui.horizontal_wrapped(|ui| {
         let digital = &mut ui_state.digital;
@@ -277,7 +277,7 @@ fn find_row(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>
 }
 
 /// Give the source `tab` a new name for the word at the cursor.
-fn rename_row(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>, tab: u64) {
+fn rename_row(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>, tab: u64) {
     let theme = frame.theme;
     let (mut done, mut cancel) = (false, false);
     let Some(draft) = &mut ui_state.digital.rename else {
@@ -328,7 +328,7 @@ fn keep_undo_step(ctx: &egui::Context, id: Id, before: String) {
 }
 
 /// The keys the text takes before its field sees them. Returns the selection they leave.
-fn editing_keys(ui_state: &mut FerroSchemUi, ui: &Ui, tab: u64) -> Option<std::ops::Range<usize>> {
+fn editing_keys(ui_state: &mut LunarSchemUi, ui: &Ui, tab: u64) -> Option<std::ops::Range<usize>> {
     let pressed =
         |modifiers: Modifiers, key: Key| ui.ctx().input_mut(|i| i.consume_key(modifiers, key));
     let selected = ui_state.digital.selected.clone();
@@ -380,7 +380,7 @@ fn editing_keys(ui_state: &mut FerroSchemUi, ui: &Ui, tab: u64) -> Option<std::o
 }
 
 fn text(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     frame: &mut PanelFrame<'_>,
     tab: u64,
@@ -478,10 +478,10 @@ fn text(
         shown.response.context_menu(|ui| {
             mark_menu_open(ui.ctx());
             let items: [(&str, AtName); 5] = [
-                ("Go to Definition [F12]", FerroSchemUi::go_to_definition),
-                ("Rename... [F2]", FerroSchemUi::begin_rename),
-                ("Show in Waveforms", FerroSchemUi::show_name_in_waveforms),
-                ("Show in Layout", FerroSchemUi::show_name_in_layout),
+                ("Go to Definition [F12]", LunarSchemUi::go_to_definition),
+                ("Rename... [F2]", LunarSchemUi::begin_rename),
+                ("Show in Waveforms", LunarSchemUi::show_name_in_waveforms),
+                ("Show in Layout", LunarSchemUi::show_name_in_layout),
                 ("Make Symbol", |ui, tab, _| ui.make_symbol_of_source(tab)),
             ];
             for (label, act) in items {
@@ -515,7 +515,7 @@ fn text(
 
 /// The names offered, in a list at the cursor.
 fn offers(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &Ui,
     frame: &mut PanelFrame<'_>,
     tab: u64,
@@ -560,7 +560,7 @@ fn offers(
 }
 
 /// Under the text: the place of the cursor, what is wrong in its line, and the names of the file.
-fn status_row(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>, tab: u64) {
+fn status_row(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>, tab: u64) {
     let theme = frame.theme;
     let Some(file) = ui_state.source_file(tab) else {
         return;
@@ -622,7 +622,7 @@ fn status_row(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Show or hide find and replace in the source in front.
     pub(crate) fn toggle_source_find(&mut self) {
         let digital = &mut self.digital;

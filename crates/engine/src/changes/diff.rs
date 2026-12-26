@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use ferroschem_core::{
+use lunarschem_core::{
     Arc, Document, Graphics, Instance, Line, Pin, Point, Polygon, Properties, Rect, Text, Wire,
 };
 use serde::{Deserialize, Serialize};

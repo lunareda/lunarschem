@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Runs the browser worker (`apps/ferroschem-web/sim/ngspice_worker.js`) under Node against a
+// Runs the browser worker (`apps/lunarschem-web/sim/ngspice_worker.js`) under Node against a
 // built ngspice-wasm with XSPICE code models, as `cargo xtask ngspice-wasm` does after a
 // build. Checks that a mixed-signal deck loads only the digital code models, returns its
 // `.raw` data and the event-driven nodes as VCD, and ends without a fault; and that an

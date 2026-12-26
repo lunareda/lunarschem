@@ -2,15 +2,15 @@
 //! Client side of the Agent Client Protocol (ACP), without I/O.
 //!
 //! An AI coding assistant that speaks ACP runs as a child process and
-//! exchanges JSON-RPC 2.0 messages with FerroSchem, one per line, over its
+//! exchanges JSON-RPC 2.0 messages with LunarSchem, one per line, over its
 //! standard input and output. [`AcpClient`] builds the lines to send and turns
 //! the lines that come back into [`AcpEvent`]s for the panel. The host owns the
 //! process; this type never touches it, so the protocol can be tested with
 //! plain strings and the crate still builds for `wasm32`.
 //!
-//! FerroSchem offers the assistant no file or terminal access of its own (all
+//! LunarSchem offers the assistant no file or terminal access of its own (all
 //! `clientCapabilities` are `false`). The assistant reaches the schematic only
-//! through the FerroSchem MCP server named in `session/new`, which runs in
+//! through the LunarSchem MCP server named in `session/new`, which runs in
 //! assistant mode, so every document change waits in review-before-apply.
 //!
 //! The assistant brings its own models; the ones it offers, and switching
@@ -30,7 +30,7 @@ pub use forms::{
 };
 pub use models::{AgentModel, MAX_MODELS};
 
-/// Protocol version FerroSchem speaks.
+/// Protocol version LunarSchem speaks.
 pub const ACP_PROTOCOL_VERSION: u64 = 1;
 /// Longest piece of agent text kept from one message.
 const MAX_TEXT_CHARS: usize = 64 * 1024;
@@ -178,8 +178,8 @@ impl AcpClient {
                     "elicitation": { "form": {} },
                 },
                 "clientInfo": {
-                    "name": "ferroschem",
-                    "title": "FerroSchem",
+                    "name": "lunarschem",
+                    "title": "LunarSchem",
                     "version": client_version,
                 },
             }),
@@ -319,7 +319,7 @@ impl AcpClient {
                 let version = result.get("protocolVersion").and_then(Value::as_u64);
                 if version != Some(ACP_PROTOCOL_VERSION) {
                     step.events.push(AcpEvent::Error(format!(
-                        "the assistant speaks protocol version {}, FerroSchem speaks {ACP_PROTOCOL_VERSION}",
+                        "the assistant speaks protocol version {}, LunarSchem speaks {ACP_PROTOCOL_VERSION}",
                         version.map_or_else(|| "?".to_owned(), |v| v.to_string())
                     )));
                     return;
@@ -384,11 +384,11 @@ impl AcpClient {
             "elicitation/create" if form => return self.forms.ask(id, params, step),
             _ => {}
         }
-        // FerroSchem offers no files, terminals or other client methods.
+        // LunarSchem offers no files, terminals or other client methods.
         step.send.push(line(&json!({
             "jsonrpc": "2.0",
             "id": id,
-            "error": { "code": METHOD_NOT_FOUND, "message": format!("FerroSchem does not offer `{}`", clip(method, MAX_LABEL_CHARS)) },
+            "error": { "code": METHOD_NOT_FOUND, "message": format!("LunarSchem does not offer `{}`", clip(method, MAX_LABEL_CHARS)) },
         })));
     }
 

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 FerroSchem Contributors
+// Copyright (C) 2026 LunarSchem Contributors
 // Adapted from XSCHEM, Copyright (C) 1998-2026 Stefan Frederik Schippers (GPL-2.0-or-later)
 //! "Make Symbol from Schematic" generator and `sym.generate_from_schematic`
 //! command in `L2 engine`.
 
 use std::collections::HashSet;
 
-use ferroschem_core::{
+use lunarschem_core::{
     DEFAULT_PIN_SIZE, LayerRole, Line, Pin, PinDirection, Point, Properties, Rect, Rotation,
     Schematic, Symbol, SymbolResolver, Text,
 };
@@ -65,7 +65,7 @@ pub struct MakeSymbolOptions {
 impl Default for MakeSymbolOptions {
     fn default() -> Self {
         Self {
-            symbol_name: "untitled.fsym".to_owned(),
+            symbol_name: "untitled.lsym".to_owned(),
             pin_layout: PinLayoutMode::Classic,
             half_width: None,
             pin_spacing: 20.0,
@@ -187,7 +187,7 @@ impl Session {
                 let txt = v.as_str().ok_or_else(|| {
                     EngineError::InvalidParams("`existing_symbol_text` must be a string".into())
                 })?;
-                Some(ferroschem_format::parse_symbol(txt)?)
+                Some(lunarschem_format::parse_symbol(txt)?)
             }
         };
 
@@ -219,8 +219,8 @@ impl Session {
         };
 
         let text = match format {
-            "native" => ferroschem_format::native::write_symbol(&generated.symbol),
-            _ => ferroschem_format::xschem::write_symbol(&generated.symbol),
+            "native" => lunarschem_format::native::write_symbol(&generated.symbol),
+            _ => lunarschem_format::xschem::write_symbol(&generated.symbol),
         };
         let pin_count = generated.symbol.pins.len();
         let pins_json: Vec<Value> = generated
@@ -252,16 +252,19 @@ impl Session {
 
 fn derive_symbol_name(sch_name: Option<&str>) -> String {
     let Some(raw) = sch_name.map(str::trim).filter(|s| !s.is_empty()) else {
-        return "untitled.fsym".to_owned();
+        return "untitled.lsym".to_owned();
     };
-    if let Some(stem) = raw.strip_suffix(".fsch") {
-        format!("{stem}.fsym")
+    if let Some(stem) = raw
+        .strip_suffix(".lsch")
+        .or_else(|| raw.strip_suffix(".fsch"))
+    {
+        format!("{stem}.lsym")
     } else if let Some(stem) = raw.strip_suffix(".sch") {
         format!("{stem}.sym")
-    } else if raw.ends_with(".fsym") || raw.ends_with(".sym") {
+    } else if [".lsym", ".fsym", ".sym"].iter().any(|e| raw.ends_with(e)) {
         raw.to_owned()
     } else {
-        format!("{raw}.fsym")
+        format!("{raw}.lsym")
     }
 }
 
@@ -280,7 +283,8 @@ fn classify_port_instance(symbol_ref: &str, resolver: &dyn SymbolResolver) -> Op
     let normalized = symbol_ref.replace('\\', "/");
     let file = normalized.rsplit('/').next().unwrap_or(&normalized);
     let stem = file
-        .strip_suffix(".fsym")
+        .strip_suffix(".lsym")
+        .or_else(|| file.strip_suffix(".fsym"))
         .or_else(|| file.strip_suffix(".sym"))
         .unwrap_or(file);
     match stem {
@@ -436,7 +440,8 @@ pub fn generate_symbol_from_schematic(
         .next()
         .unwrap_or(&opts.symbol_name);
     let title = sym_stem
-        .strip_suffix(".fsym")
+        .strip_suffix(".lsym")
+        .or_else(|| sym_stem.strip_suffix(".fsym"))
         .or_else(|| sym_stem.strip_suffix(".sym"))
         .unwrap_or(sym_stem);
     let title_half = title.chars().count() as f64 * 0.5 * 0.3 * 30.0;

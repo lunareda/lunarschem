@@ -3,9 +3,9 @@ requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ferroschem"
+name = "lunarschem"
 version = "0.1.0"
-description = "Pure-Python automation, parametric generation, and waveform SDK for FerroSchem"
+description = "Pure-Python automation, parametric generation, and waveform SDK for LunarSchem"
 license = { text = "GPL-3.0-or-later" }
 requires-python = ">=3.9"
 dependencies = []
@@ -15,4 +15,4 @@ numpy = ["numpy>=1.20"]
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["ferroschem*"]
+include = ["lunarschem*"]

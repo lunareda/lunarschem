@@ -4,9 +4,9 @@
 
 use std::path::Path;
 
-use ferroschem_script::host::MemoryVfs;
-use ferroschem_script::{Severity, WorkspaceFormat, load_workspace, parse_workspace_text};
-use ferroschem_toolpaths::Tool;
+use lunarschem_script::host::MemoryVfs;
+use lunarschem_script::{Severity, WorkspaceFormat, load_workspace, parse_workspace_text};
+use lunarschem_toolpaths::Tool;
 
 const TOML: &str = r#"
 [workspace]
@@ -61,8 +61,8 @@ testbenches:
 
 #[test]
 fn toml_and_yaml_give_the_same_settings() {
-    let a = parse_workspace_text(TOML, WorkspaceFormat::Toml, "ferroschem.toml");
-    let b = parse_workspace_text(YAML, WorkspaceFormat::Yaml, "ferroschem.yaml");
+    let a = parse_workspace_text(TOML, WorkspaceFormat::Toml, "lunarschem.toml");
+    let b = parse_workspace_text(YAML, WorkspaceFormat::Yaml, "lunarschem.yaml");
     assert!(a.is_ok() && a == b, "{a:?}\n{b:?}");
     let older = parse_workspace_text("[project]\nname = \"x\"\n", WorkspaceFormat::Toml, "f");
     assert!(older.is_ok_and(|c| c.workspace.schema.is_none()));
@@ -72,13 +72,13 @@ fn toml_and_yaml_give_the_same_settings() {
 fn local_file_and_member_layer_over_the_shared_file() {
     let mut vfs = MemoryVfs::new("/ws");
     vfs.env.insert("HOME".into(), "/home/me".into());
-    vfs.insert_file("/ws/ferroschem.toml", TOML);
+    vfs.insert_file("/ws/lunarschem.toml", TOML);
     vfs.insert_file(
-        "/ws/ferroschem.local.toml",
+        "/ws/lunarschem.local.toml",
         "[tools]\nngspice = \"~/bin/ngspice\"\n[pdk]\ncorner = \"tt\"\n",
     );
     vfs.insert_file(
-        "/ws/analog/ferroschem.yaml",
+        "/ws/analog/lunarschem.yaml",
         "tools:\n  iverilog: /opt/iverilog\nproject:\n  name: analog\n",
     );
     let env = |k: &str| (k == "HOME").then(|| "/home/me".to_owned());
@@ -121,14 +121,14 @@ fn local_file_and_member_layer_over_the_shared_file() {
 #[test]
 fn both_formats_in_one_folder_is_an_error() {
     let mut vfs = MemoryVfs::new("/ws");
-    vfs.insert_file("/ws/ferroschem.toml", "");
-    vfs.insert_file("/ws/ferroschem.yaml", "");
+    vfs.insert_file("/ws/lunarschem.toml", "");
+    vfs.insert_file("/ws/lunarschem.yaml", "");
     let err = load_workspace("/ws", &vfs)
         .err()
         .map(|e| e.to_string())
         .unwrap_or_default();
     assert!(
-        err.contains("ferroschem.toml") && err.contains("ferroschem.yaml"),
+        err.contains("lunarschem.toml") && err.contains("lunarschem.yaml"),
         "{err}"
     );
 }
@@ -136,11 +136,11 @@ fn both_formats_in_one_folder_is_an_error() {
 #[test]
 fn mistakes_and_secrets_are_reported_with_their_line() {
     let bad = "[project]\nname = \"x\"\n[pdk]\nname = 3\n";
-    let err = parse_workspace_text(bad, WorkspaceFormat::Toml, "ferroschem.toml").err();
+    let err = parse_workspace_text(bad, WorkspaceFormat::Toml, "lunarschem.toml").err();
     assert_eq!(err.and_then(|e| e.line), Some(4));
 
     let secret = "ai:\n  provider: local\n  api_key: abc\n";
-    let err = parse_workspace_text(secret, WorkspaceFormat::Yaml, "ferroschem.yaml").err();
+    let err = parse_workspace_text(secret, WorkspaceFormat::Yaml, "lunarschem.yaml").err();
     assert!(err.is_some_and(|e| e.line == Some(3) && e.message.contains("api_key")));
 
     let newer = "[workspace]\nschema = 99\n";
@@ -148,7 +148,7 @@ fn mistakes_and_secrets_are_reported_with_their_line() {
 
     let mut vfs = MemoryVfs::new("/ws");
     vfs.insert_file(
-        "/ws/ferroschem.toml",
+        "/ws/lunarschem.toml",
         "[tools]\nngspcie = \"x\"\n[testbenches.a]\nfile = \"a.sch\"\ncorners = [\"ff\"]\n",
     );
     let issues = load_workspace("/ws", &vfs)

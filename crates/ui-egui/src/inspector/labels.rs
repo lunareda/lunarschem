@@ -2,9 +2,9 @@
 //! Per-label visibility controls in the Inspector for placed schematic instances (issue #12).
 
 use egui::Ui;
-use ferroschem_render::InstanceLabelInfo;
+use lunarschem_render::InstanceLabelInfo;
 
-use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
+use crate::app::{LunarSchemUi, ShellLayoutSnapshot};
 use crate::components::section::Section;
 use crate::style::theme::UiTheme;
 use crate::style::typography::muted_caption;
@@ -12,7 +12,7 @@ use crate::style::typography::muted_caption;
 /// Render a foldable `Labels` section listing every expandable symbol text on `inst_idx`,
 /// letting the user toggle individual parameters/annotations without mutating properties.
 pub(crate) fn show_instance_labels_section(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,

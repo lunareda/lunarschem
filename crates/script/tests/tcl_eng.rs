@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_script::tcl::eng` through the public API.
+//! Tests for `lunarschem_script::tcl::eng` through the public API.
 
 #![cfg(feature = "compat-xschem")]
 
-use ferroschem_script::eng::{format_sig_figs, from_eng};
-use ferroschem_script::tcl::eng::{ev, ev0, ev7, to_eng};
+use lunarschem_script::eng::{format_sig_figs, from_eng};
+use lunarschem_script::tcl::eng::{ev, ev0, ev7, to_eng};
 
 #[test]
 fn parses_engineering_suffixes_matching_xschem() {

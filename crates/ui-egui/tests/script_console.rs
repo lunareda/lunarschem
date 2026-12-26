@@ -2,8 +2,8 @@
 //! Tier 2 headless `egui::Context` tests for the floating Script Console UI.
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
-use ferroschem_ui_egui::{
-    FerroSchemUi, PlatformRequest, PythonScriptDelivery, ScriptLang, starter_snippets,
+use lunarschem_ui_egui::{
+    LunarSchemUi, PlatformRequest, PythonScriptDelivery, ScriptLang, starter_snippets,
 };
 use serde_json::json;
 
@@ -15,7 +15,7 @@ fn default_input(width: f32, height: f32) -> RawInput {
 }
 
 fn run_frame(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     input: RawInput,
 ) -> egui::FullOutput {
@@ -25,7 +25,7 @@ fn run_frame(
 }
 
 fn click_control(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     control_id: &str,
 ) -> Result<(), String> {
@@ -63,7 +63,7 @@ fn click_control(
     Ok(())
 }
 
-fn press_key(ui_state: &mut FerroSchemUi, ctx: &egui::Context, key: Key, modifiers: Modifiers) {
+fn press_key(ui_state: &mut LunarSchemUi, ctx: &egui::Context, key: Key, modifiers: Modifiers) {
     let mut input = default_input(1280.0, 800.0);
     input.modifiers = modifiers;
     input.events.push(Event::Key {
@@ -79,7 +79,7 @@ fn press_key(ui_state: &mut FerroSchemUi, ctx: &egui::Context, key: Key, modifie
 #[test]
 fn script_console_toggles_via_top_bar_ctrl_backtick_palette_and_esc() -> Result<(), String> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(!app.panels.script_console.open);
 
@@ -120,11 +120,11 @@ fn script_console_toggles_via_top_bar_ctrl_backtick_palette_and_esc() -> Result<
 #[test]
 fn lua_snippet_runs_mutates_netlists_and_undoes_in_one_step() -> Result<(), String> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.new_schematic();
     assert!(app.script_console.lua_draft.is_empty());
     assert!(app.script_console.tcl_draft.is_empty());
-    let snippet = ferroschem_ui_egui::starter_snippets()
+    let snippet = lunarschem_ui_egui::starter_snippets()
         .iter()
         .find(|s| s.id == "lua_rc_lowpass")
         .ok_or("missing lua_rc_lowpass starter snippet")?;
@@ -176,7 +176,7 @@ fn lua_snippet_runs_mutates_netlists_and_undoes_in_one_step() -> Result<(), Stri
 fn language_switch_preserves_drafts_ctrl_enter_runs_without_newline_and_clear_works()
 -> Result<(), String> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.open_script_console();
     app.script_console.lua_draft = "return 1 + 2".to_owned();
     app.script_console.tcl_draft = "puts {tcl hello}; expr {6 * 7}".to_owned();
@@ -218,7 +218,7 @@ fn language_switch_preserves_drafts_ctrl_enter_runs_without_newline_and_clear_wo
 fn desktop_python_runner_controls_are_hidden_on_web_and_log_output_on_desktop() -> Result<(), String>
 {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.open_script_console();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
@@ -281,7 +281,7 @@ fn desktop_python_runner_controls_are_hidden_on_web_and_log_output_on_desktop() 
 #[test]
 fn collapse_title_card_splitter_drag_tab_indent_and_tcl_snippet_work() -> Result<(), String> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.open_script_console();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
@@ -401,7 +401,7 @@ fn collapse_title_card_splitter_drag_tab_indent_and_tcl_snippet_work() -> Result
     Ok(())
 }
 
-fn drag_between(ui_state: &mut FerroSchemUi, ctx: &egui::Context, from: Pos2, to: Pos2) {
+fn drag_between(ui_state: &mut LunarSchemUi, ctx: &egui::Context, from: Pos2, to: Pos2) {
     let mut hover = default_input(1280.0, 800.0);
     hover.events.push(Event::PointerMoved(from));
     run_frame(ui_state, ctx, hover);
@@ -434,7 +434,7 @@ fn drag_between(ui_state: &mut FerroSchemUi, ctx: &egui::Context, from: Pos2, to
 #[test]
 fn title_drag_moves_window_and_collapsed_bar_remembers_its_own_location() -> Result<(), String> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.open_script_console();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
@@ -534,7 +534,7 @@ fn title_drag_moves_window_and_collapsed_bar_remembers_its_own_location() -> Res
 
 #[test]
 fn live_canvas_evaluates_lua_and_tcleval_text_expressions() -> Result<(), String> {
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.new_schematic();
     app.session
         .execute(
@@ -560,7 +560,7 @@ fn live_canvas_evaluates_lua_and_tcleval_text_expressions() -> Result<(), String
 
     let scene = app.current_scene();
     let has_evaluated_label = scene.items.iter().any(|item| match item {
-        ferroschem_render::DrawItem::Text { content, .. } => content == "R9=4k / ff",
+        lunarschem_render::DrawItem::Text { content, .. } => content == "R9=4k / ff",
         _ => false,
     });
     assert!(

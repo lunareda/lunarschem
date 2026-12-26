@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_render::spatial` through the public API.
+//! Tests for `lunarschem_render::spatial` through the public API.
 
-use ferroschem_core::{
+use lunarschem_core::{
     Arc as CoreArc, Document, Instance, LayerRole, Line, Pin, PinDirection, Point, Polygon,
     Properties, Rect, Rotation, Schematic, Symbol, Text, Wire,
 };
-use ferroschem_render::bbox::BoundingBox;
-use ferroschem_render::palette::LayerPalette;
-use ferroschem_render::resolver::MemoryLibrary;
-use ferroschem_render::scene::{Scene2d, SceneOptions};
-use ferroschem_render::spatial::{Bvh2d, IndexedScene};
+use lunarschem_render::bbox::BoundingBox;
+use lunarschem_render::palette::LayerPalette;
+use lunarschem_render::resolver::MemoryLibrary;
+use lunarschem_render::scene::{Scene2d, SceneOptions};
+use lunarschem_render::spatial::{Bvh2d, IndexedScene};
 
 fn make_test_resistor_symbol() -> Symbol {
     let mut sym = Symbol::default();
@@ -240,7 +240,7 @@ fn compute_wire_junctions_handles_t_cross_interior_and_non_touching_crossing()
     let indexed_t3 = IndexedScene::build(
         Scene2d::default(),
         &Document::Schematic(sch_t3),
-        &ferroschem_render::resolver::EmptyResolver,
+        &lunarschem_render::resolver::EmptyResolver,
     );
     assert_eq!(indexed_t3.wire_junctions, vec![Point::new(0.0, 0.0)]);
 
@@ -253,7 +253,7 @@ fn compute_wire_junctions_handles_t_cross_interior_and_non_touching_crossing()
     let indexed_x4 = IndexedScene::build(
         Scene2d::default(),
         &Document::Schematic(sch_x4),
-        &ferroschem_render::resolver::EmptyResolver,
+        &lunarschem_render::resolver::EmptyResolver,
     );
     assert_eq!(indexed_x4.wire_junctions, vec![Point::new(50.0, 50.0)]);
 
@@ -264,7 +264,7 @@ fn compute_wire_junctions_handles_t_cross_interior_and_non_touching_crossing()
     let indexed_interior = IndexedScene::build(
         Scene2d::default(),
         &Document::Schematic(sch_interior),
-        &ferroschem_render::resolver::EmptyResolver,
+        &lunarschem_render::resolver::EmptyResolver,
     );
     assert_eq!(
         indexed_interior.wire_junctions,
@@ -278,7 +278,7 @@ fn compute_wire_junctions_handles_t_cross_interior_and_non_touching_crossing()
     let indexed_cross = IndexedScene::build(
         Scene2d::default(),
         &Document::Schematic(sch_cross),
-        &ferroschem_render::resolver::EmptyResolver,
+        &lunarschem_render::resolver::EmptyResolver,
     );
     assert!(indexed_cross.wire_junctions.is_empty());
 
@@ -292,7 +292,7 @@ fn compute_wire_junctions_handles_t_cross_interior_and_non_touching_crossing()
     let indexed_multi = IndexedScene::build(
         Scene2d::default(),
         &Document::Schematic(sch_multi),
-        &ferroschem_render::resolver::EmptyResolver,
+        &lunarschem_render::resolver::EmptyResolver,
     );
     assert_eq!(indexed_multi.wire_junctions.len(), 2);
 

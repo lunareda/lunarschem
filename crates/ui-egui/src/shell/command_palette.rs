@@ -5,7 +5,7 @@ use egui::{Align, Id, Layout, Rect};
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
+use crate::app::{LunarSchemUi, ShellLayoutSnapshot};
 use crate::components::overlay::Overlay;
 use crate::components::search_box::SearchBox;
 use crate::components::select_list::{ListRow, SelectList};
@@ -65,7 +65,7 @@ fn search_terms(id: &str) -> &'static str {
         "sim.directive" => "transient ac dc sweep operating point noise .tran .op .meas",
         "sim.run" => "simulate",
         "inspect.layout_checks" => "magic klayout netgen extraction pex",
-        NEW_LAYOUT_ID | OPEN_LAYOUT_ID => "gds draw ferrolayout",
+        NEW_LAYOUT_ID | OPEN_LAYOUT_ID => "gds draw lunarlayout",
         OPEN_WAVEFORMS_ID => "raw vcd plot",
         MAKE_SYMBOL_ID => "hdl vhdl block convert digital",
         "inspect.erc" => "electrical rule check",
@@ -75,7 +75,7 @@ fn search_terms(id: &str) -> &'static str {
 
 /// Show the `Search commands [S]` modal palette when `ui_state.command_palette_open` is `true`.
 pub fn show_command_palette(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     canvas_rect: Rect,
@@ -220,7 +220,7 @@ pub(crate) const PREFERENCES_ID: &str = "ui.preferences";
 /// Opens the Keyboard Shortcuts overlay.
 pub(crate) const SHORTCUTS_ID: &str = "ui.shortcuts";
 
-fn query_commands(ui_state: &mut FerroSchemUi) -> Vec<PaletteEntry> {
+fn query_commands(ui_state: &mut LunarSchemUi) -> Vec<PaletteEntry> {
     let schematic = ui_state.session.document.as_schematic().is_some();
     // Every toolbar tool, as the menus show it.
     let tools: Vec<PaletteEntry> = TOOLS

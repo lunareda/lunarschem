@@ -1,23 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Built-in BYOA AI Assistant: controller and panel content (ADR 0007).
 //!
-//! Strictly gated by [`FerroSchemUi::show_ai_features`]: when `false`, no widgets,
+//! Strictly gated by [`LunarSchemUi::show_ai_features`]: when `false`, no widgets,
 //! controls, HTTP requests, or secret lookups are rendered or emitted.
 //!
 //! All network I/O and secret storage stay platform-agnostic via [`PlatformRequest`],
-//! keeping `L4 ferroschem-ui-egui` 100% `wasm32`-clean and headlessly testable while
-//! embedding `L3 ferroschem-assistant`'s Sans-I/O [`AssistantSession`] directly.
+//! keeping `L4 lunarschem-ui-egui` 100% `wasm32`-clean and headlessly testable while
+//! embedding `L3 lunarschem-assistant`'s Sans-I/O [`AssistantSession`] directly.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use egui::{Align, Layout, RichText, TextEdit, Ui, UiBuilder, Vec2};
-use ferroschem_assistant::{
+use lunarschem_assistant::{
     AiSettings, AssistantConfig, AssistantSession, HttpResponse, MemorySecretStore, Role,
     SecretStore, SecretString, StepState,
 };
 use serde_json::json;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::assistant::agent::{AgentUiState, show_agent_conversation, show_agent_model_picker};
@@ -132,7 +132,7 @@ impl AssistantUiState {
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Master "Show AI features" switch. Disabling immediately closes the panel,
     /// cancels any in-flight turn, and clears transient key drafts.
     pub fn set_show_ai_features(&mut self, enabled: bool) {
@@ -457,7 +457,7 @@ impl FerroSchemUi {
 
     pub(super) fn apply_assistant_step(
         &mut self,
-        step: Result<StepState, ferroschem_assistant::AssistantError>,
+        step: Result<StepState, lunarschem_assistant::AssistantError>,
     ) {
         match step {
             Ok(StepState::AwaitingDownloads { download_ids }) => {
@@ -616,15 +616,15 @@ pub const STARTER_PROMPTS: [&str; 4] = [
     "Add a 10k pull-up resistor next to the selected part and wire it",
 ];
 
-pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
-    document: FerroSchemUi::active_document_title,
+pub(crate) const VIEW: PanelView<LunarSchemUi> = PanelView {
+    document: LunarSchemUi::active_document_title,
     caption,
     header_lead,
     header_actions,
     body,
 };
 
-fn caption(ui_state: &FerroSchemUi) -> String {
+fn caption(ui_state: &LunarSchemUi) -> String {
     match ui_state.session.proposals().len() {
         0 if ui_state.ai_auto_mode() => "Auto".to_owned(),
         0 => "Ready".to_owned(),
@@ -638,19 +638,19 @@ const SLOT_ROOM: SlotRoom = SlotRoom {
     points: 60.0,
 };
 
-fn header_lead(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn header_lead(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     if slots_fit_header(ui, frame.width, SLOT_ROOM) {
         pending_badge(ui_state, ui, frame.theme);
     }
 }
 
-fn header_actions(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn header_actions(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     if slots_fit_header(ui, frame.width, SLOT_ROOM) {
         panel_actions(ui_state, ui, frame);
     }
 }
 
-fn pending_badge(ui_state: &FerroSchemUi, ui: &mut Ui, theme: &UiTheme) {
+fn pending_badge(ui_state: &LunarSchemUi, ui: &mut Ui, theme: &UiTheme) {
     let pending = ui_state.session.proposals().len();
     if pending > 0 {
         badge(ui, &format!("{pending} pending"), Tone::Warning, theme);
@@ -658,7 +658,7 @@ fn pending_badge(ui_state: &FerroSchemUi, ui: &mut Ui, theme: &UiTheme) {
 }
 
 /// New chat and Settings. In the header when it has room, else above the chat.
-fn panel_actions(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn panel_actions(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let settings = ui
         .button("Settings")
         .on_hover_text("Providers, keys and models live in Preferences > AI");
@@ -693,7 +693,7 @@ fn panel_actions(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFram
     }
 }
 
-fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn body(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     ui_state.ensure_assistant_secret_requested();
     ui_state.ensure_runner_models_requested();
     let theme = frame.theme;
@@ -713,7 +713,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     });
 }
 
-fn show_conversation(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+fn show_conversation(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let theme = frame.theme;
     if !slots_fit_header(ui, frame.width, SLOT_ROOM) {
         ui.horizontal_wrapped(|ui| {
@@ -777,7 +777,7 @@ fn show_conversation(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut Panel
 /// Provider and model pickers: the only setup the panel shows. Everything
 /// else is in Preferences > AI.
 fn show_picker_row(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -861,7 +861,7 @@ fn show_picker_row(
 
 /// Review or Auto, and the Compact switch.
 fn show_mode_row(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -906,14 +906,14 @@ fn show_mode_row(
     });
 }
 
-fn bubble_style(ui_state: &FerroSchemUi) -> BubbleStyle {
+fn bubble_style(ui_state: &LunarSchemUi) -> BubbleStyle {
     BubbleStyle {
         compact: ui_state.assistant.settings.compact,
     }
 }
 
 fn show_chat_messages(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -974,7 +974,7 @@ fn show_chat_messages(
 
 /// Empty chat: a few ready-made first questions.
 fn show_starters(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -1016,7 +1016,7 @@ fn show_starters(
 }
 
 fn show_prompt_composer(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -1074,7 +1074,7 @@ const PROMPT_PADDING: Vec2 = Vec2::new(8.0, 6.0);
 /// a frameless field scrolls within them. A framed field inside the scroll area
 /// had its border clipped by it.
 fn show_prompt_input(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     keep_focus: bool,
     layout: &mut ShellLayoutSnapshot,

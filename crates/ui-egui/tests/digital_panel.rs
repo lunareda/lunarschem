@@ -5,9 +5,9 @@ mod dock_support;
 
 use dock_support::{Harness, placements};
 use egui::{Event, Key, Modifiers, MouseWheelUnit, Vec2};
-use ferroschem_hdl::{Diagnostic, DumpFormat, HdlOutput, Severity};
-use ferroschem_ui_egui::digital::actions::RUNS_NEED_HOST;
-use ferroschem_ui_egui::{
+use lunarschem_hdl::{Diagnostic, DumpFormat, HdlOutput, Severity};
+use lunarschem_ui_egui::digital::actions::RUNS_NEED_HOST;
+use lunarschem_ui_egui::{
     DigitalRunStatus, MAX_FILE_TABS, OpenedHdlFile, PanelId, PanelPlacement, PlatformRequest,
 };
 use serde_json::json;
@@ -388,8 +388,8 @@ fn a_changed_source_gets_a_tab_when_the_user_can_open_no_more() {
 /// The answer of a layout run shows its verdict, and mistakes in the sources can be gone to.
 #[test]
 fn a_layout_run_shows_its_steps_and_what_came_of_it() -> Result<(), String> {
-    use ferroschem_hdl::{LayoutReport, LayoutStep};
-    use ferroschem_ui_egui::digital::layout_flow::LayoutFlowStatus;
+    use lunarschem_hdl::{LayoutReport, LayoutStep};
+    use lunarschem_ui_egui::digital::layout_flow::LayoutFlowStatus;
 
     let mut h = with_sources(true);
     h.idle(2);

@@ -50,7 +50,7 @@ osdi 'rel/r3_cmc.osdi'
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn an_empty_start_up_file_does_not_hide_the_next_one() -> std::io::Result<()> {
-    let root = std::env::temp_dir().join(format!("ferroschem-init-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("lunarschem-init-{}", std::process::id()));
     let dirs = ["a", "b"].map(|d| root.join(d));
     for (dir, text) in dirs.iter().zip(["", "set ngbehavior=hsa\n"]) {
         std::fs::create_dir_all(dir)?;
@@ -68,7 +68,7 @@ fn an_empty_start_up_file_does_not_hide_the_next_one() -> std::io::Result<()> {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn a_deck_uses_the_start_up_file_of_the_pdk_it_reads() -> std::io::Result<()> {
-    let root = std::env::temp_dir().join(format!("ferroschem-deck-pdk-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("lunarschem-deck-pdk-{}", std::process::id()));
     let dirs = ["gf", "ihp"].map(|d| root.join(d).join("libs.tech/ngspice"));
     for dir in &dirs {
         std::fs::create_dir_all(dir.join("models"))?;

@@ -4,7 +4,7 @@
 
 use egui::{Context, Id, RichText};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::kept_history::RecoveryAnswer;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::dialog::{Dialog, DialogButton, DialogOutcome};
@@ -12,9 +12,9 @@ use crate::shell::close_prompt::document_list;
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, panel_title};
 
-/// Draw the question while [`FerroSchemUi::recovery_offer`] waits for an answer.
+/// Draw the question while [`LunarSchemUi::recovery_offer`] waits for an answer.
 pub(crate) fn show_recovery_prompt(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -43,7 +43,7 @@ pub(crate) fn show_recovery_prompt(
         };
         ui.label(
             RichText::new(format!(
-                "FerroSchem closed before {noun} with unsaved edits were saved."
+                "LunarSchem closed before {noun} with unsaved edits were saved."
             ))
             .strong(),
         );

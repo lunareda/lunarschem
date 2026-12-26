@@ -9,15 +9,15 @@
 use super::panel::LiveResults;
 use std::io::BufRead;
 
-use ferroschem_engine::{LongDone, Session, base64};
-use ferroschem_sim::RawLoadOptions;
-use ferrosignal::resolve_trace_signal;
+use lunarschem_engine::{LongDone, Session, base64};
+use lunarschem_sim::RawLoadOptions;
+use lunarwave::resolve_trace_signal;
 use serde_json::{Value, json};
 
 use crate::app::notices::{PROBE_SLOT, RESULTS_READY};
 use crate::app::tabs::{PlatformRequest, TabSlot};
 use crate::app::types::{ActiveTool, SimDelivery, SimRunStatus};
-use crate::app::{AppView, FerroSchemUi};
+use crate::app::{AppView, LunarSchemUi};
 use crate::canvas::probe::ProbeRequest;
 use crate::components::toast::{Severity, ToastStack};
 use crate::sim::corners::{ActiveCornerRun, PendingCornerRun, RunKind, corner_stem_from_filename};
@@ -27,7 +27,7 @@ use crate::waveform::state::WaveformUiState;
 /// The parts of one tab that simulating it changes.
 ///
 /// A struct of `&mut` borrows: it points either at the live fields of
-/// [`FerroSchemUi`] or at a parked tab, and the methods cannot tell which.
+/// [`LunarSchemUi`] or at a parked tab, and the methods cannot tell which.
 pub(crate) struct SimTab<'a> {
     pub(super) id: u64,
     pub(super) session: &'a mut Session,
@@ -52,7 +52,7 @@ pub(crate) enum RunStep {
     Finished,
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// The tab `tab_id`, if it is still open.
     pub(crate) fn sim_tab(&mut self, tab_id: u64) -> Option<SimTab<'_>> {
         let next_run_id = &mut self.next_sim_run_id;
@@ -169,7 +169,7 @@ impl FerroSchemUi {
         }
     }
 
-    /// Show that another program, such as `ferroschem-cli connect`, started `command_id` in the document in
+    /// Show that another program, such as `lunarschem-cli connect`, started `command_id` in the document in
     /// front, when that is a simulation. Returns the run's id, by which Stop names it.
     pub fn begin_outside_run(&mut self, command_id: &str) -> u64 {
         let run_id = self.take_sim_run_id();

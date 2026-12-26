@@ -2,15 +2,15 @@
 //! Cells of PDK libraries and other files for the layout editor (`layout.library.find`, and
 //! `layout.instance.add` with `from`).
 //!
-//! FerroLayout reads them ([`CellLibraries`]); here is which PDK they come from, and the messages with which
+//! LunarLayout reads them ([`CellLibraries`]); here is which PDK they come from, and the messages with which
 //! the browser app gets them from the Local Bridge. The browser asks by name for a library of an installed
 //! PDK and a cell in it. Folders stay with the bridge, in what it takes and in what it answers.
 
 use std::sync::Arc;
 
-use ferrolayout::tech::builtin::by_name;
-use ferrolayout::{CellFile, CellFiles, Libraries, ListedCell, WriteOptions, gzip, write_gds};
-use ferrolayout_verify::{CellLibraries, ToolHost};
+use lunarlayout::tech::builtin::by_name;
+use lunarlayout::{CellFile, CellFiles, Libraries, ListedCell, WriteOptions, gzip, write_gds};
+use lunarlayout_verify::{CellLibraries, ToolHost};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -122,7 +122,7 @@ pub fn answer_remote_cells(
         let known = known.into_iter().flatten().filter(|f| f.len() > 1);
         known.fold(text, |text, folder| text.replace(folder, "PDK folder"))
     };
-    let plain = |e: ferrolayout::LayoutError| without_folder(e.to_string());
+    let plain = |e: lunarlayout::LayoutError| without_folder(e.to_string());
     let asked: Asked =
         serde_json::from_slice(body).map_err(|e| format!("the request cannot be read: {e}"))?;
     files.choose(root, asked.chosen.as_deref());

@@ -19,7 +19,7 @@ pub(crate) fn names(dir: &Path) -> HashSet<OsString> {
         .collect()
 }
 
-/// The files that are new in `dir`, oldest first, without FerroSchem's own and ngspice's logs.
+/// The files that are new in `dir`, oldest first, without LunarSchem's own and ngspice's logs.
 fn new_files(dir: &Path, before: &HashSet<OsString>) -> Vec<PathBuf> {
     let mut found: Vec<(SystemTime, PathBuf)> = fs::read_dir(dir)
         .into_iter()

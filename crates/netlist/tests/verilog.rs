@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_netlist::verilog` through the public API.
+//! Tests for `lunarschem_netlist::verilog` through the public API.
 
-use ferroschem_core::{
+use lunarschem_core::{
     Instance, MemoryLibrary, Pin, PinDirection, Point, Properties, Rotation, Schematic, Symbol,
     Wire,
 };
-use ferroschem_netlist::NetlistError;
-use ferroschem_netlist::verilog::{VerilogOptions, generate_verilog};
+use lunarschem_netlist::NetlistError;
+use lunarschem_netlist::verilog::{VerilogOptions, generate_verilog};
 
 fn port_sym(kind: &str) -> Symbol {
     let mut s = Symbol::default();
@@ -288,13 +288,13 @@ fn an_open_bus_pin_gets_a_plain_wire_declaration() -> Result<(), NetlistError> {
     block
         .pins
         .push(Pin::new("q[3:0]", PinDirection::Out, Point::new(20.0, 0.0)));
-    lib.insert_symbol("counter.fsym", block);
+    lib.insert_symbol("counter.lsym", block);
 
     let mut top = Schematic::default();
     let mut props = Properties::new();
     props.set("name", "U1");
     top.instances.push(Instance {
-        symbol: "counter.fsym".into(),
+        symbol: "counter.lsym".into(),
         pos: Point::new(0.0, 0.0),
         rot: Rotation::default(),
         flip: false,

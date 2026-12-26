@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
-use ferroschem_toolpaths::Tool;
+use lunarschem_toolpaths::Tool;
 
 use super::process::{Limits, run_step};
 use super::program;
@@ -16,8 +16,8 @@ use crate::{HdlError, HdlLanguage, HdlRequest, RtlModule, read_rtl};
 const TIMEOUT_MS: u64 = 60_000;
 /// Largest netlist read.
 const MAX_NETLIST: u64 = 256 * 1024 * 1024;
-const NETLIST: &str = "ferroschem_rtl.json";
-const SCRIPT: &str = "ferroschem_rtl.ys";
+const NETLIST: &str = "lunarschem_rtl.json";
+const SCRIPT: &str = "lunarschem_rtl.ys";
 /// Processes become registers and choices, and what does nothing is left out. The modules stay apart.
 const READ: &str = "proc\npmuxtree\nmemory -nomap\nopt_expr\nopt_dff\nwreduce\nopt_clean\n";
 
@@ -64,7 +64,7 @@ pub fn read_design(design: &HdlRequest) -> Result<RtlModule, HdlError> {
         let _ = writeln!(script, " \"{source}\"");
     }
     let _ = write!(script, "hierarchy -top {top}\n{READ}write_json {NETLIST}\n");
-    if ferroschem_toolpaths::resolve(Tool::Yosys).is_none() {
+    if lunarschem_toolpaths::resolve(Tool::Yosys).is_none() {
         return Err(HdlError::Run(
             "Drawing a schematic needs Yosys, which was not found. Get it from github.com/YosysHQ/oss-cad-suite-build/releases or a package manager, or set its path in Preferences"
                 .to_owned(),

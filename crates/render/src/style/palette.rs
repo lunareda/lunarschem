@@ -6,7 +6,7 @@ use std::fmt::Write;
 
 use serde::{Deserialize, Serialize};
 
-use ferroschem_core::LayerRole;
+use lunarschem_core::LayerRole;
 
 /// 8-bit sRGBA color used by [`LayerPalette`] and [`crate::Scene2d`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -57,12 +57,12 @@ impl Color {
 pub enum PalettePreset {
     /// Warm dark canvas of the default theme (colours after Gruvbox, MIT).
     #[default]
-    FerroWarm,
+    LunarWarm,
     /// Warm light canvas (colours after Gruvbox Light, MIT).
-    FerroWarmLight,
-    /// Cool dark canvas with cyan wires (matches Ferro Blue).
+    LunarWarmLight,
+    /// Cool dark canvas with cyan wires (matches Lunar Blue).
     DarkIc,
-    /// Cool light canvas (matches Ferro Light).
+    /// Cool light canvas (matches Lunar Light).
     LightCad,
     /// Gruvbox's own colours (MIT).
     Gruvbox,
@@ -84,8 +84,8 @@ impl PalettePreset {
     #[must_use]
     pub const fn all() -> [Self; 7] {
         [
-            Self::FerroWarm,
-            Self::FerroWarmLight,
+            Self::LunarWarm,
+            Self::LunarWarmLight,
             Self::DarkIc,
             Self::LightCad,
             Self::Gruvbox,
@@ -98,10 +98,10 @@ impl PalettePreset {
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::FerroWarm => "FerroSchem Dark",
-            Self::FerroWarmLight => "FerroSchem Light",
-            Self::DarkIc => "Ferro Blue",
-            Self::LightCad => "Ferro Light",
+            Self::LunarWarm => "LunarSchem Dark",
+            Self::LunarWarmLight => "LunarSchem Light",
+            Self::DarkIc => "Lunar Blue",
+            Self::LightCad => "Lunar Light",
             Self::Gruvbox => "Gruvbox",
             Self::Solarized => "Solarized",
             Self::Paper => "Paper",
@@ -112,8 +112,8 @@ impl PalettePreset {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::FerroWarm => "ferro_warm",
-            Self::FerroWarmLight => "ferro_warm_light",
+            Self::LunarWarm => "lunar_warm",
+            Self::LunarWarmLight => "lunar_warm_light",
             Self::DarkIc => "dark_ic",
             Self::LightCad => "light_cad",
             Self::Gruvbox => "gruvbox",
@@ -280,7 +280,7 @@ impl LayerPalette {
                 wire_stroke_width: 1.8,
                 pin_stroke_width: 1.2,
             },
-            PalettePreset::FerroWarm => Self::warm(
+            PalettePreset::LunarWarm => Self::warm(
                 preset,
                 Color::rgb(0x1d, 0x20, 0x21),
                 Color::rgb(0x32, 0x30, 0x2f),
@@ -290,7 +290,7 @@ impl LayerPalette {
                 Color::rgb(0x28, 0x28, 0x28),
                 Color::rgb(0x3c, 0x38, 0x36),
             ),
-            PalettePreset::FerroWarmLight => Self {
+            PalettePreset::LunarWarmLight => Self {
                 preset,
                 background: Color::rgb(0xfb, 0xf1, 0xc7),
                 grid: Color::rgb(0xeb, 0xdb, 0xb2),

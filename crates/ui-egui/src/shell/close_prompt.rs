@@ -4,7 +4,7 @@
 
 use egui::{Context, Id, RichText, Ui};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::quitting::QuitReason;
 use crate::app::tabs::PendingTabClose;
 use crate::app::types::ShellLayoutSnapshot;
@@ -13,10 +13,10 @@ use crate::layout_checks::editing::SaveTo;
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, panel_title};
 
-/// Draw the question while [`FerroSchemUi::pending_tab_close`] is set, and act
+/// Draw the question while [`LunarSchemUi::pending_tab_close`] is set, and act
 /// on the answer.
 pub(crate) fn show_close_prompt(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -87,7 +87,7 @@ pub(crate) fn document_list(ui: &mut Ui, theme: &UiTheme, names: &[String]) {
 
 /// Ask about all unsaved work while the app is to quit, and act on the answer.
 pub(crate) fn show_quit_prompt(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -107,10 +107,10 @@ pub(crate) fn show_quit_prompt(
         .map(|document| format!("{} ({})", document.name, document.kind))
         .collect();
     let (before, cancel) = match reason {
-        QuitReason::User => ("quitting", "Cancel keeps FerroSchem open."),
+        QuitReason::User => ("quitting", "Cancel keeps LunarSchem open."),
         QuitReason::Update => (
             "restarting for the update",
-            "Cancel keeps FerroSchem open and the update ready.",
+            "Cancel keeps LunarSchem open and the update ready.",
         ),
     };
     let outcome = Dialog::new(
@@ -146,10 +146,10 @@ pub(crate) fn show_quit_prompt(
     ctx.request_repaint();
 }
 
-/// Draw the question while [`FerroSchemUi::pending_replace`] is set, and act on the answer. Enter picks
+/// Draw the question while [`LunarSchemUi::pending_replace`] is set, and act on the answer. Enter picks
 /// another file, or cancels where there is no other: neither loses anything.
 pub(crate) fn show_replace_prompt(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -205,7 +205,7 @@ pub(crate) fn show_replace_prompt(
 
 /// Ask the host to save the document. Its tab closes when the host reports that
 /// the file was written, so a save that fails or is cancelled loses nothing.
-pub(crate) fn save(ui_state: &mut FerroSchemUi, pending: &PendingTabClose) {
+pub(crate) fn save(ui_state: &mut LunarSchemUi, pending: &PendingTabClose) {
     // Dismiss first: cancelling a question withdraws the intent to close.
     ui_state.cancel_pending_tab_close();
     ui_state.save_tab(pending.tab_id, true);

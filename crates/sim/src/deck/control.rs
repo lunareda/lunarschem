@@ -6,7 +6,7 @@
 //! each pass of a loop too, ends up in the results.
 
 /// The raw file the added `write` commands fill.
-pub const RESULTS_FILE: &str = "ferroschem.raw";
+pub const RESULTS_FILE: &str = "lunarschem.raw";
 
 /// The commands that leave a new plot to write.
 const ANALYSES: &[&str] = &[
@@ -134,10 +134,10 @@ mod tests {
         let out = with_result_writes(LOOP).unwrap_or_default();
         assert!(out.contains(".control\nset appendwrite\n"), "{out}");
         assert!(
-            out.contains("tran 1n 1u\nwrite ferroschem.raw\nend\n"),
+            out.contains("tran 1n 1u\nwrite lunarschem.raw\nend\n"),
             "{out}"
         );
-        assert!(out.contains("op\nwrite ferroschem.raw\n.endc"), "{out}");
+        assert!(out.contains("op\nwrite lunarschem.raw\n.endc"), "{out}");
         assert!(with_result_writes(&LOOP.replace("op\n", "write a.raw\n")).is_none());
         assert!(!control_runs_analyses("* t\n.control\nsave all\n.endc\n"));
         let cards = analyses_as_cards(LOOP);

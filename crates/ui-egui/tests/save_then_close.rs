@@ -8,8 +8,8 @@ mod dock_support;
 
 use dock_support::Harness;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2};
-use ferroschem_core::Point;
-use ferroschem_ui_egui::{PanelId, PlatformRequest, WireElbowMode, builtin_samples};
+use lunarschem_core::Point;
+use lunarschem_ui_egui::{PanelId, PlatformRequest, WireElbowMode, builtin_samples};
 use serde_json::json;
 
 const NONE: Modifiers = Modifiers::NONE;
@@ -67,10 +67,10 @@ fn press_save(h: &mut Harness) -> Result<(u64, u64), String> {
     save_request(h)
 }
 
-/// The host wrote `save` to `kept.fsch`.
+/// The host wrote `save` to `kept.lsch`.
 fn saved_as(h: &mut Harness, (tab, save): (u64, u64)) -> bool {
     h.app
-        .finish_save(tab, save, Some("/designs/kept.fsch".to_owned()))
+        .finish_save(tab, save, Some("/designs/kept.lsch".to_owned()))
 }
 
 /// Index of tab `id` in the tab strip.
@@ -312,7 +312,7 @@ fn saving_and_closing_a_document_takes_only_its_own_pinned_panels() -> Result<()
 }
 
 #[test]
-fn a_symbol_asks_for_an_fsym_name_and_a_symbol_file_keeps_its_xschem_format() -> Result<(), String>
+fn a_symbol_asks_for_an_lsym_name_and_a_symbol_file_keeps_its_xschem_format() -> Result<(), String>
 {
     let mut h = Harness::new();
     let untitled = h.app.open_new_symbol_tab();
@@ -335,7 +335,7 @@ fn a_symbol_asks_for_an_fsym_name_and_a_symbol_file_keeps_its_xschem_format() ->
     else {
         return Err(format!("expected one Save As, got {requests:?}"));
     };
-    assert_eq!(suggested_name, "Untitled.fsym");
+    assert_eq!(suggested_name, "Untitled.lsym");
     assert!(*is_symbol);
     assert!(saved_as(&mut h, (*tab_id, *save_id)));
     assert!(!is_open(&h, untitled));

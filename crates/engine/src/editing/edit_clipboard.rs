@@ -4,8 +4,8 @@
 
 use std::collections::BTreeSet;
 
-use ferroschem_core::{Document, Graphics, Point, Rotation, Schematic, Symbol};
-use ferroschem_render::{BoundingBox, HasBounds, Transform2d};
+use lunarschem_core::{Document, Graphics, Point, Rotation, Schematic, Symbol};
+use lunarschem_render::{BoundingBox, HasBounds, Transform2d};
 use serde_json::{Value, json};
 
 use crate::edit_instance::next_auto_designator;
@@ -22,7 +22,7 @@ pub fn parse_clipboard_snippet(text: &str) -> Result<Document, EngineError> {
             "clipboard snippet exceeds maximum size".into(),
         ));
     }
-    Ok(ferroschem_format::parse_document(text)?)
+    Ok(lunarschem_format::parse_document(text)?)
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -122,7 +122,7 @@ fn graphics_bounds(g: &Graphics) -> Option<BoundingBox> {
 #[must_use]
 pub fn document_snippet_anchor(
     doc: &Document,
-    resolver: &dyn ferroschem_core::SymbolResolver,
+    resolver: &dyn lunarschem_core::SymbolResolver,
 ) -> Point {
     let mut acc: Option<BoundingBox> = match doc {
         Document::Schematic(sch) => {
@@ -133,7 +133,7 @@ pub fn document_snippet_anchor(
                 }
             }
             for inst in &sch.instances {
-                let ib = ferroschem_core::resolve_instance_symbol(inst, resolver)
+                let ib = lunarschem_core::resolve_instance_symbol(inst, resolver)
                     .and_then(|s| s.bounds())
                     .and_then(|sb| sb.transform(inst.pos, inst.rot, inst.flip))
                     .or_else(|| BoundingBox::from_point(inst.pos));
@@ -250,7 +250,7 @@ pub(crate) fn transform_graphics(
     }
 }
 
-fn next_unique_pin_name(seed: &str, existing: &[ferroschem_core::Pin]) -> String {
+fn next_unique_pin_name(seed: &str, existing: &[lunarschem_core::Pin]) -> String {
     let used: BTreeSet<&str> = existing.iter().map(|p| p.name.as_str()).collect();
     if !used.contains(seed) {
         return seed.to_owned();
@@ -280,7 +280,7 @@ impl Session {
     pub(crate) fn cmd_edit_copy(&mut self) -> Result<Value, EngineError> {
         let (snippet_doc, counts) = build_selected_snippet_doc(&self.document, &self.selection)?;
         let anchor = document_snippet_anchor(&snippet_doc, &self.resolver());
-        let text = ferroschem_format::native::write_document(&snippet_doc);
+        let text = lunarschem_format::native::write_document(&snippet_doc);
         if text.len() > MAX_CLIPBOARD_BYTES {
             return Err(EngineError::InvalidParams(format!(
                 "selection exceeds clipboard limit of {MAX_CLIPBOARD_BYTES} bytes"
@@ -303,7 +303,7 @@ impl Session {
     pub(crate) fn cmd_edit_cut(&mut self) -> Result<Value, EngineError> {
         let (snippet_doc, counts) = build_selected_snippet_doc(&self.document, &self.selection)?;
         let anchor = document_snippet_anchor(&snippet_doc, &self.resolver());
-        let text = ferroschem_format::native::write_document(&snippet_doc);
+        let text = lunarschem_format::native::write_document(&snippet_doc);
         if text.len() > MAX_CLIPBOARD_BYTES {
             return Err(EngineError::InvalidParams(format!(
                 "selection exceeds clipboard limit of {MAX_CLIPBOARD_BYTES} bytes"
@@ -351,7 +351,7 @@ impl Session {
             }
         };
 
-        let parsed = ferroschem_format::parse_document(&snippet_text)?;
+        let parsed = lunarschem_format::parse_document(&snippet_text)?;
         self.paste_document_snippet(parsed, params, "Paste", "edit.paste")
     }
 

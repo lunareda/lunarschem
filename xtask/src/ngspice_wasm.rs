@@ -434,7 +434,7 @@ fn run_node_smoke_test(out_dir: &Path) -> Result<(), String> {
 
     let seq = SMOKE_SEQ.fetch_add(1, Ordering::Relaxed);
     let temp_path = std::env::temp_dir().join(format!(
-        "ferroschem-ngspice-smoke-{}-{seq}.cjs",
+        "lunarschem-ngspice-smoke-{}-{seq}.cjs",
         std::process::id()
     ));
     let _guard = TempFileGuard(temp_path.clone());
@@ -465,7 +465,7 @@ fn run_node_smoke_test(out_dir: &Path) -> Result<(), String> {
 /// Script that drives the browser worker under Node, relative to the repository root.
 pub const WORKER_TEST_SCRIPT: &str = "scripts/ngspice-wasm-worker-test.cjs";
 /// The browser worker that loads code models and returns `.raw` and VCD bytes.
-pub const WORKER_SCRIPT: &str = "apps/ferroschem-web/sim/ngspice_worker.js";
+pub const WORKER_SCRIPT: &str = "apps/lunarschem-web/sim/ngspice_worker.js";
 
 /// Arguments for the Node worker test, or `None` when the build has no XSPICE code models
 /// (an older analog-only build), in which case only the plain smoke test applies.
@@ -520,7 +520,7 @@ mod tests {
         fn new(prefix: &str) -> Result<Self, String> {
             let seq = SMOKE_SEQ.fetch_add(1, Ordering::Relaxed);
             let dir = std::env::temp_dir().join(format!(
-                "ferroschem-ngspice-test-{prefix}-{}-{seq}",
+                "lunarschem-ngspice-test-{prefix}-{}-{seq}",
                 std::process::id()
             ));
             fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
@@ -577,14 +577,14 @@ mod tests {
 
     #[test]
     fn builds_docker_command_args_and_rejects_escaping_paths() -> Result<(), String> {
-        let repo_root = Path::new("/tmp/ferroschem-repo");
+        let repo_root = Path::new("/tmp/lunarschem-repo");
         let opts = NgspiceWasmOptions {
             mode: NgspiceBuildMode::Docker,
             clean: true,
             ..NgspiceWasmOptions::default()
         };
         let args = build_docker_command_args(repo_root, &opts)?;
-        assert!(args.contains(&"/tmp/ferroschem-repo:/workspace".to_owned()));
+        assert!(args.contains(&"/tmp/lunarschem-repo:/workspace".to_owned()));
         assert!(args.contains(&"OUT_DIR=target/ngspice-wasm".to_owned()));
         assert!(args.contains(&"WORK_DIR=target/ngspice-wasm/build".to_owned()));
         assert!(args.contains(&"CLEAN_BUILD=1".to_owned()));

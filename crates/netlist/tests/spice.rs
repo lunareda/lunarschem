@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_netlist::spice` through the public API.
+//! Tests for `lunarschem_netlist::spice` through the public API.
 
-use ferroschem_core::{
+use lunarschem_core::{
     InlineEvaluator, Instance, MemoryLibrary, Pin, PinDirection, Point, Properties, Rotation,
     Schematic, Symbol, Wire,
 };
-use ferroschem_netlist::NetlistError;
-use ferroschem_netlist::connectivity::ConnectivityDiagnostic;
-use ferroschem_netlist::spice::{SpiceOptions, generate_spice, generate_spice_with_evaluator};
+use lunarschem_netlist::NetlistError;
+use lunarschem_netlist::connectivity::ConnectivityDiagnostic;
+use lunarschem_netlist::spice::{SpiceOptions, generate_spice, generate_spice_with_evaluator};
 
 fn pin_sym(sym_type: &str, dir: PinDirection, global: Option<&str>, lab: Option<&str>) -> Symbol {
     let mut sym = Symbol::default();
@@ -380,7 +380,7 @@ fn broken_spice_ignore_eval_emits_single_diagnostic_per_instance() -> Result<(),
         fn eval_inline(
             &mut self,
             _input: &str,
-            _ctx: &ferroschem_core::EvalContext<'_>,
+            _ctx: &lunarschem_core::EvalContext<'_>,
         ) -> Result<String, String> {
             Err("bad_cmd".to_owned())
         }
@@ -747,12 +747,12 @@ fn deduplicates_board_model_wrapped_device_models_by_model_name() -> Result<(), 
     let mut n_sym = two_pin_sym("nmos", "@name @pinlist @model", "name=M1 model=MOD_N");
     n_sym.props.set(
         "device_model",
-        "* ferroschem:board-model:begin\n.model MOD_N VDMOS(VTO=1.8)\n* ferroschem:board-model:end",
+        "* lunarschem:board-model:begin\n.model MOD_N VDMOS(VTO=1.8)\n* lunarschem:board-model:end",
     );
     let mut p_sym = two_pin_sym("pmos", "@name @pinlist @model", "name=M1 model=MOD_P");
     p_sym.props.set(
         "device_model",
-        "* ferroschem:board-model:begin\n.model MOD_P VDMOS(pchan VTO=-1.6)\n* ferroschem:board-model:end",
+        "* lunarschem:board-model:begin\n.model MOD_P VDMOS(pchan VTO=-1.6)\n* lunarschem:board-model:end",
     );
     lib.insert_symbol("n.sym", n_sym);
     lib.insert_symbol("p.sym", p_sym);
@@ -786,7 +786,7 @@ fn warns_on_unsupported_bus_replacement_char_without_failing() -> Result<(), Net
         &sch,
         &lib,
         &SpiceOptions {
-            top_name: "top.fsch".into(),
+            top_name: "top.lsch".into(),
             bus_replacement_char: Some("<>".into()),
             ..SpiceOptions::default()
         },

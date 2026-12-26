@@ -4,9 +4,9 @@
 //! shown and in the background.
 
 use super::RestoredTabInput;
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 
-const TEXT: &str = "(ferroschem_sch (version 1))\n";
+const TEXT: &str = "(lunarschem_sch (version 1))\n";
 
 fn restored(title: &str, dirty: bool) -> RestoredTabInput {
     RestoredTabInput {
@@ -20,7 +20,7 @@ fn restored(title: &str, dirty: bool) -> RestoredTabInput {
 }
 
 /// Title and `dirty` flag of every tab, in tab order.
-fn flags(ui: &FerroSchemUi) -> Vec<(String, bool)> {
+fn flags(ui: &LunarSchemUi) -> Vec<(String, bool)> {
     ui.tab_summaries()
         .into_iter()
         .map(|tab| (tab.title, tab.dirty))
@@ -29,16 +29,16 @@ fn flags(ui: &FerroSchemUi) -> Vec<(String, bool)> {
 
 #[test]
 fn restored_tabs_follow_their_dirty_flag_shown_or_in_the_background() {
-    let mut ui = FerroSchemUi::new();
+    let mut ui = LunarSchemUi::new();
     let count = ui.replace_workspace_tabs(
-        vec![restored("clean.fsch", false), restored("edited.fsch", true)],
+        vec![restored("clean.lsch", false), restored("edited.lsch", true)],
         0,
         &[],
     );
     assert_eq!(count, 2);
     let expected = vec![
-        ("clean.fsch".to_owned(), false),
-        ("edited.fsch".to_owned(), true),
+        ("clean.lsch".to_owned(), false),
+        ("edited.lsch".to_owned(), true),
     ];
     assert_eq!(flags(&ui), expected, "as restored, the first tab shown");
 

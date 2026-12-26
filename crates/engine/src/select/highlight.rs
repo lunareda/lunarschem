@@ -4,8 +4,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferroschem_core::{Schematic, SymbolResolver};
-use ferroschem_netlist::{ConnectivityGraph, expand_label, extract_connectivity};
+use lunarschem_core::{Schematic, SymbolResolver};
+use lunarschem_netlist::{ConnectivityGraph, expand_label, extract_connectivity};
 use serde_json::{Value, json};
 
 use crate::{EngineError, Session};
@@ -255,7 +255,7 @@ impl Session {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned();
-        let report: ferroschem_netlist::CosimReport = netlist
+        let report: lunarschem_netlist::CosimReport = netlist
             .get("cosim")
             .filter(|v| !v.is_null())
             .map(|v| serde_json::from_value(v.clone()))

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Bounded upward discovery for `xschemrc` and the workspace files (`ferroschem.toml`,
-//! `ferroschem.yaml` and the local file beside them).
+//! Bounded upward discovery for `xschemrc` and the workspace files (`lunarschem.toml`,
+//! `lunarschem.yaml` and the local file beside them).
 
 use crate::host::ScriptVfs;
 
@@ -11,15 +11,15 @@ pub const DEFAULT_DISCOVERY_MAX_DEPTH: usize = 5;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DiscoveredProjectFiles {
     pub xschemrc: Option<String>,
-    pub ferroschem_toml: Option<String>,
-    /// `ferroschem.yaml` (or `.yml`), the shared workspace file written in YAML.
+    pub lunarschem_toml: Option<String>,
+    /// `lunarschem.yaml` (or `.yml`), the shared workspace file written in YAML.
     pub workspace_yaml: Option<String>,
-    /// `ferroschem.local.toml` / `.yaml`, this machine's own settings.
+    /// `lunarschem.local.toml` / `.yaml`, this machine's own settings.
     pub local: Option<String>,
 }
 
 /// Walk upward from `start_dir` (at most `max_depth` parents) to locate the nearest
-/// `ferroschem.toml` and/or `xschemrc`.
+/// `lunarschem.toml` and/or `xschemrc`.
 ///
 /// Stops immediately at the first directory containing either file (so unrelated ancestor
 /// projects are never mixed), at any `.git` repository boundary, or upon reaching `$HOME`.
@@ -42,11 +42,13 @@ pub fn discover_project_files(
             break;
         }
 
-        let toml_path = join_path(&dir, "ferroschem.toml");
+        let toml_path = ["lunarschem.toml", crate::config::workspace::OLD_FILE_NAME]
+            .into_iter()
+            .map(|n| join_path(&dir, n))
+            .find(|p| vfs.is_file(p));
         let rc_path = join_path(&dir, "xschemrc");
-        let has_toml = vfs.is_file(&toml_path);
         let has_rc = vfs.is_file(&rc_path);
-        let yaml = ["ferroschem.yaml", "ferroschem.yml"]
+        let yaml = ["lunarschem.yaml", "lunarschem.yml"]
             .into_iter()
             .map(|n| join_path(&dir, n))
             .find(|p| vfs.is_file(p));
@@ -54,10 +56,10 @@ pub fn discover_project_files(
             .into_iter()
             .map(|n| join_path(&dir, n))
             .find(|p| vfs.is_file(p));
-        if has_toml || has_rc || yaml.is_some() || local.is_some() {
+        if toml_path.is_some() || has_rc || yaml.is_some() || local.is_some() {
             return DiscoveredProjectFiles {
                 xschemrc: has_rc.then_some(rc_path),
-                ferroschem_toml: has_toml.then_some(toml_path),
+                lunarschem_toml: toml_path,
                 workspace_yaml: yaml,
                 local,
             };

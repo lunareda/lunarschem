@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use ferroschem_core::{PinDirection, Rotation, Schematic, Symbol};
+use lunarschem_core::{PinDirection, Rotation, Schematic, Symbol};
 
 use super::*;
 
@@ -86,7 +86,7 @@ fn tracks_instance_modifications_despite_index_shifts_and_wire_label_edits() {
         b: Point::new(80.0, 0.0),
         props: Properties::default(),
     });
-    after.props.set("author", "ferroschem");
+    after.props.set("author", "lunarschem");
 
     let diff = compute_document_diff(&Document::Schematic(before), &Document::Schematic(after));
     assert!(!diff.is_empty());

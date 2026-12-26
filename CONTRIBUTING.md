@@ -1,6 +1,6 @@
-# Contributing to FerroSchem
+# Contributing to LunarSchem
 
-Thank you for helping build FerroSchem. Every contribution must keep user designs safe, preserve clean crate layering, and respect open-source licensing.
+Thank you for helping build LunarSchem. Every contribution must keep user designs safe, preserve clean crate layering, and respect open-source licensing.
 
 ## Development Workflow
 
@@ -23,7 +23,7 @@ cargo xtask brand-check
 cargo xtask ui-components
 ```
 
-If you edit UI layouts, test Desktop (`1280x800`), narrow Mobile Portrait (`390x844`), and Mobile Landscape (`844x420`) viewports, and ensure Web builds cleanly via `cargo check -p ferroschem-web --target wasm32-unknown-unknown`.
+If you edit UI layouts, test Desktop (`1280x800`), narrow Mobile Portrait (`390x844`), and Mobile Landscape (`844x420`) viewports, and ensure Web builds cleanly via `cargo check -p lunarschem-web --target wasm32-unknown-unknown`.
 
 ## Licensing & Attribution
 

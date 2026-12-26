@@ -211,7 +211,7 @@ mod tests {
         // As three simulators write them.
         let waves = [
             "tb.dut.b.state[3:0]",
-            "TOP.ferroschem_dump.tb.dut.a.state",
+            "TOP.lunarschem_dump.tb.dut.a.state",
             "tb.dut.clk",
             "tb.clk",
         ];

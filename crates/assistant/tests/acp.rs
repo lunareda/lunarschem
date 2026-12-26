@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_assistant::acp`: a whole session played as lines,
+//! Tests for `lunarschem_assistant::acp`: a whole session played as lines,
 //! the way an assistant process would send them.
 
-use ferroschem_assistant::acp::{
+use lunarschem_assistant::acp::{
     AcpClient, AcpEvent, AgentMcpServer, AgentModel, FormFieldKind, FormReply, FormValue,
 };
 use serde_json::{Value, json};
@@ -39,8 +39,8 @@ fn client() -> AcpClient {
     AcpClient::new(
         "/work",
         vec![AgentMcpServer {
-            name: "ferroschem".to_owned(),
-            command: "/opt/ferroschem/ferroschem-cli".to_owned(),
+            name: "lunarschem".to_owned(),
+            command: "/opt/lunarschem/lunarschem-cli".to_owned(),
             args: vec!["mcp".into(), "--connect".into(), "--assistant".into()],
         }],
     )
@@ -224,7 +224,7 @@ fn client_methods_are_refused_and_a_wrong_version_stops_the_start()
 fn open_with(
     client: &mut AcpClient,
     result: &Value,
-) -> Result<ferroschem_assistant::acp::AcpStep, Box<dyn std::error::Error>> {
+) -> Result<lunarschem_assistant::acp::AcpStep, Box<dyn std::error::Error>> {
     let _ = client.start("0.1.0");
     let _ = client.handle_line(r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}"#);
     Ok(client.handle_line(&json!({ "jsonrpc": "2.0", "id": 2, "result": result }).to_string()))

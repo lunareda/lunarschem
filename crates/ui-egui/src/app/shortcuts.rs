@@ -7,7 +7,7 @@
 
 use egui::{Context, Event, Key, Modifiers};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::escape::popup_drawn;
 use crate::app::file_tabs::FileTab;
 use crate::app::kept_history::RecoveryAnswer;
@@ -107,7 +107,7 @@ fn consume_undo_redo(ctx: &Context, keys: &Presses) -> Option<bool> {
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Keys of the source in front, which work while its text is being typed. Returns whether one
     /// was pressed.
     fn source_keys(&mut self, ctx: &Context, keys: &Presses) -> bool {

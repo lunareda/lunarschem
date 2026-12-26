@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! MCP JSON-RPC 2.0 message constructors, tool schema projection from
-//! `ferroschem_engine::command_catalog()`, and PNG image content encoding.
+//! `lunarschem_engine::command_catalog()`, and PNG image content encoding.
 
-use ferroschem_engine::command_catalog;
+use lunarschem_engine::command_catalog;
 use serde_json::{Value, json};
 
 pub const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
@@ -49,7 +49,7 @@ pub fn tool_name_to_command_id(tool_name: &str) -> Option<&'static str> {
     })
 }
 
-/// Project `ferroschem_engine::command_catalog()` into MCP `tools/list` entries.
+/// Project `lunarschem_engine::command_catalog()` into MCP `tools/list` entries.
 #[must_use]
 pub fn mcp_tools_from_catalog() -> Vec<Value> {
     command_catalog()

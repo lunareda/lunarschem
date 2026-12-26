@@ -6,8 +6,8 @@ mod dock_support;
 
 use dock_support::{Harness, WORKSPACE};
 use egui::{Event, Key, Modifiers, Pos2, Rect, Vec2};
-use ferroschem_ui_egui::components::panel::FloatingId;
-use ferroschem_ui_egui::{FerroSchemUi, NetlistExportFormat, PanelId, PanelPlacement};
+use lunarschem_ui_egui::components::panel::FloatingId;
+use lunarschem_ui_egui::{LunarSchemUi, NetlistExportFormat, PanelId, PanelPlacement};
 
 use PanelId::{Browser, Inspector, Netlist};
 use PanelPlacement::{DockBottom, DockLeft, DockRight, Floating, FullTab, Window};
@@ -28,7 +28,7 @@ fn inspector_width() -> f32 {
 fn sized(width: f32, height: f32) -> Harness {
     let mut h = Harness {
         ctx: egui::Context::default(),
-        app: FerroSchemUi::new(),
+        app: LunarSchemUi::new(),
         size: Vec2::new(width, height),
     };
     // The recorded numbers are those of the 13 pt font.
@@ -338,7 +338,7 @@ fn tabs_clear_the_toolbars_on_normal_and_low_canvases() {
             640.0,
             740.0,
             20.0,
-            Some(ferroschem_ui_egui::ToolMenu::Simulate),
+            Some(lunarschem_ui_egui::ToolMenu::Simulate),
         ),
         (640.0, 480.0, 20.0, None),
     ] {
@@ -373,7 +373,7 @@ fn escape_never_closes_or_collapses_them() -> Result<(), String> {
 
     // A focused field inside loses its focus and nothing else happens.
     h.app
-        .select_hit(ferroschem_ui_egui::HitTarget::Instance(0), false);
+        .select_hit(lunarschem_ui_egui::HitTarget::Instance(0), false);
     h.idle(5);
     h.click("inspector.prop.new_key")?;
     h.frame(vec![Event::Text("abc".to_owned())]);
@@ -497,7 +497,7 @@ fn close_pin_and_other_places_are_refused() {
 fn inspector_drafts_survive_docking() -> Result<(), String> {
     let mut h = large();
     h.app
-        .select_hit(ferroschem_ui_egui::HitTarget::Instance(0), false);
+        .select_hit(lunarschem_ui_egui::HitTarget::Instance(0), false);
     h.idle(5);
     h.app
         .inspector_prop_drafts

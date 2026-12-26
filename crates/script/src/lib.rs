@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Pure-Rust, `wasm32`-clean, sandboxed scripting engines for FerroSchem.
+//! Pure-Rust, `wasm32`-clean, sandboxed scripting engines for LunarSchem.
 //!
 //! Mirrors ADR 0002's canonical-core + pluggable-adapter design:
-//! - Canonical [`ProjectConfig`] (`ferroschem.toml`), [`ScriptVfs`], [`ScriptHost`], and
+//! - Canonical [`ProjectConfig`] (`lunarschem.toml`), [`ScriptVfs`], [`ScriptHost`], and
 //!   [`ExprEvaluator`] traits stay format- and language-agnostic.
 //! - Pluggable `compat-xschem` feature (enabled by default) provides the pure-Rust sandboxed
 //!   Tcl interpreter, `xschemrc` loader, `tcleval(...)` evaluator, and TOML migration helper.

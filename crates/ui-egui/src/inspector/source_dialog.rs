@@ -5,7 +5,7 @@
 use egui::{Align, Context, Id, Layout, Pos2, Rect, Ui};
 use serde_json::json;
 
-use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
+use crate::app::{LunarSchemUi, ShellLayoutSnapshot};
 use crate::components::dialog::{Dialog, DialogButton, DialogOutcome};
 use crate::components::overlay::Overlay;
 use crate::components::sheet::{Sheet, SheetStop};
@@ -17,7 +17,7 @@ use crate::style::typography::{muted_caption, panel_title};
 
 use super::source::{format_source_value, parse_source_value, show_source_spec_form};
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Open the dedicated Source Setup popup for `instance_idx` if it is a `vsource`/`isource`.
     pub fn open_source_dialog(&mut self, instance_idx: usize) {
         let resolver = self.session.resolver();
@@ -46,7 +46,7 @@ impl FerroSchemUi {
 
 /// Draw the blocking Source Setup popup or mobile sheet when open.
 pub(crate) fn show_source_dialog(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,

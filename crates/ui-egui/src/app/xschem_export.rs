@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::components::toast::Severity;
 
@@ -58,11 +58,11 @@ impl XschemExport {
             .iter()
             .map(|(name, text)| (format!("{folder}/{name}"), text.as_bytes()))
             .collect();
-        ferroschem_sim::extmodel::write_zip(&files).map_err(|e| e.to_string())
+        lunarschem_sim::extmodel::write_zip(&files).map_err(|e| e.to_string())
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Make the xschem files of the design and ask the host where they go
     /// ([`PlatformRequest::ExportXschem`]).
     pub fn request_export_xschem(&mut self) {

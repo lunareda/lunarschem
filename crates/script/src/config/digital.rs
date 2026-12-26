@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The `[digital]` section of `ferroschem.toml`: Verilog and VHDL sources, the simulator and
+//! The `[digital]` section of `lunarschem.toml`: Verilog and VHDL sources, the simulator and
 //! language standard, and the logic families used where analog and digital nets meet.
 //!
 //! ```toml

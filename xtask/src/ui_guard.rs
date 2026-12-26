@@ -4,7 +4,7 @@
 //!
 //! Allowed without a marker: `components/` and `style/` (where the components and
 //! theme live) and the schematic canvas (`canvas/`). The waveform widget comes from
-//! the FerroSignal repository and takes its chrome colours from the host. Anywhere
+//! the LunarWave repository and takes its chrome colours from the host. Anywhere
 //! else a line may carry `ui-components: allow` with a short reason. Test modules
 //! (everything after `#[cfg(test)]`) are skipped.
 use std::{

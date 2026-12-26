@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use ferroschem_core::{Document, Schematic};
+use lunarschem_core::{Document, Schematic};
 use serde_json::{Value, json};
 
 use crate::diff::compute_document_diff;

@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Changing the open layout (`layout.*`): a new one, its contents for saving, and every command of
-//! FerroLayout's editor, which has its own undo history beside the schematic's.
+//! LunarLayout's editor, which has its own undo history beside the schematic's.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
-use ferrolayout::tech::builtin::by_name;
-use ferrolayout::{CellChange, WriteOptions, changed_cells, gzip};
-use ferrolayout_engine::Editor;
-use ferrolayout_verify::{
+use lunarlayout::tech::builtin::by_name;
+use lunarlayout::{CellChange, WriteOptions, changed_cells, gzip};
+use lunarlayout_engine::Editor;
+use lunarlayout_verify::{
     FileStamp, LayoutSource, OpenedLayout, ToolHost, find_pdk, open_layout, with_pdk,
 };
 use serde::Serialize;
@@ -136,7 +136,7 @@ impl LoadedLayout {
     }
 }
 
-/// Commands of the editor that FerroSchem has under another name.
+/// Commands of the editor that LunarSchem has under another name.
 const LEFT_OUT: [&str; 1] = ["layout.commands"];
 
 /// Commands that need a netlist: here that of the open schematic, when none is given.
@@ -194,7 +194,7 @@ pub(super) fn catalog() -> Vec<CommandMeta> {
         ),
     ];
     all.extend(
-        ferrolayout_engine::catalog()
+        lunarlayout_engine::catalog()
             .into_iter()
             .filter(|c| !LEFT_OUT.contains(&c.id))
             .map(|c| {
@@ -227,7 +227,7 @@ pub(crate) fn replaces_layout(id: &str) -> bool {
 pub(crate) fn edits_layout(id: &str) -> bool {
     id.starts_with("layout.")
         && !replaces_layout(id)
-        && ferrolayout_engine::catalog()
+        && lunarlayout_engine::catalog()
             .iter()
             .any(|c| c.edits && c.id == id)
 }
@@ -429,9 +429,9 @@ impl Session {
         }))
     }
 
-    /// Run a command of FerroLayout's editor on the open layout.
+    /// Run a command of LunarLayout's editor on the open layout.
     pub(super) fn edit_layout(&mut self, id: &str, params: &Value) -> Result<Value, EngineError> {
-        if !ferrolayout_engine::catalog().iter().any(|c| c.id == id) {
+        if !lunarlayout_engine::catalog().iter().any(|c| c.id == id) {
             return Err(EngineError::UnknownCommand(id.to_owned()));
         }
         self.require_layout()?;
@@ -488,7 +488,7 @@ impl Session {
             (Some(path), false) => {
                 let source = LayoutSource::find(host.as_ref(), path)?;
                 let same = l.saved.is_some_and(|saved| {
-                    host.read_file(&source.path, ferrolayout::MAX_GDS_BYTES)
+                    host.read_file(&source.path, lunarlayout::MAX_GDS_BYTES)
                         .is_ok_and(|bytes| FileMark::of(&bytes) == saved)
                 });
                 if !same {

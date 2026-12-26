@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_script::host` through the public API.
+//! Tests for `lunarschem_script::host` through the public API.
 
-use ferroschem_script::ScriptError;
-use ferroschem_script::host::{MemoryVfs, NativeTclFallbackHost, ScriptVfs, TclFallbackHost};
+use lunarschem_script::ScriptError;
+use lunarschem_script::host::{MemoryVfs, NativeTclFallbackHost, ScriptVfs, TclFallbackHost};
 
 #[test]
 fn memory_vfs_enforces_size_limit_and_tracks_paths() {

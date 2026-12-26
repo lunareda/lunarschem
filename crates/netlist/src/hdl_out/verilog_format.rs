@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 FerroSchem Contributors
+// Copyright (C) 2026 LunarSchem Contributors
 // Adapted from XSCHEM, Copyright (C) 1998-2026 Stefan Frederik Schippers (GPL-2.0-or-later)
 //! Verilog module headers, parameter lists, primitive `verilog_format=` expansion,
 //! and structural module instantiations.
@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use ferroschem_core::{
+use lunarschem_core::{
     InlineEvaluator, Instance, Pin, PinDirection, Properties, Symbol, parse_template_props,
 };
 

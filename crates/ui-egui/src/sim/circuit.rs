@@ -10,13 +10,13 @@ use std::collections::VecDeque;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 
-use ferrolayout_verify::VerifyError;
-use ferroschem_engine::{Circuit, EngineError, LayoutCell, VerifyDone};
-use ferroschem_script::RunChoice;
-use ferroschem_sim::PrepareDiagnostic;
+use lunarlayout_verify::VerifyError;
+use lunarschem_engine::{Circuit, EngineError, LayoutCell, VerifyDone};
+use lunarschem_script::RunChoice;
+use lunarschem_sim::PrepareDiagnostic;
 use serde_json::{Map, Value, json};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tabs::{PlatformRequest, file_name_from_path};
 use crate::app::types::{CosimPlan, SimRunStatus};
 use crate::canvas::probe::is_hierarchical_block;
@@ -94,7 +94,7 @@ fn capacitance(v: f64) -> String {
     }
 }
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// The name the choice of the open document is kept under.
     fn run_choice_key(&self) -> String {
         self.source_path.as_ref().map_or_else(
@@ -534,7 +534,7 @@ fn pending_runs(
                 timeout_ms: run
                     .get("timeout_ms")
                     .and_then(Value::as_u64)
-                    .unwrap_or(ferroschem_sim::DEFAULT_TIMEOUT_MS),
+                    .unwrap_or(lunarschem_sim::DEFAULT_TIMEOUT_MS),
                 working_dir: working_dir.map(str::to_owned),
                 spiceinit: text(run, "spiceinit"),
                 spiceinit_wasm: text(run, "spiceinit_wasm"),

@@ -6,7 +6,7 @@ use egui::{Color32, CornerRadius, Pos2, Rect, Response, Shape, Stroke, StrokeKin
 
 use crate::components::button::UiButton;
 
-/// All general UI (Lucide) and EDA-specific icons rendered by the FerroSchem shell.
+/// All general UI (Lucide) and EDA-specific icons rendered by the LunarSchem shell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IconId {
     // General UI icons (Lucide geometry, 16x16 grid)
@@ -101,8 +101,8 @@ pub enum IconId {
     FilePlus,
     ExternalLink,
     // Product marks, in their own colours (`brand.rs`)
-    FerroSignal,
-    FerroLayout,
+    LunarWave,
+    LunarLayout,
 }
 
 impl IconId {
@@ -198,8 +198,8 @@ impl IconId {
             Self::FolderPlus,
             Self::FilePlus,
             Self::ExternalLink,
-            Self::FerroSignal,
-            Self::FerroLayout,
+            Self::LunarWave,
+            Self::LunarLayout,
         ]
     }
 }
@@ -728,8 +728,8 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: IconId, color: Colo
             ]);
         }
         // Drawn by `icons_parts` and `brand` above.
-        IconId::FerroSignal
-        | IconId::FerroLayout
+        IconId::LunarWave
+        | IconId::LunarLayout
         | IconId::Resistor
         | IconId::Capacitor
         | IconId::Inductor

@@ -102,7 +102,7 @@ impl AssetSearch {
     ///
     /// The path as written is tried in every folder first, so that
     /// `mips_cpu/top.sch` never matches an unrelated `top.sch`; only then is the
-    /// file name alone tried. A `.sym` name also finds a `.fsym` file and the
+    /// file name alone tried. A `.sym` name also finds a `.lsym` file and the
     /// other way round. A name that climbs out of its folder with `..` is
     /// refused.
     #[must_use]
@@ -158,14 +158,15 @@ impl AssetSearch {
     }
 }
 
-/// The other spellings of a symbol name: `.sym` and `.fsym` stand for each
-/// other, and a name without either may mean both.
+/// The other spellings of a symbol name: `.sym`, `.lsym` and the older `.fsym` stand for
+/// each other, and a name without any of them may mean all.
 fn extension_variants(path: &str) -> Vec<String> {
-    if let Some(stem) = path.strip_suffix(".sym") {
-        vec![format!("{stem}.fsym")]
-    } else if let Some(stem) = path.strip_suffix(".fsym") {
-        vec![format!("{stem}.sym")]
-    } else {
-        vec![format!("{path}.sym"), format!("{path}.fsym")]
-    }
+    const ENDINGS: [&str; 3] = [".sym", ".lsym", ".fsym"];
+    let own = ENDINGS.iter().find(|e| path.ends_with(*e));
+    let stem = own.and_then(|e| path.strip_suffix(e)).unwrap_or(path);
+    ENDINGS
+        .iter()
+        .filter(|e| Some(*e) != own)
+        .map(|e| format!("{stem}{e}"))
+        .collect()
 }

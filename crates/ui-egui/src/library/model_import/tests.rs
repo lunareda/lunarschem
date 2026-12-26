@@ -2,8 +2,8 @@
 //! The Import Model File steps, from a picked file to a part in every tab.
 
 use super::*;
-use ferroschem_core::SymbolResolver;
-use ferroschem_sim::{NativeNgspiceBackend, SimBackend, SimRequest};
+use lunarschem_core::SymbolResolver;
+use lunarschem_sim::{NativeNgspiceBackend, SimBackend, SimRequest};
 
 const OPAMP: &str = include_str!("../../../../sim/tests/fixtures/extmodel/vendor_opamp.lib");
 
@@ -19,7 +19,7 @@ fn text_and_zip_become_the_right_parameter() -> Result<(), String> {
 }
 
 /// Run the test circuit the dialog asked for, as a desktop host would.
-fn run_requested_test(ui: &mut FerroSchemUi) -> Result<bool, String> {
+fn run_requested_test(ui: &mut LunarSchemUi) -> Result<bool, String> {
     let backend = NativeNgspiceBackend::default();
     if backend.probe_version().is_err() {
         return Ok(false);
@@ -40,7 +40,7 @@ fn run_requested_test(ui: &mut FerroSchemUi) -> Result<bool, String> {
                     working_dir: None,
                     extra_files: Vec::new(),
                     spiceinit: None,
-                    cosim: ferroschem_sim::CosimRun::default(),
+                    cosim: lunarschem_sim::CosimRun::default(),
                 })
                 .map_err(|e| e.to_string())?;
             ui.deliver_sim_result(
@@ -61,7 +61,7 @@ fn run_requested_test(ui: &mut FerroSchemUi) -> Result<bool, String> {
 
 #[test]
 fn picked_opamp_is_tested_reviewed_and_reaches_every_tab() -> Result<(), String> {
-    let mut ui = FerroSchemUi::new();
+    let mut ui = LunarSchemUi::new();
     let first = ui.tab_summaries().first().map(|t| t.id).ok_or("tab")?;
     // Imported while the second tab is shown.
     ui.open_new_tab();
@@ -133,7 +133,7 @@ fn picked_opamp_is_tested_reviewed_and_reaches_every_tab() -> Result<(), String>
     );
 
     // After a restart, the host gives the kept files back.
-    let mut fresh = FerroSchemUi::new();
+    let mut fresh = LunarSchemUi::new();
     fresh.restore_downloaded_models(stored);
     assert!(
         fresh
@@ -147,7 +147,7 @@ fn picked_opamp_is_tested_reviewed_and_reaches_every_tab() -> Result<(), String>
 
 #[test]
 fn unreadable_file_is_reported_and_no_dialog_opens() {
-    let mut ui = FerroSchemUi::new();
+    let mut ui = LunarSchemUi::new();
     ui.deliver_model_file("photo.lib", vec![0xff, 0xd8, 0xff, 0x00]);
     assert!(!ui.model_import.is_open());
     assert!(ui.last_error().is_some_and(|e| e.contains("photo.lib")));
@@ -155,10 +155,10 @@ fn unreadable_file_is_reported_and_no_dialog_opens() {
 
 #[test]
 fn test_without_ngspice_shows_how_to_install_it() -> Result<(), String> {
-    let mut ui = FerroSchemUi::new();
+    let mut ui = LunarSchemUi::new();
     ui.deliver_model_file("vendor_opamp.lib", OPAMP.as_bytes().to_vec());
     ui.start_model_test();
-    let missing = NativeNgspiceBackend::with_binary("/no-such-folder/ferroschem-test/ngspice");
+    let missing = NativeNgspiceBackend::with_binary("/no-such-folder/lunarschem-test/ngspice");
     let deck = ui
         .drain_platform_requests()
         .into_iter()
@@ -174,7 +174,7 @@ fn test_without_ngspice_shows_how_to_install_it() -> Result<(), String> {
             working_dir: None,
             extra_files: Vec::new(),
             spiceinit: None,
-            cosim: ferroschem_sim::CosimRun::default(),
+            cosim: lunarschem_sim::CosimRun::default(),
         })
         .err()
         .ok_or("a missing ngspice ran")?;

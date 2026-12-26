@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Canonical FerroSchem project configuration (`ferroschem.toml`) and overlay semantics.
+//! Canonical LunarSchem project configuration (`lunarschem.toml`) and overlay semantics.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,10 +11,10 @@ use crate::config::sections::{
     AiChoice, CornerConfig, SessionState, TestbenchConfig, WorkspaceMeta,
 };
 
-/// Canonical, format-independent project configuration (`ferroschem.toml`).
+/// Canonical, format-independent project configuration (`lunarschem.toml`).
 ///
-/// Both FerroSchem's native TOML manifest and legacy `xschemrc` scripts populate this
-/// same struct. When both exist in a project, `ferroschem.toml` overlays and overrides
+/// Both LunarSchem's native TOML manifest and legacy `xschemrc` scripts populate this
+/// same struct. When both exist in a project, `lunarschem.toml` overlays and overrides
 /// values derived from `xschemrc`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -28,7 +28,7 @@ pub struct ProjectConfig {
     pub scripts: ScriptConfig,
     pub digital: DigitalConfig,
     /// Paths of outside programs by tool key (`ngspice`, `ghdl`, ...), see
-    /// `ferroschem_toolpaths::Tool`.
+    /// `lunarschem_toolpaths::Tool`.
     pub tools: BTreeMap<String, String>,
     pub corners: BTreeMap<String, CornerConfig>,
     pub testbenches: BTreeMap<String, TestbenchConfig>,
@@ -94,18 +94,18 @@ pub struct ScriptConfig {
 }
 
 impl ProjectConfig {
-    /// Parse canonical `ProjectConfig` from TOML text (`ferroschem.toml`).
+    /// Parse canonical `ProjectConfig` from TOML text (`lunarschem.toml`).
     pub fn from_toml(text: &str) -> Result<Self, ScriptError> {
-        toml::from_str(text).map_err(|e| ScriptError::Eval(format!("invalid ferroschem.toml: {e}")))
+        toml::from_str(text).map_err(|e| ScriptError::Eval(format!("invalid lunarschem.toml: {e}")))
     }
 
     /// Serialize this `ProjectConfig` into clean, human-readable TOML.
     pub fn to_toml(&self) -> Result<String, ScriptError> {
         toml::to_string_pretty(self)
-            .map_err(|e| ScriptError::Eval(format!("failed to serialize ferroschem.toml: {e}")))
+            .map_err(|e| ScriptError::Eval(format!("failed to serialize lunarschem.toml: {e}")))
     }
 
-    /// Layer `overlay` on top of `self` (`ferroschem.toml` over `xschemrc`, the local file
+    /// Layer `overlay` on top of `self` (`lunarschem.toml` over `xschemrc`, the local file
     /// over the shared one, a member's file over its workspace's).
     pub fn merge_overlay(&mut self, overlay: Self) {
         if overlay.workspace.schema.is_some() {

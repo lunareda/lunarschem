@@ -3,8 +3,8 @@
 //! file and the local file, tool paths held back until the workspace is trusted, and the
 //! problems `workspace.check` reports.
 
-use ferroschem_engine::Session;
-use ferroschem_toolpaths::{Source, Tool};
+use lunarschem_engine::Session;
+use lunarschem_toolpaths::{Source, Tool};
 use serde_json::{Value, json};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -20,9 +20,9 @@ fn take_turn() -> std::sync::MutexGuard<'static, ()> {
 
 fn files() -> Value {
     json!({
-        "/ws/ferroschem.toml": "[workspace]\nschema = 1\nmembers = [\"amp\"]\n\n[pdk]\nname = \"sky130A\"\ncorner = \"tt\"\n\n[corners.tt]\nlib = \"tt\"\ntemperature = 27\n\n[tools]\nngspice = \"/opt/ws/bin/ngspice\"\n",
-        "/ws/amp/ferroschem.yaml": "project:\n  name: amp\nsim:\n  extra_options: [\"reltol=1e-4\"]\ntestbenches:\n  gain:\n    file: tb/gain.sch\n    analysis: \"ac dec 10 1 1e9\"\n    corners: [tt]\n",
-        "/ws/amp/ferroschem.local.toml": "[tools]\nngspice = \"bin/ngspice\"\n",
+        "/ws/lunarschem.toml": "[workspace]\nschema = 1\nmembers = [\"amp\"]\n\n[pdk]\nname = \"sky130A\"\ncorner = \"tt\"\n\n[corners.tt]\nlib = \"tt\"\ntemperature = 27\n\n[tools]\nngspice = \"/opt/ws/bin/ngspice\"\n",
+        "/ws/amp/lunarschem.yaml": "project:\n  name: amp\nsim:\n  extra_options: [\"reltol=1e-4\"]\ntestbenches:\n  gain:\n    file: tb/gain.sch\n    analysis: \"ac dec 10 1 1e9\"\n    corners: [tt]\n",
+        "/ws/amp/lunarschem.local.toml": "[tools]\nngspice = \"bin/ngspice\"\n",
     })
 }
 
@@ -63,8 +63,8 @@ fn member_workspace_layers_parent_shared_and_local_settings() -> TestResult {
     // `[digital]` paths start from the folder whose file lists them.
     assert_eq!(s.digital_folder().as_deref(), Some("/ws/amp"));
     let shared = json!({
-        "/ws/ferroschem.toml": "[workspace]\nmembers = [\"amp\"]\n[digital]\nsources = [\"rtl/*.v\"]\n",
-        "/ws/amp/ferroschem.toml": "[project]\nname = \"amp\"\n",
+        "/ws/lunarschem.toml": "[workspace]\nmembers = [\"amp\"]\n[digital]\nsources = [\"rtl/*.v\"]\n",
+        "/ws/amp/lunarschem.toml": "[project]\nname = \"amp\"\n",
     });
     s.execute(
         "workspace.load",
@@ -82,12 +82,12 @@ fn tool_paths_apply_only_once_trusted_and_closing_removes_them() -> TestResult {
         "workspace.load",
         &json!({ "root": "/ws/amp", "files": files() }),
     )?;
-    let before = ferroschem_toolpaths::resolve(Tool::Ngspice);
+    let before = lunarschem_toolpaths::resolve(Tool::Ngspice);
     assert!(before.is_none_or(|r| !matches!(r.source, Source::Workspace | Source::Local)));
 
     let info = s.execute("workspace.trust_tools", &json!({ "trusted": true }))?;
     assert_eq!(info["needs_trust"], false);
-    let local = ferroschem_toolpaths::resolve(Tool::Ngspice);
+    let local = lunarschem_toolpaths::resolve(Tool::Ngspice);
     assert_eq!(local.as_ref().map(|r| r.source), Some(Source::Local));
     // Relative paths in the local file are read from the workspace folder.
     assert_eq!(
@@ -105,7 +105,7 @@ fn tool_paths_apply_only_once_trusted_and_closing_removes_them() -> TestResult {
     );
 
     s.execute("workspace.close", &Value::Null)?;
-    let after = ferroschem_toolpaths::resolve(Tool::Ngspice);
+    let after = lunarschem_toolpaths::resolve(Tool::Ngspice);
     assert!(after.is_none_or(|r| !matches!(r.source, Source::Workspace | Source::Local)));
     Ok(())
 }
@@ -118,7 +118,7 @@ fn check_reports_undefined_corner_and_missing_tool_and_load_errors_name_the_line
         "workspace.load",
         &json!({
             "root": "/w",
-            "files": { "/w/ferroschem.toml": "[pdk]\ncorner = \"ff\"\n[corners.tt]\nlib = \"tt\"\n[tools]\nspicey = \"/x\"\nngspice = \"/does/not/exist/ngspice\"\n" }
+            "files": { "/w/lunarschem.toml": "[pdk]\ncorner = \"ff\"\n[corners.tt]\nlib = \"tt\"\n[tools]\nspicey = \"/x\"\nngspice = \"/does/not/exist/ngspice\"\n" }
         }),
     )?;
     let check = s.execute("workspace.check", &Value::Null)?;
@@ -130,10 +130,10 @@ fn check_reports_undefined_corner_and_missing_tool_and_load_errors_name_the_line
 
     let bad = s.execute(
         "workspace.load",
-        &json!({ "root": "/b", "files": { "/b/ferroschem.toml": "[pdk]\nname = \"x\"\nname = \"y\"\n" } }),
+        &json!({ "root": "/b", "files": { "/b/lunarschem.toml": "[pdk]\nname = \"x\"\nname = \"y\"\n" } }),
     );
     let message = bad.err().map(|e| e.to_string()).unwrap_or_default();
-    assert!(message.contains("/b/ferroschem.toml:3"), "{message}");
+    assert!(message.contains("/b/lunarschem.toml:3"), "{message}");
     Ok(())
 }
 
@@ -141,7 +141,7 @@ fn check_reports_undefined_corner_and_missing_tool_and_load_errors_name_the_line
 fn the_workspace_sets_the_integration_method_and_a_session_may_change_it() -> TestResult {
     let _turn = take_turn();
     let mut s = Session::new();
-    let load = |text: &str| json!({ "root": "/buck", "files": { "/buck/ferroschem.toml": text } });
+    let load = |text: &str| json!({ "root": "/buck", "files": { "/buck/lunarschem.toml": text } });
     s.execute(
         "workspace.load",
         &load("[workspace]\nschema = 1\n[sim]\nmethod = \"gear\"\ntrtol = 1\n"),

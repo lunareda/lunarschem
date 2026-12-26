@@ -6,7 +6,7 @@ mod dock_support;
 
 use dock_support::{Harness, RAW};
 use egui::{Event, Key, Modifiers, Pos2, RawInput, Rect};
-use ferroschem_ui_egui::{ActiveTool, PanelId};
+use lunarschem_ui_egui::{ActiveTool, PanelId};
 
 type Setup = fn(&mut Harness) -> Result<(), String>;
 
@@ -437,7 +437,7 @@ fn rubberband_shortcuts_cycle_mode_and_start_orthogonal_move() -> Result<(), Str
     assert_eq!(h.app.rubberband_mode, initial.cycle());
 
     // Reset mode to Off, select everything, and press Shift+M -> starts orthogonal rubberband move.
-    h.app.rubberband_mode = ferroschem_ui_egui::UiRubberbandMode::Off;
+    h.app.rubberband_mode = lunarschem_ui_egui::UiRubberbandMode::Off;
     h.app.select_all();
     h.idle(2);
     run(
@@ -452,7 +452,7 @@ fn rubberband_shortcuts_cycle_mode_and_start_orthogonal_move() -> Result<(), Str
     assert!(h.app.drag_move.is_some());
     assert_eq!(
         h.app.active_move_rubberband(),
-        ferroschem_ui_egui::UiRubberbandMode::Orthogonal
+        lunarschem_ui_egui::UiRubberbandMode::Orthogonal
     );
     Ok(())
 }

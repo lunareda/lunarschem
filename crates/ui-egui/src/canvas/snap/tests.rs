@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use ferroschem_core::{
+use lunarschem_core::{
     MemoryLibrary, Pin, PinDirection, Properties, Rotation, Schematic, Symbol, Wire,
 };
-use ferroschem_render::EmptyResolver;
+use lunarschem_render::EmptyResolver;
 
 use super::*;
 
@@ -131,14 +131,14 @@ fn wire_snap_prioritizes_pin_over_coarse_grid_and_projects_t_junctions() {
 
 fn make_snap_test_symbol() -> Symbol {
     let mut sym = Symbol::default();
-    sym.graphics.lines.push(ferroschem_core::Line {
-        layer: ferroschem_core::LayerRole::SymbolBody,
+    sym.graphics.lines.push(lunarschem_core::Line {
+        layer: lunarschem_core::LayerRole::SymbolBody,
         a: Point::new(0.0, -20.0),
         b: Point::new(0.0, 20.0),
         props: Properties::default(),
     });
-    sym.graphics.rects.push(ferroschem_core::Rect {
-        layer: ferroschem_core::LayerRole::SymbolBody,
+    sym.graphics.rects.push(lunarschem_core::Rect {
+        layer: lunarschem_core::LayerRole::SymbolBody,
         a: Point::new(-8.0, -12.0),
         b: Point::new(8.0, 12.0),
         props: Properties::default(),
@@ -208,32 +208,32 @@ fn indexed_hit_test_and_wire_snap_match_linear_reference_across_grid_and_200_ins
     });
 
     // Graphics of every variant: Text, Line, Arc, Polygon, Rect
-    sch.graphics.texts.push(ferroschem_core::Text {
+    sch.graphics.texts.push(lunarschem_core::Text {
         text: "NOTE".to_owned(),
         pos: Point::new(220.0, 20.0),
         rot: Rotation::Deg0,
         flip: false,
         xscale: 0.3,
         yscale: 0.3,
-        layer: ferroschem_core::LayerRole::Text,
+        layer: lunarschem_core::LayerRole::Text,
         props: Properties::default(),
     });
-    sch.graphics.lines.push(ferroschem_core::Line {
-        layer: ferroschem_core::LayerRole::SymbolBody,
+    sch.graphics.lines.push(lunarschem_core::Line {
+        layer: lunarschem_core::LayerRole::SymbolBody,
         a: Point::new(220.0, 80.0),
         b: Point::new(260.0, 80.0),
         props: Properties::default(),
     });
-    sch.graphics.arcs.push(ferroschem_core::Arc {
-        layer: ferroschem_core::LayerRole::SymbolBody,
+    sch.graphics.arcs.push(lunarschem_core::Arc {
+        layer: lunarschem_core::LayerRole::SymbolBody,
         center: Point::new(240.0, 140.0),
         radius: 20.0,
         start_angle: 0.0,
         arc_angle: 180.0,
         props: Properties::default(),
     });
-    sch.graphics.polygons.push(ferroschem_core::Polygon {
-        layer: ferroschem_core::LayerRole::SymbolBody,
+    sch.graphics.polygons.push(lunarschem_core::Polygon {
+        layer: lunarschem_core::LayerRole::SymbolBody,
         points: vec![
             Point::new(300.0, 40.0),
             Point::new(330.0, 40.0),
@@ -241,18 +241,18 @@ fn indexed_hit_test_and_wire_snap_match_linear_reference_across_grid_and_200_ins
         ],
         props: Properties::default(),
     });
-    sch.graphics.rects.push(ferroschem_core::Rect {
-        layer: ferroschem_core::LayerRole::SymbolBody,
+    sch.graphics.rects.push(lunarschem_core::Rect {
+        layer: lunarschem_core::LayerRole::SymbolBody,
         a: Point::new(300.0, 100.0),
         b: Point::new(340.0, 130.0),
         props: Properties::default(),
     });
 
     let doc = Document::Schematic(sch.clone());
-    let scene = ferroschem_render::Scene2d::from_schematic_with_resolver(
+    let scene = lunarschem_render::Scene2d::from_schematic_with_resolver(
         &sch,
-        &ferroschem_render::LayerPalette::default(),
-        &ferroschem_render::SceneOptions::default(),
+        &lunarschem_render::LayerPalette::default(),
+        &lunarschem_render::SceneOptions::default(),
         &lib,
         None,
         "",
@@ -326,10 +326,10 @@ fn indexed_hit_test_and_wire_snap_match_linear_reference_across_grid_and_200_ins
         });
     }
     let large_doc = Document::Schematic(large_sch.clone());
-    let large_scene = ferroschem_render::Scene2d::from_schematic_with_resolver(
+    let large_scene = lunarschem_render::Scene2d::from_schematic_with_resolver(
         &large_sch,
-        &ferroschem_render::LayerPalette::default(),
-        &ferroschem_render::SceneOptions::default(),
+        &lunarschem_render::LayerPalette::default(),
+        &lunarschem_render::SceneOptions::default(),
         &lib,
         None,
         "",
@@ -373,7 +373,7 @@ fn indexed_hit_test_and_wire_snap_match_linear_reference_across_grid_and_200_ins
 /// corner block used to take is free canvas again.
 #[test]
 fn canvas_clicks_follow_compact_helper_badges() {
-    use ferroschem_core::{DisplayResolver, LayerRole, Line, Text};
+    use lunarschem_core::{DisplayResolver, LayerRole, Line, Text};
     let mut corner = Symbol::default();
     corner.props.set("type", "netlist_commands");
     corner.props.set("template", "name=CORNER corner=tt");
@@ -420,10 +420,10 @@ fn canvas_clicks_follow_compact_helper_badges() {
             inner: &lib,
             compact,
         };
-        let scene = ferroschem_render::Scene2d::from_schematic_with_resolver(
+        let scene = lunarschem_render::Scene2d::from_schematic_with_resolver(
             &sch,
-            &ferroschem_render::LayerPalette::default(),
-            &ferroschem_render::SceneOptions::default(),
+            &lunarschem_render::LayerPalette::default(),
+            &lunarschem_render::SceneOptions::default(),
             &resolver,
             None,
             "",
@@ -470,10 +470,10 @@ fn a_wire_one_grid_step_long_can_end() {
         b: Point::new(100.0, 0.0),
         props: Properties::default(),
     });
-    let scene = ferroschem_render::Scene2d::from_schematic_with_resolver(
+    let scene = lunarschem_render::Scene2d::from_schematic_with_resolver(
         &sch,
-        &ferroschem_render::LayerPalette::default(),
-        &ferroschem_render::SceneOptions::default(),
+        &lunarschem_render::LayerPalette::default(),
+        &lunarschem_render::SceneOptions::default(),
         &lib,
         None,
         "",

@@ -135,7 +135,7 @@ impl InputMode {
 }
 
 fn mode_id() -> Id {
-    Id::new("ferroschem_input_mode")
+    Id::new("lunarschem_input_mode")
 }
 
 /// The body size touch mode uses for a chosen `body` size.

@@ -14,8 +14,8 @@ mod update_release;
 mod verify;
 mod web;
 
-/// (crate dir, layer). A crate may only depend on ferroschem crates of a lower layer.
-/// The FerroSignal and FerroLayout crates come from their own repositories and keep their own rules
+/// (crate dir, layer). A crate may only depend on lunarschem crates of a lower layer.
+/// The LunarWave and LunarLayout crates come from their own repositories and keep their own rules
 /// there.
 const LAYERS: &[(&str, u8)] = &[
     ("core", 0),
@@ -33,8 +33,8 @@ const LAYERS: &[(&str, u8)] = &[
     ("assistant", 3),
     ("ui-egui", 4),
 ];
-/// UI crates only the app layer may use. The FerroSignal and FerroLayout widgets draw with egui, so
-/// they count as ones; the FerroSignal dataset and reader crates and `ferrolayout` may be used
+/// UI crates only the app layer may use. The LunarWave and LunarLayout widgets draw with egui, so
+/// they count as ones; the LunarWave dataset and reader crates and `lunarlayout` may be used
 /// anywhere.
 const UI_DEPS: &[&str] = &[
     "egui",
@@ -42,8 +42,8 @@ const UI_DEPS: &[&str] = &[
     "winit",
     "wgpu",
     "rfd",
-    "ferrosignal-egui",
-    "ferrolayout-egui",
+    "lunarwave-egui",
+    "lunarlayout-egui",
 ];
 
 fn main() -> ExitCode {
@@ -78,7 +78,7 @@ fn layers() -> ExitCode {
         };
         for line in text.lines() {
             let name = line.split(['=', '.']).next().unwrap_or("").trim();
-            if let Some(dep) = name.strip_prefix("ferroschem-") {
+            if let Some(dep) = name.strip_prefix("lunarschem-") {
                 let dep_layer = LAYERS.iter().find(|(d, _)| *d == dep).map(|(_, l)| *l);
                 if dep_layer.is_some_and(|l| l >= *layer) {
                     eprintln!("layer violation: {dir} (L{layer}) depends on {dep}");

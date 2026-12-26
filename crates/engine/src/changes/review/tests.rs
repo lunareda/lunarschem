@@ -348,7 +348,7 @@ fn an_assistants_layout_edit_waits_for_a_yes_and_acts_on_what_was_selected()
     let left: Vec<u32> = cell.map_or_else(Vec::new, |c| c.shapes.iter().map(|x| x.id.0).collect());
     assert_eq!(left, [1]);
 
-    let script = json!({ "source": "ai", "code": "ferroschem.layout('shape.add', { layer = '68/20', rect = {0, 0, 1, 1} })" });
+    let script = json!({ "source": "ai", "code": "lunarschem.layout('shape.add', { layer = '68/20', rect = {0, 0, 1, 1} })" });
     let staged = s.execute("script.eval", &script)?;
     assert_eq!((staged["staged"].as_bool(), shapes(&s)), (Some(true), 1));
     let id = staged["proposal"]["id"].clone();
@@ -391,7 +391,7 @@ fn an_assistant_gets_the_same_answer_by_every_way_in() -> Result<(), EngineError
             let refused = s.execute(command, &steps);
             assert!(refused.is_err_and(|e| e.to_string().contains(id)), "{id}");
         }
-        let script = json!({ "source": "ai", "code": format!("ferroschem.exec('{id}', {{}})") });
+        let script = json!({ "source": "ai", "code": format!("lunarschem.exec('{id}', {{}})") });
         let refused = s.execute("script.eval", &script);
         assert!(refused.is_err_and(|e| e.to_string().contains(id)), "{id}");
     }

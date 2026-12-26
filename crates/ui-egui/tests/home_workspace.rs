@@ -3,9 +3,9 @@
 //! paths, the Workspace page, the Start page's workspace list and Preferences > Tools.
 
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
-use ferroschem_ui_egui::workspace::NewFileKind;
-use ferroschem_ui_egui::{
-    AppView, FerroSchemUi, HomeSection, PanelId, PlatformRequest, PrefsCategory, ToolPathRow,
+use lunarschem_ui_egui::workspace::NewFileKind;
+use lunarschem_ui_egui::{
+    AppView, HomeSection, LunarSchemUi, PanelId, PlatformRequest, PrefsCategory, ToolPathRow,
     WorkspaceDialogState, search_texts,
 };
 use serde_json::json;
@@ -13,7 +13,7 @@ use serde_json::json;
 const W: f32 = 1280.0;
 const H: f32 = 800.0;
 
-fn frame(app: &mut FerroSchemUi, ctx: &egui::Context, events: Vec<Event>) {
+fn frame(app: &mut LunarSchemUi, ctx: &egui::Context, events: Vec<Event>) {
     let input = RawInput {
         screen_rect: Some(Rect::from_min_max(Pos2::ZERO, Pos2::new(W, H))),
         events,
@@ -22,7 +22,7 @@ fn frame(app: &mut FerroSchemUi, ctx: &egui::Context, events: Vec<Event>) {
     let _ = ctx.run(input, |ctx| app.ui(ctx));
 }
 
-fn click(app: &mut FerroSchemUi, ctx: &egui::Context, id: &str) -> Result<(), String> {
+fn click(app: &mut LunarSchemUi, ctx: &egui::Context, id: &str) -> Result<(), String> {
     let pos = app
         .last_layout
         .control_rects
@@ -43,8 +43,8 @@ fn click(app: &mut FerroSchemUi, ctx: &egui::Context, id: &str) -> Result<(), St
 }
 
 /// A window with the in-memory workspace `/amp` open, as the browser opens one.
-fn open_amp(tools: bool) -> Result<FerroSchemUi, String> {
-    let mut app = FerroSchemUi::new_on_home();
+fn open_amp(tools: bool) -> Result<LunarSchemUi, String> {
+    let mut app = LunarSchemUi::new_on_home();
     let mut shared = "[pdk]\ncorner = \"tt\"\n".to_owned();
     if tools {
         shared.push_str("[tools]\nngspice = \"/opt/ngspice/bin/ngspice\"\n");
@@ -52,7 +52,7 @@ fn open_amp(tools: bool) -> Result<FerroSchemUi, String> {
     app.session
         .execute(
             "workspace.load",
-            &json!({ "root": "/amp", "files": { "/amp/ferroschem.toml": shared } }),
+            &json!({ "root": "/amp", "files": { "/amp/lunarschem.toml": shared } }),
         )
         .map_err(|e| e.to_string())?;
     app.workspace_opened("/amp", vec!["designs/amp.sch".to_owned()]);
@@ -81,7 +81,7 @@ fn the_workspace_page_lists_files_and_opens_one_on_click() -> Result<(), String>
     let ctx = egui::Context::default();
     let mut app = open_amp(false)?;
     assert_eq!(app.home_section, HomeSection::Workspace);
-    assert_eq!(app.window_title(), "amp - FerroSchem");
+    assert_eq!(app.window_title(), "amp - LunarSchem");
     frame(&mut app, &ctx, Vec::new());
     frame(&mut app, &ctx, Vec::new());
     for id in [
@@ -117,7 +117,7 @@ fn the_workspace_page_lists_files_and_opens_one_on_click() -> Result<(), String>
 #[test]
 fn preferences_tools_lists_each_tool_with_browse_and_reset() -> Result<(), String> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new_on_home();
+    let mut app = LunarSchemUi::new_on_home();
     app.env_status.tools = vec![ToolPathRow {
         key: "ngspice".to_owned(),
         label: "ngspice".to_owned(),
@@ -159,7 +159,7 @@ fn preferences_tools_lists_each_tool_with_browse_and_reset() -> Result<(), Strin
 
 #[test]
 fn the_workspace_picks_its_ai_provider_when_it_is_set_up() -> Result<(), String> {
-    let mut app = FerroSchemUi::new_on_home();
+    let mut app = LunarSchemUi::new_on_home();
     app.set_show_ai_features(true);
     let id = app.add_ai_endpoint();
     let second = app.add_ai_endpoint();
@@ -176,7 +176,7 @@ fn the_workspace_picks_its_ai_provider_when_it_is_set_up() -> Result<(), String>
         .execute(
             "workspace.load",
             &json!({ "root": "/amp", "files": {
-                "/amp/ferroschem.toml": "[ai]\nprovider = \"team server\"\nmodel = \"large\"\n"
+                "/amp/lunarschem.toml": "[ai]\nprovider = \"team server\"\nmodel = \"large\"\n"
             } }),
         )
         .map_err(|e| e.to_string())?;
@@ -194,7 +194,7 @@ fn the_workspace_picks_its_ai_provider_when_it_is_set_up() -> Result<(), String>
         .execute(
             "workspace.load",
             &json!({ "root": "/amp", "files": {
-                "/amp/ferroschem.toml": "[ai]\nprovider = \"elsewhere\"\n"
+                "/amp/lunarschem.toml": "[ai]\nprovider = \"elsewhere\"\n"
             } }),
         )
         .map_err(|e| e.to_string())?;
@@ -244,18 +244,18 @@ fn search_results_open_the_file_and_folders_group_the_files() -> Result<(), Stri
 #[test]
 fn nested_explorer_tree_multi_root_and_quick_open_work() -> Result<(), String> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     app.session
         .execute(
             "workspace.load",
-            &json!({ "root": "/chip", "files": { "/chip/ferroschem.toml": "[project]\nname = \"chip\"\n" } }),
+            &json!({ "root": "/chip", "files": { "/chip/lunarschem.toml": "[project]\nname = \"chip\"\n" } }),
         )
         .map_err(|e| e.to_string())?;
     app.workspace_opened_with_dirs(
         "/chip",
         vec![
-            "designs/blocks/alu/add.fsch".to_owned(),
-            "top.fsch".to_owned(),
+            "designs/blocks/alu/add.lsch".to_owned(),
+            "top.lsch".to_owned(),
         ],
         vec![
             "designs".to_owned(),
@@ -266,7 +266,7 @@ fn nested_explorer_tree_multi_root_and_quick_open_work() -> Result<(), String> {
     );
     app.attach_workspace_folder(
         "/ip_lib".to_owned(),
-        vec!["cells/buf.fsym".to_owned()],
+        vec!["cells/buf.lsym".to_owned()],
         vec!["cells".to_owned()],
     );
     assert_eq!(app.view, AppView::Workspace);
@@ -278,8 +278,8 @@ fn nested_explorer_tree_multi_root_and_quick_open_work() -> Result<(), String> {
         "workspace_explorer.filter",
         "workspace.folder.designs",
         "workspace.folder.designs/empty",
-        "workspace.file.designs/blocks/alu/add.fsch",
-        "workspace.extra.0.file.cells/buf.fsym",
+        "workspace.file.designs/blocks/alu/add.lsch",
+        "workspace.extra.0.file.cells/buf.lsym",
     ] {
         assert!(
             app.last_layout.control_rects.contains_key(id),
@@ -320,7 +320,7 @@ fn nested_explorer_tree_multi_root_and_quick_open_work() -> Result<(), String> {
     assert_eq!(
         app.drain_platform_requests(),
         vec![PlatformRequest::OpenRecent {
-            id: "/ip_lib/cells/buf.fsym".to_owned()
+            id: "/ip_lib/cells/buf.lsym".to_owned()
         }]
     );
     Ok(())
@@ -340,7 +340,7 @@ fn top_switcher_and_workspace_dialogs_emit_requests_and_close_on_esc() -> Result
     );
 
     // The files button shows and hides the panel, and leads there from Home.
-    let shown = |app: &FerroSchemUi| app.panels.is_shown(PanelId::Workspace, true);
+    let shown = |app: &LunarSchemUi| app.panels.is_shown(PanelId::Workspace, true);
     app.close_panel(PanelId::Workspace);
     frame(&mut app, &ctx, Vec::new());
     click(&mut app, &ctx, "top.workspace_files")?;
@@ -372,7 +372,7 @@ fn top_switcher_and_workspace_dialogs_emit_requests_and_close_on_esc() -> Result
         app.drain_platform_requests(),
         vec![PlatformRequest::CreateWorkspaceFile {
             root: "/amp".to_owned(),
-            rel_path: "designs/inv_1.fsch".to_owned(),
+            rel_path: "designs/inv_1.lsch".to_owned(),
             kind: NewFileKind::Schematic,
         }]
     );
@@ -413,7 +413,7 @@ fn top_switcher_and_workspace_dialogs_emit_requests_and_close_on_esc() -> Result
         app.drain_platform_requests(),
         vec![PlatformRequest::CreateNewWorkspace {
             parent_dir: Some("/proj/empty".to_owned()),
-            starter: ferroschem_script::starter::Starter {
+            starter: lunarschem_script::starter::Starter {
                 designs_dir: true,
                 ..Default::default()
             },
@@ -427,15 +427,15 @@ fn top_switcher_and_workspace_dialogs_emit_requests_and_close_on_esc() -> Result
     );
     assert!(matches!(
         &app.workspace_ui.dialog,
-        Some(ferroschem_ui_egui::WorkspaceDialogState::NewWorkspace { error: Some(e), .. }) if e == "not empty"
+        Some(lunarschem_ui_egui::WorkspaceDialogState::NewWorkspace { error: Some(e), .. }) if e == "not empty"
     ));
     // A click picks what it is for.
     frame(&mut app, &ctx, Vec::new());
     click(&mut app, &ctx, "modal.workspace_dialog.digital")?;
     assert!(matches!(
         &app.workspace_ui.dialog,
-        Some(ferroschem_ui_egui::WorkspaceDialogState::NewWorkspace {
-            kind: ferroschem_script::starter::WorkspaceKind::Digital,
+        Some(lunarschem_ui_egui::WorkspaceDialogState::NewWorkspace {
+            kind: lunarschem_script::starter::WorkspaceKind::Digital,
             ..
         })
     ));
@@ -447,14 +447,14 @@ fn top_switcher_and_workspace_dialogs_emit_requests_and_close_on_esc() -> Result
 #[test]
 fn structured_settings_save_project_name_and_library_paths() -> Result<(), String> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new_on_home();
+    let mut app = LunarSchemUi::new_on_home();
     app.session
         .execute(
             "workspace.load",
             &json!({
                 "root": "/amp",
                 "files": {
-                    "/amp/ferroschem.toml": "[workspace]\nschema = 1\n[project]\nname = \"amp\"\n[libraries]\nsearch_paths = [\"designs\"]\n"
+                    "/amp/lunarschem.toml": "[workspace]\nschema = 1\n[project]\nname = \"amp\"\n[libraries]\nsearch_paths = [\"designs\"]\n"
                 }
             }),
         )
@@ -491,7 +491,7 @@ fn structured_settings_save_project_name_and_library_paths() -> Result<(), Strin
 
 #[test]
 fn the_integration_method_is_saved_in_the_workspace_or_kept_in_the_session() -> Result<(), String> {
-    let mut app = FerroSchemUi::new_on_home();
+    let mut app = LunarSchemUi::new_on_home();
     app.set_solver_option("method", "gear")?;
     assert_eq!(app.session.solver_in_effect().0.id(), "gear");
     assert!(app.drain_platform_requests().is_empty());
@@ -501,7 +501,7 @@ fn the_integration_method_is_saved_in_the_workspace_or_kept_in_the_session() -> 
             "workspace.load",
             &json!({
                 "root": "/amp",
-                "files": { "/amp/ferroschem.toml": "[workspace]\nschema = 1\n" }
+                "files": { "/amp/lunarschem.toml": "[workspace]\nschema = 1\n" }
             }),
         )
         .map_err(|e| e.to_string())?;
@@ -526,7 +526,7 @@ fn the_integration_method_is_saved_in_the_workspace_or_kept_in_the_session() -> 
             "workspace.load",
             &json!({
                 "root": "/amp",
-                "files": { "/amp/ferroschem.toml": "[workspace]\nschema = 1\n[sim]\ntrtol = 1\n" }
+                "files": { "/amp/lunarschem.toml": "[workspace]\nschema = 1\n[sim]\ntrtol = 1\n" }
             }),
         )
         .map_err(|e| e.to_string())?;

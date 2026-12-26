@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_assistant::transport` through the public API.
+//! Tests for `lunarschem_assistant::transport` through the public API.
 
-use ferroschem_assistant::transport::HttpHeader;
+use lunarschem_assistant::transport::HttpHeader;
 
 #[test]
 fn http_header_redacts_auth_headers_in_debug() {

@@ -22,44 +22,44 @@ const MAX_SCRIPT_COMMANDS: usize = 2048;
 const MAX_STDOUT_LINES: usize = 4096;
 const MAX_STDOUT_BYTES: usize = 256 * 1024;
 
-const FERROSCHEM_LUA_PRELUDE: &str = r#"
-function ferroschem.add_wire(a, b, opts)
+const LUNARSCHEM_LUA_PRELUDE: &str = r#"
+function lunarschem.add_wire(a, b, opts)
     local p = { a = a, b = b }
     if type(opts) == "table" then
         for k, v in pairs(opts) do
             p[k] = v
         end
     end
-    return ferroschem.exec("sch.wire.add", p)
+    return lunarschem.exec("sch.wire.add", p)
 end
 
-function ferroschem.place(symbol, pos, opts)
+function lunarschem.place(symbol, pos, opts)
     local p = { symbol = symbol, pos = pos }
     if type(opts) == "table" then
         for k, v in pairs(opts) do
             p[k] = v
         end
     end
-    return ferroschem.exec("sch.instance.place", p)
+    return lunarschem.exec("sch.instance.place", p)
 end
 
--- Edit the open layout: ferroschem.layout("shape.add", { layer = "68/20", rect = {0, 0, 1, 1} })
-function ferroschem.layout(command, params)
-    return ferroschem.exec("layout." .. command, params)
+-- Edit the open layout: lunarschem.layout("shape.add", { layer = "68/20", rect = {0, 0, 1, 1} })
+function lunarschem.layout(command, params)
+    return lunarschem.exec("layout." .. command, params)
 end
 
-function ferroschem.set_prop(target, key, value)
+function lunarschem.set_prop(target, key, value)
     if type(target) == "table" and key == nil then
-        return ferroschem.exec("sch.prop.set", target)
+        return lunarschem.exec("sch.prop.set", target)
     end
     if key == nil or value == nil then
-        error("ferroschem.set_prop expects (target, key, value)")
+        error("lunarschem.set_prop expects (target, key, value)")
     end
     local resolved = target
     if type(target) == "number" then
         resolved = { kind = "instance", index = math.floor(target) }
     elseif type(target) == "string" then
-        local list = ferroschem.exec("doc.instances", {})
+        local list = lunarschem.exec("doc.instances", {})
         local found = nil
         for _, inst in ipairs(list) do
             if inst.name == target then
@@ -72,23 +72,23 @@ function ferroschem.set_prop(target, key, value)
         end
         resolved = { kind = "instance", index = found }
     end
-    return ferroschem.exec("sch.prop.set", {
+    return lunarschem.exec("sch.prop.set", {
         target = resolved,
         key = tostring(key),
         value = tostring(value),
     })
 end
 
-function ferroschem.list_instances()
-    return ferroschem.exec("doc.instances", {})
+function lunarschem.list_instances()
+    return lunarschem.exec("doc.instances", {})
 end
 
-function ferroschem.nets()
-    return ferroschem.exec("net.list", {})
+function lunarschem.nets()
+    return lunarschem.exec("net.list", {})
 end
 
-function ferroschem.netlist_spice(opts)
-    return ferroschem.exec("netlist.spice", opts or {})
+function lunarschem.netlist_spice(opts)
+    return lunarschem.exec("netlist.spice", opts or {})
 end
 "#;
 
@@ -172,7 +172,7 @@ impl<'gc> Sequence<'gc> for WaitHostSeq {
     }
 }
 
-/// Execute a sandboxed Lua macro script with `ferroschem.*` host bindings, `print(...)`,
+/// Execute a sandboxed Lua macro script with `lunarschem.*` host bindings, `print(...)`,
 /// `pdk`, `to_eng`, `from_eng`, and strict fuel + command-count caps.
 pub fn eval_lua_macro(
     code: &str,
@@ -199,12 +199,12 @@ pub fn eval_lua_macro(
         ctx.set_global("pdk", pdk_tbl)
             .map_err(|e| ScriptError::Eval(format!("failed setting `pdk`: {e}")))?;
 
-        register_ferroschem_table(ctx, Rc::clone(&bridge))?;
+        register_lunarschem_table(ctx, Rc::clone(&bridge))?;
 
         let prelude = Closure::load(
             ctx,
-            Some("ferroschem_prelude"),
-            FERROSCHEM_LUA_PRELUDE.as_bytes(),
+            Some("lunarschem_prelude"),
+            LUNARSCHEM_LUA_PRELUDE.as_bytes(),
         )
         .map_err(|e| ScriptError::Eval(format!("internal Lua prelude error: {e}")))?;
         Ok::<StashedExecutor, ScriptError>(ctx.stash(Executor::start(ctx, prelude.into(), ())))
@@ -347,14 +347,14 @@ fn register_print_global<'gc>(
     Ok(())
 }
 
-fn register_ferroschem_table<'gc>(
+fn register_lunarschem_table<'gc>(
     ctx: Context<'gc>,
     bridge: Rc<RefCell<BridgeState>>,
 ) -> Result<(), ScriptError> {
-    let ferro_tbl = Table::new(&ctx);
+    let lunar_tbl = Table::new(&ctx);
 
     let exec_bridge = Rc::clone(&bridge);
-    ferro_tbl
+    lunar_tbl
         .set(
             ctx,
             "exec",
@@ -391,10 +391,10 @@ fn register_ferroschem_table<'gc>(
                 )))
             }),
         )
-        .map_err(|e| ScriptError::Eval(format!("failed setting `ferroschem.exec`: {e}")))?;
+        .map_err(|e| ScriptError::Eval(format!("failed setting `lunarschem.exec`: {e}")))?;
 
     let var_bridge = Rc::clone(&bridge);
-    ferro_tbl
+    lunar_tbl
         .set(
             ctx,
             "get_var",
@@ -423,9 +423,9 @@ fn register_ferroschem_table<'gc>(
                 )))
             }),
         )
-        .map_err(|e| ScriptError::Eval(format!("failed setting `ferroschem.get_var`: {e}")))?;
+        .map_err(|e| ScriptError::Eval(format!("failed setting `lunarschem.get_var`: {e}")))?;
 
-    ctx.set_global("ferroschem", ferro_tbl)
-        .map_err(|e| ScriptError::Eval(format!("failed setting `ferroschem`: {e}")))?;
+    ctx.set_global("lunarschem", lunar_tbl)
+        .map_err(|e| ScriptError::Eval(format!("failed setting `lunarschem`: {e}")))?;
     Ok(())
 }

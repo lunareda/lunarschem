@@ -71,7 +71,7 @@ impl Drop for Tree {
 fn includes_are_followed_inside_the_project_and_elsewhere_only_once_allowed()
 -> Result<(), Box<dyn std::error::Error>> {
     use std::fs;
-    let root = std::env::temp_dir().join(format!("ferroschem-includes-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("lunarschem-includes-{}", std::process::id()));
     let tree = Tree(root.clone());
     let project = root.join("project");
     fs::create_dir_all(project.join("models"))?;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `cargo xtask web` — reproducible `wasm32` build and PWA asset stager.
 //!
-//! Builds `apps/ferroschem-web` for `wasm32-unknown-unknown`, runs `wasm-bindgen`,
+//! Builds `apps/lunarschem-web` for `wasm32-unknown-unknown`, runs `wasm-bindgen`,
 //! optionally optimizes with `wasm-opt -Os`, generates deterministic PNG icons,
 //! and stamps a content-hashed `CACHE_VERSION` into `sw.js`.
 
@@ -12,13 +12,13 @@ use std::process::{Command, ExitCode};
 use crate::icons;
 use crate::ngspice_wasm::{DEFAULT_OUT_DIR as DEFAULT_NGSPICE_DIR, has_built_artifacts};
 
-const DEFAULT_WEB_SRC_DIR: &str = "apps/ferroschem-web";
-const DEFAULT_OUT_DIR: &str = "apps/ferroschem-web/dist";
+const DEFAULT_WEB_SRC_DIR: &str = "apps/lunarschem-web";
+const DEFAULT_OUT_DIR: &str = "apps/lunarschem-web/dist";
 /// Where `scripts/build-sky130-pack.py` writes the PDK packs the web app downloads.
 const PDK_PACK_DIR: &str = "dist/pdks";
-const CACHE_VERSION_PLACEHOLDER: &str = "__FERROSCHEM_CACHE_VERSION__";
+const CACHE_VERSION_PLACEHOLDER: &str = "__LUNARSCHEM_CACHE_VERSION__";
 /// Stands in `sw.js` for the list of the app's own files, which it keeps for offline use.
-const APP_FILES_PLACEHOLDER: &str = "\"__FERROSCHEM_APP_FILES__\"";
+const APP_FILES_PLACEHOLDER: &str = "\"__LUNARSCHEM_APP_FILES__\"";
 
 /// Parsed CLI options for `cargo xtask web`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,7 +97,7 @@ pub fn run_web(args: &[String]) -> ExitCode {
         Ok(ParseOutcome::Run(opts)) => match build_and_stage_web(&opts) {
             Ok(version) => {
                 println!(
-                    "Staged FerroSchem Web IDE PWA in `{}` (cache version: {version})",
+                    "Staged LunarSchem Web IDE PWA in `{}` (cache version: {version})",
                     opts.out_dir.display()
                 );
                 ExitCode::SUCCESS
@@ -135,7 +135,7 @@ pub fn build_and_stage_web(opts: &WebBuildOptions) -> Result<String, String> {
         let pkg_dir = opts.out_dir.join("pkg");
         run_wasm_bindgen(opts.release, &pkg_dir)?;
         if opts.release {
-            maybe_run_wasm_opt(&pkg_dir.join("ferroschem_web_bg.wasm"))?;
+            maybe_run_wasm_opt(&pkg_dir.join("lunarschem_web_bg.wasm"))?;
         }
     }
     stage_pdk_packs(Path::new(PDK_PACK_DIR), &opts.out_dir.join("pdks"))?;
@@ -192,7 +192,7 @@ fn run_cargo_wasm_build(release: bool) -> Result<(), String> {
         "--target",
         "wasm32-unknown-unknown",
         "-p",
-        "ferroschem-web",
+        "lunarschem-web",
     ]);
     if release {
         cmd.arg("--release");
@@ -220,7 +220,7 @@ fn run_wasm_bindgen(release: bool, pkg_dir: &Path) -> Result<(), String> {
     let wasm_path = PathBuf::from(target)
         .join("wasm32-unknown-unknown")
         .join(profile)
-        .join("ferroschem_web.wasm");
+        .join("lunarschem_web.wasm");
     if !wasm_path.is_file() {
         return Err(format!(
             "missing compiled WASM artifact `{}`",
@@ -537,7 +537,7 @@ mod tests {
         fn new(prefix: &str) -> Result<Self, String> {
             let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
             let dir = std::env::temp_dir().join(format!(
-                "ferroschem-xtask-test-{prefix}-{}-{seq}",
+                "lunarschem-xtask-test-{prefix}-{}-{seq}",
                 std::process::id()
             ));
             fs::create_dir_all(&dir).map_err(|err| format!("failed to create temp dir: {err}"))?;
@@ -603,16 +603,16 @@ mod tests {
         let pkg_dir = out_dir.join("pkg");
         fs::create_dir_all(&pkg_dir).map_err(|err| err.to_string())?;
         fs::write(
-            pkg_dir.join("ferroschem_web.js"),
+            pkg_dir.join("lunarschem_web.js"),
             b"export default function() {}",
         )
         .map_err(|err| err.to_string())?;
-        fs::write(pkg_dir.join("ferroschem_web_bg.wasm"), b"wasm-v1")
+        fs::write(pkg_dir.join("lunarschem_web_bg.wasm"), b"wasm-v1")
             .map_err(|err| err.to_string())?;
 
         // Tests run with cwd = xtask crate root or workspace root; resolve repo root cleanly.
         let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let web_src = manifest_dir.join("..").join("apps/ferroschem-web");
+        let web_src = manifest_dir.join("..").join("apps/lunarschem-web");
 
         let v1 = stage_web_assets(&web_src, &missing_sim, &out_dir)?;
         assert_eq!(v1.len(), 16);
@@ -647,7 +647,7 @@ mod tests {
         assert_eq!(v1, v1_repeat);
 
         // Changing the WASM artifact must bust the stamped Service Worker cache version.
-        fs::write(pkg_dir.join("ferroschem_web_bg.wasm"), b"wasm-v2")
+        fs::write(pkg_dir.join("lunarschem_web_bg.wasm"), b"wasm-v2")
             .map_err(|err| err.to_string())?;
         let v2 = stage_web_assets(&web_src, &missing_sim, &out_dir)?;
         assert_ne!(v1, v2);
@@ -703,7 +703,7 @@ mod tests {
         fs::create_dir_all(&snippets).map_err(|err| err.to_string())?;
         fs::write(snippets.join("inline0.js"), b"").map_err(|err| err.to_string())?;
         fs::write(out_dir.join("pkg/app_bg.wasm"), b"").map_err(|err| err.to_string())?;
-        let web_src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../apps/ferroschem-web");
+        let web_src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../apps/lunarschem-web");
         stage_web_assets(&web_src, &temp.0.join("missing-sim"), &out_dir)?;
 
         let read = |name: &str| fs::read_to_string(out_dir.join(name)).map_err(|e| e.to_string());

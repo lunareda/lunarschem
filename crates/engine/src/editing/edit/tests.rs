@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use ferroschem_core::Point;
+use lunarschem_core::Point;
 
 use super::*;
 
@@ -169,7 +169,7 @@ fn batch_rolls_back_atomically_and_builds_netlistable_rc_lowpass()
     for fmt in ["native", "xschem"] {
         let exported = s.execute("doc.export", &json!({ "format": fmt }))?;
         let text = exported["text"].as_str().ok_or("missing exported text")?;
-        let reparsed = ferroschem_format::parse_document(text)?;
+        let reparsed = lunarschem_format::parse_document(text)?;
         assert_eq!(reparsed.as_schematic().map(|d| d.instances.len()), Some(5));
     }
 

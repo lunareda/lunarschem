@@ -3,7 +3,7 @@
 
 use egui::Rect;
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::file_tabs::FileTab;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::panel::spec::{SOURCE_FILE, WAVEFORM_FILE};
@@ -17,7 +17,7 @@ use crate::style::theme::UiTheme;
 
 /// Draw the file or panel tab in front, in the space the docks leave. Returns that space.
 pub(crate) fn show_covering_tab(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -35,7 +35,7 @@ pub(crate) fn show_covering_tab(
 
 /// Draw the tab beside the one in front, or beside the schematic, on the right.
 pub(crate) fn show_beside_tab(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -48,7 +48,7 @@ pub(crate) fn show_beside_tab(
 }
 
 /// Keep the end of a phone page above an on-screen keyboard.
-fn keep_clear_of_keyboard(ui_state: &FerroSchemUi, ctx: &egui::Context) {
+fn keep_clear_of_keyboard(ui_state: &LunarSchemUi, ctx: &egui::Context) {
     let inset = ui_state.keyboard_inset;
     if inset > 0.0 {
         egui::TopBottomPanel::bottom("phone_keyboard_room")
@@ -61,7 +61,7 @@ fn keep_clear_of_keyboard(ui_state: &FerroSchemUi, ctx: &egui::Context) {
 
 /// Draw file `id` with the panel that shows its kind.
 fn show_file_tab(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     id: u64,
@@ -91,7 +91,7 @@ fn show_file_tab(
     if phone {
         keep_clear_of_keyboard(ui_state, ctx);
     }
-    let mut draw = |ui_state: &mut FerroSchemUi| {
+    let mut draw = |ui_state: &mut LunarSchemUi| {
         if phone {
             let output = show_page_panel(ui_state, ctx, theme, &tab, Some(&title), layout);
             (output.rect, output.event, output.back)
@@ -137,7 +137,7 @@ fn show_file_tab(
 }
 
 fn show_panel_tab(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     id: PanelId,

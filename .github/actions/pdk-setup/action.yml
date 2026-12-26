@@ -3,14 +3,14 @@
 # builds the release command line. Everything slow is cached: the tools by version, the PDKs by
 # their open_pdks or IHP commit, and the Rust build by Cargo.lock.
 name: PDK tools
-description: Magic, Netgen, KLayout, ngspice, OpenVAF, the PDKs and ferroschem-cli
+description: Magic, Netgen, KLayout, ngspice, OpenVAF, the PDKs and lunarschem-cli
 
 inputs:
   pdks:
     description: PDK families to install, separated by spaces (sky130, gf180mcu, ihp-sg13)
     required: true
-  ferrosignal-token:
-    description: Read-only token for FerroSignal and FerroLayout, needed only while one is private
+  lunarwave-token:
+    description: Read-only token for LunarWave and LunarLayout, needed only while one is private
     required: false
     default: ""
 
@@ -151,10 +151,10 @@ runs:
         key: cargo-release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
         restore-keys: cargo-release-${{ runner.os }}-
 
-    - name: Build ferroschem-cli
+    - name: Build lunarschem-cli
       shell: bash
       env:
-        TOKEN: ${{ inputs.ferrosignal-token }}
+        TOKEN: ${{ inputs.lunarwave-token }}
         CARGO_TERM_COLOR: always
         CARGO_INCREMENTAL: "0"
       run: |
@@ -162,5 +162,5 @@ runs:
         bash .github/scripts/git-dependency-access.sh
         rustup toolchain install stable --profile minimal
         rustup default stable
-        cargo build --release -p ferroschem-cli
-        echo "FERROSCHEM_CLI=$GITHUB_WORKSPACE/target/release/ferroschem-cli" >> "$GITHUB_ENV"
+        cargo build --release -p lunarschem-cli
+        echo "LUNARSCHEM_CLI=$GITHUB_WORKSPACE/target/release/lunarschem-cli" >> "$GITHUB_ENV"

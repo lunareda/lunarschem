@@ -3,16 +3,16 @@
 //! check and Python scripts.
 
 use crate::LayoutTool;
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::app::types::{
     HostEnvironmentStatus, PythonRunStatus, PythonScriptDelivery, WebBridgeHealth, WebSimConfig,
 };
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Enable Web-specific simulation backend preferences (`ngspice-wasm` / `sim-bridge` / `.raw`).
     ///
-    /// Called by `apps/ferroschem-web`; native desktop keeps `web_sim` as `None`.
+    /// Called by `apps/lunarschem-web`; native desktop keeps `web_sim` as `None`.
     pub fn enable_web_sim(&mut self) {
         self.web_sim.get_or_insert_with(WebSimConfig::default);
         self.env_status = HostEnvironmentStatus::web_initial();
@@ -145,7 +145,7 @@ mod tests {
 
     #[test]
     fn environment_status_syncs_layout_checks_missing_tools() {
-        let mut ui = FerroSchemUi::new();
+        let mut ui = LunarSchemUi::new();
         let mut status = HostEnvironmentStatus::desktop_initial();
         status.tools = vec![
             ToolPathRow {

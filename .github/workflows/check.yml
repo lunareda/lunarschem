@@ -53,12 +53,12 @@ jobs:
           rustup toolchain install stable --profile minimal -c clippy,rustfmt -t wasm32-unknown-unknown
           rustup default stable
 
-      # FerroSignal and FerroLayout are public, so Cargo fetches them with no sign-in. While either
-      # is still private, a read-only token for both in the FERROWAVE_READ_TOKEN secret is used.
+      # LunarWave and LunarLayout are public, so Cargo fetches them with no sign-in. While either
+      # is still private, a read-only token for both in the LUNARWAVE_READ_TOKEN secret is used.
       # Pull requests from forks never get secrets, so the step does not fail without it.
-      - name: Access to FerroSignal and FerroLayout
+      - name: Access to LunarWave and LunarLayout
         env:
-          TOKEN: ${{ secrets.FERROWAVE_READ_TOKEN }}
+          TOKEN: ${{ secrets.LUNARWAVE_READ_TOKEN }}
         run: bash .github/scripts/git-dependency-access.sh
 
       - uses: actions/cache@v4
@@ -116,9 +116,9 @@ jobs:
           cargo xtask brand-check --commits "$range"
 
       - name: Browser build
-        run: cargo check --target wasm32-unknown-unknown -p ferroschem-web
+        run: cargo check --target wasm32-unknown-unknown -p lunarschem-web
 
-  # FerroSchem runs on Windows too, where paths and program names differ. The rules and lints above
+  # LunarSchem runs on Windows too, where paths and program names differ. The rules and lints above
   # are the same on every system, so only the tests run here.
   windows:
     runs-on: windows-2025
@@ -134,9 +134,9 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
 
-      - name: Access to FerroSignal and FerroLayout
+      - name: Access to LunarWave and LunarLayout
         env:
-          TOKEN: ${{ secrets.FERROWAVE_READ_TOKEN }}
+          TOKEN: ${{ secrets.LUNARWAVE_READ_TOKEN }}
         run: bash .github/scripts/git-dependency-access.sh
 
       - uses: actions/cache@v4

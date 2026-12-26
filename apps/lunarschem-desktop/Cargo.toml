@@ -1,0 +1,86 @@
+[package]
+name = "lunarschem-desktop"
+description = "Native desktop schematic and symbol viewer/editor (eframe)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+# File locks for unsaved work recovery (ADR 0034) are stable since 1.89.
+rust-version = "1.89"
+
+[[bin]]
+name = "lunarschem-desktop"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { workspace = true, features = ["accesskit"] }
+egui.workspace = true
+lunarschem-assistant.workspace = true
+lunarschem-engine.workspace = true
+lunarschem-files.workspace = true
+lunarschem-hdl.workspace = true
+lunarschem-mcp.workspace = true
+lunarschem-script.workspace = true
+lunarschem-sim.workspace = true
+lunarschem-toolpaths.workspace = true
+lunarschem-ui-egui.workspace = true
+lunarschem-update.workspace = true
+lunarlayout-verify.workspace = true
+keyring = "3"
+rfd = "0.15"
+pollster = "0.4"
+serde.workspace = true
+serde_json.workspace = true
+ureq = "3"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+dispatch2 = "0.3"
+keyring = { version = "3", features = ["apple-native"] }
+muda = { version = "0.17", default-features = false }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", features = ["linux-native"] }
+
+[lints]
+workspace = true
+
+# Installers, built by `cargo packager` in `.github/workflows/release.yml` (ADR 0032). The
+# icons come from `cargo xtask icons`; the binaries are built before packaging, for the
+# runner's target. The CLI ships in the same installer as the desktop app.
+[package.metadata.packager]
+product-name = "LunarSchem"
+identifier = "org.lunareda.lunarschem"
+description = "Schematic capture and netlisting, compatible with xschem"
+homepage = "https://lunareda.org"
+publisher = "LunarEDA"
+# The Maintainer of the .deb.
+authors = ["LunarEDA"]
+category = "DeveloperTool"
+icons = [
+  "../../target/icons/icon.icns",
+  "../../target/icons/icon.ico",
+  "../../target/icons/icon-32.png",
+  "../../target/icons/icon-128.png",
+  "../../target/icons/icon-256.png",
+  "../../target/icons/icon-512.png",
+]
+binaries = [
+  { path = "lunarschem-desktop", main = true },
+  { path = "lunarschem-cli" },
+]
+
+[package.metadata.packager.macos]
+minimum-system-version = "11.0"
+info-plist-path = "Info.plist"
+# Ad-hoc signature over the whole bundle until a Developer ID is set up. Without it a copy
+# downloaded in a browser is called "damaged" on Apple silicon; with it macOS offers
+# Open Anyway in Privacy & Security. Tried in the update lab (ADR 0036).
+signing-identity = "-"
+# Lets the bundled ngspice load its code models and the models a user compiles (Verilog-A, C and
+# Verilog blocks). The signature turns on the hardened runtime, which refuses them otherwise.
+entitlements = "macos/entitlements.plist"
+
+[package.metadata.packager.deb]
+depends = ["libgtk-3-0", "libxkbcommon-x11-0", "libgl1"]

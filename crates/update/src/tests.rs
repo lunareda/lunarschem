@@ -29,7 +29,7 @@ fn config(current: &str, installation: Installation) -> UpdateConfig {
 
 fn mac_app() -> Installation {
     Installation::MacApp {
-        bundle: PathBuf::from("/Applications/FerroSchem.app"),
+        bundle: PathBuf::from("/Applications/LunarSchem.app"),
     }
 }
 
@@ -54,7 +54,7 @@ fn only_a_signed_manifest_offers_a_newer_version() -> Result<(), String> {
             assert_eq!(offer.manual_reason, None);
             let file = offer.file.ok_or("no file offered")?;
             assert_eq!(file.kind, PackageKind::Dmg);
-            assert_eq!(file.name, "FerroSchem_0.2.0_macos-arm64.dmg");
+            assert_eq!(file.name, "LunarSchem_0.2.0_macos-arm64.dmg");
         }
         other => return Err(format!("expected an offer, got {other:?}")),
     }
@@ -78,7 +78,7 @@ fn only_a_signed_manifest_offers_a_newer_version() -> Result<(), String> {
 #[test]
 fn hostile_manifests_are_refused() {
     let with = |file: &str| {
-        format!(r#"{{"format":1,"product":"ferroschem","version":"9.0.0","files":[{file}]}}"#)
+        format!(r#"{{"format":1,"product":"lunarschem","version":"9.0.0","files":[{file}]}}"#)
     };
     let file = |name: &str, url: &str, size: u64| {
         format!(
@@ -98,7 +98,7 @@ fn hostile_manifests_are_refused() {
     }
     let other_product = r#"{"format":1,"product":"other","version":"9.0.0"}"#;
     assert!(Manifest::parse(other_product.as_bytes(), PRODUCT).is_err());
-    let newer_format = r#"{"format":2,"product":"ferroschem","version":"9.0.0"}"#;
+    let newer_format = r#"{"format":2,"product":"lunarschem","version":"9.0.0"}"#;
     assert!(Manifest::parse(newer_format.as_bytes(), PRODUCT).is_err());
     // A local test server may use plain http.
     let local = with(&file("a.deb", "http://127.0.0.1:8000/a.deb", 10));
@@ -110,7 +110,7 @@ fn installation_is_detected_from_where_the_program_runs() {
     let files = [
         "/opt/fs/NOTICE",
         "/opt/fs/LICENSE",
-        "/home/a/Apps/FerroSchem.AppImage",
+        "/home/a/Apps/LunarSchem.AppImage",
     ];
     let is_file = |p: &Path| files.iter().any(|f| Path::new(f) == p);
     let env = |os: &str| DetectEnv {
@@ -124,17 +124,17 @@ fn installation_is_detected_from_where_the_program_runs() {
     let mac = env("macos");
     assert_eq!(
         detect(
-            "/Applications/FerroSchem.app/Contents/MacOS/ferroschem-desktop",
+            "/Applications/LunarSchem.app/Contents/MacOS/lunarschem-desktop",
             &mac
         ),
         Installation::MacApp {
-            bundle: PathBuf::from("/Applications/FerroSchem.app")
+            bundle: PathBuf::from("/Applications/LunarSchem.app")
         }
     );
     for exe in [
-        "/Volumes/FerroSchem/FerroSchem.app/Contents/MacOS/ferroschem-desktop",
-        "/private/var/folders/x/AppTranslocation/1/d/FerroSchem.app/Contents/MacOS/ferroschem-desktop",
-        "/Users/a/src/ferroschem/target/release/ferroschem-desktop",
+        "/Volumes/LunarSchem/LunarSchem.app/Contents/MacOS/lunarschem-desktop",
+        "/private/var/folders/x/AppTranslocation/1/d/LunarSchem.app/Contents/MacOS/lunarschem-desktop",
+        "/Users/a/src/lunarschem/target/release/lunarschem-desktop",
     ] {
         assert!(
             matches!(detect(exe, &mac), Installation::Manual { .. }),
@@ -142,33 +142,33 @@ fn installation_is_detected_from_where_the_program_runs() {
         );
     }
     assert_eq!(
-        detect("/opt/fs/ferroschem-desktop", &env("linux")),
+        detect("/opt/fs/lunarschem-desktop", &env("linux")),
         Installation::Portable {
             dir: PathBuf::from("/opt/fs"),
-            exe_name: "ferroschem-desktop".to_owned()
+            exe_name: "lunarschem-desktop".to_owned()
         }
     );
     let appimage = DetectEnv {
-        appimage: Some(PathBuf::from("/home/a/Apps/FerroSchem.AppImage")),
-        appdir: Some(PathBuf::from("/tmp/.mount_Ferro")),
+        appimage: Some(PathBuf::from("/home/a/Apps/LunarSchem.AppImage")),
+        appdir: Some(PathBuf::from("/tmp/.mount_Lunar")),
         ..env("linux")
     };
     assert_eq!(
-        detect("/tmp/.mount_Ferro/usr/bin/ferroschem-desktop", &appimage),
+        detect("/tmp/.mount_Lunar/usr/bin/lunarschem-desktop", &appimage),
         Installation::AppImage {
-            file: PathBuf::from("/home/a/Apps/FerroSchem.AppImage")
+            file: PathBuf::from("/home/a/Apps/LunarSchem.AppImage")
         }
     );
     assert_eq!(
-        detect("/usr/bin/ferroschem-desktop", &env("linux")),
+        detect("/usr/bin/lunarschem-desktop", &env("linux")),
         Installation::Deb
     );
     // A program folder matches however Windows spells the path (this bug
     // made installed copies look unknown on Windows).
     for exe in [
-        "C:\\Program Files\\FerroSchem\\ferroschem-desktop.exe",
-        "\\\\?\\C:\\Program Files\\FerroSchem\\ferroschem-desktop.exe",
-        "c:\\program files\\FerroSchem\\ferroschem-desktop.exe",
+        "C:\\Program Files\\LunarSchem\\lunarschem-desktop.exe",
+        "\\\\?\\C:\\Program Files\\LunarSchem\\lunarschem-desktop.exe",
+        "c:\\program files\\LunarSchem\\lunarschem-desktop.exe",
     ] {
         assert!(
             matches!(
@@ -241,18 +241,18 @@ fn a_portable_folder_is_replaced_and_keeps_the_users_files() -> Result<(), Strin
         }
         std::fs::write(p, text).map_err(|e| e.to_string())
     };
-    let install = root.path().join("FerroSchem");
+    let install = root.path().join("LunarSchem");
     for (name, text) in [
-        ("ferroschem-desktop", "old"),
+        ("lunarschem-desktop", "old"),
         ("NOTICE", "n"),
         ("LICENSE", "l"),
         ("my-notes.txt", "mine"),
     ] {
         write(install.join(name), text)?;
     }
-    let new = root.path().join("build/FerroSchem_0.2.0_linux-x64");
+    let new = root.path().join("build/LunarSchem_0.2.0_linux-x64");
     for (name, text) in [
-        ("ferroschem-desktop", "new"),
+        ("lunarschem-desktop", "new"),
         ("NOTICE", "n2"),
         ("LICENSE", "l"),
     ] {
@@ -264,19 +264,19 @@ fn a_portable_folder_is_replaced_and_keeps_the_users_files() -> Result<(), Strin
         .arg(&archive)
         .arg("-C")
         .arg(root.path().join("build"))
-        .arg("FerroSchem_0.2.0_linux-x64")
+        .arg("LunarSchem_0.2.0_linux-x64")
         .status()
         .map_err(|e| e.to_string())?;
     assert!(made.success());
 
     let installation = Installation::Portable {
         dir: install.clone(),
-        exe_name: "ferroschem-desktop".to_owned(),
+        exe_name: "lunarschem-desktop".to_owned(),
     };
     let downloaded = Downloaded {
         path: archive,
         file: ManifestFile {
-            name: "FerroSchem_0.2.0_linux-x64.tar.gz".to_owned(),
+            name: "LunarSchem_0.2.0_linux-x64.tar.gz".to_owned(),
             platform: "linux-x64".to_owned(),
             kind: PackageKind::TarGz,
             url: String::new(),
@@ -287,16 +287,16 @@ fn a_portable_folder_is_replaced_and_keeps_the_users_files() -> Result<(), Strin
     let prepared = prepare(&installation, &downloaded)?;
     // Until the swap, the running copy is untouched.
     let read = |name: &str| std::fs::read_to_string(install.join(name)).unwrap_or_default();
-    assert_eq!(read("ferroschem-desktop"), "old");
+    assert_eq!(read("lunarschem-desktop"), "old");
     let Prepared::Portable { dir, staged, .. } = &prepared else {
         return Err(format!("expected a portable update, got {prepared:?}"));
     };
     let old = apply::swap_portable_for_test(dir, staged)?;
-    assert_eq!(read("ferroschem-desktop"), "new");
+    assert_eq!(read("lunarschem-desktop"), "new");
     assert_eq!(read("NOTICE"), "n2");
     assert_eq!(read("my-notes.txt"), "mine");
     assert_eq!(
-        std::fs::read_to_string(old.join("ferroschem-desktop")).unwrap_or_default(),
+        std::fs::read_to_string(old.join("lunarschem-desktop")).unwrap_or_default(),
         "old"
     );
     cleanup_leftovers(

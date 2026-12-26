@@ -7,7 +7,7 @@
 use egui::{CornerRadius, Frame, RichText, Stroke, Ui};
 
 use crate::app::types::SimRunStatus;
-use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
+use crate::app::{LunarSchemUi, ShellLayoutSnapshot};
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::panel::PanelId;
 use crate::layout_checks::state::{CheckPage, CheckStatus, Verdict};
@@ -20,7 +20,7 @@ use crate::style::theme::UiTheme;
 
 /// Draw in a right-to-left row: Run first, so that it stays in its place when the state comes and goes.
 pub(crate) fn show_top_sim(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -32,7 +32,7 @@ pub(crate) fn show_top_sim(
 
 /// How the run goes, or what went wrong with the last one.
 fn show_state(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -61,7 +61,7 @@ fn show_state(
 
 /// Run or Stop.
 fn show_button(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
@@ -144,7 +144,7 @@ fn show_button(
 
 /// Text, colour and tooltip of the last run of what is in front, or of the one under way.
 pub(super) fn last_run(
-    ui_state: &FerroSchemUi,
+    ui_state: &LunarSchemUi,
     theme: &UiTheme,
     compact: bool,
 ) -> Option<(String, egui::Color32, String)> {
@@ -157,11 +157,11 @@ pub(super) fn last_run(
 
 /// The analysis that Run does, its colour, and where it comes from.
 pub(super) fn analysis_text(
-    ui_state: &FerroSchemUi,
+    ui_state: &LunarSchemUi,
     theme: &UiTheme,
 ) -> (String, egui::Color32, &'static str) {
     let mode = ui_state.sim_ui.mode;
-    if mode != ferroschem_sim::AnalysisMode::Auto {
+    if mode != lunarschem_sim::AnalysisMode::Auto {
         let label = crate::sim::panel::analysis_mode_label(mode);
         return (
             format!("Override: {label}"),
@@ -189,7 +189,7 @@ pub(super) fn analysis_text(
 
 /// The state of the check of the layout in front.
 fn check_text(
-    ui_state: &FerroSchemUi,
+    ui_state: &LunarSchemUi,
     theme: &UiTheme,
     compact: bool,
 ) -> Option<(String, egui::Color32, String)> {

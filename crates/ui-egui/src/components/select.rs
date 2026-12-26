@@ -7,7 +7,7 @@
 //! sets of names for the same layer.
 
 use egui::{ComboBox, CursorIcon, Id, Response, Ui, WidgetText};
-use ferroschem_core::LayerRole;
+use lunarschem_core::LayerRole;
 
 /// A dropdown bound to `value`.
 #[must_use]

@@ -1218,347 +1218,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ferrolayout"
-version = "0.4.7"
-source = "git+https://github.com/ferromicro/ferrolayout.git?tag=v0.4.7#748a6cd71ff9623c978e36cecada0d6d3572fe0d"
-dependencies = [
- "i_overlay",
- "miniz_oxide 0.8.9",
- "serde",
- "thiserror 2.0.21",
- "tiny-skia",
-]
-
-[[package]]
-name = "ferrolayout-egui"
-version = "0.4.7"
-source = "git+https://github.com/ferromicro/ferrolayout.git?tag=v0.4.7#748a6cd71ff9623c978e36cecada0d6d3572fe0d"
-dependencies = [
- "egui",
- "ferrolayout",
- "ferrolayout-engine",
- "serde_json",
-]
-
-[[package]]
-name = "ferrolayout-engine"
-version = "0.4.7"
-source = "git+https://github.com/ferromicro/ferrolayout.git?tag=v0.4.7#748a6cd71ff9623c978e36cecada0d6d3572fe0d"
-dependencies = [
- "base64 0.22.1",
- "ferrolayout",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "ferrolayout-verify"
-version = "0.4.7"
-source = "git+https://github.com/ferromicro/ferrolayout.git?tag=v0.4.7#748a6cd71ff9623c978e36cecada0d6d3572fe0d"
-dependencies = [
- "ferrolayout",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "win32job",
-]
-
-[[package]]
-name = "ferroschem-assistant"
-version = "0.1.0"
-dependencies = [
- "ferroschem-core",
- "ferroschem-engine",
- "regex-lite",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "toml",
-]
-
-[[package]]
-name = "ferroschem-cli"
-version = "0.1.0"
-dependencies = [
- "ferrolayout-verify",
- "ferroschem-engine",
- "ferroschem-files",
- "ferroschem-hdl",
- "ferroschem-mcp",
- "ferroschem-script",
- "ferroschem-sim",
- "ferroschem-toolpaths",
- "ferrosignal",
- "serde_json",
- "ureq",
-]
-
-[[package]]
-name = "ferroschem-core"
-version = "0.1.0"
-dependencies = [
- "serde",
-]
-
-[[package]]
-name = "ferroschem-desktop"
-version = "0.1.0"
-dependencies = [
- "dispatch2",
- "eframe",
- "egui",
- "ferrolayout-verify",
- "ferroschem-assistant",
- "ferroschem-engine",
- "ferroschem-files",
- "ferroschem-hdl",
- "ferroschem-mcp",
- "ferroschem-script",
- "ferroschem-sim",
- "ferroschem-toolpaths",
- "ferroschem-ui-egui",
- "ferroschem-update",
- "keyring",
- "muda",
- "pollster",
- "rfd",
- "serde",
- "serde_json",
- "ureq",
-]
-
-[[package]]
-name = "ferroschem-engine"
-version = "0.1.0"
-dependencies = [
- "ferrolayout",
- "ferrolayout-engine",
- "ferrolayout-verify",
- "ferroschem-core",
- "ferroschem-files",
- "ferroschem-format",
- "ferroschem-hdl",
- "ferroschem-netlist",
- "ferroschem-render",
- "ferroschem-script",
- "ferroschem-sim",
- "ferroschem-toolpaths",
- "ferrosignal",
- "ferrosignal-fst",
- "ferrosignal-vcd",
- "regex-lite",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "ferroschem-files"
-version = "0.1.0"
-
-[[package]]
-name = "ferroschem-format"
-version = "0.1.0"
-dependencies = [
- "ferroschem-core",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "ferroschem-hdl"
-version = "0.1.0"
-dependencies = [
- "ferroschem-core",
- "ferroschem-files",
- "ferroschem-toolpaths",
- "flate2",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "ferroschem-mcp"
-version = "0.1.0"
-dependencies = [
- "ferroschem-engine",
- "getrandom 0.4.3",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "ferroschem-netlist"
-version = "0.1.0"
-dependencies = [
- "ferroschem-core",
- "serde",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "ferroschem-render"
-version = "0.1.0"
-dependencies = [
- "ferroschem-core",
- "serde",
- "thiserror 2.0.21",
- "tiny-skia",
-]
-
-[[package]]
-name = "ferroschem-script"
-version = "0.1.0"
-dependencies = [
- "ferroschem-core",
- "ferroschem-files",
- "ferroschem-toolpaths",
- "gc-arena",
- "getrandom 0.2.17",
- "piccolo",
- "regex-lite",
- "serde",
- "serde_json",
- "serde_yaml_ng",
- "thiserror 2.0.21",
- "toml",
- "toml_edit 0.22.27",
-]
-
-[[package]]
-name = "ferroschem-sim"
-version = "0.1.0"
-dependencies = [
- "ferroschem-core",
- "ferroschem-files",
- "ferroschem-toolpaths",
- "ferrosignal",
- "ferrosignal-raw",
- "miniz_oxide 0.8.9",
- "serde",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "ferroschem-toolpaths"
-version = "0.1.0"
-dependencies = [
- "serde",
- "win32job",
-]
-
-[[package]]
-name = "ferroschem-ui-egui"
-version = "0.1.0"
-dependencies = [
- "egui",
- "ferrolayout",
- "ferrolayout-egui",
- "ferrolayout-engine",
- "ferrolayout-verify",
- "ferroschem-assistant",
- "ferroschem-core",
- "ferroschem-engine",
- "ferroschem-hdl",
- "ferroschem-render",
- "ferroschem-script",
- "ferroschem-sim",
- "ferroschem-toolpaths",
- "ferrosignal",
- "ferrosignal-egui",
- "pulldown-cmark",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "ferroschem-update"
-version = "0.1.0"
-dependencies = [
- "minisign-verify",
- "semver",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "ureq",
-]
-
-[[package]]
-name = "ferroschem-web"
-version = "0.1.0"
-dependencies = [
- "eframe",
- "egui",
- "ferrolayout-egui",
- "ferroschem-assistant",
- "ferroschem-core",
- "ferroschem-engine",
- "ferroschem-format",
- "ferroschem-hdl",
- "ferroschem-render",
- "ferroschem-ui-egui",
- "js-sys",
- "serde",
- "serde_json",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
-]
-
-[[package]]
-name = "ferrosignal"
-version = "0.5.2"
-source = "git+https://github.com/ferromicro/ferrosignal.git?tag=v0.5.2#35b06fffa353b37180ca5849d7264aaac3b76f27"
-dependencies = [
- "serde",
- "thiserror 2.0.21",
- "tiny-skia",
-]
-
-[[package]]
-name = "ferrosignal-egui"
-version = "0.5.2"
-source = "git+https://github.com/ferromicro/ferrosignal.git?tag=v0.5.2#35b06fffa353b37180ca5849d7264aaac3b76f27"
-dependencies = [
- "egui",
- "ferrosignal",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "ferrosignal-fst"
-version = "0.5.2"
-source = "git+https://github.com/ferromicro/ferrosignal.git?tag=v0.5.2#35b06fffa353b37180ca5849d7264aaac3b76f27"
-dependencies = [
- "ferrosignal",
- "lz4_flex",
- "miniz_oxide 0.9.1",
- "num_enum",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "ferrosignal-raw"
-version = "0.5.2"
-source = "git+https://github.com/ferromicro/ferrosignal.git?tag=v0.5.2#35b06fffa353b37180ca5849d7264aaac3b76f27"
-dependencies = [
- "ferrosignal",
- "serde",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "ferrosignal-vcd"
-version = "0.5.2"
-source = "git+https://github.com/ferromicro/ferrosignal.git?tag=v0.5.2#35b06fffa353b37180ca5849d7264aaac3b76f27"
-dependencies = [
- "ferrosignal",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "find-msvc-tools"
 version = "0.1.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2413,6 +2072,347 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "lunarlayout"
+version = "0.5.0"
+source = "git+https://github.com/lunareda/lunarlayout.git?tag=v0.5.0#098b042b75a6905136c93ab93d8292ffedf6533f"
+dependencies = [
+ "i_overlay",
+ "miniz_oxide 0.8.9",
+ "serde",
+ "thiserror 2.0.21",
+ "tiny-skia",
+]
+
+[[package]]
+name = "lunarlayout-egui"
+version = "0.5.0"
+source = "git+https://github.com/lunareda/lunarlayout.git?tag=v0.5.0#098b042b75a6905136c93ab93d8292ffedf6533f"
+dependencies = [
+ "egui",
+ "lunarlayout",
+ "lunarlayout-engine",
+ "serde_json",
+]
+
+[[package]]
+name = "lunarlayout-engine"
+version = "0.5.0"
+source = "git+https://github.com/lunareda/lunarlayout.git?tag=v0.5.0#098b042b75a6905136c93ab93d8292ffedf6533f"
+dependencies = [
+ "base64 0.22.1",
+ "lunarlayout",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "lunarlayout-verify"
+version = "0.5.0"
+source = "git+https://github.com/lunareda/lunarlayout.git?tag=v0.5.0#098b042b75a6905136c93ab93d8292ffedf6533f"
+dependencies = [
+ "lunarlayout",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "win32job",
+]
+
+[[package]]
+name = "lunarschem-assistant"
+version = "0.1.0"
+dependencies = [
+ "lunarschem-core",
+ "lunarschem-engine",
+ "regex-lite",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
+name = "lunarschem-cli"
+version = "0.1.0"
+dependencies = [
+ "lunarlayout-verify",
+ "lunarschem-engine",
+ "lunarschem-files",
+ "lunarschem-hdl",
+ "lunarschem-mcp",
+ "lunarschem-script",
+ "lunarschem-sim",
+ "lunarschem-toolpaths",
+ "lunarwave",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
+name = "lunarschem-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "lunarschem-desktop"
+version = "0.1.0"
+dependencies = [
+ "dispatch2",
+ "eframe",
+ "egui",
+ "keyring",
+ "lunarlayout-verify",
+ "lunarschem-assistant",
+ "lunarschem-engine",
+ "lunarschem-files",
+ "lunarschem-hdl",
+ "lunarschem-mcp",
+ "lunarschem-script",
+ "lunarschem-sim",
+ "lunarschem-toolpaths",
+ "lunarschem-ui-egui",
+ "lunarschem-update",
+ "muda",
+ "pollster",
+ "rfd",
+ "serde",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
+name = "lunarschem-engine"
+version = "0.1.0"
+dependencies = [
+ "lunarlayout",
+ "lunarlayout-engine",
+ "lunarlayout-verify",
+ "lunarschem-core",
+ "lunarschem-files",
+ "lunarschem-format",
+ "lunarschem-hdl",
+ "lunarschem-netlist",
+ "lunarschem-render",
+ "lunarschem-script",
+ "lunarschem-sim",
+ "lunarschem-toolpaths",
+ "lunarwave",
+ "lunarwave-fst",
+ "lunarwave-vcd",
+ "regex-lite",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "lunarschem-files"
+version = "0.1.0"
+
+[[package]]
+name = "lunarschem-format"
+version = "0.1.0"
+dependencies = [
+ "lunarschem-core",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "lunarschem-hdl"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "lunarschem-core",
+ "lunarschem-files",
+ "lunarschem-toolpaths",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "lunarschem-mcp"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.4.3",
+ "lunarschem-engine",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "lunarschem-netlist"
+version = "0.1.0"
+dependencies = [
+ "lunarschem-core",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "lunarschem-render"
+version = "0.1.0"
+dependencies = [
+ "lunarschem-core",
+ "serde",
+ "thiserror 2.0.21",
+ "tiny-skia",
+]
+
+[[package]]
+name = "lunarschem-script"
+version = "0.1.0"
+dependencies = [
+ "gc-arena",
+ "getrandom 0.2.17",
+ "lunarschem-core",
+ "lunarschem-files",
+ "lunarschem-toolpaths",
+ "piccolo",
+ "regex-lite",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "thiserror 2.0.21",
+ "toml",
+ "toml_edit 0.22.27",
+]
+
+[[package]]
+name = "lunarschem-sim"
+version = "0.1.0"
+dependencies = [
+ "lunarschem-core",
+ "lunarschem-files",
+ "lunarschem-toolpaths",
+ "lunarwave",
+ "lunarwave-raw",
+ "miniz_oxide 0.8.9",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "lunarschem-toolpaths"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "win32job",
+]
+
+[[package]]
+name = "lunarschem-ui-egui"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "lunarlayout",
+ "lunarlayout-egui",
+ "lunarlayout-engine",
+ "lunarlayout-verify",
+ "lunarschem-assistant",
+ "lunarschem-core",
+ "lunarschem-engine",
+ "lunarschem-hdl",
+ "lunarschem-render",
+ "lunarschem-script",
+ "lunarschem-sim",
+ "lunarschem-toolpaths",
+ "lunarwave",
+ "lunarwave-egui",
+ "pulldown-cmark",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "lunarschem-update"
+version = "0.1.0"
+dependencies = [
+ "minisign-verify",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "ureq",
+]
+
+[[package]]
+name = "lunarschem-web"
+version = "0.1.0"
+dependencies = [
+ "eframe",
+ "egui",
+ "js-sys",
+ "lunarlayout-egui",
+ "lunarschem-assistant",
+ "lunarschem-core",
+ "lunarschem-engine",
+ "lunarschem-format",
+ "lunarschem-hdl",
+ "lunarschem-render",
+ "lunarschem-ui-egui",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
+name = "lunarwave"
+version = "0.6.0"
+source = "git+https://github.com/lunareda/lunarwave.git?tag=v0.6.0#0b77c59b9c5946f8bf471c418141c8315cee8224"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+ "tiny-skia",
+]
+
+[[package]]
+name = "lunarwave-egui"
+version = "0.6.0"
+source = "git+https://github.com/lunareda/lunarwave.git?tag=v0.6.0#0b77c59b9c5946f8bf471c418141c8315cee8224"
+dependencies = [
+ "egui",
+ "lunarwave",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "lunarwave-fst"
+version = "0.6.0"
+source = "git+https://github.com/lunareda/lunarwave.git?tag=v0.6.0#0b77c59b9c5946f8bf471c418141c8315cee8224"
+dependencies = [
+ "lunarwave",
+ "lz4_flex",
+ "miniz_oxide 0.9.1",
+ "num_enum",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "lunarwave-raw"
+version = "0.6.0"
+source = "git+https://github.com/lunareda/lunarwave.git?tag=v0.6.0#0b77c59b9c5946f8bf471c418141c8315cee8224"
+dependencies = [
+ "lunarwave",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "lunarwave-vcd"
+version = "0.6.0"
+source = "git+https://github.com/lunareda/lunarwave.git?tag=v0.6.0#0b77c59b9c5946f8bf471c418141c8315cee8224"
+dependencies = [
+ "lunarwave",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "lz4_flex"
@@ -3999,7 +3999,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",

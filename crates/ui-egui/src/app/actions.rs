@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Interactive editing actions, tool state transitions, selection helpers,
-//! and keyboard shortcut dispatch for [`FerroSchemUi`].
+//! and keyboard shortcut dispatch for [`LunarSchemUi`].
 
-use ferroschem_core::{Point, Rotation};
+use lunarschem_core::{Point, Rotation};
 use serde_json::{Value, json};
 
-use crate::app::FerroSchemUi;
+use crate::app::LunarSchemUi;
 use crate::app::types::{ActiveTool, GRID_PRESETS, WireElbowMode};
 use crate::canvas::HitTarget;
 use crate::shell::command_palette::{
     NEW_LAYOUT_ID, NEW_VERILOG_ID, OPEN_LAYOUT_ID, OPEN_WAVEFORMS_ID, RESET_LAYOUT_ID,
 };
 use crate::shell::native_menu::MAKE_SYMBOL_ID;
-use ferroschem_engine::Obstacles;
+use lunarschem_engine::Obstacles;
 
-impl FerroSchemUi {
+impl LunarSchemUi {
     /// Switch the active canvas tool (`Select`, `BoxSelect`, `Wire`, `Place`, `Probe`, or `Draw*`).
     pub fn set_tool(&mut self, tool: ActiveTool) {
         let is_schematic = self.session.document.as_schematic().is_some();
@@ -52,7 +52,7 @@ impl FerroSchemUi {
         if tool == ActiveTool::Place && self.place_tool.symbol.is_empty() {
             if let Some(first) = self.session.library.symbol_names().first() {
                 self.place_tool.symbol = (*first).to_owned();
-            } else if let Some(first) = ferroschem_engine::builtin_fundamentals()
+            } else if let Some(first) = lunarschem_engine::builtin_fundamentals()
                 .entries
                 .first()
                 .map(|e| e.id.as_str())
@@ -581,7 +581,7 @@ impl FerroSchemUi {
         if key == "value"
             && let Some(idx) = target.get("index").and_then(Value::as_u64)
             && target.get("kind").and_then(Value::as_str) == Some("instance")
-            && self.sim_ui.mode != ferroschem_sim::AnalysisMode::Auto
+            && self.sim_ui.mode != lunarschem_sim::AnalysisMode::Auto
         {
             let resolver = self.session.resolver();
             let is_analysis_cmd = self
@@ -594,7 +594,7 @@ impl FerroSchemUi {
                         && crate::sim::analysis::contains_analysis_directive(value)
                 });
             if is_analysis_cmd {
-                self.sim_ui.mode = ferroschem_sim::AnalysisMode::Auto;
+                self.sim_ui.mode = lunarschem_sim::AnalysisMode::Auto;
                 let _ = self.apply_sim_config_drafts();
                 self.toasts.push(
                     crate::components::toast::Severity::Info,
@@ -871,15 +871,15 @@ impl FerroSchemUi {
     }
 }
 
-fn layer_role_param(layer: ferroschem_core::LayerRole) -> String {
+fn layer_role_param(layer: lunarschem_core::LayerRole) -> String {
     match layer {
-        ferroschem_core::LayerRole::Wire => "wire".to_owned(),
-        ferroschem_core::LayerRole::Text => "text".to_owned(),
-        ferroschem_core::LayerRole::SymbolBody => "symbol_body".to_owned(),
-        ferroschem_core::LayerRole::Pin => "pin".to_owned(),
-        ferroschem_core::LayerRole::PinAnnotation => "pin_annotation".to_owned(),
-        ferroschem_core::LayerRole::NetAnnotation => "net_annotation".to_owned(),
-        ferroschem_core::LayerRole::SimAnnotation => "sim_annotation".to_owned(),
-        ferroschem_core::LayerRole::Custom(n) => format!("custom:{n}"),
+        lunarschem_core::LayerRole::Wire => "wire".to_owned(),
+        lunarschem_core::LayerRole::Text => "text".to_owned(),
+        lunarschem_core::LayerRole::SymbolBody => "symbol_body".to_owned(),
+        lunarschem_core::LayerRole::Pin => "pin".to_owned(),
+        lunarschem_core::LayerRole::PinAnnotation => "pin_annotation".to_owned(),
+        lunarschem_core::LayerRole::NetAnnotation => "net_annotation".to_owned(),
+        lunarschem_core::LayerRole::SimAnnotation => "sim_annotation".to_owned(),
+        lunarschem_core::LayerRole::Custom(n) => format!("custom:{n}"),
     }
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use ferroschem_sim::veriloga::*;
+use lunarschem_sim::veriloga::*;
 #[allow(unused_imports)]
-use ferroschem_sim::*;
+use lunarschem_sim::*;
 
 const SAMPLE_VA: &str = r#"
 // Ideal Verilog-A resistor with optional temperature coefficient

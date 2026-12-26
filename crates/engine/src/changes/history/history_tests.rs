@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 
-use ferroschem_core::{Document, Point, Properties, SymbolResolver, Wire};
+use lunarschem_core::{Document, Point, Properties, SymbolResolver, Wire};
 use serde_json::{Value, json};
 
 use super::{EntryId, History, HistoryEntry, LibraryDelta, MAX_HISTORY_ENTRIES, text_fingerprint};
@@ -53,7 +53,7 @@ fn blank(seen: &mut HashSet<EntryId>, label: &str) -> Result<HistoryEntry, Strin
         bookmark: None,
         is_group: false,
         step_count: 1,
-        document: Document::Schematic(ferroschem_core::Schematic::default()),
+        document: Document::Schematic(lunarschem_core::Schematic::default()),
         document_name: None,
         selection: SelectionSet::default(),
         library_deltas: std::collections::BTreeMap::new(),
@@ -267,7 +267,7 @@ fn edit_history_list_cursor_is_still_the_position() -> TestResult {
 fn noop_goto_keeps_revision_and_exact_entry_restores_sim_freshness() -> TestResult {
     let mut s = loaded()?;
     add_wire(&mut s, "W1");
-    let ds = ferrosignal::WaveformDataset::default();
+    let ds = lunarwave::WaveformDataset::default();
     s.sim_dataset = Some(std::sync::Arc::new(ds));
     s.mark_sim_fresh();
     assert!(!s.is_sim_stale());
@@ -523,7 +523,7 @@ fn a_kept_history_for_other_text_or_a_damaged_one_is_refused_and_changes_nothing
         (far_cursor, fp.clone(), "cursor out of range"),
         (newer, fp.clone(), "newer layout"),
         (
-            json!({ "format": "ferroschem-history", "version": 1 }),
+            json!({ "format": "lunarschem-history", "version": 1 }),
             fp.clone(),
             "no entries",
         ),
@@ -554,7 +554,7 @@ fn a_kept_history_for_other_text_or_a_damaged_one_is_refused_and_changes_nothing
 fn export_stops_at_a_subcircuit_change_and_clear_keeps_the_saved_mark() -> TestResult {
     let mut s = loaded()?;
     add_wire(&mut s, "before");
-    let sub = Some(Document::Schematic(ferroschem_core::Schematic::default()));
+    let sub = Some(Document::Schematic(lunarschem_core::Schematic::default()));
     let delta = LibraryDelta {
         before: sub.clone(),
         after: sub,

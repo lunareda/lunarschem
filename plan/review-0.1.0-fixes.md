@@ -1,4 +1,4 @@
-# Fixes from the review of FerroSchem before `v0.1.0`
+# Fixes from the review of LunarSchem before `v0.1.0`
 
 Every claim of the outside review of `934ed76` was checked in the code before anything was changed. Numbers are those of the review.
 **V** valid and fixed, **P** partly valid (what was wrong is fixed), **N** not valid or no fix wanted, with the reason.
@@ -16,7 +16,7 @@ Every claim of the outside review of `934ed76` was checked in the code before an
 | 1.7 | V | Undo, find and focus belong to the side they were asked in |
 | 1.8 | V | A changed source gets its tab, also beyond the 32 that can be opened by hand |
 | 1.9 | V | An assistant's turn works on the document it was asked about. Without it the answer is dropped, with a message |
-| 1.10 | V | Kind of document, names without an ending, edited properties, property names. Moved and hidden labels are kept as `ferroschem_labels`, which xschem ignores |
+| 1.10 | V | Kind of document, names without an ending, edited properties, property names. Moved and hidden labels are kept as `lunarschem_labels`, which xschem ignores |
 | 1.11 | V | Renaming also moves the files of subcircuit sheets, compares paths as paths, and names the top sheet |
 
 ## Tier 2: security ([ADR 0043](./adr/0043-what-others-files-and-assistants-may-do.md))
@@ -65,7 +65,7 @@ Every claim of the outside review of `934ed76` was checked in the code before an
 - `cargo xtask web` staged an older build when `CARGO_TARGET_DIR` was set.
 
 ## Checked
-- All tests, clippy, and the layer, name and component checks; the ten testbenches of `ferroschem-examples`, in a copy.
+- All tests, clippy, and the layer, name and component checks; the ten testbenches of `lunarschem-examples`, in a copy.
 - On screen in the web app: a new property with Enter, the canvas menu after an undo, the Subcircuit dialog, undo, a simulation.
 - In the running macOS app over its control channel: other commands during a long simulation, a silent client, `.meas` with a
   temporary folder that has a space and a quote in its name, a library with a hidden command.

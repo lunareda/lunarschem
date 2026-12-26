@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_netlist::verilog_format` through the public API.
+//! Tests for `lunarschem_netlist::verilog_format` through the public API.
 
-use ferroschem_core::{
+use lunarschem_core::{
     Instance, MemoryLibrary, Pin, PinDirection, Point, Properties, Rotation, Schematic, Symbol,
     SymbolResolver, Wire,
 };
-use ferroschem_netlist::NetlistError;
-use ferroschem_netlist::verilog_format::{
+use lunarschem_netlist::NetlistError;
+use lunarschem_netlist::verilog_format::{
     VerilogFormatConfig, VerilogParamDecl, VerilogPortDecl, emit_verilog_module_header,
     format_verilog_instance,
 };
@@ -86,7 +86,7 @@ fn a_row_of_primitives_keeps_all_bits_of_a_bus_pin() -> Result<(), NetlistError>
         b: Point::new(-80.0, 0.0),
         props,
     });
-    let out = ferroschem_netlist::generate_verilog(&sch, &lib, &Default::default())?;
+    let out = lunarschem_netlist::generate_verilog(&sch, &lib, &Default::default())?;
     for want in ["D[7:4]", "D[3:0]"] {
         assert!(out.text.contains(&format!("({want})")), "{}", out.text);
     }
@@ -141,7 +141,7 @@ fn formats_verilog_primitive_with_symbolic_pin_bus_and_escaped_comma() -> Result
         });
     }
 
-    let graph = ferroschem_netlist::extract_connectivity(&sch, &lib)?;
+    let graph = lunarschem_netlist::extract_connectivity(&sch, &lib)?;
     let sym = lib
         .resolve_symbol("nd2.sym")
         .ok_or_else(|| NetlistError::Unsupported("missing symbol".into()))?;
@@ -207,7 +207,7 @@ fn formats_vectorized_structural_module_instantiation() -> Result<(), NetlistErr
         props: wy,
     });
 
-    let graph = ferroschem_netlist::extract_connectivity(&sch, &lib)?;
+    let graph = lunarschem_netlist::extract_connectivity(&sch, &lib)?;
     let sym = lib
         .resolve_symbol("inv.sym")
         .ok_or_else(|| NetlistError::Unsupported("missing symbol".into()))?;

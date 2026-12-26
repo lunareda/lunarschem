@@ -7,8 +7,8 @@
 
 use std::collections::BTreeSet;
 
-use ferrolayout_verify::find_pdk;
-use ferroschem_hdl::{
+use lunarlayout_verify::find_pdk;
+use lunarschem_hdl::{
     Clock, HdlModule, HdlRequest, LayoutReport, LayoutRequest, MAX_LAYOUT_TIMEOUT_MS, PortDir,
     Simulator,
 };
@@ -86,7 +86,7 @@ fn run(
     request: &LayoutRequest,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<LayoutReport, EngineError> {
-    Ok(ferroschem_hdl::native::run_layout(request, cancel)?)
+    Ok(lunarschem_hdl::native::run_layout(request, cancel)?)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -99,7 +99,7 @@ fn run(
 
 #[cfg(not(target_arch = "wasm32"))]
 fn status() -> Value {
-    use ferroschem_hdl::native::{LayoutTools, find_layout_tools};
+    use lunarschem_hdl::native::{LayoutTools, find_layout_tools};
     match find_layout_tools(None) {
         Ok(tools) => json!({ "available": true, "container": tools == LayoutTools::Container }),
         Err(e) => json!({ "available": false, "error": e.to_string() }),
@@ -114,7 +114,7 @@ fn status() -> Value {
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn report(params: &Value) -> Result<Value, EngineError> {
     let out_dir = optional_string(params, "out_dir")?.ok_or_else(|| invalid("give `out_dir`"))?;
-    let read = ferroschem_hdl::native::read_layout_report(std::path::Path::new(&out_dir));
+    let read = lunarschem_hdl::native::read_layout_report(std::path::Path::new(&out_dir));
     let report = read.ok_or_else(|| invalid(format!("no layout was made in {out_dir}")))?;
     Ok(with_folder(&report, &out_dir))
 }

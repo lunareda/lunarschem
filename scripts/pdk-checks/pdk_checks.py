@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Runs FerroSchem's netlist, simulation, DRC, LVS and extraction on real designs and the PDKs' own
+"""Runs LunarSchem's netlist, simulation, DRC, LVS and extraction on real designs and the PDKs' own
 examples, the way a user runs them, and says which results are as expected.
 
 Two suites:
@@ -12,7 +12,7 @@ The tools and PDKs come from .github/actions/pdk-setup. The designs are open-sou
 fixed commits, fetched into --work; none of their scripts or start-up files is run. A case marked
 `known` is a failure we already know about: it is reported but does not fail the run.
 
-Needs: FERROSCHEM_CLI (the release command line), PDK_ROOT, magic, netgen, klayout and ngspice.
+Needs: LUNARSCHEM_CLI (the release command line), PDK_ROOT, magic, netgen, klayout and ngspice.
 """
 
 import argparse
@@ -497,7 +497,7 @@ def main() -> int:
     parser.add_argument("--only", help="run only cases whose name contains this text")
     args = parser.parse_args()
 
-    cli = os.environ.get("FERROSCHEM_CLI", "target/release/ferroschem-cli")
+    cli = os.environ.get("LUNARSCHEM_CLI", "target/release/lunarschem-cli")
     # Simulations run from the design's folder, where a relative path would not be found.
     if os.path.dirname(cli):
         cli = os.path.abspath(cli)

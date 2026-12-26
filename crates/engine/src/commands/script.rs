@@ -2,7 +2,7 @@
 //! Script execution command (`script.eval`) for sandboxed Lua macros and Tcl scripts
 //! with atomic rollback, single grouped undo entries, and AI review-before-apply staging.
 
-use ferroschem_script::{ScriptError, ScriptHost};
+use lunarschem_script::{ScriptError, ScriptHost};
 use serde_json::{Value, json};
 
 use crate::assistant::{assistant_refusal, is_ai_source, is_no_step};
@@ -149,7 +149,7 @@ impl Session {
             catalog: command_catalog(),
             by_ai: is_ai_source(&source),
         };
-        let eval_res = ferroschem_script::lua::eval_lua_macro(code, &pdk_vars, &limits, &mut host);
+        let eval_res = lunarschem_script::lua::eval_lua_macro(code, &pdk_vars, &limits, &mut host);
         let recorded_steps = std::mem::take(&mut host.recorded_mutating_steps);
         let total_commands = host.total_commands;
         drop(host);
@@ -218,7 +218,7 @@ impl Session {
 
     fn eval_tcl_in_session(&mut self, code: &str, source: &str) -> Result<Value, EngineError> {
         let hier_path = self.hier_path();
-        let vfs = ferroschem_script::MemoryVfs {
+        let vfs = lunarschem_script::MemoryVfs {
             env: self.script_runtime.config.pdk.vars.clone(),
             ..Default::default()
         };

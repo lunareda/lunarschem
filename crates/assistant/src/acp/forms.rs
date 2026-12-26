@@ -2,7 +2,7 @@
 //! Questions an assistant asks the user as a small form (`elicitation/create`
 //! with mode `"form"`).
 //!
-//! FerroSchem announces `clientCapabilities.elicitation.form`, so an assistant
+//! LunarSchem announces `clientCapabilities.elicitation.form`, so an assistant
 //! may ask a question with choices (OpenCode's `question` tool does) instead of
 //! giving up on it. The request carries a `message` and a flat JSON schema,
 //! `requestedSchema`: an object whose `properties` are the fields. Fields

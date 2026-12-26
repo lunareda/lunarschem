@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ferroschem_toolpaths::group::Group;
+use lunarschem_toolpaths::group::Group;
 
 use crate::{HdlError, TIME_LIMIT};
 
@@ -64,7 +64,7 @@ pub(crate) fn run_step(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .envs(limits.env.iter().map(|(k, v)| (k, v)));
-    ferroschem_toolpaths::launch::prepare(&mut command);
+    lunarschem_toolpaths::launch::prepare(&mut command);
     // A stop also ends the compilers a build step starts.
     Group::prepare(&mut command);
     let mut child = command.spawn().map_err(|e| {
@@ -129,7 +129,7 @@ pub(crate) fn run_step(
         append_capped(log, &text, log_cap);
     }
     if let Some(reason) = &stop {
-        append_capped(log, &format!("FerroSchem: {reason}\n"), log_cap);
+        append_capped(log, &format!("LunarSchem: {reason}\n"), log_cap);
     }
     Ok(StepResult { code, stop })
 }

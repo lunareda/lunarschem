@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tier 2 headless `egui::Context` verification tests for [`FerroSchemUi`] (ADR 0004/0005).
+//! Tier 2 headless `egui::Context` verification tests for [`LunarSchemUi`] (ADR 0004/0005).
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
-use ferroschem_core::{Point, Rotation};
-use ferroschem_render::{LayerPalette, PalettePreset};
-use ferroschem_ui_egui::{
-    AppView, FerroSchemUi, NetlistExportFormat, PanelId, UiThemeId, builtin_samples,
+use lunarschem_core::{Point, Rotation};
+use lunarschem_render::{LayerPalette, PalettePreset};
+use lunarschem_ui_egui::{
+    AppView, LunarSchemUi, NetlistExportFormat, PanelId, UiThemeId, builtin_samples,
 };
 use serde_json::json;
 
 fn run_frame(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     input: RawInput,
 ) -> egui::FullOutput {
@@ -26,7 +26,7 @@ fn default_input(width: f32, height: f32) -> RawInput {
     }
 }
 
-fn click_at(ui_state: &mut FerroSchemUi, ctx: &egui::Context, pos: Pos2, modifiers: Modifiers) {
+fn click_at(ui_state: &mut LunarSchemUi, ctx: &egui::Context, pos: Pos2, modifiers: Modifiers) {
     let mut press = default_input(1280.0, 800.0);
     press.modifiers = modifiers;
     press.events.push(Event::PointerMoved(pos));
@@ -53,7 +53,7 @@ fn click_at(ui_state: &mut FerroSchemUi, ctx: &egui::Context, pos: Pos2, modifie
 #[test]
 fn home_view_renders_and_opens_builtin_sample_into_workspace() {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new_on_home();
+    let mut app = LunarSchemUi::new_on_home();
 
     let output = run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(!output.shapes.is_empty());
@@ -77,13 +77,13 @@ fn home_view_renders_and_opens_builtin_sample_into_workspace() {
     }
     let ws_out = run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(!ws_out.shapes.is_empty());
-    assert_eq!(app.session.document_name.as_deref(), Some("divider.fsch"));
+    assert_eq!(app.session.document_name.as_deref(), Some("divider.lsch"));
 }
 
 #[test]
 fn workspace_shell_registers_controls_and_emits_non_empty_shapes() {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     let output = run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
     assert!(!output.shapes.is_empty());
@@ -115,7 +115,7 @@ fn workspace_shell_registers_controls_and_emits_non_empty_shapes() {
 #[test]
 fn toggling_floating_browser_and_inspector_never_resizes_canvas() {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
 
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     let rect_open = app.last_layout.canvas_rect;
@@ -137,7 +137,7 @@ fn toggling_floating_browser_and_inspector_never_resizes_canvas() {
 #[test]
 fn fit_frames_design_inside_unoccluded_canvas_rect() -> Result<(), &'static str> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     app.fit_to_view();
 
@@ -160,7 +160,7 @@ fn fit_frames_design_inside_unoccluded_canvas_rect() -> Result<(), &'static str>
 fn shift_click_and_marquee_box_select_multiple_objects_without_stealing_focus()
 -> Result<(), &'static str> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
 
     // Warm-up frame so layout and camera fit settle.
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
@@ -281,9 +281,9 @@ fn shift_click_and_marquee_box_select_multiple_objects_without_stealing_focus()
 #[test]
 fn theme_and_canvas_palette_switch_independently() {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
 
-    app.set_theme(UiThemeId::FerroLight);
+    app.set_theme(UiThemeId::LunarLight);
     app.set_palette(PalettePreset::DarkIc);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(!ctx.style().visuals.dark_mode);
@@ -305,7 +305,7 @@ fn theme_and_canvas_palette_switch_independently() {
 #[test]
 fn history_scrubber_navigates_edits_non_destructively() -> Result<(), String> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     let initial_count = app
         .session
@@ -369,7 +369,7 @@ fn history_scrubber_navigates_edits_non_destructively() -> Result<(), String> {
 #[test]
 fn ai_controls_absent_when_show_ai_features_is_false() {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     assert!(!app.show_ai_features);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(
@@ -390,7 +390,7 @@ fn ai_controls_absent_when_show_ai_features_is_false() {
 #[test]
 fn inspector_edit_undo_redo_refresh_connectivity_and_spice_preview() -> Result<(), String> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
     let conn = app
@@ -457,7 +457,7 @@ fn inspector_edit_undo_redo_refresh_connectivity_and_spice_preview() -> Result<(
 #[test]
 fn command_palette_opens_filters_and_dispatches_commands() -> Result<(), &'static str> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
     // Press `Cmd/Ctrl+K` to open Search commands palette.
@@ -500,7 +500,7 @@ fn command_palette_opens_filters_and_dispatches_commands() -> Result<(), &'stati
     Ok(())
 }
 
-fn press_key(ui_state: &mut FerroSchemUi, ctx: &egui::Context, key: Key) {
+fn press_key(ui_state: &mut LunarSchemUi, ctx: &egui::Context, key: Key) {
     let mut input = default_input(1280.0, 800.0);
     input.events.push(Event::Key {
         key,
@@ -515,10 +515,10 @@ fn press_key(ui_state: &mut FerroSchemUi, ctx: &egui::Context, key: Key) {
 #[test]
 fn wire_tool_routes_manhattan_wire_flips_elbow_and_updates_connectivity()
 -> Result<(), Box<dyn std::error::Error>> {
-    use ferroschem_ui_egui::{ActiveTool, WireElbowMode};
+    use lunarschem_ui_egui::{ActiveTool, WireElbowMode};
 
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     let initial_wires = app
         .session
@@ -594,10 +594,10 @@ fn wire_tool_routes_manhattan_wire_flips_elbow_and_updates_connectivity()
 #[test]
 fn place_tool_pre_rotates_places_auto_named_instance_and_renders_png()
 -> Result<(), Box<dyn std::error::Error>> {
-    use ferroschem_ui_egui::ActiveTool;
+    use lunarschem_ui_egui::ActiveTool;
 
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     let initial_count = app
         .session
@@ -609,7 +609,7 @@ fn place_tool_pre_rotates_places_auto_named_instance_and_renders_png()
     // Press `I` to enter Place tool, ensure resistor symbol selected, press `R` to pre-rotate.
     press_key(&mut app, &ctx, Key::I);
     assert_eq!(app.active_tool, ActiveTool::Place);
-    app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Edit);
+    app.toolbar_menu.open = Some(lunarschem_ui_egui::ToolMenu::Edit);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(
         app.last_layout
@@ -649,7 +649,7 @@ fn place_tool_pre_rotates_places_auto_named_instance_and_renders_png()
         .get("png_base64")
         .and_then(|v| v.as_str())
         .ok_or("missing png_base64")?;
-    let raw_png = ferroschem_engine::base64::decode(b64)?;
+    let raw_png = lunarschem_engine::base64::decode(b64)?;
     assert!(raw_png.starts_with(b"\x89PNG\r\n\x1a\n"));
 
     app.undo()?;
@@ -666,7 +666,7 @@ fn place_tool_pre_rotates_places_auto_named_instance_and_renders_png()
 #[test]
 fn drag_move_selected_instance_commits_single_undo_step() -> Result<(), String> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
     // Click R1 at (40, -40) to select instance 1.
@@ -737,7 +737,7 @@ fn drag_move_selected_instance_commits_single_undo_step() -> Result<(), String> 
 #[test]
 fn clicks_small_wire_adjacent_to_resistor_pin_without_selecting_resistor() {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     // Let floating `Area` panels settle to their actual widths before clicking.
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
@@ -803,7 +803,7 @@ fn clicks_small_wire_adjacent_to_resistor_pin_without_selecting_resistor() {
 #[test]
 fn esc_in_workspace_never_exits_to_home_and_history_bar_height_is_unclipped() {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
     let top_h = app.last_layout.top_bar_rect.map_or(0.0, |r| r.height());
@@ -813,7 +813,7 @@ fn esc_in_workspace_never_exits_to_home_and_history_bar_height_is_unclipped() {
 
     // Press B to verify Box Select tool shortcut and ribbon control.
     press_key(&mut app, &ctx, Key::B);
-    assert_eq!(app.active_tool, ferroschem_ui_egui::ActiveTool::BoxSelect);
+    assert_eq!(app.active_tool, lunarschem_ui_egui::ActiveTool::BoxSelect);
     assert!(
         app.last_layout
             .registered_controls
@@ -822,19 +822,19 @@ fn esc_in_workspace_never_exits_to_home_and_history_bar_height_is_unclipped() {
 
     // Esc peels back active tool -> stays in Workspace even on repeated Esc presses.
     press_key(&mut app, &ctx, Key::Escape);
-    assert_eq!(app.active_tool, ferroschem_ui_egui::ActiveTool::Select);
-    assert_eq!(app.view, ferroschem_ui_egui::AppView::Workspace);
+    assert_eq!(app.active_tool, lunarschem_ui_egui::ActiveTool::Select);
+    assert_eq!(app.view, lunarschem_ui_egui::AppView::Workspace);
 
     press_key(&mut app, &ctx, Key::Escape);
-    assert_eq!(app.view, ferroschem_ui_egui::AppView::Workspace);
+    assert_eq!(app.view, lunarschem_ui_egui::AppView::Workspace);
 }
 
 #[test]
 fn wire_tool_magnetically_snaps_to_pins_auto_finishes_chain_and_adjusts_grid() {
-    use ferroschem_ui_egui::ActiveTool;
+    use lunarschem_ui_egui::ActiveTool;
 
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
     // Default pin grid is 10.0, `[` steps finer to 5.0, `]` steps coarser to 10.0 then 20.0.
@@ -849,7 +849,7 @@ fn wire_tool_magnetically_snaps_to_pins_auto_finishes_chain_and_adjusts_grid() {
     // Enter Wire tool -> verify Edit grid controls and bottom nav spacing chip register.
     press_key(&mut app, &ctx, Key::W);
     assert_eq!(app.active_tool, ActiveTool::Wire);
-    app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::View);
+    app.toolbar_menu.open = Some(lunarschem_ui_egui::ToolMenu::View);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(
         app.last_layout
@@ -903,7 +903,7 @@ fn wire_tool_magnetically_snaps_to_pins_auto_finishes_chain_and_adjusts_grid() {
 }
 
 fn drag_pointer(
-    ui_state: &mut FerroSchemUi,
+    ui_state: &mut LunarSchemUi,
     ctx: &egui::Context,
     button: PointerButton,
     start: Pos2,
@@ -942,10 +942,10 @@ fn drag_pointer(
 
 #[test]
 fn navigation_presets_drive_secondary_middle_marquee_and_scroll_pan() {
-    use ferroschem_ui_egui::{ActiveTool, HomeSection, NavigationPreset};
+    use lunarschem_ui_egui::{ActiveTool, HomeSection, NavigationPreset};
 
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
@@ -1114,7 +1114,7 @@ fn navigation_presets_drive_secondary_middle_marquee_and_scroll_pan() {
     // 5. Home -> Preferences (Navigation category) registers all navigation controls.
     app.view = AppView::Home;
     app.home_section = HomeSection::Preferences;
-    app.set_prefs_category(ferroschem_ui_egui::PrefsCategory::Navigation);
+    app.set_prefs_category(lunarschem_ui_egui::PrefsCategory::Navigation);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     for control in [
         "prefs.nav.pan_first_trackpad",
@@ -1132,7 +1132,7 @@ fn navigation_presets_drive_secondary_middle_marquee_and_scroll_pan() {
 #[test]
 fn drag_move_renders_symbol_body_and_pin_markers_live() {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
@@ -1189,7 +1189,7 @@ fn drag_move_renders_symbol_body_and_pin_markers_live() {
 #[test]
 fn history_navigation_clears_transient_state_and_stale_popups() -> Result<(), String> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
     let r1_s = app.camera.world_to_screen(Point::new(40.0, -40.0));
@@ -1219,7 +1219,7 @@ fn history_navigation_clears_transient_state_and_stale_popups() -> Result<(), St
 #[test]
 fn history_panel_supports_diffs_bookmarks_restore_and_branch_recovery() -> Result<(), String> {
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
     let r1_s = app.camera.world_to_screen(Point::new(40.0, -40.0));
@@ -1233,7 +1233,7 @@ fn history_panel_supports_diffs_bookmarks_restore_and_branch_recovery() -> Resul
     app.delete_selection()?;
     assert_eq!(app.session.history().len(), 3);
 
-    app.open_panel(ferroschem_ui_egui::PanelId::History);
+    app.open_panel(lunarschem_ui_egui::PanelId::History);
     app.scrub_history(0);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
@@ -1284,16 +1284,16 @@ fn history_panel_supports_diffs_bookmarks_restore_and_branch_recovery() -> Resul
 /// one's height and scroll its rows out of sight.
 #[test]
 fn a_long_canvas_menu_after_a_short_one_shows_every_row() -> Result<(), &'static str> {
-    use ferroschem_ui_egui::canvas::{CanvasMenuRequest, CanvasMenuTarget};
+    use lunarschem_ui_egui::canvas::{CanvasMenuRequest, CanvasMenuTarget};
 
     let ctx = egui::Context::default();
-    let mut app = FerroSchemUi::new();
+    let mut app = LunarSchemUi::new();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     let sch = app.session.document.as_schematic().ok_or("no schematic")?;
     if sch.wires.is_empty() || sch.instances.is_empty() {
         return Err("the start schematic needs a wire and an instance");
     }
-    let open = |app: &mut FerroSchemUi, target| {
+    let open = |app: &mut LunarSchemUi, target| {
         app.canvas_menu = Some(CanvasMenuRequest {
             pos: Pos2::new(500.0, 200.0),
             on_item: true,

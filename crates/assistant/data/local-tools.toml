@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# The local AI tools FerroSchem looks for on the user's own machine.
+# The local AI tools LunarSchem looks for on the user's own machine.
 #
 # This is the one place that names them: detection has to know each tool's program name,
 # local port and usual install folder. The owner approved this list on 2026-12-14. Add or
@@ -8,11 +8,11 @@
 # messages describe "a local model runner" or "a coding assistant" instead.
 #
 # Path placeholders: a leading `~/` is the user's home folder, and `{NAME}` at the start is
-# the environment variable NAME (for example `{LOCALAPPDATA}` on Windows). FerroSchem only
+# the environment variable NAME (for example `{LOCALAPPDATA}` on Windows). LunarSchem only
 # looks at these paths; it never starts, installs or downloads anything.
 
 # Local model runners: a server on 127.0.0.1 that speaks the chat completions format the
-# assistant already uses. FerroSchem asks `models_path` for the model list and sends chat
+# assistant already uses. LunarSchem asks `models_path` for the model list and sends chat
 # requests to `api_base` + `/chat/completions`.
 #
 # Optional, for model limits and runners that hide their list:
@@ -64,7 +64,7 @@ programs = ["omlx"]
 install_paths = ["~/.omlx/bin/omlx", "/Applications/oMLX.app"]
 platforms = ["macos"]
 # Its app sets an API key, so the model list may need the key the user saves in
-# FerroSchem; until then the models are read from its model folders.
+# LunarSchem; until then the models are read from its model folders.
 settings_file = "~/.omlx/settings.json"
 model_dirs = ["~/.omlx/models"]
 

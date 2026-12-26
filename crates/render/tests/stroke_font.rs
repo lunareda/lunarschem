@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tests for `ferroschem_render::stroke_font` through the public API.
+//! Tests for `lunarschem_render::stroke_font` through the public API.
 
-use ferroschem_render::stroke_font::{
+use lunarschem_render::stroke_font::{
     glyph_strokes, layout_text_segments, measure_text_height, measure_text_width,
 };
 
