@@ -109,6 +109,11 @@ fn saved_current(plot: &Plot, arg: &str) -> Option<String> {
         .map_or((None, dev), |(s, d)| (Some(s), d));
     let sheet: Vec<&str> = sheet.into_iter().flat_map(|s| s.split('.')).collect();
     let wrapped = format!("x{dev}");
+    if pin.is_none()
+        && let Some(part) = part_in_series(plot, &sheet, [&wrapped, dev])
+    {
+        return Some(part);
+    }
     let fields: Vec<String> = match pin {
         Some(p) => vec![format!("i{}", p.to_ascii_lowercase())],
         None => vec!["i".to_owned(), "id".to_owned()],
@@ -145,6 +150,30 @@ fn saved_current(plot: &Plot, arg: &str) -> Option<String> {
             let found = signals.find(|s| s.name.eq_ignore_ascii_case(&name))?;
             Some(found.name.clone())
         })
+}
+
+/// The current of a part that a PDK resistor, the instance on `sheet` with one of `names`, is made of. They
+/// are in series, at any depth, and saved as resistors or, where the resistance depends on the voltage,
+/// as sources.
+fn part_in_series(plot: &Plot, sheet: &[&str], names: [&str; 2]) -> Option<String> {
+    let mut signals = plot.signals.iter();
+    let part = signals.find(|s| {
+        let Some((path, field)) = split_device_signal(&s.name) else {
+            return false;
+        };
+        let mut segments = path.split('.');
+        let letter = segments.next().unwrap_or("");
+        let mut sheets = sheet.iter();
+        let same = |s: &&str| segments.next().is_some_and(|p| p.eq_ignore_ascii_case(s));
+        field.eq_ignore_ascii_case("i")
+            && ["r", "b"].iter().any(|l| letter.eq_ignore_ascii_case(l))
+            && sheets.all(same)
+            && segments
+                .next()
+                .is_some_and(|p| names.iter().any(|n| p.eq_ignore_ascii_case(n)))
+            && segments.next().is_some()
+    });
+    part.map(|s| s.name.clone())
 }
 
 /// `(path, field)` of a saved device quantity `i(@path[field])` or `@path[field]`.
@@ -267,5 +296,36 @@ mod tests {
         assert_eq!(map_device_currents(&p, "i(M4:S)"), "i(M4:S)");
         assert_eq!(map_device_currents(&p, "i(M1:D)"), "i(@m.xm1.mnfet[id])");
         Ok(())
+    }
+
+    /// A PDK resistor is made of parts in series, some of them in a subcircuit of their own. Each has the
+    /// current from the first pin to the second; the capacitors and diodes beside them do not. Compared
+    /// with ammeters at the pins for the resistors of SKY130 and GF180.
+    #[test]
+    fn a_resistor_made_of_parts_has_the_current_of_those_in_series() {
+        let p = plot(&[
+            "time",
+            "i(@c.x1.xr2.c1[i])",
+            "i(@b.x1.xr2.brhrpoly_0p69[i])",
+            "i(@b.x1.xr2.brend[i])",
+            "i(@c.x1.xrs.xsky130_fd_pr__res_xhigh_po_0p35.c1[i])",
+            "i(@b.x1.xrs.xsky130_fd_pr__res_xhigh_po_0p35.brbody[i])",
+            "i(@d.xr7.d0[id])",
+            "i(@r.xr7.r0[i])",
+            "i(@c.xc1.c0[i])",
+        ]);
+        for (asked, saved) in [
+            ("i(x1.R2)", "i(@b.x1.xr2.brhrpoly_0p69[i])"),
+            ("-i(x1.R2)", "-i(@b.x1.xr2.brhrpoly_0p69[i])"),
+            (
+                "i(x1.RS)",
+                "i(@b.x1.xrs.xsky130_fd_pr__res_xhigh_po_0p35.brbody[i])",
+            ),
+            ("i(R7)", "i(@r.xr7.r0[i])"),
+            ("i(C1)", "i(@c.xc1.c0[i])"),
+            ("i(R2)", "i(R2)"),
+        ] {
+            assert_eq!(map_device_currents(&p, asked), saved, "{asked}");
+        }
     }
 }

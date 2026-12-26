@@ -168,7 +168,7 @@ fn show_inspector_body(
                         } else {
                             sym.pins.first().map(|p0| {
                                 (
-                                    format!("i({name}:{})", p0.name),
+                                    crate::canvas::probe::pin_current_expr(name, sym, 0),
                                     format!("I({name}:{})", p0.name),
                                 )
                             })

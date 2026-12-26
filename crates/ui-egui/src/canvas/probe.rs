@@ -66,6 +66,7 @@ pub enum ProbeTarget {
         instance_idx: usize,
         name: String,
         pin_name: String,
+        expr: String,
         pin_world: Point,
         body_center: Point,
     },
@@ -117,6 +118,31 @@ pub fn is_electrical_device(
     inst.props.get("name").is_some_and(|n| !n.trim().is_empty())
 }
 
+/// Whether `sym` is a resistor of a PDK: its first two pins are the ends `P` and `M`, in either order, and
+/// a third one is what it lies on.
+fn is_resistor(sym: &Symbol) -> bool {
+    let kind = sym.props.get("type").map(|t| t.to_ascii_lowercase());
+    let ends = [("P", "M"), ("M", "P")];
+    kind.is_some_and(|t| t == "res" || t.ends_with("resistor"))
+        && matches!(sym.pins.as_slice(), [a, b, ..] if ends.iter().any(|(p, m)| {
+            a.name.eq_ignore_ascii_case(p) && b.name.eq_ignore_ascii_case(m)
+        }))
+}
+
+/// The current into pin `pin_idx` of device `name`. What goes in at one end of a resistor comes out at the
+/// other, and the simulator saves it once, from the first pin to the second.
+#[must_use]
+pub fn pin_current_expr(name: &str, sym: &Symbol, pin_idx: usize) -> String {
+    match pin_idx {
+        0 if is_resistor(sym) => format!("i({name})"),
+        1 if is_resistor(sym) => format!("-i({name})"),
+        _ => {
+            let pin = sym.pins.get(pin_idx).map_or("", |p| p.name.as_str());
+            format!("i({name}:{pin})")
+        }
+    }
+}
+
 /// Build an instantaneous power dissipation expression `P(name)` and its legend label.
 #[must_use]
 pub fn build_power_expr(
@@ -126,7 +152,7 @@ pub fn build_power_expr(
     conn: &UiConnectivityCache,
 ) -> Option<(String, String)> {
     let label = format!("P({name})");
-    if sym.pins.len() == 2 {
+    if sym.pins.len() == 2 || is_resistor(sym) {
         let net_a = conn
             .pin_to_net
             .iter()
@@ -195,8 +221,13 @@ pub fn probe_target_to_request(target: &ProbeTarget, new_pane: bool) -> ProbeReq
             label: format!("I({name})"),
             new_pane,
         },
-        ProbeTarget::CurrentPin { name, pin_name, .. } => ProbeRequest::Current {
-            expr: format!("i({name}:{pin_name})"),
+        ProbeTarget::CurrentPin {
+            name,
+            pin_name,
+            expr,
+            ..
+        } => ProbeRequest::Current {
+            expr: expr.clone(),
             label: format!("I({name}:{pin_name})"),
             new_pane,
         },
@@ -366,6 +397,7 @@ pub fn resolve_probe_target(
                         instance_idx: entry.instance_idx,
                         name: name.to_owned(),
                         pin_name: pin.name.clone(),
+                        expr: pin_current_expr(name, sym, entry.pin_idx),
                         pin_world: entry.pos,
                         body_center: center,
                     },
@@ -419,17 +451,19 @@ pub fn resolve_probe_target(
                 })
             } else {
                 let center = device_center(inst, sym);
-                let nearest_pin = sym.pins.iter().min_by(|a, b| {
-                    let wa = transform_symbol_point(a.pos, inst.pos, inst.rot, inst.flip);
-                    let wb = transform_symbol_point(b.pos, inst.pos, inst.rot, inst.flip);
-                    let da = (wa.x - world_pt.x).hypot(wa.y - world_pt.y);
-                    let db = (wb.x - world_pt.x).hypot(wb.y - world_pt.y);
-                    da.total_cmp(&db)
-                })?;
+                let (pin_idx, nearest_pin) =
+                    sym.pins.iter().enumerate().min_by(|(_, a), (_, b)| {
+                        let wa = transform_symbol_point(a.pos, inst.pos, inst.rot, inst.flip);
+                        let wb = transform_symbol_point(b.pos, inst.pos, inst.rot, inst.flip);
+                        let da = (wa.x - world_pt.x).hypot(wa.y - world_pt.y);
+                        let db = (wb.x - world_pt.x).hypot(wb.y - world_pt.y);
+                        da.total_cmp(&db)
+                    })?;
                 let pin_world =
                     transform_symbol_point(nearest_pin.pos, inst.pos, inst.rot, inst.flip);
                 Some(ProbeTarget::CurrentPin {
                     instance_idx: idx,
+                    expr: pin_current_expr(&name, sym, pin_idx),
                     name,
                     pin_name: nearest_pin.name.clone(),
                     pin_world,
@@ -626,6 +660,7 @@ pub(crate) fn paint_probe_target_overlay(
             pin_name,
             pin_world,
             body_center,
+            ..
         } => {
             let emerald = Color32::from_rgb(0x10, 0xb9, 0x81);
             paint_instance_tint(painter, doc, resolver, *instance_idx, camera, emerald);
@@ -872,7 +907,9 @@ mod tests {
     use lunarwave::expr::resolve_trace_signal;
     use lunarwave::{Plot, ScaleMode, Signal, SignalData, SignalKind};
 
-    use super::pins_power;
+    use lunarschem_core::{Pin, PinDirection, Point, Symbol};
+
+    use super::{is_resistor, pin_current_expr, pins_power};
 
     /// The power that the formula gives for one operating point.
     fn power(pins: &[(&str, &str)], saved: &[(&str, f64)]) -> Result<f64, String> {
@@ -946,5 +983,32 @@ mod tests {
             None
         );
         Ok(())
+    }
+
+    /// SKY130 and GF180 list `M` first and IHP `P`: the sign follows the order, not the name.
+    #[test]
+    fn a_resistor_has_one_current_with_a_sign_for_each_end() {
+        let symbol = |kind: &str, pins: &[&str]| {
+            let mut sym = Symbol::default();
+            sym.props.set("type", kind);
+            sym.pins = pins
+                .iter()
+                .map(|name| Pin::new(*name, PinDirection::InOut, Point::new(0.0, 0.0)))
+                .collect();
+            sym
+        };
+        let sky = symbol("high_precision_poly_resistor", &["M", "P", "B"]);
+        let ihp = symbol("res", &["P", "M"]);
+        let fet = symbol("nmos", &["D", "G", "S", "B"]);
+        for (sym, pin, expr) in [
+            (&sky, 0, "i(R1)"),
+            (&sky, 1, "-i(R1)"),
+            (&sky, 2, "i(R1:B)"),
+            (&ihp, 1, "-i(R1)"),
+            (&fet, 1, "i(R1:G)"),
+        ] {
+            assert_eq!(pin_current_expr("R1", sym, pin), expr);
+        }
+        assert!(!is_resistor(&symbol("res", &["A", "B"])));
     }
 }

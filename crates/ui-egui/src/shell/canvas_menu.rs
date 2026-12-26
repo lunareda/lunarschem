@@ -465,7 +465,7 @@ pub(crate) fn show_canvas_menu(
                         && let Some(p0) = s.pins.first()
                     {
                         crate::canvas::probe::ProbeRequest::Current {
-                            expr: format!("i({name}:{})", p0.name),
+                            expr: crate::canvas::probe::pin_current_expr(name, s, 0),
                             label: format!("I({name}:{})", p0.name),
                             new_pane: false,
                         }
