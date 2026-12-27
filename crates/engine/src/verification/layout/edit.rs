@@ -429,19 +429,39 @@ impl Session {
         }))
     }
 
+    /// `params` of a command that needs a netlist, or of a batch with such steps, with that of the open
+    /// schematic where none is given.
+    fn with_netlist(&mut self, id: &str, params: &Value) -> Result<Option<Value>, EngineError> {
+        if id == "layout.batch" {
+            let mut batch = params.clone();
+            let steps = batch.get_mut("steps").and_then(Value::as_array_mut);
+            for step in steps.into_iter().flatten() {
+                let id = step["id"].as_str().unwrap_or_default().to_owned();
+                let given = step.get("params").cloned().unwrap_or(Value::Null);
+                if OF_SCHEMATIC.contains(&id.as_str())
+                    && let Some(params) = self.with_netlist(&id, &given)?
+                {
+                    step["params"] = params;
+                }
+            }
+            return Ok(Some(batch));
+        }
+        if !OF_SCHEMATIC.contains(&id) || optional_str(params, "netlist")?.is_some() {
+            return Ok(None);
+        }
+        let probe = self.cross_probe(None)?;
+        let mut params = params.as_object().cloned().unwrap_or_default();
+        params.insert("netlist".to_owned(), json!(&**probe.netlist()));
+        Ok(Some(Value::Object(params)))
+    }
+
     /// Run a command of LunarLayout's editor on the open layout.
     pub(super) fn edit_layout(&mut self, id: &str, params: &Value) -> Result<Value, EngineError> {
         if !lunarlayout_engine::catalog().iter().any(|c| c.id == id) {
             return Err(EngineError::UnknownCommand(id.to_owned()));
         }
         self.require_layout()?;
-        let mut with_netlist = None;
-        if OF_SCHEMATIC.contains(&id) && optional_str(params, "netlist")?.is_none() {
-            let probe = self.cross_probe(None)?;
-            let mut params = params.as_object().cloned().unwrap_or_default();
-            params.insert("netlist".to_owned(), json!(&**probe.netlist()));
-            with_netlist = Some(Value::Object(params));
-        }
+        let with_netlist = self.with_netlist(id, params)?;
         let params = with_netlist.as_ref().unwrap_or(params);
         let cells = self.cell_files();
         let Some(l) = self.layout.as_mut() else {

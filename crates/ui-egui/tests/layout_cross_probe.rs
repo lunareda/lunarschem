@@ -117,6 +117,9 @@ fn a_schematic_and_its_layout_show_each_others_selection() -> TestResult {
         info["devices"],
         json!({ "found": 2, "missing": [], "of": 2 })
     );
+    // A step of a batch takes the netlist of the open schematic, too.
+    let steps = json!({ "steps": [{ "id": "layout.devices.place" }] });
+    h.app.session.execute("layout.batch", &steps)?;
 
     let listed = h
         .app

@@ -13,7 +13,8 @@ use lunarschem_core::{
 use serde_json::{Value, json};
 
 use crate::edit_sym::pin_to_json;
-use crate::{EngineError, Session, parse_bool_param, parse_f64_param};
+
+use crate::{EngineError, LibraryKind, Session, parse_bool_param, parse_f64_param};
 
 /// Pin arrangement strategy for [`generate_symbol_from_schematic`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -109,6 +110,21 @@ struct ExtractedPort {
 }
 
 impl Session {
+    /// The project's own symbol `name`. A built-in or PDK part of the same name is another cell, and its
+    /// netlist line would stand in for the circuit.
+    fn project_symbol(&self, name: &str) -> Option<Symbol> {
+        if self.library.contains_symbol(name) {
+            return self.library.resolve_symbol(name).cloned();
+        }
+        let provider = self.library_provider.as_ref()?;
+        let file = |path: &str| path.rsplit(['/', '\\']).next().map(str::to_lowercase);
+        let entry = provider
+            .entries()
+            .iter()
+            .find(|e| e.library_kind == LibraryKind::Project && file(&e.id) == file(name))?;
+        Some(provider.load_symbol(&entry.id).ok()??.1)
+    }
+
     pub(crate) fn cmd_sym_generate_from_schematic(
         &mut self,
         params: &Value,
@@ -191,22 +207,17 @@ impl Session {
             }
         };
 
-        if preserve_existing_props && existing_from_param.is_none() {
-            self.ensure_symbol_loaded(&symbol_name);
-        }
+        let existing_sym = if preserve_existing_props {
+            existing_from_param.or_else(|| self.project_symbol(&symbol_name))
+        } else {
+            None
+        };
 
         let generated = {
             let sch = self.document.as_schematic().ok_or_else(|| {
                 EngineError::InvalidParams("active document is not a schematic".into())
             })?;
             let resolver = self.resolver();
-            let existing_sym = if preserve_existing_props {
-                existing_from_param
-                    .as_ref()
-                    .or_else(|| resolver.resolve_symbol(&symbol_name))
-            } else {
-                None
-            };
             let opts = MakeSymbolOptions {
                 symbol_name: symbol_name.clone(),
                 pin_layout,
@@ -215,7 +226,7 @@ impl Session {
                 lead_length: 20.0,
                 preserve_existing_props,
             };
-            generate_symbol_from_schematic(sch, &resolver, existing_sym, &opts)
+            generate_symbol_from_schematic(sch, &resolver, existing_sym.as_ref(), &opts)
         };
 
         let text = match format {
