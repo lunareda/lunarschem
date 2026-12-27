@@ -65,18 +65,38 @@ fn output_json(output: &HdlOutput, request: &HdlRequest) -> Value {
     })
 }
 
-/// The waveform of a run that came to its end.
-fn waves_of(output: &HdlOutput) -> Result<Option<WaveformDataset>, EngineError> {
+/// The waveform of a run that came to its end, or why there is none. The verdict of the run is in its
+/// log, so a waveform that cannot be read does not make the run an error.
+fn waves_of(output: &HdlOutput) -> (Option<WaveformDataset>, Option<String>) {
     if output.stop.is_some() || output.dump_bytes.is_empty() {
-        return Ok(None);
+        return (None, None);
     }
+    match read_waves(output) {
+        Ok(dataset) => (Some(dataset), None),
+        Err(error) if is_empty_dump(&output.dump_bytes, &error) => {
+            (None, Some("the design has no signals to record".to_owned()))
+        }
+        Err(error) => (None, Some(error.to_string())),
+    }
+}
+
+/// Whether the simulator recorded nothing: a testbench without a signal is a testbench all the same.
+fn is_empty_dump(bytes: &[u8], error: &EngineError) -> bool {
+    match WaveFormat::sniff(bytes) {
+        Some(WaveFormat::Vcd) => !bytes.windows(4).any(|word| word == b"$var"),
+        // An FST file without signals lacks the block that lists them.
+        _ => error.to_string().contains("geometry block is missing"),
+    }
+}
+
+fn read_waves(output: &HdlOutput) -> Result<WaveformDataset, EngineError> {
     let format = match output.dump_format {
         Some(DumpFormat::Fst) => Some(WaveFormat::Fst),
         Some(DumpFormat::Vcd) => Some(WaveFormat::Vcd),
         None => WaveFormat::sniff(&output.dump_bytes),
     }
     .ok_or_else(|| EngineError::WaveFile("the simulator wrote no VCD or FST".into()))?;
-    read_wave_bytes(&output.dump_bytes, format, &RawLoadOptions::default(), None).map(Some)
+    read_wave_bytes(&output.dump_bytes, format, &RawLoadOptions::default(), None)
 }
 
 /// A run and the simulator for it.
@@ -119,6 +139,11 @@ impl Session {
     #[must_use]
     pub fn hdl_log(&self) -> Option<&str> {
         self.hdl_last_log.as_deref()
+    }
+
+    /// The waveform file of the last `hdl.sim.run` with `keep_dump`, as the simulator wrote it.
+    pub fn take_hdl_dump(&mut self) -> Option<Vec<u8>> {
+        self.hdl_last_dump.take()
     }
 
     pub(crate) fn hdl_backend(
@@ -206,16 +231,22 @@ impl Session {
     /// Run the testbench and load its waveform as the results, also when a check in it failed.
     pub(crate) fn prepare_hdl_sim_run(&mut self, params: &Value) -> Result<LongRun, EngineError> {
         let append = parse_bool_param(params, "append", false)?;
+        let keep_dump = parse_bool_param(params, "keep_dump", false)?;
         let request = self.hdl_prepare(params, true)?;
         let (request, backend) = self.hdl_ready(request)?;
         Ok(LongRun::new(
             move |stop| {
                 let output = backend.run(&request, stop)?;
-                let dataset = waves_of(&output)?;
-                Ok((request, output, dataset))
+                let waves = waves_of(&output);
+                Ok((request, output, waves))
             },
-            move |session, (request, output, dataset)| {
-                session.keep_hdl_run(&request, output, dataset, append)
+            move |session, (request, mut output, (dataset, no_waveform))| {
+                let dump = std::mem::take(&mut output.dump_bytes);
+                let mut result = session.keep_hdl_run(&request, output, dataset, append)?;
+                result["dump_bytes"] = json!(dump.len());
+                result["no_waveform"] = json!(no_waveform);
+                session.hdl_last_dump = keep_dump.then_some(dump);
+                Ok(result)
             },
         ))
     }

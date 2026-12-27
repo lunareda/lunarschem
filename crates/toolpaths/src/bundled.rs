@@ -93,6 +93,19 @@ pub fn bundled_beside(exe_dir: &Path) -> BTreeMap<Tool, PathBuf> {
 /// Everything that starts ngspice sets these.
 #[must_use]
 pub fn ngspice_env(program: &Path) -> Vec<(&'static str, PathBuf)> {
+    let found = ngspice_env_beside(program);
+    // A link, such as `~/.local/bin/ngspice`, leads to the folder that has them. Links are for macOS
+    // and Linux; Windows writes a real path in a form other programs refuse.
+    if !found.is_empty() || cfg!(windows) {
+        return found;
+    }
+    program
+        .canonicalize()
+        .map(|real| ngspice_env_beside(&real))
+        .unwrap_or_default()
+}
+
+fn ngspice_env_beside(program: &Path) -> Vec<(&'static str, PathBuf)> {
     let Some(root) = program.parent().and_then(Path::parent) else {
         return Vec::new();
     };

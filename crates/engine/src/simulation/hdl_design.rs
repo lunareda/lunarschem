@@ -30,7 +30,7 @@ pub(super) fn only_top<'a>(
     let tops: Vec<&str> = real.iter().filter(is_top).copied().collect();
     match tops.as_slice() {
         [top] => Ok(top),
-        [] => Err(invalid("no module with ports to make a layout from")),
+        [] => Err(invalid("no Verilog module with ports was found")),
         tops => Err(invalid(format!(
             "which module becomes the layout? Give `top`: {}",
             tops.join(", ")

@@ -119,6 +119,17 @@ fn print_summary(info: &Value) {
             layer.get("shapes_flat").unwrap_or(&Value::Null)
         );
     }
+    let cells = info.get("cells").and_then(Value::as_array);
+    if let Some(cells) = cells.filter(|cells| !cells.is_empty()) {
+        println!("cells:");
+        for cell in cells {
+            println!(
+                "  {:<32} {:>12} shapes",
+                cell.get("name").and_then(Value::as_str).unwrap_or("?"),
+                cell.get("shapes_flat").unwrap_or(&Value::Null)
+            );
+        }
+    }
     for w in info
         .get("warnings")
         .and_then(Value::as_array)

@@ -597,6 +597,15 @@ fn cli_sim_streams_raw_overlays_multi_corner_svg_and_measures()
     assert!(svg_text.contains("v(out) [tt]"));
     assert!(svg_text.contains("v(out) [ff]"));
 
+    // The measurements used to be printed only with `--json`.
+    let text = Command::new(cli_bin())
+        .args(["sim", "--measure", "v(out)", "--raw"])
+        .arg(&tt_raw)
+        .output()?;
+    let text = String::from_utf8(text.stdout)?;
+    let max = text.lines().find(|l| l.trim_start().starts_with("max "));
+    assert!(max.is_some_and(|l| l.ends_with(" V")), "{text}");
+
     // Verify `--corner` combined with `--raw` exits with a clean validation error.
     let bad_corner = Command::new(cli_bin())
         .args([

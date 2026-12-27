@@ -33,6 +33,7 @@ const RUN_FLAGS: &[&str] = &[
     "standard",
     "vhdl-standard",
     "dump",
+    "dump-out",
     "end",
     "timeout",
     "max-dump-bytes",
@@ -56,10 +57,34 @@ pub(crate) fn run_hdl(args: &[String]) -> ExitCode {
     }
 }
 
+fn is_workspace(folder: &Path) -> bool {
+    let settings = lunarschem_script::SHARED_FILE_NAMES;
+    settings.iter().any(|name| folder.join(name).is_file())
+}
+
+/// The folder of the sources: that of `--project`, of `--workspace`, or the current one. When no
+/// source is named there and it is no workspace, the nearest workspace above it.
+fn project_folder(flags: &Flags) -> PathBuf {
+    if let Some(dir) = flags.one("project") {
+        return PathBuf::from(dir);
+    }
+    if let Some(dir) = crate::workspace::globals::workspace_dir() {
+        return dir.to_path_buf();
+    }
+    let here = PathBuf::from(".");
+    let named = !flags.positional.is_empty() || !flags.all("source").is_empty();
+    if named || flags.one("schematic").is_some() || is_workspace(&here) {
+        return here;
+    }
+    crate::workspace::find_root().unwrap_or(here)
+}
+
 /// A session with the simulators attached and the project's `lunarschem.toml` loaded, and
 /// the parameters that point at the project's sources.
 fn open_project(flags: &Flags) -> Result<(Session, Map<String, Value>), String> {
-    let dir = flags.one("project").unwrap_or(".");
+    let folder = project_folder(flags);
+    let dir = folder.to_string_lossy().into_owned();
+    let dir = dir.as_str();
     let schematic = flags.one("schematic");
     let mut session = match schematic {
         // The schematic brings its symbols and its project's start-up files.
@@ -70,10 +95,8 @@ fn open_project(flags: &Flags) -> Result<(Session, Map<String, Value>), String> 
         lunarschem_engine::native_tool_host(),
     )));
     session.set_hdl_backends(native_backends());
-    let folder = Path::new(dir);
-    let settings = lunarschem_script::SHARED_FILE_NAMES;
-    if schematic.is_none() && settings.iter().any(|name| folder.join(name).is_file()) {
-        session.open_workspace(folder).map_err(|e| e.to_string())?;
+    if schematic.is_none() && is_workspace(&folder) {
+        session.open_workspace(&folder).map_err(|e| e.to_string())?;
         // As for every other command: the workspace's own tool paths count.
         session.trust_workspace_tools(true);
     }
@@ -233,6 +256,9 @@ fn layout(args: &[String]) -> Result<bool, String> {
     if flags.has("trusted") {
         params.insert("trusted".to_owned(), Value::Bool(true));
     }
+    if flags.has("container") && flags.has("no-container") {
+        return Err("give `--container` or `--no-container`, not both".to_owned());
+    }
     if flags.has("container") || flags.has("no-container") {
         params.insert("container".to_owned(), Value::Bool(flags.has("container")));
     }
@@ -300,7 +326,7 @@ fn make_file(args: &[String], kind: &str) -> Result<(), String> {
         .execute(command, &Value::Object(params))
         .map_err(|e| e.to_string())?;
     let out = flags.one("out").map_or_else(
-        || Path::new(flags.one("project").unwrap_or(".")).join(text(&made, "file_name")),
+        || project_folder(&flags).join(text(&made, "file_name")),
         PathBuf::from,
     );
     if out.exists() && !flags.has("force") {
@@ -352,6 +378,22 @@ fn print_stop(result: &Value) {
     }
 }
 
+/// Why code was not run, for the command line. A file that was not named is a surprise there.
+fn refusal(error: &str, flags: &Flags) -> String {
+    let Some((what, _)) = error.split_once("; LunarSchem runs this only when") else {
+        return error.to_owned();
+    };
+    let named: Vec<&String> = flags.positional.iter().chain(flags.all("source")).collect();
+    let file = what.split(" line ").next().unwrap_or("");
+    let file = file.rsplit(": ").next().unwrap_or(file);
+    let beside = if named.is_empty() || named.iter().any(|name| name.as_str() == file) {
+        ""
+    } else {
+        ". You did not name this file, but the code can include the files beside it, so they are checked too"
+    };
+    format!("{what}{beside}. If you trust the code, add --trusted")
+}
+
 /// The options of a run or check that `flags` give.
 fn run_params(flags: &Flags, params: &mut Map<String, Value>) -> Result<(), String> {
     flags.copy_text(
@@ -382,10 +424,26 @@ fn lint_or_sim(args: &[String], run: bool) -> Result<bool, String> {
     let flags = Flags::parse(args, &with_value, &["trusted", "json"])?;
     let (mut session, mut params) = open_project(&flags)?;
     run_params(&flags, &mut params)?;
+    let dump_out = flags.one("dump-out").map(Path::new);
+    if let Some(file) = dump_out {
+        if !run {
+            return Err("only `hdl sim` has a waveform for `--dump-out`".to_owned());
+        }
+        params.insert("keep_dump".to_owned(), Value::Bool(true));
+        // The file's name says the format, unless `--dump` does.
+        let ending = file.extension().and_then(|e| e.to_str()).unwrap_or("");
+        if !params.contains_key("dump") && ending.eq_ignore_ascii_case("vcd") {
+            params.insert("dump".to_owned(), Value::from("vcd"));
+        }
+    }
     let command = if run { "hdl.sim.run" } else { "hdl.lint" };
     let result = session
         .execute(command, &Value::Object(params))
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| refusal(&e.to_string(), &flags))?;
+    let dump = session.take_hdl_dump().filter(|bytes| !bytes.is_empty());
+    if let (Some(file), Some(bytes)) = (dump_out, &dump) {
+        write_file_with_dirs(file, bytes)?;
+    }
     if let (Some(file), Some(log)) = (flags.one("log"), session.hdl_log()) {
         write_file_with_dirs(Path::new(file), log.as_bytes())?;
     }
@@ -411,10 +469,16 @@ fn lint_or_sim(args: &[String], run: bool) -> Result<bool, String> {
             .iter()
             .filter_map(|p| p["digital"].as_array().map(Vec::len))
             .sum();
-        println!(
-            "waveform: {} ({groups} scopes)",
-            text(&result, "dump_format")
-        );
+        let format = text(&result, "dump_format");
+        match dump_out {
+            Some(file) => println!("wrote waveform {} ({groups} scopes)", file.display()),
+            None => println!(
+                "waveform: {format} ({groups} scopes), not kept; --dump-out <file.{format}> keeps it"
+            ),
+        }
+    }
+    if let Some(why) = result["no_waveform"].as_str() {
+        println!("no waveform: {why}");
     }
     Ok(ok)
 }

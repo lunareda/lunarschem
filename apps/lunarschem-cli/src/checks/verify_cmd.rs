@@ -12,7 +12,7 @@ use lunarschem_engine::{EngineError, Session, base64};
 use serde_json::{Map, Value, json};
 
 use crate::assets::{infer_render_format, load_project_files, write_file_with_dirs};
-use crate::flags::Flags;
+use crate::flags::{Flags, with_flag_names};
 
 const COMMON: &[&str] = &["cell", "pdk", "pdk-root"];
 
@@ -26,7 +26,7 @@ pub(crate) fn finish(result: Result<bool, String>) -> ExitCode {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::from(2),
         Err(e) => {
-            eprintln!("error: {e}");
+            eprintln!("error: {}", with_flag_names(&e));
             ExitCode::FAILURE
         }
     }
@@ -113,7 +113,7 @@ pub(crate) fn print_json(v: &Value) -> Result<(), String> {
 
 pub(crate) fn print_problems(report: &Value) {
     for p in list(report, "problems").filter_map(Value::as_str) {
-        eprintln!("  {p}");
+        eprintln!("  {}", with_flag_names(p));
     }
     for w in list(report, "layout_warnings")
         .chain(list(report, "notes"))

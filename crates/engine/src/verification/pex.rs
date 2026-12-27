@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `verify.pex.extract` and `verify.pex.simulate`: the wires of the layout, and what they change.
 
+use std::collections::BTreeMap;
+
 use lunarlayout_verify::{PexOptions, PexReport, has_subckt, lvs::subckt_names, run_pex};
 use lunarschem_sim::{CornerSpec, corner_decks};
 use serde_json::{Value, json};
@@ -55,6 +57,19 @@ pub(crate) fn catalog() -> Vec<CommandMeta> {
             }))),
         },
     ]
+}
+
+/// Refuse a pin in `port_map` that the layout does not have: it would do nothing, unseen.
+fn check_ports(pex: &PexReport, port_map: &BTreeMap<String, String>) -> Result<(), EngineError> {
+    let known = |pin: &&String| pex.ports.iter().any(|port| port.eq_ignore_ascii_case(pin));
+    match port_map.keys().find(|pin| !known(pin)) {
+        Some(pin) => Err(invalid(format!(
+            "the layout of `{}` has no pin `{pin}`; its pins are {}",
+            pex.cell,
+            pex.ports.join(", ")
+        ))),
+        None => Ok(()),
+    }
 }
 
 impl Session {
@@ -144,6 +159,7 @@ impl Session {
                 let host = job.host.as_ref();
                 let pex = run_pex(host, &job.source, &job.pdk, &job.cell, options)?;
                 let runs = if pex.complete {
+                    check_ports(&pex, &port_map)?;
                     let after = splice(&deck, &pex, &port_map, &off_chip)?;
                     let decks = vec![(BEFORE, deck), (AFTER, after.deck)];
                     let circuit = SimulatedCircuit {
@@ -214,6 +230,7 @@ impl Session {
                 return Err(invalid(no_testbench(&pex.cell)));
             }
             let port_map = names_param(params, "port_map")?;
+            check_ports(&pex, &port_map)?;
             let after = splice(schematic, &pex, &port_map, &self.sim_off_chip)?;
             let circuit = SimulatedCircuit {
                 circuit: Circuit::Both,

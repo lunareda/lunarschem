@@ -7,7 +7,7 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
-use lunarschem_engine::{Circuit, NativeLibraryProvider, PDK_NOT_FOUND, Session, base64};
+use lunarschem_engine::{Circuit, PDK_NOT_FOUND, Session, base64};
 use lunarschem_sim::measure::parse_meas_results;
 use lunarschem_sim::{
     AcConfig, AcSweepKind, AnalysisConfig, AnalysisMode, CornerSpec, DcConfig, MAX_DECK_BYTES,
@@ -393,9 +393,7 @@ pub(crate) fn run_and_measure(
     let mut run_meta: Option<Value> = None;
 
     if let Some(raw_path) = &parsed.raw_input {
-        session.set_library_provider(Some(std::sync::Arc::new(NativeLibraryProvider::discover(
-            &parsed.lib_dirs,
-        ))));
+        crate::assets::use_libraries(&mut session, &parsed.lib_dirs);
         session
             .execute("sim.config.set", &cfg_val)
             .map_err(|e| e.to_string())?;
@@ -740,6 +738,12 @@ fn write_sim_outputs(
                 let pts = p.get("point_count").and_then(Value::as_u64).unwrap_or(0);
                 println!("  plot: {name} ({pts} points)");
             }
+        }
+        for measured in &measure_results {
+            report::print_measurement(measured);
+        }
+        if let Some(op) = &op_res {
+            report::print_op_summary(op);
         }
         if let Some(pinfo) = &plot_info {
             println!(
@@ -1101,5 +1105,6 @@ fn run_corners_and_write_outputs(
 
 mod blocks;
 pub(crate) mod layouts;
+mod report;
 #[cfg(test)]
 mod tests;

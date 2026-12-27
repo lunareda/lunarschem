@@ -54,6 +54,34 @@ impl NativeLibraryProvider {
         )
     }
 
+    /// Mark the libraries in `folder`, the project's own, as part of the project.
+    #[must_use]
+    pub fn with_project(mut self, folder: &Path) -> Self {
+        let folder = lunarschem_files::real_path(folder).unwrap_or_else(|_| folder.to_path_buf());
+        let inside = |path: &Path| {
+            lunarschem_files::real_path(path).is_ok_and(|path| path.starts_with(&folder))
+        };
+        let user = |kind: LibraryKind| kind == LibraryKind::User;
+        let mut own = BTreeSet::new();
+        for library in self.libraries.iter_mut().filter(|l| user(l.kind)) {
+            if library
+                .root_path
+                .as_deref()
+                .is_some_and(|p| inside(Path::new(p)))
+            {
+                library.kind = LibraryKind::Project;
+                own.insert(library.name.clone());
+            }
+        }
+        for entry in self.entries.iter_mut().filter(|e| user(e.library_kind)) {
+            let path = self.entry_paths.get(&entry.id);
+            if own.contains(&entry.library) && path.is_some_and(|path| inside(path)) {
+                entry.library_kind = LibraryKind::Project;
+            }
+        }
+        self
+    }
+
     /// Deterministic discovery entry point accepting explicit environment values for testing.
     #[must_use]
     pub fn discover_with_env(

@@ -30,9 +30,6 @@ use simulate::{
 use std::env;
 use std::process::ExitCode;
 
-use lunarschem_engine::Session;
-use serde_json::Value;
-
 fn main() -> ExitCode {
     lunarschem_toolpaths::register_bundled_tools();
     let mut args: Vec<String> = env::args().skip(1).collect();
@@ -40,19 +37,22 @@ fn main() -> ExitCode {
         eprintln!("error: {err}");
         return ExitCode::FAILURE;
     }
+    // Asking for help is no mistake, whatever stands beside it.
+    let help = |arg: &String| arg == "--help" || arg == "-h";
+    if args.iter().skip(1).any(help)
+        && let Some(text) = args.first().and_then(|command| usage_of(command))
+    {
+        println!("{text}");
+        return ExitCode::SUCCESS;
+    }
     match args.first().map(String::as_str) {
         None => {
-            let mut session = Session::new();
-            match session.execute("sch.wire.count", &Value::Null) {
-                Ok(v) => {
-                    println!("wires: {v}");
-                    ExitCode::SUCCESS
-                }
-                Err(e) => {
-                    eprintln!("error: {e}");
-                    ExitCode::FAILURE
-                }
-            }
+            print_usage();
+            ExitCode::SUCCESS
+        }
+        Some("--version" | "-V") => {
+            println!("lunarschem-cli {}", env!("CARGO_PKG_VERSION"));
+            ExitCode::SUCCESS
         }
         Some("render") => run_subcommand(render::run_render(args.get(1..).unwrap_or(&[]))),
         Some("netlist") => run_subcommand(netlist::run_netlist(args.get(1..).unwrap_or(&[]))),
@@ -98,15 +98,14 @@ fn run_subcommand(res: Result<(), String>) -> ExitCode {
     match res {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("error: {err}");
+            eprintln!("error: {}", flags::with_flag_names(&err));
             ExitCode::FAILURE
         }
     }
 }
 
-pub(crate) fn print_usage() {
-    println!(
-        "usage:\n  \
+/// The whole help text. Commands stand one to a line, and the options of every command at the end.
+const USAGE: &str = "usage:\n  \
          lunarschem-cli render <input> -o <output> [--lib <dir>]... [--descend <inst>]... [--format svg|png] [--palette dark_ic|light_cad|paper] [--width N] [--height N] [--padding F] [--grid]\n  \
          lunarschem-cli netlist <input> [-o <output>] [--format spice|verilog|vhdl] [--lib <dir>]... [--descend <inst>]... [--rcfile <path>] [--project <path>] [--no-rcfile] [--strict] [--top-is-subckt] [--uppercase-subckt] [--flat] [--no-spiceprefix] [--lvs-netlist] [--lvs-ignore] [--simulator <name>] [--verilog-1995] [--verilog-2001] [--bitblast] [--split-files] [--json]\n  \
          lunarschem-cli erc <input> [--lib <dir>]... [--descend <inst>]... [--rcfile <path>] [--project <path>] [--no-rcfile] [--hierarchy] [--check-grid <step>] [--strict] [--json]\n  \
@@ -125,7 +124,7 @@ pub(crate) fn print_usage() {
          lunarschem-cli lvs <file.gds|file.mag> <design.sch|netlist.spice> [--tool netgen|klayout] [--deck-option <name=value>]... [--cell <layout cell>] [--schematic-cell <name>] [--include <file.spice>]... [--black-box <cell>]... [--pdk <name>] [--pdk-root <dir>] [--lib <dir>]... [--rcfile <file>] [--timeout <secs>] [--max-differences <N>] [--layout-netlist <out.spice>] [--log <file>] [--json]\n  \
          lunarschem-cli pex <file.gds|file.mag> [--cell <name>] [--resistance] [-o <out.spice>] [--testbench <tb.sch|tb.spice> [--tran <step,stop>] [--signals <a,b,...>] [--plot <out.png|out.svg>] [--port <layout=schematic>]... [--lib <dir>]... [--rcfile <file>]] [--pdk <name>] [--pdk-root <dir>] [--timeout <secs>] [--log <file>] [--json]\n  \
          lunarschem-cli hdl sources [<pattern>]... [--project <dir>] [--source <pattern>]... [--include <dir>]... [--define <name=value>]... [--json]\n  \
-         lunarschem-cli hdl lint|sim [<pattern>]... [--project <dir>] [--source <pattern>]... [--include <dir>]... [--data <pattern>]... [--define <name=value>]... [--simulator icarus|verilator|ghdl] [--top <name>] [--standard 2001|2005|2012] [--vhdl-standard 93|02|08] [--dump fst|vcd] [--end <secs>] [--timeout <secs>] [--max-dump-bytes <N>] [--schematic <file.sch>] [--trusted] [--log <file>] [--json]\n  \
+         lunarschem-cli hdl lint|sim [<pattern>]... [--project <dir>] [--source <pattern>]... [--include <dir>]... [--data <pattern>]... [--define <name=value>]... [--simulator icarus|verilator|ghdl] [--top <name>] [--standard 2001|2005|2012] [--vhdl-standard 93|02|08] [--dump fst|vcd] [--dump-out <file.fst|file.vcd>] [--end <secs>] [--timeout <secs>] [--max-dump-bytes <N>] [--schematic <file.sch>] [--trusted] [--log <file>] [--json]\n  \
          lunarschem-cli hdl format <file>... [--check]\n  \
          lunarschem-cli hdl draw [<source>...] [--project <dir>] [--module <name>] [--out <file.lsch>] [--force] [--json]\n  \
          lunarschem-cli hdl test [<test>]... [--project <dir>] [--source <pattern>]... [--simulator icarus|verilator|ghdl] [--timeout <secs>] [--trusted] [--json]\n  \
@@ -149,6 +148,24 @@ pub(crate) fn print_usage() {
          lunarschem-cli completions <bash|zsh|fish>\n\n\
          global flags (any subcommand):\n  \
          --workspace <dir>       use this workspace instead of the one found from the input\n  \
-         --tool <name>=<path>    use this program or folder for one run (ngspice, ghdl, pdk_root, ...)"
-    );
+         --tool <name>=<path>    use this program or folder for one run (ngspice, ghdl, pdk_root, ...)\n  \
+         --help                  the options of the command\n  \
+         --version               the version of LunarSchem";
+
+pub(crate) fn print_usage() {
+    println!("{USAGE}");
+}
+
+/// The lines of the help text that are about `command`, and the options of every command.
+fn usage_of(command: &str) -> Option<String> {
+    let (commands, global) = USAGE.split_once("\nglobal flags")?;
+    let start = format!("lunarschem-cli {command}");
+    let own: Vec<&str> = commands
+        .lines()
+        .filter(|line| {
+            let rest = line.trim_start().strip_prefix(&start);
+            rest.is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '\n']))
+        })
+        .collect();
+    (!own.is_empty()).then(|| format!("usage:\n{}\n\nglobal flags{global}", own.join("\n")))
 }
