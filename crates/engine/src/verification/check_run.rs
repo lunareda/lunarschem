@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use lunarlayout_verify::{
     DrcOptions, DrcReport, LvsOptions, LvsReport, PexOptions, PexReport, SchematicNetlist,
-    ToolHost, VerifyError, run_klayout_drc, run_klayout_lvs, run_lvs, run_magic_drc, run_pex,
+    ToolHost, VerifyError, run_klayout_drc, run_klayout_lvs, run_lvs, run_magic_drc,
 };
 use serde_json::Value;
 
@@ -192,7 +192,7 @@ impl VerifyRun {
                 }
             }
             CheckKind::Pex { resistance } => Outcome::Pex {
-                report: run_pex(
+                report: crate::pex::extract(
                     host,
                     &job.source,
                     &job.pdk,

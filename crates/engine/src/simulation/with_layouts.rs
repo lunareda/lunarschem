@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use lunarlayout_verify::{
     FileStamp, LayoutSource, PexOptions, PexReport, ToolHost, lvs::subckt_names, open_layout,
-    placed_subckts, run_pex, splice_extracted, with_pdk,
+    placed_subckts, splice_extracted, with_pdk,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -302,7 +302,8 @@ impl Layouts {
                         resistance: key.resistance,
                     };
                     let host = job.host.as_ref();
-                    let made = run_pex(host, &job.source, &job.pdk, &job.cell, options)?;
+                    let made =
+                        crate::pex::extract(host, &job.source, &job.pdk, &job.cell, options)?;
                     let report = Arc::new(made);
                     out.made.push(Extraction {
                         key: key.clone(),

@@ -2,6 +2,7 @@
 //! Running a deck: the backend interface and the native `ngspice` runner.
 
 pub mod backend;
+pub(crate) mod broken_off;
 pub mod install_guide;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod launch;

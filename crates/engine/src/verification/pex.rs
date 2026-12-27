@@ -3,7 +3,10 @@
 
 use std::collections::BTreeMap;
 
-use lunarlayout_verify::{PexOptions, PexReport, has_subckt, lvs::subckt_names, run_pex};
+use lunarlayout_verify::{
+    LayoutSource, Pdk, PexOptions, PexReport, ToolHost, VerifyError, has_subckt, lvs::subckt_names,
+    run_pex,
+};
 use lunarschem_sim::{CornerSpec, corner_decks};
 use serde_json::{Value, json};
 
@@ -57,6 +60,35 @@ pub(crate) fn catalog() -> Vec<CommandMeta> {
             }))),
         },
     ]
+}
+
+/// Extract the wires of `cell` ([`run_pex`]). A netlist with lost connections is no complete one.
+pub(crate) fn extract(
+    host: &dyn ToolHost,
+    source: &LayoutSource,
+    pdk: &Pdk,
+    cell: &str,
+    options: PexOptions,
+) -> Result<PexReport, VerifyError> {
+    let resistance = options.resistance;
+    let mut report = run_pex(host, source, pdk, cell, options)?;
+    if resistance && loses_nets(&report.netlist) {
+        report.problems.push(format!(
+            "Magic lost connections of `{cell}` while it worked out the resistance of its wires, which \
+             happens when the ground of a cell is not one of its pins. Extract it without wire resistance"
+        ));
+        report.complete = false;
+    }
+    Ok(report)
+}
+
+/// Whether a device in `netlist` hangs on `error`, which Magic writes for a terminal whose net it
+/// cannot find once the nets are split into resistors.
+fn loses_nets(netlist: &str) -> bool {
+    netlist
+        .lines()
+        .filter(|line| !line.starts_with(['*', '.']))
+        .any(|line| line.split_whitespace().skip(1).any(|word| word == "error"))
 }
 
 /// Refuse a pin in `port_map` that the layout does not have: it would do nothing, unseen.
@@ -157,7 +189,7 @@ impl Session {
                     resistance,
                 };
                 let host = job.host.as_ref();
-                let pex = run_pex(host, &job.source, &job.pdk, &job.cell, options)?;
+                let pex = extract(host, &job.source, &job.pdk, &job.cell, options)?;
                 let runs = if pex.complete {
                     check_ports(&pex, &port_map)?;
                     let after = splice(&deck, &pex, &port_map, &off_chip)?;
@@ -286,5 +318,18 @@ impl Session {
             "analysis_summary": prepared.analysis_summary,
             "diagnostics": prepared.diagnostics,
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::loses_nets;
+
+    #[test]
+    fn a_device_on_the_error_net_means_lost_connections() {
+        let lost = "* made\n.subckt bias vbias\nX0 vbias vbias 0.t0 error nfet l=1 w=8\n.ends\n";
+        assert!(loses_nets(lost));
+        let whole = "* error\n.subckt amp in error_out\nX0 error_out in 0 0 nfet l=1 w=8\n.ends\n";
+        assert!(!loses_nets(whole));
     }
 }

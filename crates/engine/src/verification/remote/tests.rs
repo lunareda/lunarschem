@@ -94,6 +94,10 @@ fn a_check_on_another_computer_ends_like_one_here() -> Result<(), EngineError> {
 #[test]
 fn a_sent_check_cannot_name_files_of_the_other_computer() -> Result<(), EngineError> {
     let mut s = opened()?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/res.sym", "pos": [0, 0] }),
+    )?;
     let mut run = s.verify_prepare_remote("verify.lvs.run", &json!({}))?;
     let mut request: Value =
         serde_json::from_str(&run.take_request()).map_err(|e| invalid(e.to_string()))?;

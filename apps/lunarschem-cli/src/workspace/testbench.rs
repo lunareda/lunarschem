@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use super::{open, print_json};
 use crate::flags::Flags;
 use crate::simulate::sim::layouts::circuit;
-use crate::simulate::sim::{parse_sim_args, run_and_measure};
+use crate::simulate::sim::{broken_off_runs, parse_sim_args, run_and_measure};
 
 pub(crate) fn run_list(args: &[String]) -> Result<(), String> {
     let flags = Flags::parse(args, &[], &["json"])?;
@@ -213,7 +213,11 @@ fn run_one(
     parsed.corners = corners_for(ws, tb, only_corner)?;
     let own = tb.circuit.as_deref().map(circuit).transpose()?;
     parsed.circuit.circuit = asked.or(own);
-    let (_, _, measures) = run_and_measure(&parsed)?;
+    let (_, report, measures) = run_and_measure(&parsed)?;
+    // Limits on a part of the time that was asked for say nothing.
+    if let Some(why) = broken_off_runs(report.as_ref()) {
+        return Err(why);
+    }
     let mut checks = Vec::new();
     for ((signal, limit), measure) in tb.limits.iter().zip(&measures) {
         let lo = parse_limit(limit.min.as_deref())?;

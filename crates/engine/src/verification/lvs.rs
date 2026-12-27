@@ -180,6 +180,13 @@ impl Session {
         cell: Option<&str>,
         lvs_format: bool,
     ) -> Result<SchematicSide, EngineError> {
+        if let Some(sch) = self.document.as_schematic()
+            && sch.instances.is_empty()
+        {
+            return Err(invalid(
+                "the schematic to compare with is empty: open the one that the layout belongs to",
+            ));
+        }
         let out = self.cmd_netlist_spice(&json!({
             "lvs_netlist": lvs_format, "lvs_ignore": true, "top_is_subckt": true, "hdl_cells": true
         }))?;

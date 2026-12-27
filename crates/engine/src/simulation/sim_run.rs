@@ -7,8 +7,8 @@ use std::sync::atomic::AtomicBool;
 
 use lunarschem_hdl::{CosimJob, CosimLibrary, HdlBackend};
 use lunarschem_sim::{
-    CornerSpec, CosimRun, PreparedDeck, RawLoadOptions, SimBackend, SimError, SimRequest,
-    corner_decks, parse_raw_bytes_with_options,
+    CornerSpec, CosimRun, PrepareDiagnostic, PreparedDeck, RawLoadOptions, SimBackend, SimError,
+    SimRequest, broken_off, corner_decks, parse_raw_bytes_with_options,
 };
 use lunarwave::WaveformDataset;
 use serde_json::{Value, json};
@@ -77,6 +77,16 @@ impl Ready {
             ..self.request.clone()
         };
         Ok((request, libraries))
+    }
+}
+
+/// The error for a run that ngspice broke off: its results load like those of a whole one. `run` names
+/// it among several.
+fn broken_off_note(run: Option<&str>, why: &str) -> PrepareDiagnostic {
+    PrepareDiagnostic {
+        severity: "error".to_owned(),
+        line: None,
+        message: run.map_or_else(|| why.to_owned(), |run| format!("{run}: {why}")),
     }
 }
 
@@ -241,11 +251,17 @@ pub(crate) fn overlaid(
             merged.push_plot(plot)?;
         }
         log.push_str(&format!("=== {label} ===\n{}\n", output.log));
-        runs.push(json!({
+        let mut run = json!({
             "run": label,
             "duration_ms": output.duration_ms,
             "digital_traces": digital,
-        }));
+        });
+        if let Some(why) = broken_off(&output.log)
+            && let Some(run) = run.as_object_mut()
+        {
+            run.insert("broken_off".to_owned(), json!(why));
+        }
+        runs.push(run);
         last = deck;
     }
     let done = Simulated {
@@ -278,13 +294,13 @@ fn sim_run(
         let answer = json!({
             "backend": ready.backend.name(),
             "analysis_summary": ready.prepared.analysis_summary,
-            "diagnostics": ready.prepared.diagnostics,
             "stale": false,
         });
         let decks = vec![
             (BEFORE, ready.prepared.deck.clone()),
             (AFTER, with.deck.clone()),
         ];
+        let mut diagnostics = ready.prepared.diagnostics.clone();
         let (done, runs) = overlaid(ready, decks, circuit, stop)?;
         let mut answer = answer;
         if let Some(obj) = answer.as_object_mut() {
@@ -293,6 +309,12 @@ fn sim_run(
                 "duration_ms".to_owned(),
                 json!(runs.iter().map(time).sum::<u64>()),
             );
+            let broken = runs.iter().filter_map(|run| {
+                let why = run["broken_off"].as_str()?;
+                Some(broken_off_note(run["run"].as_str(), why))
+            });
+            diagnostics.extend(broken);
+            obj.insert("diagnostics".to_owned(), json!(diagnostics));
             obj.insert("log".to_owned(), json!(done.log));
             obj.insert("runs".to_owned(), json!(runs));
             let mut summary = summarize_dataset(&done.dataset, false);
@@ -314,13 +336,17 @@ fn sim_run(
             })
         })
         .collect();
+    let mut diagnostics = ready.prepared.diagnostics.clone();
+    if let Some(why) = broken_off(&output.log) {
+        diagnostics.push(broken_off_note(None, &why));
+    }
     let answer = json!({
         "backend": ready.backend.name(),
         "simulator_version": output.simulator_version,
         "exit_code": output.exit_code,
         "duration_ms": output.duration_ms,
         "analysis_summary": ready.prepared.analysis_summary,
-        "diagnostics": ready.prepared.diagnostics,
+        "diagnostics": diagnostics,
         "log": output.log,
         "stale": false,
         "plots": summarize_dataset(&dataset, false)["plots"],
@@ -353,6 +379,7 @@ fn corners_run(
     let mut merged = WaveformDataset::new();
     let mut reports = Vec::with_capacity(corners.len());
     let mut log = String::new();
+    let mut diagnostics = ready.prepared.diagnostics.clone();
     let mut raw = None;
     let decks = corner_decks(&all.deck, corners)?;
     let runs: Vec<_> = corners.iter().zip(decks).collect();
@@ -369,6 +396,9 @@ fn corners_run(
     });
     for ((corner, _), ran) in runs.iter().zip(ran) {
         let (dataset, _, output) = ran?;
+        if let Some(why) = broken_off(&output.log) {
+            diagnostics.push(broken_off_note(Some(&corner.name), &why));
+        }
         let plot_count = dataset.plots.len();
         for plot in dataset.plots {
             merged.push_plot(plot)?;
@@ -392,7 +422,7 @@ fn corners_run(
     let answer = json!({
         "backend": ready.backend.name(),
         "analysis_summary": ready.prepared.analysis_summary,
-        "diagnostics": ready.prepared.diagnostics,
+        "diagnostics": diagnostics,
         "corners": reports,
         "stale": false,
         "plots": summarize_dataset(&merged, false)["plots"],

@@ -429,3 +429,14 @@ fn a_cell_opened_from_its_testbench_keeps_the_global_supply() -> Result<(), Engi
     assert!(cell.spice.contains(".GLOBAL VDD"), "{}", cell.spice);
     Ok(())
 }
+
+#[test]
+fn lvs_against_an_empty_sheet_asks_for_the_schematic() -> Result<(), EngineError> {
+    let mut s = Session::new();
+    s.set_tool_host(Some(Arc::new(FakeTools::default())));
+    let Err(refused) = s.execute("verify.lvs.run", &json!({ "layout": "/d/top.mag" })) else {
+        return Err(crate::verify::invalid("compared with nothing"));
+    };
+    assert!(refused.to_string().contains("is empty"), "{refused}");
+    Ok(())
+}
