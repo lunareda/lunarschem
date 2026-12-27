@@ -52,7 +52,7 @@ pub(crate) fn open_schematic(
     if let Some(pdk) = flags.one("pdk") {
         let named = session.project_config().pdk.name.clone();
         let own = named.or_else(|| std::env::var("PDK").ok());
-        if let Some(own) = own.filter(|own| own != pdk) {
+        if let Some(own) = own.filter(|own| !same_pdk(own, pdk)) {
             return Err(format!(
                 "--pdk {pdk} differs from the schematic's PDK {own}, which the workspace, its xschemrc or the PDK variable names"
             ));
@@ -180,4 +180,24 @@ fn print_report(report: &Value, status: &str) {
         println!("  ... and {} more", total - listed);
     }
     print_problems(report);
+}
+
+/// Whether two names are of one PDK: the same, or a family such as `sky130` and a variant of it, `sky130A`.
+fn same_pdk(a: &str, b: &str) -> bool {
+    let variant_of = |whole: &str, family: &str| {
+        let rest = whole.strip_prefix(family);
+        rest.is_some_and(|r| r.len() == 1 && r.chars().all(|c| c.is_ascii_uppercase()))
+    };
+    a == b || variant_of(a, b) || variant_of(b, a)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same_pdk;
+
+    #[test]
+    fn a_family_and_its_variant_are_one_pdk_and_two_variants_are_not() {
+        assert!(same_pdk("sky130", "sky130A") && same_pdk("gf180mcuD", "gf180mcu"));
+        assert!(!same_pdk("sky130A", "sky130B") && !same_pdk("sky130A", "ihp-sg13g2"));
+    }
 }
