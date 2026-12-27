@@ -1,98 +1,125 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<div align="center">
+
+<img src=".github/readme/logo.svg" width="112" alt="">
+
 # LunarSchem
 
-An open-source, pure-Rust schematic capture, netlisting, and circuit simulation application for **Desktop**, **Web/WASM**, and **Mobile PWA**—combining a clean native S-expression format (`.lsch` / `.lsym`), lossless `xschem` `.sch` / `.sym` compatibility, integrated `ngspice` analog + XSPICE digital/mixed-signal simulation, and a unified JSON command engine shared by the UI, CLI, scripts, MCP server, and bring-your-own AI assistants.
+**Open-source chip design, from schematic to layout.**
 
-Part of the [**LunarEDA**](https://lunareda.org) open-source hardware design suite · Licensed **GPL-3.0-or-later**.
+Draw a circuit, simulate it, read the waveforms, and draw and check the layout, all in one app.<br>
+On your desktop or in your browser, written in Rust.
 
----
+[![Checks](https://github.com/lunareda/lunarschem/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/lunareda/lunarschem/actions/workflows/check.yml)
+[![PDK smoke test](https://github.com/lunareda/lunarschem/actions/workflows/pdk-smoke.yml/badge.svg?branch=main)](https://github.com/lunareda/lunarschem/actions/workflows/pdk-smoke.yml)
+[![Latest release](https://img.shields.io/github/v/release/lunareda/lunarschem?color=8ec07c)](https://github.com/lunareda/lunarschem/releases/latest)
+[![Licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-fabd2f)](LICENSE)
+[![Platforms: macOS, Windows, Linux, web](https://img.shields.io/badge/runs%20on-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20web-83a598)](#install)
 
-## Highlights (`v0.1.0`)
+[Download](https://github.com/lunareda/lunarschem/releases/latest) ·
+[Web app](https://schem.lunareda.org) ·
+[Docs](https://docs.lunareda.org) ·
+[Tutorials](https://docs.lunareda.org/start/tutorials/) ·
+[Examples](https://github.com/lunareda/lunarschem-examples)
 
-- **Cross-Platform Shell:** Native desktop (`macOS` on Apple Silicon, `Windows` x64, `Linux` x64), WebAssembly app, and installable offline Progressive Web App (including narrow Phone portrait/landscape layouts and touch ergonomics).
-- **Format Compatibility & Native Codec:** Full round-trip `xschem` `.sch` / `.sym` read/write support alongside LunarSchem's self-describing S-expression `.lsch` / `.lsym` format and multi-sheet hierarchical designs.
-- **Ready Out of the Box:**
-  - **55 fundamental symbols:** passives, potentiometers, transformers, transmission lines, switches, MOSFETs, JFETs, BJTs, diodes/Zeners/Schottky/LEDs, dependent & behavioral sources, probes, and XSPICE digital logic + A/D/D/A bridges.
-  - **30 clean-room starter models (`starter.lib`):** datasheet-matched diodes, Zeners, LEDs, BJTs, small-signal & power MOSFETs, JFET, ideal switches, op-amps, comparator, 555 timer, linear regulators, and shunt reference.
-  - **17 curated examples** categorized by difficulty (**Basic / Intermediate / Advanced**) and discipline (**Analog / IC / Digital / Mixed-Signal / Symbol**).
-- **Opt-In Foundry PDK Packs & Local PDKs:** Auto-discovers `$PDK_ROOT` (`sky130A`, `gf180mcuD`, `ihp-sg13g2`) and `$XSCHEM_LIBRARY_PATH` on Desktop, or installs the opt-in lazy-loaded **SkyWater 130A Analog Core Pack** (`Apache-2.0`) on demand in Desktop or browser storage.
-- **Integrated SPICE, Digital & Layout Workflows:**
-  - Hierarchical & flat **SPICE**, **Verilog**, and **VHDL** netlisting, **ERC**, and corner sweeps (`TT` / `FF` / `SS`).
-  - Integrated **`ngspice` 47** (`BSD-3-Clause`) for Desktop (bundled fallback when no system install is present) and WebAssembly (with XSPICE event-driven digital simulation), paired with **LunarWave** interactive waveform plots (`.raw`, `.vcd`, `.fst`, cursors, Bode views, math expressions).
-  - External Verilog/VHDL co-simulation (`GHDL`, `Icarus Verilog`, `Verilator`) and layout editing with checks (`Magic`, `KLayout`, `Netgen` DRC/LVS/extraction) on Desktop or via `lunarschem-cli sim-bridge`.
-- **AI-First Architecture & Safety:** Master **Show AI features** switch (disabled starts nothing), API keys kept in OS keychain / ephemeral web storage, every agent edit grouped into a single undo step, and optional review-before-apply diff approval.
-- **Automation & Tooling:** `lunarschem-cli`, headless MCP server (`lunarschem-mcp`), Lua/Tcl script console, and Timeline **History** scrubber (`Ctrl/Cmd+Shift+H`) with diffs, bookmarks, and branch recovery.
+<img src=".github/readme/demo.gif" width="960" alt="LunarSchem, sped up: a new project, a Verilog block typed in and turned into a symbol, transistors placed and wired around it, one simulation of both with its waveforms, and layout checks that pass">
 
----
+<sub>From an empty folder to one simulation of Verilog and SKY130 transistors, then the layout checks of a finished chip from the examples. Recorded in the app and sped up.</sub>
 
-## Installing Release Binaries (`v0.1.0`)
+</div>
 
-Prebuilt packages attach to each [GitHub Release](https://github.com/lunareda/lunarschem/releases):
+## What you can do with it
 
-| Platform | Formats | Notes |
-|---|---|---|
-| **Web / PWA** | Hosted static site / `LunarSchem_web.tar.gz` | Runs locally in-browser with WebAssembly `ngspice 47` |
-| **macOS** (`arm64`) | `.dmg`, `.tar.gz` | Apple Silicon (`macOS 11+`); includes CLI & bundled `ngspice` fallback |
-| **Windows** (`x64`) | `.msi`, `.zip` | Windows installer & portable archive |
-| **Linux** (`x64`) | `.deb`, `.AppImage`, `.tar.gz` | Ubuntu 22.04+ / compatible glibc distributions |
+- **Draw schematics.** Place parts, wire them, build hierarchies, and catch electrical errors before you simulate.
+  Files are plain text that reads well in a diff, and xschem `.sch` and `.sym` files open and save too.
+- **Simulate analog and digital together.** ngspice comes with the app. Put a Verilog or VHDL block next to transistors
+  and run both on one time axis, with Icarus Verilog, Verilator or GHDL.
+- **Read the waveforms.** [LunarWave](https://github.com/lunareda/lunarwave) is built in: panes, cursors, measurements,
+  Bode plots and expressions.
+- **Draw and check the layout.** [LunarLayout](https://github.com/lunareda/lunarlayout) is built in: pick a transistor in
+  the schematic and it is marked in the layout. DRC, LVS and extraction run with Magic, KLayout and Netgen.
+- **Go from Verilog to a layout.** Write and test the code in the app, then make a standard-cell layout with LibreLane.
+- **Use open PDKs.** SKY130, GF180MCU and IHP SG13G2 are found when they are installed, with corners and temperatures.
+- **Automate it.** Everything the app does is a command, for Lua, Tcl and Python scripts, the command line and AI agents.
+  An agent's edits wait for your review, and one switch turns all AI features off.
 
-Intel Macs, Windows on Arm and arm64 Linux (Raspberry Pi) are still being tested and have no official release yet. Use the web app there, or
-build from source at your own risk: [Systems we have not tested yet](https://docs.lunareda.org/install/untested/).
+<table>
+  <tr>
+    <td width="50%"><img src=".github/readme/schematic-and-layout.webp" alt="An amplifier's schematic beside its chip layout, with the same transistor marked in both and the simulated step response below"><br><sub>Schematic, layout and simulation side by side</sub></td>
+    <td width="50%"><img src=".github/readme/mixed-signal.webp" alt="A Verilog block and transistors on one schematic, the Verilog source beside it, and the waveforms of one mixed simulation below"><br><sub>Verilog and transistors in one simulation</sub></td>
+  </tr>
+  <tr>
+    <td><img src=".github/readme/waveforms.webp" alt="Three waveform panes of a switching converter with two cursors and their readouts"><br><sub>Waveforms, cursors and measurements</sub></td>
+    <td><img src=".github/readme/layout-checks.webp" alt="A chip layout with the layer list, and a Layout Checks panel saying that the layout matches the schematic"><br><sub>Layout checks: this one matches its schematic</sub></td>
+  </tr>
+</table>
 
-### Opening Unsigned `0.1.0` Installers
+## Install
 
-`v0.1.0` installers are unsigned while signing infrastructure is set up:
+| System | Download from the [latest release](https://github.com/lunareda/lunarschem/releases/latest) | Guide |
+| :--- | :--- | :--- |
+| **macOS** 11 or newer, Apple silicon | `.dmg` or `.tar.gz` | [macOS](https://docs.lunareda.org/install/macos/) |
+| **Windows** 10 or 11, x64 | `.msi` or portable `.zip` | [Windows](https://docs.lunareda.org/install/windows/) |
+| **Linux** x64, Ubuntu 22.04 or as new | `.deb`, `.AppImage` or `.tar.gz` | [Linux](https://docs.lunareda.org/install/linux/) |
+| **Any browser**, phones too | Nothing to install: [open the web app](https://schem.lunareda.org) | [Web app](https://docs.lunareda.org/install/web/) |
 
-- **macOS:** Control-click (right-click) **LunarSchem.app** in Finder -> choose **Open** -> click **Open** in the confirmation prompt (or approve via *System Settings -> Privacy & Security*).
-- **Windows:** When the SmartScreen prompt appears, click **More info** -> **Run anyway**.
+Every download holds the app, `lunarschem-cli` and ngspice. `SHA256SUMS` on the release page lists the hash of each file.
+For other systems, see [Systems not tested yet](https://docs.lunareda.org/install/untested/).
 
-Verify archive integrity against `SHA256SUMS` published on each release page.
+> [!NOTE]
+> The installers are not signed yet, so your system warns the first time. On macOS, choose **Open Anyway** in
+> **System Settings > Privacy & Security**. On Windows, choose **More info**, then **Run anyway**.
 
----
+Verilog, VHDL, PDKs and layout checks use open-source tools that you install once:
+[Toolchains](https://docs.lunareda.org/toolchains/) shows how, and `lunarschem-cli doctor` says what was found.
 
-## Building from Source
+## Quick start
 
-Prerequisites: **Rust** (stable, edition `2024` / MSRV `1.88+`) and standard OS build dependencies (`gtk3`, `libxkbcommon` on Linux for native UI).
+1. Start LunarSchem and open one of the 17 ready-made designs in **Home > Examples**.
+2. Press <kbd>F5</kbd>. ngspice runs, and the waveforms open beside the schematic.
+3. Draw your own: <kbd>Ctrl</kbd>+<kbd>N</kbd> starts a sheet, <kbd>A</kbd> places a part, <kbd>W</kbd> draws a wire and
+   <kbd>S</kbd> sets up a simulation. On macOS, use <kbd>Cmd</kbd> for <kbd>Ctrl</kbd>.
 
-```bash
-# Desktop app & CLI
-cargo build --release -p lunarschem-desktop -p lunarschem-cli
+[Your first schematic](https://docs.lunareda.org/start/first-schematic/) goes through it step by step, and the
+[mixed-signal tutorial](https://docs.lunareda.org/start/mixed-led-driver/) builds a design like the one in the recording.
 
-# Full workspace check suite
-cargo fmt --check
-cargo clippy --workspace --all-targets
-cargo test --workspace
-cargo xtask layers && cargo xtask brand-check && cargo xtask ui-components
+The same work without a window:
 
-# Web / PWA bundle (stage dist/ with Emscripten-built ngspice-wasm when available)
-cargo xtask ngspice-wasm
-cargo xtask web --release
+```sh
+lunarschem-cli erc inverter.lsch                    # electrical rules check
+lunarschem-cli netlist inverter.lsch -o inverter.spice
+lunarschem-cli render inverter.lsch -o inverter.svg
 ```
 
-To package the opt-in **SkyWater 130A Analog Core Pack** (the PDK files are downloaded, about 20 MB):
+The [command line reference](https://docs.lunareda.org/reference/cli/) has every command.
 
-```bash
-python3 scripts/build-sky130-pack.py --download
+## Build from source
+
+You need [Rust](https://rustup.rs) 1.88 or newer.
+
+```sh
+git clone https://github.com/lunareda/lunarschem
+cd lunarschem
+cargo run --release -p lunarschem-desktop
 ```
 
-`cargo xtask web` copies the pack into the web app. Both apps accept only the pack whose SHA-256 is in
-`crates/engine/src/library/pdk_pack.rs`.
+This is version 0.1.0, the first public release. Expect rough edges, and please
+[report them](https://github.com/lunareda/lunarschem/issues). [`CHANGELOG.md`](CHANGELOG.md) lists what is in it.
 
----
+## Contributing
 
-## Architecture
+Bug reports, fixes, examples and docs are welcome. [`CONTRIBUTING.md`](CONTRIBUTING.md) has the workflow and the checks to
+run, and [`plan/architecture.md`](plan/architecture.md) explains how the crates fit together. Report security problems
+privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-Every crate enforces strict one-way layering checked in CI by `cargo xtask layers`:
+## Licence
 
-- **`L0 core` / `toolpaths`:** Canonical `Document` model (`Schematic`, `Symbol`, `Pin`, `Graphics`) and multi-layer tool path lookup.
-- **`L1 format` / `netlist` / `render` / `sim` / `hdl` / `script` / `verify`:** `.lsch`/`.lsym` + `.sch`/`.sym` codecs, SPICE/Verilog/VHDL netlisters, ERC, 2D vector renderer, SPICE/external-model runtime, script evaluators, and DRC/LVS adapters (`wasm32`-clean core crates).
-- **`L2 engine`:** Deterministic command dispatcher (`Session::execute` JSON -> JSON), snapshot history, review staging, library catalog, and starter/PDK packs.
-- **`L3 mcp` / `assistant`:** Headless MCP server, loopback control channel, and BYOA assistant protocol layer.
-- **`L4 ui-egui` & `apps`:** Swappable `egui` shell (`lunarschem-desktop`, `lunarschem-cli`, `lunarschem-web`).
+LunarSchem is free software under [GPL-3.0-or-later](LICENSE). [`NOTICE`](NOTICE) and [`ATTRIBUTION.md`](ATTRIBUTION.md)
+list the work it builds on. It has no accounts and no analytics; [`PRIVACY.md`](PRIVACY.md) says when it connects to the internet.
+The LunarEDA names and logos follow the [trademark policy](TRADEMARK.md).
 
----
+LunarSchem is an independent project, not affiliated with or endorsed by the xschem project.
 
-## License & Non-Affiliation
-
-LunarSchem is free software under **GPL-3.0-or-later** ([`LICENSE`](./LICENSE)); see [`NOTICE`](./NOTICE) and [`ATTRIBUTION.md`](./ATTRIBUTION.md) for third-party notices and source attributions.
-
-LunarSchem is an independent project and is not affiliated with, sponsored by, or endorsed by the `xschem` project—please file LunarSchem issues in this repository rather than upstream.
+<div align="center"><br><sub>Part of <a href="https://github.com/lunareda">LunarEDA</a>:
+<b>LunarSchem</b> · <a href="https://github.com/lunareda/lunarwave">LunarWave</a> ·
+<a href="https://github.com/lunareda/lunarlayout">LunarLayout</a></sub></div>
