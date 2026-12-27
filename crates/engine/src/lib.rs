@@ -104,7 +104,7 @@ pub use simulation::one_way::{
 };
 pub use simulation::sheet_signals::SheetSignals;
 pub use simulation::sim_run::SimulatedAt;
-pub use simulation::wave_load::{MAX_WAVE_FILE_BYTES, WaveFormat};
+pub use simulation::wave_load::{MAX_WAVE_FILE_BYTES, WaveFormat, is_empty_dump};
 pub use simulation::with_layouts::{Circuit, LayoutCell, SimulatedCircuit, UsedLayout};
 pub use verification::cells::{
     answer_remote_cells, remote_cells_request, take_remote_cell, take_remote_libraries,

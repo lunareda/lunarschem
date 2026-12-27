@@ -20,8 +20,11 @@
   - From the examples: an ngspice started through a link finds its code models, centred symbol text (`hcenter`, `vcenter`) is
     centred, the box for a new file's name keeps the keyboard after a double-click, and a field under the pointer no longer
     looks focused.
-  - *Checked on Linux:* 133 runs of the commands, the tests, and the app on screen. LibreLane was run once on macOS
-    (`hdl layout`, the PWM example). *Not checked:* Windows, macOS otherwise, the web app.
+  - Found by using the app: a testbench without signals gave an import error there; it now says so in the Digital panel,
+    which opens for every run that leaves no waveform. The LVS list names a part as the sheet does (`V1 (vsrc:1)`).
+  - *Checked on Linux:* 146 runs of the commands, the tests, each of these faults on screen against `main`, and an ordinary
+    session: edit, save, simulate, waves, descend, DRC, LVS. LibreLane was run once on macOS (`hdl layout`, the PWM example).
+    The web app builds and its tests pass. *Not checked:* Windows, macOS otherwise, the web app in a browser.
   - *Waiting for new tags:* LunarWave (axis labels on a narrow range, whole lane names) and LunarLayout (labels on dark layers).
 - **Checks compared with the tools run directly (2026-12-27, in progress):** `cells.py` now checks GDS-only cells
   from GDSII, runs the PDKs' KLayout DRC too (GF180 through `klayout-docker.sh`) and runs in batches; `direct.py`

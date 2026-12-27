@@ -87,6 +87,44 @@ impl WaveFormat {
     }
 }
 
+/// Whether a simulator's VCD or FST file lists no signals: a testbench without a signal is a testbench
+/// all the same.
+#[must_use]
+pub fn is_empty_dump(bytes: &[u8]) -> bool {
+    match WaveFormat::sniff(bytes) {
+        Some(WaveFormat::Vcd) => !bytes.windows(4).any(|word| word == b"$var"),
+        Some(WaveFormat::Fst) => !lists_fst_signals(bytes),
+        Some(WaveFormat::Raw) | None => false,
+    }
+}
+
+/// Whether one of the blocks of an FST file lists signals. A block is its kind in one byte, then its
+/// length in eight, which counts those eight.
+fn lists_fst_signals(bytes: &[u8]) -> bool {
+    /// The list of signals.
+    const GEOMETRY: u8 = 3;
+    /// A whole file packed as one block, which only its reader can look into.
+    const PACKED: u8 = 254;
+    /// Room for values that were never written, with no length.
+    const UNUSED: u8 = 255;
+    let mut rest = bytes;
+    while let Some((&kind, after)) = rest.split_first() {
+        if kind == GEOMETRY || kind == PACKED {
+            return true;
+        }
+        let length = after
+            .first_chunk::<8>()
+            .and_then(|length| usize::try_from(u64::from_be_bytes(*length)).ok())
+            .filter(|length| *length >= 8);
+        let Some(next) = length.and_then(|length| after.get(length..)) else {
+            // Other than in the last block this is damage, and reading the file says which.
+            return kind != UNUSED;
+        };
+        rest = next;
+    }
+    false
+}
+
 /// Read `bytes` as `format` into a dataset. `corner` labels every plot read; `raw_opts` applies
 /// to `.raw` data only.
 pub fn read_wave_bytes(

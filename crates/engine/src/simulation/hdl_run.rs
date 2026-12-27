@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use super::hdl::{invalid, python_tests, string_list};
 use crate::long_run::LongRun;
-use crate::simulation::wave_load::{WaveFormat, read_wave_bytes};
+use crate::simulation::wave_load::{WaveFormat, is_empty_dump, read_wave_bytes};
 use crate::{EngineError, Session, parse_bool_param};
 
 /// Diagnostics listed in a result; the counts are always complete.
@@ -71,21 +71,12 @@ fn waves_of(output: &HdlOutput) -> (Option<WaveformDataset>, Option<String>) {
     if output.stop.is_some() || output.dump_bytes.is_empty() {
         return (None, None);
     }
+    if is_empty_dump(&output.dump_bytes) {
+        return (None, Some("the design has no signals to record".to_owned()));
+    }
     match read_waves(output) {
         Ok(dataset) => (Some(dataset), None),
-        Err(error) if is_empty_dump(&output.dump_bytes, &error) => {
-            (None, Some("the design has no signals to record".to_owned()))
-        }
         Err(error) => (None, Some(error.to_string())),
-    }
-}
-
-/// Whether the simulator recorded nothing: a testbench without a signal is a testbench all the same.
-fn is_empty_dump(bytes: &[u8], error: &EngineError) -> bool {
-    match WaveFormat::sniff(bytes) {
-        Some(WaveFormat::Vcd) => !bytes.windows(4).any(|word| word == b"$var"),
-        // An FST file without signals lacks the block that lists them.
-        _ => error.to_string().contains("geometry block is missing"),
     }
 }
 
