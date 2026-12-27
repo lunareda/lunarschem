@@ -172,3 +172,43 @@ fn recovering_a_source_reads_the_others_of_its_project() -> Result<(), String> {
     let _ = fs::remove_dir_all(&dir);
     Ok(())
 }
+
+/// Closing a workspace let go of its sources, and opening it again did not read them: the testbench
+/// then failed on an unknown module.
+#[test]
+fn a_workspace_opened_again_reads_the_sources_of_its_testbench() -> Result<(), String> {
+    let dir = scratch_dir("source_reopened")?;
+    let write = |name: &str, text: &str| fs::write(dir.join(name), text).map_err(|e| e.to_string());
+    write("lunarschem.toml", "[digital]\nsources = [\"*.v\"]\n")?;
+    write("counter.v", "module counter;\nendmodule\n")?;
+    write("tb.v", "module tb;\n  counter dut ();\nendmodule\n")?;
+    let names = |ui: &LunarSchemUi| {
+        let mut names: Vec<String> = ui.digital.files.iter().map(|f| f.path.clone()).collect();
+        names.sort();
+        names
+    };
+    let mut ui = app();
+    super::super::workspace_files::open_workspace(&mut ui, &dir, &[])?;
+    open_files(&mut ui, &[dir.join("tb.v")], &[]);
+    pump_until(&mut ui, None, |ui| ui.digital.files.len() > 1)?;
+
+    // The testbench's tab stays when the workspace is closed.
+    ui.close_window_workspace();
+    assert_eq!(names(&ui), ["tb.v"]);
+    super::super::workspace_files::open_workspace(&mut ui, &dir, &[])?;
+    pump_until(&mut ui, None, |ui| ui.digital.files.len() > 1)?;
+    assert_eq!(names(&ui), ["counter.v", "tb.v"]);
+    assert_eq!(ui.active_file_tab().map(|t| t.name()), Some("tb.v"));
+
+    // With the tab closed too, the next one that opens reads them.
+    let tab = ui.active_file_tab().ok_or("no source is shown")?.id();
+    ui.close_file_tab(tab);
+    ui.close_window_workspace();
+    assert!(ui.digital.files.is_empty());
+    super::super::workspace_files::open_workspace(&mut ui, &dir, &[])?;
+    open_files(&mut ui, &[dir.join("tb.v")], &[]);
+    pump_until(&mut ui, None, |ui| ui.digital.files.len() > 1)?;
+    assert_eq!(names(&ui), ["counter.v", "tb.v"]);
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}

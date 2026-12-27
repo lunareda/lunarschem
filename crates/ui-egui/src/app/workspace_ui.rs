@@ -260,6 +260,7 @@ impl LunarSchemUi {
         self.workspace_ui.extra_folders.clear();
         self.workspace_ui.search = None;
         self.workspace_ui.last_status_note = None;
+        self.load_sources_of_open_tabs();
         self.check_workspace_trust();
         if let Some(note) = self.apply_workspace_ai() {
             self.toasts
@@ -344,6 +345,10 @@ impl LunarSchemUi {
                 to_remove.push(file.id);
             }
         }
+        if !to_remove.is_empty() {
+            // They may come back, as when another branch is checked out.
+            self.digital.project = None;
+        }
         self.drop_digital_sources(&to_remove);
     }
 
@@ -370,6 +375,24 @@ impl LunarSchemUi {
             }
         }
         self.drop_digital_sources(&to_remove);
+        // Opened again, its sources are read again.
+        self.digital.project = None;
+    }
+
+    /// A workspace that is opened again finds the source tabs that stayed open when it was closed:
+    /// read the other sources that they need.
+    fn load_sources_of_open_tabs(&mut self) {
+        let Some(root) = self.workspace_ui.root.as_deref() else {
+            return;
+        };
+        let inside = |file: &crate::digital::state::DigitalFile| {
+            let path = file.disk_path.as_deref();
+            path.is_some_and(|path| Path::new(path).strip_prefix(root).is_ok())
+        };
+        let mut open = self.file_tabs.iter().filter_map(|tab| tab.source());
+        if open.any(|id| self.digital.file_by_id(id).is_some_and(inside)) {
+            self.load_project_beside();
+        }
     }
 
     fn drop_digital_sources(&mut self, ids: &[u64]) {

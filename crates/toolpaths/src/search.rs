@@ -135,7 +135,8 @@ pub fn find_program(name: &str, extra: &[PathBuf]) -> Option<PathBuf> {
 }
 
 /// The first executable from `names` (or `<name>.exe`) inside `dir`.
-pub(crate) fn find_program_in_dir(dir: &Path, names: &[&str]) -> Option<PathBuf> {
+#[must_use]
+pub fn find_program_in_dir(dir: &Path, names: &[&str]) -> Option<PathBuf> {
     names.iter().find_map(|name| {
         let candidates = if cfg!(windows) {
             [format!("{name}.exe"), (*name).to_owned()]

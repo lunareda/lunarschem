@@ -172,3 +172,30 @@ fn the_workspace_sets_the_integration_method_and_a_session_may_change_it() -> Te
     assert!(err.contains("euler"), "{err}");
     Ok(())
 }
+
+/// `tools` and a run find a program in the folder that a workspace names, and so does the check.
+#[test]
+#[cfg(unix)]
+fn check_takes_a_folder_with_the_program_inside() -> TestResult {
+    use std::os::unix::fs::PermissionsExt as _;
+    let _turn = take_turn();
+    let dir = std::env::temp_dir().join(format!("lunarschem_check_{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("bin"))?;
+    std::fs::create_dir_all(dir.join("none"))?;
+    let program = dir.join("bin/ngspice");
+    std::fs::write(&program, "#!/bin/sh\n")?;
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))?;
+    for (folder, ok) in [("bin", true), ("none", false)] {
+        let mut s = Session::new();
+        let text = format!("[tools]\nngspice = \"{}\"\n", dir.join(folder).display());
+        s.execute(
+            "workspace.load",
+            &json!({ "root": "/w", "files": { "/w/lunarschem.toml": text } }),
+        )?;
+        let check = s.execute("workspace.check", &Value::Null)?;
+        assert_eq!(check["ok"], ok, "{check}");
+        s.execute("workspace.close", &Value::Null)?;
+    }
+    std::fs::remove_dir_all(&dir)?;
+    Ok(())
+}
