@@ -26,6 +26,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from cells import cut, gds_index
+
 # Designs, at the commits the M11 stress test used.
 REPOS = {
     "ttsky26c": ("algofoogle/ttsky26c-analog-stuff", "7c57a0f4e9ef30931fac00a5a04a27e5276776f0"),
@@ -155,6 +157,11 @@ def full_cases() -> list:
                                   "cell": "sky130_sram_1kbyte_1rw1r_8x1024_8_pinv_17", "tool": "magic",
                                   "clean": True}))
 
+    # From GDSII, a high-voltage transistor's contacts are in cells of their own: read apart, it is lost.
+    cases.append(Case("Sky130 high-voltage transistors from GDSII: extraction keeps them", "pex", "sky130A",
+                      {"layout": "cut:sky130A/libs.ref/sky130_fd_io:sky130_fd_pr__nfet_01v8__example_55959141808252",
+                       "cell": "sky130_fd_pr__nfet_01v8__example_55959141808252", "devices": 2}))
+
     # A metal capacitor is known to Magic by its cell only: extraction must keep it (two transistors and it).
     cases.append(Case("Sky130 metal capacitor beside an inverter: extraction keeps it", "pex", "sky130A",
                       {"layout": str(Path(__file__).resolve().parent / "designs/vpp_cap.mag"), "devices": 3}))
@@ -181,7 +188,14 @@ class Runner:
     # --- inputs ---------------------------------------------------------------------------------
 
     def path(self, value: str) -> Path:
-        """`@repo/path` is a file of a fetched design, `pdk:path` one of the PDKs."""
+        """`@repo/path` is a file of a fetched design, `pdk:path` one of the PDKs, `cut:library:cell`
+        a cell of a PDK library cut out of its GDSII."""
+        if value.startswith("cut:"):
+            _, library, cell = value.split(":")
+            target = self.out / "cut" / f"{cell}.gds"
+            if not target.exists():
+                cut(gds_index(str(self.pdk_root / library)), cell, target)
+            return target
         if value.startswith("pdk:"):
             return self.pdk_root / value[4:]
         if not value.startswith("@"):
