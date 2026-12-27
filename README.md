@@ -22,7 +22,7 @@ On your desktop or in your browser, written in Rust.
 [Tutorials](https://docs.lunareda.org/start/tutorials/) ·
 [Examples](https://github.com/lunareda/lunarschem-examples)
 
-<img src=".github/readme/demo.gif" width="960" alt="LunarSchem, sped up: a new project, a Verilog block typed in and turned into a symbol, transistors placed and wired around it, one simulation of both with its waveforms, and layout checks that pass">
+<img src=".github/readme/demo.gif" width="960" alt="LunarSchem, sped up, making one PWM LED driver: a new project, a Verilog block typed in and laid out, transistors placed and wired around it, one simulation of both, the chip layout wired together, DRC and LVS that pass, and the waveforms before and after layout plotted together">
 
 <sub>From an empty folder to one simulation of Verilog and SKY130 transistors, then the layout checks of a finished chip from the examples. Recorded in the app and sped up.</sub>
 
