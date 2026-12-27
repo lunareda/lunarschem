@@ -177,6 +177,25 @@ cells merged keeps them apart, and a KLayout trace of the flattened layout finds
 (/tmp/ls_perf/night/sram/). Plain Magic does the same, so it is not the app. Second confirmed case after
 IHP GateDecode, the first in an SRAM. Other column cells and the full macros were not examined.
 
+## Final reruns and cross-check (2026-12-27/28)
+
+34,852 runs, every library, final build (LunarSchem main merged, LunarLayout 0.5.3 code). Per-PDK totals
+are on the docs page. Changes against the earlier runs, all to the better:
+- LVS of filler, corner, endcap, tap and fill/break cells: "mismatch" or "other" -> "no devices".
+- LVS of several SKY130 IO cells: mismatch -> match (predriver, gpio and amux logic cells).
+- IHP `lvsres` extraction: "no devices" -> netlist.
+- SKY130 sram_macros DRC, 108 cells: "can't overlap those layers" -> clean. KLayout calls all 108 clean;
+  plain Magic without `gds flatten true` reports the overlaps, with it none.
+- SKY130 SRAM `bank` LVS: the run script's own limit stopped it once; alone it reports the mismatch
+  (980 s with the connection check).
+- IHP SRAM macros, first run: 30 cells. KLayout DRC clean on all; Magic DRC violations on 19, time limit
+  on 11; LVS mismatch on 19, time limit on 11. Smallest cell (64x16_c2): direct tools give the same DRC
+  and LVS verdicts. Extraction: app 15,702 devices, hierarchical direct run 15,542; the app's 7341 nmos
+  and 5176 pmos equal the PDK CDL. LVS mismatch cause not found (property errors and lvsres models seen).
+- All 206 analysed mismatching cells still mismatch, so the 81 unexplained cells stand.
+- App against direct tools, final app results against the direct runs: 1569 of 1594 (25 explained on the
+  docs page).
+
 ## Issue draft, not posted
 
 Held on the user's word (2026-12-27); to be posted on the public repository after launch.
