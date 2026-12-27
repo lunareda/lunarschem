@@ -38,7 +38,7 @@ pub(crate) fn render_prefs_ai(
     }
     layout.register("prefs.show_ai_features");
     ui.label(muted_caption(
-        "When off, every AI control is hidden and no keys or endpoints are touched.",
+        "When off, every AI control is hidden and no keys or endpoints are touched. Edits that an agent you connected proposes still show, for you to approve.",
         theme,
     ));
     if !ui_state.show_ai_features {

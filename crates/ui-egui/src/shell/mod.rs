@@ -244,20 +244,21 @@ pub fn show_top_app_bar(
                         theme_menu(ui_state, ui, &theme_resp, layout);
                         layout.register_rect("top.theme", theme_resp.rect);
 
-                        if ui_state.show_ai_features {
+                        if ui_state.offers_assistant() {
                             let pending = ui_state.session.proposals().len();
-                            let label = if pending > 0 {
-                                format!("AI Assistant ({pending})")
-                            } else {
-                                "AI Assistant".to_owned()
-                            };
+                            let label = ui_state.assistant_button_name();
                             let open = ui_state.panels.assistant.open;
                             let mut button = UiButton::new()
                                 .icon(IconId::Sparkles)
                                 .selected(open)
                                 .tooltip(&label);
                             // Edits that wait for a yes are worth the room.
-                            let count = pending.to_string();
+                            let count = match (ui_state.show_ai_features || compact, pending) {
+                                (true, _) => pending.to_string(),
+                                // To someone without AI features the bare number says nothing.
+                                (false, 1) => "1 edit to approve".to_owned(),
+                                (false, _) => format!("{pending} edits to approve"),
+                            };
                             if pending > 0 {
                                 button = button.label(&count);
                             }

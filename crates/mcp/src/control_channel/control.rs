@@ -16,6 +16,8 @@ use crate::protocol::MAX_RPC_LINE_BYTES;
 use crate::server::{CommandBackend, LineRead, read_bounded_line, write_json_line};
 
 const MAX_DISCOVERY_BYTES: u64 = 64 * 1024;
+const CANNOT_CONNECT: &str = "failed to connect to control channel";
+const APP_NOT_OPEN: &str = "LunarSchem is not open. Ask the user to open it and the design, then try again: this connection finds it by itself";
 const DEFAULT_CONTROL_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Generate a 256-bit (64-hex-char) random bearer token via OS CSPRNG.
@@ -164,6 +166,8 @@ pub struct ControlClient {
     addr: String,
     token: String,
     timeout: Duration,
+    /// Where the app writes its address and token, which are new each time it starts.
+    discovery: Option<PathBuf>,
 }
 
 impl ControlClient {
@@ -173,12 +177,16 @@ impl ControlClient {
             addr: addr.into(),
             token: token.into(),
             timeout: DEFAULT_CONTROL_TIMEOUT,
+            discovery: None,
         }
     }
 
+    /// Connect to the app that wrote `path`. As a [`CommandBackend`] it also finds the app again after a restart.
     pub fn from_discovery_file(path: &Path) -> Result<Self, String> {
         let info = read_discovery_file(path)?;
-        Ok(Self::new(info.addr, info.token))
+        let mut client = Self::new(info.addr, info.token);
+        client.discovery = Some(path.to_path_buf());
+        Ok(client)
     }
 
     pub fn from_default_discovery() -> Result<Self, String> {
@@ -214,6 +222,21 @@ impl ControlClient {
         )
     }
 
+    /// Turn to the app that runs now, when it is another one than before.
+    fn find_restarted_app(&mut self) -> bool {
+        let found = self
+            .discovery
+            .as_deref()
+            .and_then(|path| read_discovery_file(path).ok())
+            .filter(|info| info.addr != self.addr || info.token != self.token);
+        let Some(info) = found else {
+            return false;
+        };
+        self.addr = info.addr;
+        self.token = info.token;
+        true
+    }
+
     fn send_request(
         &self,
         method: &str,
@@ -231,7 +254,7 @@ impl ControlClient {
         }
 
         let mut stream = TcpStream::connect_timeout(&sock_addr, self.timeout)
-            .map_err(|e| format!("failed to connect to control channel {sock_addr}: {e}"))?;
+            .map_err(|e| format!("{CANNOT_CONNECT} {sock_addr}: {e}"))?;
         let _ = stream.set_read_timeout(answer_within);
         let _ = stream.set_write_timeout(Some(self.timeout));
 
@@ -275,6 +298,20 @@ impl ControlClient {
 
 impl CommandBackend for ControlClient {
     fn execute(&mut self, command_id: &str, params: &Value) -> Result<Value, String> {
-        ControlClient::execute(self, command_id, params)
+        // Nothing was sent when there was no connection, so sending it again does nothing twice. While the app is
+        // there it is kept, also when another window of the app was opened after it.
+        let not_there = |answer: &Result<Value, String>| {
+            answer
+                .as_ref()
+                .is_err_and(|why| why.starts_with(CANNOT_CONNECT))
+        };
+        let mut answer = ControlClient::execute(self, command_id, params);
+        if not_there(&answer) && self.find_restarted_app() {
+            answer = ControlClient::execute(self, command_id, params);
+        }
+        if not_there(&answer) && self.discovery.is_some() {
+            return Err(APP_NOT_OPEN.to_owned());
+        }
+        answer
     }
 }
