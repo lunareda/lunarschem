@@ -19,6 +19,7 @@ import json
 import os
 import random
 import re
+import struct
 import shutil
 import subprocess
 import tempfile
@@ -41,11 +42,38 @@ def tool(args, work, pdk, limit, stdin=None):
     return run.stdout + run.stderr
 
 
-def magic(work, pdk, layout, cell, steps, limit, merge_small=False):
-    """Loads a layout and runs `steps` on it. `merge_small` is what SKY130's DRC script does while reading."""
+def unlabelled(layout, cell):
+    """The cells of a GDSII file that hold no text, apart from `cell`."""
+    data, at, name, plain = Path(layout).read_bytes(), 0, "", {}
+    while at + 4 <= len(data):
+        length, record = struct.unpack(">HB", data[at:at + 3])
+        if length < 4:
+            break
+        if record == 6:
+            name = data[at + 4:at + length].rstrip(b"\0").decode(errors="replace")
+            plain[name] = True
+        elif record == 12:
+            plain[name] = False
+        at += length
+    return [n for n, no_text in plain.items() if no_text and n != cell]
+
+
+def magic(work, pdk, layout, cell, steps, limit, merge=""):
+    """Loads a layout and runs `steps` on it. From GDSII, `merge` names what Magic merges while reading:
+    "drc" as SKY130's DRC script does, "extract" every cell without text (Magic drops transistors whose
+    contacts it reads apart)."""
     if layout.endswith(".gds"):
-        merge = "gds flatglob *__example_*\ngds flatten true\n" if merge_small and pdk.startswith("sky130") else ""
-        load = f"{merge}gds ordering on\ngds read {{{layout}}}\nload {{{cell}}}\n"
+        before = ""
+        if merge == "drc" and pdk.startswith("sky130"):
+            before = "gds flatglob *__example_*\n"
+        # A PDK may merge cells of some names (SKY130: `*_CDNS_*`); the checked cell would be left empty.
+        before += f"foreach p [gds flatglob] {{ if {{[string match $p {{{cell}}}]}} {{ gds flatglob none }} }}\n"
+        if merge == "drc" and pdk.startswith("sky130"):
+            before += "gds flatten true\n"
+        elif merge == "extract":
+            names = [re.sub(r"([*?\[\]])", r"\\\1", n) for n in unlabelled(layout, cell)]
+            before += "".join("gds flatglob {" + n + "}\n" for n in names)
+        load = f"{before}gds ordering on\ngds read {{{layout}}}\nload {{{cell}}}\n"
     else:
         load = f"load {{{layout}}} -dereference\n"
     script = (f"{load}select top cell\nexpand\nputs \"BOX [box values]\"\n{steps}"
@@ -65,7 +93,10 @@ def drc(work, pdk, layout, cell, limit):
     steps = ("drc euclidean on\ndrc style drc(full)\nbox values {*}[box values]\n"
              "box grow c 1um\ndrc check\ndrc catchup\n"
              "foreach {why boxes} [drc listall why] { puts \"RULE $why\" }\n")
-    failed, log = magic(work, pdk, layout, cell, steps, limit, merge_small=True)
+    failed, log = magic(work, pdk, layout, cell, steps, limit, merge="drc")
+    if failed == "empty cell":
+        # The merging takes a checked cell of a few shapes, which has no parent.
+        failed, log = magic(work, pdk, layout, cell, steps, limit)
     if failed:
         return {"result": failed, "rules": []}
     rules = sorted({line[5:].strip() for line in log.splitlines() if line.startswith("RULE ")})
@@ -125,7 +156,7 @@ EXTRACT = ("file mkdir ext\nextract path ./ext\nextract all\next2spice lvs\n"
 
 
 def pex(work, pdk, layout, cell, limit):
-    failed, _ = magic(work, pdk, layout, cell, EXTRACT, limit)
+    failed, _ = magic(work, pdk, layout, cell, EXTRACT, limit, merge="extract")
     if failed:
         return {"result": failed, "count": None}
     out = work / "layout.spice"
