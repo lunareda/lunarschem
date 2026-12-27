@@ -227,6 +227,8 @@ pub struct DigitalUiState {
     pub(crate) menu_at: usize,
     /// Give the text the keys again on the next frame.
     pub(crate) refocus: bool,
+    /// Keys that came in one frame with the text before them, and wait for the next one.
+    pub(crate) later_keys: Vec<egui::Event>,
     /// The selected characters of the text in front.
     pub(crate) selected: Range<usize>,
     /// What the last click in a finished layout was on.

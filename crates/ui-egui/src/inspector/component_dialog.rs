@@ -201,7 +201,16 @@ pub(crate) fn show_component_dialog(
                 {
                     if dialog.needs_focus && row_idx == primary_row_idx {
                         resp.request_focus();
-                        if !ui.is_sizing_pass() {
+                        // The double-click that opened the dialog ends in this frame, outside the
+                        // field, and takes the focus from it again.
+                        let clicked = ui.input(|i| {
+                            i.pointer.any_down()
+                                || i.pointer.any_pressed()
+                                || i.pointer.any_released()
+                        });
+                        if clicked {
+                            ui.ctx().request_repaint();
+                        } else if !ui.is_sizing_pass() {
                             dialog.needs_focus = false;
                         }
                     }

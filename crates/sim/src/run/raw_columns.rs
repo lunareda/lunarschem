@@ -113,3 +113,36 @@ fn read_line(input: &mut impl BufRead) -> Option<String> {
     let read = input.by_ref().take(MAX_LINE).read_line(&mut line).ok()?;
     (read > 0).then_some(line)
 }
+
+/// Whether a results file holds nothing but ngspice's table of constants, which it writes when no
+/// analysis gave a result.
+pub(super) fn only_constants(raw: &[u8]) -> bool {
+    const NAME: &[u8] = b"Plotname:";
+    let mut names = raw
+        .windows(NAME.len())
+        .enumerate()
+        .filter(|(_, w)| *w == NAME)
+        .map(|(at, _)| {
+            let rest = raw.get(at + NAME.len()..).unwrap_or_default();
+            let end = rest.iter().position(|b| *b == b'\n').unwrap_or(rest.len());
+            rest.get(..end).unwrap_or_default().trim_ascii()
+        })
+        .peekable();
+    names.peek().is_some() && names.all(|name| name == b"constants")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::only_constants;
+
+    #[test]
+    fn a_file_with_only_the_constants_has_no_results() {
+        assert!(only_constants(
+            b"Title: x\nPlotname: constants\nFlags: complex\n"
+        ));
+        let run = b"Plotname: constants\nPlotname: Transient Analysis\nFlags: real\n";
+        assert!(!only_constants(run));
+        assert!(!only_constants(b"Plotname: Operating Point\n"));
+        assert!(!only_constants(b""));
+    }
+}

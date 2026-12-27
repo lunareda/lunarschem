@@ -2,7 +2,7 @@
 
 The one place for the release plan and its progress. Keep it current on `main`: when an item is
 done, mark it here in the same commit; `plan/STATUS.md` points here and does not repeat the list.
-Written 2026-12-14, brought up to date 2026-12-18 at `main` `fe8c1c9`. Every change follows
+Written 2026-12-14, brought up to date 2026-12-27 at `main` `64c6747`. Every change follows
 `AGENTS.md` (grouped commits, the brand check before each commit, no merge into `main` without the
 owner's word).
 
@@ -11,32 +11,29 @@ the owner's decisions and hand checks.
 
 ## Now (2026-12-27)
 
-Release date: **29 December** (owner, 2026-12-26).
+Release date: **29 December** (owner, 2026-12-26). Code freeze on the morning of 28 December
+(owner, 2026-12-27), then the release work in this order (item H):
 
-- **Open before the release:** the fresh public repositories and their settings (item H), the owner's hand
-  checks and the Linux pass (item G, issue #32), and the merge of `perf/release-batch` here and in the docs
-  repository (speed work, [`performance-results.md`](./performance-results.md); the page
-  `reference/pdk-compatibility`), on the owner's word.
-- **After the release (owner, 2026-12-26):** issues #38 (stimulus files), #39 (user-compiled Verilog-A in a
-  testbench) and #40 (installer with tools).
+1. **Freeze:** every branch merged or set aside, every commit and tag pushed from every computer.
+   Open on 27 December: `perf/release-batch` here, in LunarLayout (it then conflicts only in
+   `plan/STATUS.md`) and in the docs repository, and LunarLayout `v0.5.3` with this repository's
+   pin moved to it.
+2. **History clean-up** (owner, 2026-12-27): the history is kept, cleaned, and pushed to new
+   repositories under today's names; the current ones are renamed with `_legacy` and stay private.
+3. **Repositories public**, without an announcement; then branch protection, secrets, Pages and
+   domains.
+4. **Test releases** `0.0.1`, `0.0.2` and so on, published as normal releases, until the builds and
+   the update check work on every platform.
+5. **`v0.1.0`**, then the website and the organisation page, and the announcement last.
 
-## Earlier (2026-12-18)
-
-1. **Pre-release polish & first-impression overhaul (Phases 1–4):**
-   - **Phase 1 (Committed `c56a274` — Startup, Empty Canvas Quick-Start, & Script Console):** Launch on `Home -> Start` (Option B) with a clean blank tab and `On launch` preference (`Home page` / `Blank schematic`); enhanced Empty Canvas Quick-Start Overlay; cleared default Script Console Lua/Tcl drafts (templates remain in `Snippets`).
-   - **Phase 2 (Implemented — Fundamentals, Starter Analog Models, & Tiered Examples):** Expanded `fundamentals` (55 symbols including JFETs, Zeners/Schottky/LEDs, pot/transformer/tline/vswitch, and XSPICE digital gates/bridges), expanded clean-room `starter.lib` (30 board/analog parts, surfaced in `Home -> Libraries`), and shipped a curated 17-example gallery (`Basic` / `Intermediate` / `Advanced` across `Analog` / `IC` / `Digital` / `Mixed-Signal` / `Symbol`) with automated `erc.run` + `ngspice` verification.
-   - **Phase 3 (Implemented — Desktop Bundled `ngspice 47` & Lazy-Loaded SKY130 Core Pack):** Added `Source::Bundled` fallback in `lunarschem-toolpaths`, `register_bundled_tools()` in `lunarschem-desktop`, `scripts/build-ngspice-native.sh`, optional `linux-arm64`/`windows-arm64` dispatch targets + normalized `LunarSchem_${version}_...` filenames in `.github/workflows/release.yml`, and opt-in lazy-loaded SkyWater 130A Core Pack (`scripts/build-sky130-pack.py`, `pdk_pack.rs`, Desktop + Web/IndexedDB cache, `Home -> Libraries` card, Component Picker prompt, pre-open confirmation dialog).
-   - **Phase 4 (Implemented — Item D, Item F, & Public Repo Docs):** Rewrote `README.md` for `0.1.0`, added `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, and `.github/ISSUE_TEMPLATE/`, and implemented Item D netlist warnings. Moving `books/` into its own repository and consolidating/dropping `docs/` remain separate follow-ups before public cut.
-2. **Multi-platform hardware & toolchain pass (starting 2026-12-19):** Local end-to-end setup and verification across **macOS ARM (Apple silicon)**, **Windows ARM64 (VM)**, **Windows x86_64**, **Ubuntu x86_64**, and **Ubuntu ARM64 (Raspberry Pi)**, recording step-by-step setup instructions for the separate `lunareda/docs.lunareda.org` repository.
-3. **GitHub Actions is blocked on the private repo.** The organisation is on the Free plan for private repositories,
-   its monthly Actions allowance is used up and there is no payment method, so every job is refused
-   ("recent account payments have failed or your spending limit needs to be increased"). Plan: rehearse the full release workflow on the **fresh single-commit public repository** (alongside `LunarWave`) 1–2 days before the 29 Dec release (2026-12-26/27) — never flip the existing full-history private repo to public.
+After the release (owner, 2026-12-26): issues #38 (stimulus files), #39 (user-compiled Verilog-A in a
+testbench) and #40 (installer with tools).
 
 ## What is left
 
 | # | Item | Who | Agent hours | State |
 |---|---|---|---|---|
-| A | Actions running again: re-run `check` and `pdk-smoke` on `main`, a by-hand release run with `linux-x64` to prove the platform choice, then delete `feat/release-workflow` | Owner (billing), then agent | 0.5 | Waiting on billing |
+| A | Actions running again: on the public repositories Actions is free, so the first push there runs `check` and `pdk-smoke`; then a by-hand release run with `linux-x64` | Owner (billing), then agent | 0.5 | When the repositories are public |
 | B | Docs site (issue #5), see below | Agent | 4 to 6 | Layout, install and feature pages are on the site; `reference/pdk-compatibility` is left |
 | C | LunarLayout wording (issue #6), see below | Agent | 1 | Done (issue #6 closed) |
 | D | Two netlist warnings: generator symbols with `@lab`, and `bus_replacement_char`, both unsupported today without a word | Agent | 1 | Done |
@@ -49,8 +46,10 @@ Release date: **29 December** (owner, 2026-12-26).
 | K | Releases of LunarWave and LunarLayout of their own (owner, 2026-12-25): neither repository has a release workflow yet, only `check.yml` | Agent, owner hand-tests | 3 to 5 | Not started; date to be set by the owner |
 
 Housekeeping, any time, each on the owner's word: close issue #2 after the owner's hand check (the
-feature is on `main`); delete the merged remote branches `feat/workspace`, `fix/ai-model-discovery`
-and `plan/digital-sim`.
+feature is on `main`); delete the merged remote branches (on 27 December: `chore/new-library-tags`,
+`docs/buck-waveforms`, `docs/new-label-pictures`, `feat/docs-links`, `feat/mcp-tools`, `fix/cli-bugs`,
+`fix/cursor-figures`, `fix/mcp-findings` and `fix/mcp-findings-main`). Do it before the history
+clean-up, so the new repositories start without them.
 
 ### B. Docs site (issue #5)
 
@@ -102,37 +101,58 @@ brand files are held back in the website repository's `brand/` folder.
 
 ### H. Going public
 
-On the owner's word that the product is ready, not before:
+On the owner's word that the product is ready, not before. Each step names who does it and how to
+know it worked.
 
-- **LunarSchem goes public 1–2 days before launch (Dec 26–27)** as a fresh public repository from `main` with one first public commit;
-  the full history stays private (decision 2). Never flip the existing private repo to public.
-- LunarWave is made public the same day (decision 4); then one commit drops the private dependency
-  token (`LUNARWAVE_READ_TOKEN`) and the `.cargo/config.toml` note.
-- **LunarLayout is made public the same day too.** Both it and LunarWave are git dependencies: while
-  either is private, nobody else can build LunarSchem from source.
-- GitHub Pages turned on for the web app (including `/pdks/` for the lazy SKY130 core pack).
-- The SKY130 pack needs no upload by hand: the release workflow builds it from the public PDK
-  build (`scripts/build-sky130-pack.py --download`), stops if its SHA-256 is not the one the apps
-  accept, puts it in the web app and attaches it to the draft release. The desktop app downloads
-  it from the newest release, so every release must have it.
-- Custom domains, set in each repository's Settings > Pages (with "Enforce HTTPS") and a DNS
-  record at the domain registrar: `lunarschem` → `schem.lunareda.org` (CNAME to
-  `lunareda.github.io`), `docs.lunareda.org` → `docs.lunareda.org` (CNAME), `lunareda.org` →
-  `lunareda.org` (apex A/AAAA records to GitHub Pages). Verify the domain for the organisation
-  in its settings first, so no one else can claim it. The two site repositories deploy on every
-  push to `main`; the web app deploys with each release.
-- Run CI `check`, `pdk-smoke`, and draft `release` rehearsal across `macos-arm64`, `windows-x64` and `linux-x64`. The other builds are marked `opt_in` until they are tested.
-- Add the `LUNARSCHEM_UPDATE_KEY` secret (the update signing key, ADR 0036) to the public
-  repository before the first tag; the release job stops without it.
-- Tag `v0.1.0` from the owner's machine; the release workflow builds everything and makes a draft
-  release with `SHA256SUMS`; the owner checks it and publishes.
+1. **Freeze** (owner and agents). Merge or set aside every branch in all six repositories, push
+   every commit and tag from every computer, and stop pushing. Worked when no computer holds a
+   commit or tag that GitHub lacks.
+2. **Clean the history** (owner on GitHub; the cleaning runs on the owner's computer, because tags
+   cannot be pushed from the cloud). The cleaning script is kept outside the repositories, because
+   it holds the words it replaces. It maps personal email addresses in commit authors to the
+   owner's GitHub no-reply address, rewords two product names in old files, and replaces a home
+   folder path and a private network address. Rename each repository to `<name>_legacy` and keep it
+   private; make an empty private repository with the old name; run the script once to check and
+   once with `--push`. A push to an empty repository is not a force push. Worked when the script
+   reports the same branches, tags, commit counts and messages, `main` differs only in
+   `apps/lunarschem-cli/src/serve/tests.rs`, and its scans find nothing.
+3. **After the clean-up** (agent, then owner). One commit here moves `Cargo.lock` to the new commit
+   ids of LunarWave and LunarLayout (their tags keep their names). Everyone clones fresh from the
+   new repositories and never pushes from an old clone, which would bring the old history back.
+   Open issues stay in the `_legacy` repository: move them with GitHub's Transfer issue.
+4. **Public** (owner). Make all six public: LunarSchem, LunarWave, LunarLayout, the site, the docs
+   and the examples. LunarWave and LunarLayout are git dependencies, so nobody else can build
+   LunarSchem until they are public; the build then needs no `LUNARWAVE_READ_TOKEN`.
+5. **Protect** (owner), right after each is public (the Free plan offers it only for public
+   repositories): `main` and the `v*` tags against force pushes and deletion, with no required
+   reviews.
+6. **Secrets, Pages and domains** (owner). Add `LUNARSCHEM_UPDATE_KEY` (the update signing key,
+   ADR 0036) to the new LunarSchem repository: secrets do not move with a rename, and the release
+   job stops without it. Verify `lunareda.org` for the organisation first, then Pages with
+   "Enforce HTTPS": `lunarschem` → `schem.lunareda.org` (CNAME to `lunareda.github.io`),
+   `docs.lunareda.org` → `docs.lunareda.org`, `lunareda.org` → `lunareda.org` (apex A/AAAA). The
+   two site repositories deploy on every push to `main`; the web app deploys with each release.
+7. **Test releases** (agent prepares, owner tags and publishes). For each of `0.0.1`, `0.0.2`, ...:
+   one commit sets `version` in `Cargo.toml` (the release job stops when the tag differs) and adds
+   a `## [0.0.x]` section to `CHANGELOG.md` (the update notice shows it); the owner pushes the tag;
+   the workflow makes a draft with every installer, `SHA256SUMS`, `latest.json`, its signature and
+   the SKY130 pack. **Publish these as normal releases, not pre-releases:** the update check and
+   the desktop SKY130 pack download both read `releases/latest`, which skips pre-releases. Nobody
+   else is told about them yet.
+8. **Check the test releases** (owner). On macOS (Apple silicon), Windows x64 and Linux x64: a fresh
+   install of each installer kind, opened past the unsigned-app warning; the SKY130 pack
+   downloads; then installed `0.0.1` offers `0.0.2` in Preferences > Updates and updates to it.
+   The web app opens on its domain. `macos-x64`, `windows-arm64` and `linux-arm64` stay `opt_in`.
+9. **`v0.1.0`** (agent prepares the version commit, owner tags and publishes), then a fresh install
+   and an update from a `0.0.x` copy on each platform.
+10. **Website and organisation page**, then the announcement (owner).
 
 ## Done
 
 | # | Item | Where on `main` |
 |---|---|---|
 | 1 | Verilog and mixed-signal simulation, phases 0 to 7, HDL in the browser included | `98ad623` |
-| 2 | Three LunarWave bugs (AC copy as CSV, run labels, bus bit order); LunarWave v0.3.1, now v0.4.0 | `26d424c`, `026b2dc` |
+| 2 | Three LunarWave bugs (AC copy as CSV, run labels, bus bit order); LunarWave v0.3.1, now v0.6.3 | `26d424c`, `026b2dc` |
 | 3 | Flaky XSPICE compiler cache test: a start retried while the file is busy | `9cc0963` in `44baa8b` |
 | 4 | IHP LVS property errors: `mm_ok` left out; the PDK suite does not show them | before 14 December |
 | 6 | Opening VCD and FST files, with app tests | `a794196`, `11cd628` |
@@ -151,8 +171,9 @@ tar.gz, and the web app. Each holds both programs, the licence files and the bra
 Settled with the owner on 14 December:
 
 1. Verilog and mixed-signal simulation and the layout checks both go into the release in full.
-2. LunarSchem goes public as a fresh repository with one first public commit; the full history
-   stays private. Done only on the owner's word that the product is ready.
+2. LunarSchem goes public only on the owner's word that the product is ready. Changed on
+   27 December: the history is kept, cleaned, in new repositories under the same names, and the
+   current repositories are renamed with `_legacy` and stay private (item H).
 3. The assistant's provider kinds keep their names in the code, accepted on purpose. Docs and plans
    are still reworded.
 4. LunarWave goes public on the same day as LunarSchem.

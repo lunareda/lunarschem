@@ -261,21 +261,120 @@ fn show_no_workspace_state(
     if !recent.is_empty() {
         ui.add_space(10.0);
         ui.label(section_heading("Recent Workspaces", theme));
-        let mut chosen: Option<String> = None;
+        let web = ui_state.env_status.runtime == HostRuntimeKind::WebWasm;
+        let mut action: Option<RecentWorkspaceAction> = None;
+        let total_w = ui.available_width().max(120.0);
+        let row_h = ui.spacing().interact_size.y.max(24.0);
         for (i, root) in recent.iter().take(6).enumerate() {
             let name = file_name_from_path(root);
-            let row = ListRow::new(name)
-                .icon(Some(IconId::Folder))
-                .trailing("Open");
-            let resp = list_row(ui, &row, false, theme).on_hover_text(root);
-            layout.register_rect(format!("workspace_explorer.recent.{i}"), resp.rect);
-            if resp.clicked() {
-                chosen = Some(root.clone());
+            ui.allocate_ui_with_layout(
+                egui::Vec2::new(total_w, row_h),
+                egui::Layout::right_to_left(egui::Align::Center),
+                |ui| {
+                    let remove = icon_button(
+                        ui,
+                        IconId::Close,
+                        "Remove from Recent Workspaces",
+                        theme.text_muted,
+                        true,
+                    );
+                    layout.register_rect(
+                        format!("workspace_explorer.recent.remove.{i}"),
+                        remove.rect,
+                    );
+                    if remove.clicked() {
+                        action = Some(RecentWorkspaceAction::Remove(root.clone()));
+                    }
+
+                    let row = ListRow::new(name).icon(Some(IconId::Folder));
+                    let resp = list_row(ui, &row, false, theme).on_hover_text(root);
+                    layout.register_rect(format!("workspace_explorer.recent.{i}"), resp.rect);
+                    if resp.clicked() {
+                        action = Some(RecentWorkspaceAction::Open(root.clone()));
+                    }
+                    if let Some(menu_action) = recent_workspace_context_menu(&resp, root, web) {
+                        action = Some(menu_action);
+                    }
+                },
+            );
+        }
+        if let Some(act) = action {
+            apply_recent_workspace_action(ui_state, ui.ctx(), act);
+        }
+    }
+}
+
+pub(crate) enum RecentWorkspaceAction {
+    Open(String),
+    OpenNewWindow(String),
+    Reveal(String),
+    Terminal(String),
+    CopyPath(String),
+    Remove(String),
+}
+
+pub(crate) fn recent_workspace_context_menu(
+    response: &egui::Response,
+    root: &str,
+    web: bool,
+) -> Option<RecentWorkspaceAction> {
+    let mut picked = None;
+    response.context_menu(|ui| {
+        mark_menu_open(ui.ctx());
+        if ui.button("Open Workspace").clicked() {
+            picked = Some(RecentWorkspaceAction::Open(root.to_owned()));
+            ui.close_menu();
+        }
+        if !web && ui.button("Open in New Window").clicked() {
+            picked = Some(RecentWorkspaceAction::OpenNewWindow(root.to_owned()));
+            ui.close_menu();
+        }
+        ui.separator();
+        if !web {
+            if ui.button("Reveal in File Manager").clicked() {
+                picked = Some(RecentWorkspaceAction::Reveal(root.to_owned()));
+                ui.close_menu();
+            }
+            if ui.button("Open in Terminal").clicked() {
+                picked = Some(RecentWorkspaceAction::Terminal(root.to_owned()));
+                ui.close_menu();
             }
         }
-        if let Some(root) = chosen {
-            ui_state.request_open_recent_workspace(&root);
+        if ui.button("Copy Path").clicked() {
+            picked = Some(RecentWorkspaceAction::CopyPath(root.to_owned()));
+            ui.close_menu();
         }
+        ui.separator();
+        if ui.button("Remove from Recent").clicked() {
+            picked = Some(RecentWorkspaceAction::Remove(root.to_owned()));
+            ui.close_menu();
+        }
+    });
+    picked
+}
+
+pub(crate) fn apply_recent_workspace_action(
+    ui_state: &mut LunarSchemUi,
+    ctx: &egui::Context,
+    action: RecentWorkspaceAction,
+) {
+    match action {
+        RecentWorkspaceAction::Open(root) => ui_state.request_open_recent_workspace(&root),
+        RecentWorkspaceAction::OpenNewWindow(root) => {
+            ui_state.request_open_workspace_new_window(Some(root));
+        }
+        RecentWorkspaceAction::Reveal(path) => {
+            ui_state
+                .platform_requests
+                .push(PlatformRequest::RevealInFileManager { path });
+        }
+        RecentWorkspaceAction::Terminal(dir) => {
+            ui_state
+                .platform_requests
+                .push(PlatformRequest::OpenInTerminal { dir });
+        }
+        RecentWorkspaceAction::CopyPath(path) => ctx.copy_text(path),
+        RecentWorkspaceAction::Remove(root) => ui_state.forget_recent_workspace(&root),
     }
 }
 

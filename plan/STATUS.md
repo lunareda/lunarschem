@@ -11,11 +11,50 @@
   and pinned. *Checked:* `cargo xtask verify` and the desktop app, with the local LunarLayout. *Not checked:* a browser.
 - **Current milestone:** v0.1.0 release preparation (target 2026-12-29), tracked in
   [`plan/release-readiness.md`](./release-readiness.md).
-- **Public start (2026-12-26 to 27):** a fresh public repository with one first commit from
-  `main` (the private repository is never made public), with LunarWave; then CI `check`,
-  `pdk-smoke`, a release rehearsal and GitHub Pages.
+- **Public start (2026-12-28):** the order of the steps, from the freeze to `v0.1.0`, is in item H of that file.
 
 ## Last Completed Slice
+- **The web build works again (2026-12-27):** with the move to LunarWave `v0.6.3`, two lines of `Cargo.lock` changed as well: `ahash` and
+  `tempfile` took `getrandom 0.3.4`, which does not compile for the browser without extra settings. They use `getrandom 0.4.3` as before.
+  A later `cargo update` must keep that; `cargo check --target wasm32-unknown-unknown -p lunarschem-web` shows at once when it does not.
+- **What the end-to-end test on Linux found (2026-12-27):** a new user's way through the desktop app, from an empty workspace to the
+  simulation with the layout's wires, on `main` `64c6747`.
+  - A built-in example in **Recent** is no longer marked "File not found" after a restart: it has no file to miss.
+  - **Edit Component** takes the keyboard each time it opens. From the second double-click on, the release of the click took the
+    focus away again.
+  - A click picks the smallest part under the pointer, so a net label that lies over a block's box can be selected and edited.
+  - Undo and Redo with nothing left do nothing, as elsewhere; they showed an error that stayed.
+  - Keys that reach the Verilog editor in the same frame are handled in their order. On a slow computer, Enter or Tab right
+    after a word landed before it.
+  - From the same test on macOS: a simulation that ngspice breaks off is no success any more. `sim` and `test` end with an error
+    and its reason, `sim.run` and `sim.corners.run` have it as an error in `diagnostics`, and the app shows the part that ran and
+    says **Failed**. A run without a single result is an error, not a plot of ngspice's constants.
+  - Also from macOS: a workspace that is closed and opened again reads its Verilog and VHDL files again. Closing lets go of the
+    sources without a tab, but they still counted as read, so its testbench failed on an unknown module.
+  - A refresh of the files panel keeps the sources that its list does not reach (more than ten folders deep, or past 4,000 files); it
+    took them for deleted. A folder with only other files in it says "no design files" instead of "empty".
+  - LVS against an empty sheet asks for the schematic, and `check` takes a folder with the program inside as a tool path.
+  - An extraction with wire resistance in which Magic loses connections (a cell whose ground is no pin, such as the
+    `two-stage-opamp` example's `bias`) says so. Its netlist could not simulate.
+  - `cargo clippy -D warnings` passes on Linux and Windows again: the dark macOS icon's code is only used on macOS.
+  - From the same test on Windows: every installer now carries `LICENSE` and `NOTICE`, as the portable archives do. The packager settings
+    list them, and the release workflow adds ngspice and the web app to that list.
+  - *Known, Windows:* ngspice 47's own Windows build can accept a wrong step of the Trapezoidal method at a switching edge without a
+    message. In the examples' buck converter the dead-time node then runs to 30 kV, because SKY130's poly resistor model turns
+    negative above about 700 V. The same source built for Linux, with or without OpenMP, never did it in 30 runs. Gear and
+    `trtol = 1` avoid it (16 of 16 runs), so the example uses Gear. After the release: build ngspice for Windows ourselves, and report it.
+  - *Known, not changed:* Shift and the mouse wheel do not zoom LunarWave's Y axis, because the wheel then arrives as a sideways
+    scroll (over the axis it works; the fix is on LunarWave's `fix/end-to-end-linux`). A label on a metal's drawing layer is not a
+    pin for LVS, and the message could name the pin layer. Without a desktop portal or `zenity` the file dialogs do not open
+    (the install page says so).
+- **Workspace lifecycle, toolpaths, empty starter folders, recent workspaces, and LunarWave v0.6.3 (2026-12-27):**
+  - **Workspace session TOML serialization:** prevented `null` values (`active: None`) from being written into `lunarschem.local.toml` when closing a workspace with no active workspace tab (`SessionState` skip-serializing + array null pruning).
+  - **Digital source pruning & `default_testbench` fallback:** deleting or closing digital files now removes them from `ui.digital.files`, closes clean tabs, and refreshes HDL modules/test results; stale `[digital] default_testbench` falls back to a sole remaining testbench or explains the config setting clearly.
+  - **Toolpath overrides (`~`, `$VAR`, bin directories):** `ToolPaths::resolve_with` now expands `~` and environment variables and resolves program binaries inside directory overrides (e.g. `~/.local/opt/verible/bin`).
+  - **Empty workflow starter folders:** replaced the pre-generated starter counter with empty starter folders (`designs/`, `tb/`, `layout/` for Analog; `rtl/`, `tb/`, `layout/` for Digital; all four for Mixed) and updated CLI/UI captions.
+  - **Recent Workspaces actions:** added column-aligned remove (`×`) buttons and a right-click context menu (Open, Open in New Window, Reveal in File Manager, Open in Terminal, Copy Path, Remove from Recent) in both the Explorer and Home views.
+  - **LunarWave `v0.6.3`:** bumped `lunarwave*` dependencies to `v0.6.3` (live-results starting signal selection + vertical zoom/pan on digital logic lanes).
+  - *Checked on macOS:* `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, workspace tests, `cargo xtask layers`, `brand-check`, `ui-components`, `third-party`, and live desktop QA. *Not checked:* Linux, Windows, web build.
 - **What the test for agents on macOS found (2026-12-27):**
   - `mcp --connect` finds the app again after a restart. While the app is closed the tools say so. A command that may have reached the
     app is never sent twice.

@@ -331,7 +331,8 @@ fn project_onto_wire(
 /// Uses a 4-tier priority order in schematics so short wires abutting component pins are easy
 /// to select without stealing interior component clicks:
 /// 1. Wire within tight tolerance (`7/12 * tol`) and outside any unpadded instance body
-/// 2. Instance containing the point inside its unpadded symbol body
+/// 2. Instance containing the point inside its unpadded symbol body; where several do, the smallest,
+///    so a net label drawn over a block can be picked
 /// 3. Wire within standard tolerance (`10/12 * tol`)
 /// 4. Instance within a small padded halo (`0.5 * tol`)
 #[must_use]
@@ -370,7 +371,11 @@ pub fn hit_test_document(
                 .instances
                 .iter()
                 .enumerate()
-                .find(|(_, inst)| inst_box(inst).is_some_and(|b| b.contains(world_pt)))
+                .filter_map(|(idx, inst)| {
+                    let body = inst_box(inst).filter(|b| b.contains(world_pt))?;
+                    Some((idx, box_area(&body)))
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1))
                 .map(|(idx, _)| idx);
 
             if let Some((wire_idx, dist)) = best_wire
@@ -492,6 +497,10 @@ fn hit_label_on_instance(
     None
 }
 
+fn box_area(b: &BoundingBox) -> f64 {
+    (b.max.x - b.min.x) * (b.max.y - b.min.y)
+}
+
 /// BVH-accelerated equivalent of [`hit_test_document`] using [`IndexedScene::entity_bvh`].
 #[must_use]
 pub fn hit_test_indexed(
@@ -514,7 +523,7 @@ pub fn hit_test_indexed(
             let text_pad = query_pad;
 
             let mut best_wire: Option<(usize, f64)> = None;
-            let mut strict_inst: Option<usize> = None;
+            let mut strict_inst: Option<(usize, f64)> = None;
             let mut padded_inst: Option<usize> = None;
             let mut best_text: Option<usize> = None;
             let mut best_line: Option<usize> = None;
@@ -540,8 +549,11 @@ pub fn hit_test_indexed(
                         if let Some(inst) = sch.instances.get(idx)
                             && let Some(b) = instance_world_bounds(inst, resolver)
                         {
-                            if b.contains(world_pt) && strict_inst.is_none_or(|bi| idx < bi) {
-                                strict_inst = Some(idx);
+                            let area = box_area(&b);
+                            if b.contains(world_pt)
+                                && strict_inst.is_none_or(|(bi, best)| (area, idx) < (best, bi))
+                            {
+                                strict_inst = Some((idx, area));
                             }
                             if b.pad(inst_pad).contains(world_pt)
                                 && padded_inst.is_none_or(|bi| idx < bi)
@@ -601,7 +613,7 @@ pub fn hit_test_indexed(
             {
                 return HitTarget::Wire(wire_idx);
             }
-            if let Some(inst_idx) = strict_inst {
+            if let Some((inst_idx, _)) = strict_inst {
                 return HitTarget::Instance(inst_idx);
             }
             if let Some((wire_idx, _)) = best_wire {

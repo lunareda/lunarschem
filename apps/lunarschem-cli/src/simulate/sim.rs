@@ -367,7 +367,36 @@ fn print_warnings(prepared: &Value) {
 pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
     let parsed = parse_sim_args(args)?;
     let (mut session, run_meta, measure_results) = run_and_measure(&parsed)?;
-    write_sim_outputs(&mut session, &parsed, run_meta, measure_results)
+    let broken = broken_off_runs(run_meta.as_ref());
+    write_sim_outputs(&mut session, &parsed, run_meta, measure_results)?;
+    broken.map_or(Ok(()), Err)
+}
+
+/// Why ngspice broke off the run, or some of its corners or circuits, of [`run_and_measure`]'s report.
+pub(crate) fn broken_off_runs(run_meta: Option<&Value>) -> Option<String> {
+    let meta = run_meta?;
+    if let Some(why) = meta.get("broken_off").and_then(Value::as_str) {
+        return Some(why.to_owned());
+    }
+    let runs = meta.get("corners").and_then(Value::as_array)?;
+    let broken: Vec<String> = runs
+        .iter()
+        .filter_map(|run| {
+            let why = run.get("broken_off").and_then(Value::as_str)?;
+            let name = run.get("corner").and_then(Value::as_str).unwrap_or("run");
+            Some(format!("{name}: {why}"))
+        })
+        .collect();
+    (!broken.is_empty()).then(|| broken.join("\n"))
+}
+
+/// Say in `report` that ngspice broke off the run with this `log`, when it did.
+fn note_broken_off(report: &mut Value, log: &str) {
+    if let Some(why) = lunarschem_sim::broken_off(log)
+        && let Some(report) = report.as_object_mut()
+    {
+        report.insert("broken_off".to_owned(), Value::String(why));
+    }
 }
 
 /// Run the simulation `parsed` asks for and take its `--measure` measurements. Also used by
@@ -556,7 +585,7 @@ pub(crate) fn run_and_measure(
                 )?;
             }
 
-            run_meta = Some(json!({
+            let mut meta = json!({
                 "simulator_version": sim_out.simulator_version,
                 "duration_ms": sim_out.duration_ms,
                 "exit_code": sim_out.exit_code,
@@ -566,7 +595,9 @@ pub(crate) fn run_and_measure(
                 "plots": loaded.get("plots"),
                 "circuit": prepared.get("circuit"),
                 "layouts": prepared.get("layouts"),
-            }));
+            });
+            note_broken_off(&mut meta, &sim_out.log);
+            run_meta = Some(meta);
         }
     }
 
@@ -1066,6 +1097,7 @@ fn run_corners_and_write_outputs(
                 "plots": corner_plots,
                 "simulator_version": sim_out.simulator_version,
             });
+            note_broken_off(&mut report, &sim_out.log);
             if let Some(obj) = report.as_object_mut() {
                 if let Some(path) = deck_written {
                     obj.insert("deck_out".to_owned(), Value::String(path));

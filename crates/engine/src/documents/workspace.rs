@@ -377,7 +377,11 @@ fn missing_tool(tool: Tool, path: &str) -> Option<String> {
             return (!found).then(|| format!("tools.{}: `{path}` is not on PATH", tool.key()));
         }
         let ok = match tool.kind() {
-            lunarschem_toolpaths::ToolKind::Program => p.is_file(),
+            lunarschem_toolpaths::ToolKind::Program => {
+                // A folder stands for the program inside, as when it is run.
+                p.is_file()
+                    || lunarschem_toolpaths::find_program_in_dir(p, tool.program_names()).is_some()
+            }
             lunarschem_toolpaths::ToolKind::Folder => p.is_dir(),
         };
         (!ok).then(|| format!("tools.{}: `{path}` does not exist", tool.key()))

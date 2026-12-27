@@ -423,3 +423,32 @@ fn builtin_nmos_and_pmos_inverter_simulates_without_manual_model_card()
     );
     Ok(())
 }
+
+/// The voltage doubles its own growth and has no value after 20 ns.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_transient_that_ngspice_breaks_off_is_no_clean_run() -> Result<(), Box<dyn std::error::Error>> {
+    let backend = lunarschem_sim::NativeNgspiceBackend::default();
+    if backend.probe_version().is_err() {
+        return Ok(());
+    }
+    let mut s = Session::new();
+    s.set_sim_backend(Some(Box::new(backend)));
+    let lines = "C1 x 0 1n ic=1\nB1 0 x I = 0.05*V(x)*V(x)\nR1 x 0 1g\n.tran 0.1n 100n uic";
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/code_shown.sym", "pos": [0.0, 0.0], "name": "s1", "props": { "value": lines } }),
+    )?;
+    let res = s.execute("sim.run", &json!({}))?;
+    let said = res["diagnostics"].as_array().is_some_and(|list| {
+        list.iter().any(|d| {
+            d["severity"] == "error"
+                && d["message"]
+                    .as_str()
+                    .is_some_and(|m| m.contains("broke off"))
+        })
+    });
+    assert!(said, "{res:#}");
+    assert!(s.sim_dataset().is_some(), "the part that ran stays");
+    Ok(())
+}

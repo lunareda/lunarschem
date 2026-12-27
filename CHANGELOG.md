@@ -23,7 +23,7 @@ First public release of LunarSchem across Desktop (`macOS`, `Windows`, `Linux`),
   - A finished digital block in an analog chip: its symbol with supply pins, its cell in the layout editor, and LVS down to the transistors in it.
   - Assistants read, check and test Verilog and VHDL sources and propose edits, which are reviewed line by line before they go into the tab.
   - A list of testbenches with pass or fail, run one by one or all together, including Python tests with cocotb (`lunarschem-cli hdl test`).
-  - Digital and mixed workspaces with a starter design and testbench, and a tree of the modules.
+  - Digital and mixed workspaces with their folders and settings ready to fill, and a tree of the modules.
   - Verilog/VHDL testbench simulation and layout verification panels (`Magic` DRC, `KLayout` DRC, `Netgen` LVS, parasitic extraction, GDS/MAG layout preview).
 - **Modern Cross-Platform UI & Automation:**
   - `lunarschem-cli serve` gives the web app with a folder, the libraries and the tools of your computer, at an address and port you choose, to use from a phone or another computer. The web app comes with every download.

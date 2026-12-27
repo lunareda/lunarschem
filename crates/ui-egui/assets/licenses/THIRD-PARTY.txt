@@ -8041,15 +8041,15 @@ Licence: GPL-3.0-or-later
 Source: https://github.com/lunareda/lunarlayout
 The same licence as LunarSchem.
 
-== lunarwave 0.6.1
+== lunarwave 0.6.3
 Licence: GPL-3.0-or-later
 The same licence as LunarSchem.
 
-== lunarwave-egui 0.6.1
+== lunarwave-egui 0.6.3
 Licence: GPL-3.0-or-later
 The same licence as LunarSchem.
 
-== lunarwave-fst 0.6.1
+== lunarwave-fst 0.6.3
 Licence: GPL-3.0-or-later
 
 BSD 3-Clause License
@@ -8081,11 +8081,11 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-== lunarwave-raw 0.6.1
+== lunarwave-raw 0.6.3
 Licence: GPL-3.0-or-later
 The same licence as LunarSchem.
 
-== lunarwave-vcd 0.6.1
+== lunarwave-vcd 0.6.3
 Licence: GPL-3.0-or-later
 The same licence as LunarSchem.
 

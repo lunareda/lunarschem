@@ -32,6 +32,7 @@ pub use models::foreign_osdi;
 pub use models::{openvaf, xspice_cm};
 pub use models::{osdi_lsym, veriloga};
 pub use run::backend;
+pub use run::broken_off::broken_off;
 pub use run::install_guide;
 pub use run::live::{LivePreview, preview as preview_raw};
 #[cfg(not(target_arch = "wasm32"))]

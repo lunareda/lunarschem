@@ -592,7 +592,27 @@ impl Session {
             None => Simulator::Icarus,
         };
         let defines = self.hdl_defines(params)?;
-        let mut top = optional_string(params, "top")?.or_else(|| digital.default_testbench.clone());
+        let mut top = optional_string(params, "top")?;
+        let mut missing_default: Option<String> = None;
+        if top.is_none()
+            && let Some(configured) = digital.default_testbench.as_deref()
+        {
+            let has_configured = if is_python(configured) {
+                sources.files.iter().any(|f| f.path == configured)
+            } else {
+                sources
+                    .modules(&defines)
+                    .into_iter()
+                    .filter_map(|(_, read)| read.ok())
+                    .flatten()
+                    .any(|m| m.name == configured)
+            };
+            if has_configured {
+                top = Some(configured.to_owned());
+            } else {
+                missing_default = Some(configured.to_owned());
+            }
+        }
         if top.is_none() && need_top {
             let mut found: Vec<String> = sources
                 .modules(&defines)
@@ -606,11 +626,22 @@ impl Session {
             top = match found.len() {
                 1 => found.pop(),
                 0 => {
+                    if let Some(configured) = missing_default {
+                        return Err(invalid(format!(
+                            "default_testbench `{configured}` in workspace settings was not found in the open sources, and no testbench (a module with no ports) was found"
+                        )));
+                    }
                     return Err(invalid(
                         "no testbench found (a module with no ports): choose one as `top` or set default_testbench under [digital]",
                     ));
                 }
                 _ => {
+                    if let Some(configured) = missing_default {
+                        return Err(invalid(format!(
+                            "default_testbench `{configured}` in workspace settings was not found; more than one testbench ({}) exists — choose one as `top`",
+                            found.join(", ")
+                        )));
+                    }
                     return Err(invalid(format!(
                         "more than one testbench ({}): choose one as `top`",
                         found.join(", ")

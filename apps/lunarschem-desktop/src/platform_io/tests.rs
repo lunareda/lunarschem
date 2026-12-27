@@ -638,9 +638,9 @@ fn a_saved_file_reopens_with_its_undo_history_until_it_changes_on_disk() -> Resu
     // Changed outside LunarSchem: the history no longer applies.
     let text = fs::read_to_string(&design).map_err(|e| e.to_string())?;
     fs::write(&design, format!("{text}\n")).map_err(|e| e.to_string())?;
-    let mut changed = open(&prefs)?;
+    let changed = open(&prefs)?;
     assert_eq!(changed.session.history().len(), 1);
-    assert!(changed.undo().is_err());
+    assert!(!changed.session.history().can_undo());
     let _ = fs::remove_dir_all(&dir);
     Ok(())
 }

@@ -49,5 +49,5 @@ pub use layers::{
 pub use probe::{ToolStatus, status};
 #[cfg(not(target_arch = "wasm32"))]
 pub use search::init_search_dirs;
-pub use search::{expand_path, find_program, usual_install_dirs};
+pub use search::{expand_path, find_program, find_program_in_dir, usual_install_dirs};
 pub use tool::{Tool, ToolKind};

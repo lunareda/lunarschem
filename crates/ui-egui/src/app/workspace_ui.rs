@@ -249,12 +249,18 @@ impl LunarSchemUi {
             .prefs
             .recent
             .truncate(MAX_RECENT_WORKSPACES);
+        if let Some(prev) = self.workspace_ui.root.clone()
+            && prev != root
+        {
+            self.prune_closed_workspace_sources(&prev);
+        }
         self.workspace_ui.root = Some(root);
         self.workspace_ui.files = files;
         self.workspace_ui.dirs = dirs;
         self.workspace_ui.extra_folders.clear();
         self.workspace_ui.search = None;
         self.workspace_ui.last_status_note = None;
+        self.load_sources_of_open_tabs();
         self.check_workspace_trust();
         if let Some(note) = self.apply_workspace_ai() {
             self.toasts
@@ -270,6 +276,7 @@ impl LunarSchemUi {
     /// Update the file/folder listing for `root` (either the primary workspace or an attached
     /// folder) without changing the active view or Home section.
     pub fn refresh_workspace_files(&mut self, root: &str, files: Vec<String>, dirs: Vec<String>) {
+        self.prune_missing_workspace_sources(root, &files);
         if self.workspace_ui.root.as_deref() == Some(root) {
             self.workspace_ui.files = files;
             self.workspace_ui.dirs = dirs;
@@ -284,6 +291,130 @@ impl LunarSchemUi {
             extra.files = files;
             extra.dirs = dirs;
         }
+    }
+
+    /// Remove deleted files (or files under a deleted directory) from in-memory digital sources
+    /// and close any clean source tabs pointing at them. Dirty tabs are kept so unsaved edits
+    /// are never lost.
+    pub fn remove_deleted_workspace_paths(&mut self, deleted_prefix: &str) {
+        let matches_deleted =
+            |disk_path: &str| Path::new(disk_path).strip_prefix(deleted_prefix).is_ok();
+        let mut to_remove = Vec::new();
+        for file in &mut self.digital.files {
+            if file.disk_path.as_deref().is_some_and(matches_deleted) {
+                if file.is_dirty() {
+                    file.in_project = false;
+                } else {
+                    to_remove.push(file.id);
+                }
+            }
+        }
+        self.drop_digital_sources(&to_remove);
+    }
+
+    /// Drop clean in-memory HDL sources under `root` that disappeared from disk (for example,
+    /// deleted in the Workspace panel or externally via Finder/terminal).
+    fn prune_missing_workspace_sources(&mut self, root: &str, present_rel_files: &[String]) {
+        let host = self.layout_tool_host.0.clone();
+        let on_disk = |path: &str| host.as_ref().is_some_and(|h| h.stamp(path).is_some());
+        let mut to_remove = Vec::new();
+        for file in &mut self.digital.files {
+            let Some(disk_path) = file.disk_path.as_deref() else {
+                continue;
+            };
+            let Ok(rel) = Path::new(disk_path).strip_prefix(root) else {
+                continue;
+            };
+            let rel_str = rel.to_string_lossy().replace('\\', "/");
+            if rel_str.is_empty()
+                || rel_str
+                    .split('/')
+                    .any(|part| lunarschem_script::folder::SKIPPED_DIRS.contains(&part))
+            {
+                continue;
+            }
+            if crate::workspace::WorkspaceFileKind::classify(&rel_str)
+                != crate::workspace::WorkspaceFileKind::Hdl
+            {
+                continue;
+            }
+            // The listing stops in very deep and very large folders.
+            if present_rel_files.iter().any(|p| p == &rel_str) || on_disk(disk_path) {
+                continue;
+            }
+            if file.is_dirty() {
+                file.in_project = false;
+            } else {
+                to_remove.push(file.id);
+            }
+        }
+        if !to_remove.is_empty() {
+            // They may come back, as when another branch is checked out.
+            self.digital.project = None;
+        }
+        self.drop_digital_sources(&to_remove);
+    }
+
+    /// Drop clean background `in_project` digital sources from a workspace that was just closed
+    /// or replaced, while keeping explicitly open tabs intact.
+    fn prune_closed_workspace_sources(&mut self, root: &str) {
+        let mut to_remove = Vec::new();
+        for file in &self.digital.files {
+            if !file.in_project || file.is_dirty() {
+                continue;
+            }
+            let Some(disk_path) = file.disk_path.as_deref() else {
+                continue;
+            };
+            if Path::new(disk_path).strip_prefix(root).is_err() {
+                continue;
+            }
+            let has_tab = self
+                .file_tabs
+                .iter()
+                .any(|tab| tab.source() == Some(file.id));
+            if !has_tab {
+                to_remove.push(file.id);
+            }
+        }
+        self.drop_digital_sources(&to_remove);
+        // Opened again, its sources are read again.
+        self.digital.project = None;
+    }
+
+    /// A workspace that is opened again finds the source tabs that stayed open when it was closed:
+    /// read the other sources that they need.
+    fn load_sources_of_open_tabs(&mut self) {
+        let Some(root) = self.workspace_ui.root.as_deref() else {
+            return;
+        };
+        let inside = |file: &crate::digital::state::DigitalFile| {
+            let path = file.disk_path.as_deref();
+            path.is_some_and(|path| Path::new(path).strip_prefix(root).is_ok())
+        };
+        let mut open = self.file_tabs.iter().filter_map(|tab| tab.source());
+        if open.any(|id| self.digital.file_by_id(id).is_some_and(inside)) {
+            self.load_project_beside();
+        }
+    }
+
+    fn drop_digital_sources(&mut self, ids: &[u64]) {
+        if ids.is_empty() {
+            return;
+        }
+        for &id in ids {
+            let tab_id = self
+                .file_tabs
+                .iter()
+                .find(|tab| tab.source() == Some(id))
+                .map(crate::app::file_tabs::FileTab::id);
+            if let Some(tab_id) = tab_id {
+                self.close_file_tab(tab_id);
+            }
+            self.digital.remove_file(id);
+        }
+        self.digital.modules_key = None;
+        self.refresh_hdl_modules();
     }
 
     /// Attach an additional workspace/project folder into the multi-root explorer.
@@ -619,6 +750,9 @@ impl LunarSchemUi {
         if let Some((root, state)) = self.workspace_open_files() {
             self.platform_requests
                 .push(PlatformRequest::SaveWorkspaceSession { root, state });
+        }
+        if let Some(prev) = self.workspace_ui.root.clone() {
+            self.prune_closed_workspace_sources(&prev);
         }
         self.workspace_ui.search = None;
         self.session.close_workspace();

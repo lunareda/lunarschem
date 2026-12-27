@@ -321,6 +321,34 @@ fn a_simulation_for_another_program_shows_in_the_window() -> Result<(), Box<dyn 
 }
 
 #[test]
+fn a_run_that_broke_off_shows_its_results_and_says_so() -> Result<(), Box<dyn Error>> {
+    let mut app = LunarSchemUi::new();
+    app.trigger_run_sim();
+    let reqs = app.drain_platform_requests();
+    let Some(&PlatformRequest::RunSimulation { run_id, tab_id, .. }) = reqs.first() else {
+        return Err(format!("expected RunSimulation, got {reqs:?}").into());
+    };
+    app.deliver_sim_result(
+        run_id,
+        tab_id,
+        Ok(SimDelivery {
+            raw_bytes: sample_tran_raw(),
+            log: "doAnalyses: TRAN:  Timestep too small; time = 2e-08\n".to_owned(),
+            simulator_version: Some("47".to_owned()),
+            duration_ms: Some(12),
+            digital_vcd: None,
+        }),
+    );
+    let SimRunStatus::Failed { message } = &app.sim_ui.status else {
+        return Err(format!("the run counts as done: {:?}", app.sim_ui.status).into());
+    };
+    assert!(message.contains("Timestep too small"), "{message}");
+    assert!(app.session.sim_dataset().is_some(), "the part that ran");
+    assert_eq!(app.waveform_mode(), WaveformViewMode::SplitRight);
+    Ok(())
+}
+
+#[test]
 fn waveform_viewer_switches_docked_floating_fullpage_and_adjusts_layout_rects()
 -> Result<(), Box<dyn Error>> {
     let ctx = egui::Context::default();

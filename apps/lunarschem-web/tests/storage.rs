@@ -623,7 +623,7 @@ fn undo_survives_a_reload_unless_keeping_history_is_off() -> Result<(), String> 
         assert_eq!(reloaded.active_tab_id(), tab.id);
         assert!(tab.dirty);
         assert_eq!(
-            reloaded.undo().is_ok(),
+            reloaded.session.history().can_undo(),
             keep,
             "undo after the reload (keeping history: {keep})"
         );

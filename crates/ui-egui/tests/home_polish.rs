@@ -59,6 +59,13 @@ fn recents_page_uses_multi_col_preview_cards_and_opens_on_click() -> Result<(), 
     app.record_recent("divider.lsch", "divider.lsch");
     app.home_section = HomeSection::Recents;
 
+    // An example has no file on disk, and still is not "File not found".
+    app.record_recent("/gone/old.lsch", "old.lsch");
+    app.mark_missing_recents(|_| false);
+    let missing: Vec<bool> = app.recent_docs.iter().map(|e| e.missing).collect();
+    assert_eq!(missing, [true, false, false]);
+    app.remove_recent("/gone/old.lsch");
+
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 

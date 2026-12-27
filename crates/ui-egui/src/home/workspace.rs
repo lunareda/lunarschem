@@ -328,23 +328,53 @@ fn recent_workspace_list(
         ui.label(muted_caption("No workspaces opened yet.", theme));
         return;
     }
-    let mut open: Option<String> = None;
+    let web = ui_state.env_status.runtime == HostRuntimeKind::WebWasm;
+    let total_w = ui.available_width().clamp(160.0, 680.0);
+    let row_h = ui.spacing().interact_size.y.max(24.0);
+    let mut action: Option<crate::workspace::panel::RecentWorkspaceAction> = None;
     for root in recent.iter().take(limit) {
         let name = crate::app::tabs::file_name_from_path(root);
-        ui.horizontal(|ui| {
-            let response = UiButton::new().label(name).show(ui, theme);
-            layout.register_rect(format!("workspace.recent.{root}"), response.rect);
-            if response.clicked() {
-                open = Some(root.clone());
-            }
-            ui.label(muted_caption(root, theme));
-        });
+        ui.allocate_ui_with_layout(
+            egui::Vec2::new(total_w, row_h),
+            egui::Layout::right_to_left(egui::Align::Center),
+            |ui| {
+                let remove = crate::style::icons::icon_button(
+                    ui,
+                    crate::style::icons::IconId::Close,
+                    "Remove from Recent Workspaces",
+                    theme.text_muted,
+                    true,
+                );
+                layout.register_rect(format!("workspace.recent.remove.{root}"), remove.rect);
+                if remove.clicked() {
+                    action = Some(crate::workspace::panel::RecentWorkspaceAction::Remove(
+                        root.clone(),
+                    ));
+                }
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    let response = UiButton::new().label(name).show(ui, theme);
+                    layout.register_rect(format!("workspace.recent.{root}"), response.rect);
+                    if response.clicked() {
+                        action = Some(crate::workspace::panel::RecentWorkspaceAction::Open(
+                            root.clone(),
+                        ));
+                    }
+                    if let Some(menu_action) =
+                        crate::workspace::panel::recent_workspace_context_menu(&response, root, web)
+                    {
+                        action = Some(menu_action);
+                    }
+                    ui.add(egui::Label::new(muted_caption(root, theme)).truncate())
+                        .on_hover_text(root);
+                });
+            },
+        );
     }
     let mut reopen = ui_state.workspace_ui.prefs.reopen_last;
     let check = ui.checkbox(&mut reopen, "Open the last workspace at start");
     layout.register_rect("workspace.reopen_last", check.rect);
     ui_state.workspace_ui.prefs.reopen_last = reopen;
-    if let Some(root) = open {
-        ui_state.request_open_recent_workspace(&root);
+    if let Some(act) = action {
+        crate::workspace::panel::apply_recent_workspace_action(ui_state, ui.ctx(), act);
     }
 }

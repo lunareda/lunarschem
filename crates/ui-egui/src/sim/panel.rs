@@ -92,6 +92,8 @@ pub struct SimUiState {
     pub corners: Vec<CornerSpec>,
     pub show_corners_section: bool,
     pub(crate) corner_queue: VecDeque<PendingCornerRun>,
+    /// Why ngspice broke off one of the runs whose results are shown.
+    pub(crate) broken_off: Option<String>,
     pub(crate) active_corner: Option<ActiveCornerRun>,
     /// The extractions the run under way waits for.
     pub(crate) extracting: Option<Extracting>,
@@ -142,6 +144,7 @@ impl Default for SimUiState {
             corners: Vec::new(),
             show_corners_section: false,
             corner_queue: VecDeque::new(),
+            broken_off: None,
             active_corner: None,
             extracting: None,
             found_layouts: FoundLayouts::default(),

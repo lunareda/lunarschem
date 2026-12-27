@@ -346,6 +346,8 @@ impl LunarSchemUi {
         self.digital.modules_error = None;
         self.digital.tests.python.clear();
         if !self.digital.has_sources() {
+            self.digital.top = None;
+            self.digital.tests.results.clear();
             return;
         }
         let params = json!({ "files": self.digital.files_param() });
@@ -385,7 +387,11 @@ impl LunarSchemUi {
             }
             Err(e) => self.digital.modules_error = Some(e.to_string()),
         }
-        // A top that is gone falls back to the testbench.
+        // Drop results and a top choice for modules or test files that are gone.
+        self.digital.tests.results.retain(|name, _| {
+            self.digital.modules.iter().any(|m| &m.name == name)
+                || self.digital.tests.python.contains(name)
+        });
         if let Some(top) = &self.digital.top
             && !self.digital.modules.iter().any(|m| &m.name == top)
             && !self.digital.tests.python.contains(top)

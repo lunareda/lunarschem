@@ -236,6 +236,60 @@ fn test_command_checks_limits_at_each_corner() -> TestResult {
 }
 
 #[test]
+fn a_simulation_that_ngspice_breaks_off_is_no_success() -> TestResult {
+    // The results until then load, and a limit on them used to pass.
+    if Command::new("ngspice").arg("-v").output().is_err() {
+        eprintln!("ngspice is not installed; skipping");
+        return Ok(());
+    }
+    let tmp = TempDir::new("broken")?;
+    // The voltage grows without end just before 20 ns.
+    let circuit = "C1 x 0 1n ic=1\nB1 0 x I = 0.05*V(x)*V(x)\nR1 x 0 1g\n.tran 0.1n 100n uic\n";
+    fs::write(tmp.0.join("grow.spice"), format!("* grow\n{circuit}.end\n"))?;
+    // With a `.meas` the deck runs another way, and ngspice ends without an error code.
+    let meas = ".meas tran early FIND v(x) AT=1n\n";
+    fs::write(
+        tmp.0.join("meas.spice"),
+        format!("* grow\n{circuit}{meas}.end\n"),
+    )?;
+    // No operating point: not one result.
+    fs::write(
+        tmp.0.join("none.spice"),
+        "* none\nV1 a 0 1\nV2 a 0 2\n.tran 1n 10n\n.meas tran m FIND v(a) AT=1n\n.end\n",
+    )?;
+    fs::write(
+        tmp.0.join("lunarschem.toml"),
+        "[testbenches.grow]\nfile = \"grow.spice\"\nlimits = { \"v(x)\" = { min = 0 } }\n\n\
+         [testbenches.meas]\nfile = \"meas.spice\"\nlimits = { \"early\" = { min = 0 } }\n",
+    )?;
+    let test = cli(&tmp.0, &["test"])?;
+    assert!(!test.status.success(), "{}", text(&test));
+    assert!(
+        text(&test).contains("0 passed, 2 failed"),
+        "{}",
+        text(&test)
+    );
+    assert!(
+        text(&test).contains("Timestep too small"),
+        "{}",
+        text(&test)
+    );
+
+    let sim = cli(&tmp.0, &["sim", "grow.spice", "--raw-out", "part.raw"])?;
+    assert!(!sim.status.success(), "{}", text(&sim));
+    assert!(text(&sim).contains("before its end"), "{}", text(&sim));
+    assert!(
+        tmp.0.join("part.raw").is_file(),
+        "the part that ran is kept"
+    );
+
+    let none = cli(&tmp.0, &["sim", "none.spice"])?;
+    assert!(!none.status.success(), "{}", text(&none));
+    assert!(text(&none).contains("gave no results"), "{}", text(&none));
+    Ok(())
+}
+
+#[test]
 fn test_command_checks_the_decks_own_meas_results() -> TestResult {
     // ngspice skips `.meas` when `-r` names the raw file, so a limit on a `.meas` name
     // used to fail with "signal not found" however the circuit did.

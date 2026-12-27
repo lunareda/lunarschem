@@ -2404,8 +2404,8 @@ dependencies = [
 
 [[package]]
 name = "lunarwave"
-version = "0.6.1"
-source = "git+https://github.com/lunareda/lunarwave.git?tag=v0.6.1#d73474cb5e4fbb1973f7b2937b0f251ebcef8107"
+version = "0.6.3"
+source = "git+https://github.com/lunareda/lunarwave.git?tag=v0.6.3#d9acf9bb57b5d1e4fcefedbfcb20c166de411041"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -2414,8 +2414,8 @@ dependencies = [
 
 [[package]]
 name = "lunarwave-egui"
-version = "0.6.1"
-source = "git+https://github.com/lunareda/lunarwave.git?tag=v0.6.1#d73474cb5e4fbb1973f7b2937b0f251ebcef8107"
+version = "0.6.3"
+source = "git+https://github.com/lunareda/lunarwave.git?tag=v0.6.3#d9acf9bb57b5d1e4fcefedbfcb20c166de411041"
 dependencies = [
  "egui",
  "lunarwave",
@@ -2425,8 +2425,8 @@ dependencies = [
 
 [[package]]
 name = "lunarwave-fst"
-version = "0.6.1"
-source = "git+https://github.com/lunareda/lunarwave.git?tag=v0.6.1#d73474cb5e4fbb1973f7b2937b0f251ebcef8107"
+version = "0.6.3"
+source = "git+https://github.com/lunareda/lunarwave.git?tag=v0.6.3#d9acf9bb57b5d1e4fcefedbfcb20c166de411041"
 dependencies = [
  "lunarwave",
  "lz4_flex",
@@ -2437,8 +2437,8 @@ dependencies = [
 
 [[package]]
 name = "lunarwave-raw"
-version = "0.6.1"
-source = "git+https://github.com/lunareda/lunarwave.git?tag=v0.6.1#d73474cb5e4fbb1973f7b2937b0f251ebcef8107"
+version = "0.6.3"
+source = "git+https://github.com/lunareda/lunarwave.git?tag=v0.6.3#d9acf9bb57b5d1e4fcefedbfcb20c166de411041"
 dependencies = [
  "lunarwave",
  "serde",
@@ -2447,8 +2447,8 @@ dependencies = [
 
 [[package]]
 name = "lunarwave-vcd"
-version = "0.6.1"
-source = "git+https://github.com/lunareda/lunarwave.git?tag=v0.6.1#d73474cb5e4fbb1973f7b2937b0f251ebcef8107"
+version = "0.6.3"
+source = "git+https://github.com/lunareda/lunarwave.git?tag=v0.6.3#d9acf9bb57b5d1e4fcefedbfcb20c166de411041"
 dependencies = [
  "lunarwave",
  "thiserror 2.0.21",

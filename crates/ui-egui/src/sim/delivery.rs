@@ -10,7 +10,7 @@ use super::panel::LiveResults;
 use std::io::BufRead;
 
 use lunarschem_engine::{LongDone, Session, base64};
-use lunarschem_sim::RawLoadOptions;
+use lunarschem_sim::{RawLoadOptions, broken_off};
 use lunarwave::resolve_trace_signal;
 use serde_json::{Value, json};
 
@@ -56,6 +56,8 @@ pub(crate) enum RunStep {
     NextCorner,
     /// The last result is loaded.
     Finished,
+    /// The last result is loaded, and ngspice broke off a run before its end, for this reason.
+    BrokenOff(String),
 }
 
 impl LunarSchemUi {
@@ -143,6 +145,11 @@ impl LunarSchemUi {
         match step {
             RunStep::Stale => {}
             RunStep::Failed(message) => self.report_error(message),
+            RunStep::BrokenOff(message) => {
+                // What was computed until then often shows why.
+                self.finish_loaded_dataset();
+                self.report_error(message);
+            }
             RunStep::NextCorner => {
                 self.clear_error();
                 let has_plot = self
@@ -218,12 +225,14 @@ impl LunarSchemUi {
             && tab.sim_ui.active_run_id == Some(run_id)
         {
             tab.sim_ui.active_run_id = None;
-            tab.sim_ui.status = match &answer {
-                Ok(value) => SimRunStatus::Completed {
+            let log = answer.as_ref().ok().and_then(|value| value["log"].as_str());
+            tab.sim_ui.status = match (&answer, log.and_then(broken_off)) {
+                (Ok(_), Some(message)) => SimRunStatus::Failed { message },
+                (Ok(value), None) => SimRunStatus::Completed {
                     summary: "Simulated for another program".to_owned(),
                     duration_ms: value.get("duration_ms").and_then(Value::as_u64),
                 },
-                Err(message) => SimRunStatus::Failed {
+                (Err(message), _) => SimRunStatus::Failed {
                     message: super::failure::failure_summary(message),
                 },
             };
@@ -383,7 +392,7 @@ impl LunarSchemUi {
                 self.view = AppView::Workspace;
                 self.open_waveforms_for_results();
             }
-            RunStep::Stale | RunStep::NextCorner => {}
+            RunStep::Stale | RunStep::NextCorner | RunStep::BrokenOff(_) => {}
         }
     }
 }
@@ -574,6 +583,18 @@ impl SimTab<'_> {
         if let Err(err) = self.session.execute("sim.load_raw", &params) {
             return self.fail(format!("failed to parse simulation output: {err}"));
         }
+        let first = corner.as_ref().is_none_or(|c| !c.append);
+        if first {
+            self.sim_ui.broken_off = None;
+        }
+        if let Some(why) = broken_off(&delivery.log)
+            && self.sim_ui.broken_off.is_none()
+        {
+            self.sim_ui.broken_off = Some(match &corner {
+                Some(c) if !c.corner.is_empty() => format!("{}: {why}", c.corner),
+                _ => why,
+            });
+        }
         // Another sheet can be open by now, or this one edited.
         if let Some(at) = self.sim_ui.run_of.clone() {
             self.session.results_are_of(at);
@@ -619,6 +640,12 @@ impl SimTab<'_> {
             }
             return RunStep::NextCorner;
         }
+        if let Some(message) = self.sim_ui.broken_off.take() {
+            self.sim_ui.status = SimRunStatus::Failed {
+                message: message.clone(),
+            };
+            return RunStep::BrokenOff(message);
+        }
         let summary = match corner {
             Some(c) if c.kind == RunKind::Corner => format!("Completed {} corners", c.total),
             _ => self
@@ -649,7 +676,7 @@ impl SimTab<'_> {
     pub(super) fn finish_in_background(&mut self, step: &RunStep) {
         match step {
             RunStep::Stale | RunStep::NextCorner => {}
-            RunStep::Failed(message) => {
+            RunStep::Failed(message) | RunStep::BrokenOff(message) => {
                 self.notify(Severity::Warning, message.clone());
             }
             RunStep::Finished => {

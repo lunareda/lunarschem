@@ -274,3 +274,56 @@ fn the_version_of_a_program_that_prints_much_is_found() {
     let version = lunarschem_toolpaths::probe::probe_version(sh, &["-c", script], limit);
     assert_eq!(version.as_deref(), Some("tool version 4"));
 }
+
+#[test]
+fn preferences_override_expands_tilde_and_resolves_program_inside_directory()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir =
+        std::env::temp_dir().join(format!("lunarschem_toolpaths_tilde_{}", std::process::id()));
+    let bin_dir = dir.join(".local/opt/verible/bin");
+    let py_dir = dir.join(".local/opt/cocotb/bin");
+    std::fs::create_dir_all(&bin_dir)?;
+    std::fs::create_dir_all(&py_dir)?;
+    let verible_name = if cfg!(windows) {
+        "verible-verilog-format.exe"
+    } else {
+        "verible-verilog-format"
+    };
+    let verible_bin = bin_dir.join(verible_name);
+    let python_bin = py_dir.join("python");
+    std::fs::write(&verible_bin, "#!/bin/sh\n")?;
+    std::fs::write(&python_bin, "#!/bin/sh\n")?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&verible_bin, std::fs::Permissions::from_mode(0o755))?;
+        std::fs::set_permissions(&python_bin, std::fs::Permissions::from_mode(0o755))?;
+    }
+
+    let mut paths = ToolPaths::new();
+    paths.set_layer(
+        Layer::Preferences,
+        BTreeMap::from([
+            (Tool::Python, "~/.local/opt/cocotb/bin/python".to_owned()),
+            (Tool::Verible, "~/.local/opt/verible/bin".to_owned()),
+        ]),
+    );
+    let home = dir.to_string_lossy().into_owned();
+    let env = |k: &str| (k == "HOME").then(|| home.clone());
+    let no_find = |_: &str| None;
+
+    let py = paths
+        .resolve_with(Tool::Python, &env, &no_find)
+        .ok_or("python not resolved")?;
+    assert_eq!(py.path, python_bin);
+    assert_eq!(py.source, Source::Preferences);
+
+    let verible = paths
+        .resolve_with(Tool::Verible, &env, &no_find)
+        .ok_or("verible not resolved")?;
+    assert_eq!(verible.path, verible_bin);
+    assert_eq!(verible.source, Source::Preferences);
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

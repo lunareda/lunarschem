@@ -25,7 +25,7 @@ a file comes from the project. The web app already updates itself through its se
    check at another list for testing; the keys stay the built-in ones.
 3. **Keys.** `cargo xtask update-keygen` makes the pair. The secret key is kept by the owner
    outside the repository (kept offline, never on a build machine) and in the
-   `FERROSCHEM_UPDATE_KEY` secret of the public repository; the release job stops without it.
+   `LUNARSCHEM_UPDATE_KEY` secret of the public repository; the release job stops without it.
    To change keys, one release trusts both keys before the old one is dropped. A lost key means
    users install the next version by hand once.
 4. **Installed copies update the way they were installed** (`Installation`, detected from the
@@ -71,7 +71,7 @@ a file comes from the project. The web app already updates itself through its se
    otherwise, for hand tests on Windows ARM, Linux and the Raspberry Pi.
 
 ## Consequences
-- Before the first public release: add `FERROSCHEM_UPDATE_KEY` to the public repository's
+- Before the first public release: add `LUNARSCHEM_UPDATE_KEY` to the public repository's
   secrets, and keep an offline copy of the key.
 - Every release must change the workspace version (the tag check already enforces it) and keep
   the `FerroSchem_<version>_<platform>.<kind>` file names, which the list and the app rely on.

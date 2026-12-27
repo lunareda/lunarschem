@@ -299,16 +299,25 @@ const SECTION_ORDER: &[&str] = &[
 /// Drop nulls, `false`, and empty lists and tables, from the leaves up.
 fn prune(value: &mut serde_json::Value) {
     use serde_json::Value;
-    if let Value::Object(map) = value {
-        for v in map.values_mut() {
-            prune(v);
+    match value {
+        Value::Object(map) => {
+            for v in map.values_mut() {
+                prune(v);
+            }
+            map.retain(|_, v| match v {
+                Value::Null | Value::Bool(false) => false,
+                Value::Array(a) => !a.is_empty(),
+                Value::Object(o) => !o.is_empty(),
+                _ => true,
+            });
         }
-        map.retain(|_, v| match v {
-            Value::Null | Value::Bool(false) => false,
-            Value::Array(a) => !a.is_empty(),
-            Value::Object(o) => !o.is_empty(),
-            _ => true,
-        });
+        Value::Array(items) => {
+            for v in items.iter_mut() {
+                prune(v);
+            }
+            items.retain(|v| !v.is_null());
+        }
+        _ => {}
     }
 }
 
