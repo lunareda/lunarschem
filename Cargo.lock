@@ -2111,8 +2111,8 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lunarlayout"
-version = "0.5.0"
-source = "git+https://github.com/lunareda/lunarlayout.git?tag=v0.5.0#098b042b75a6905136c93ab93d8292ffedf6533f"
+version = "0.5.1"
+source = "git+https://github.com/lunareda/lunarlayout.git?tag=v0.5.1#7902b32c37208b0dbaf875f93dbfa886f6269705"
 dependencies = [
  "i_overlay",
  "miniz_oxide 0.8.9",
@@ -2123,8 +2123,8 @@ dependencies = [
 
 [[package]]
 name = "lunarlayout-egui"
-version = "0.5.0"
-source = "git+https://github.com/lunareda/lunarlayout.git?tag=v0.5.0#098b042b75a6905136c93ab93d8292ffedf6533f"
+version = "0.5.1"
+source = "git+https://github.com/lunareda/lunarlayout.git?tag=v0.5.1#7902b32c37208b0dbaf875f93dbfa886f6269705"
 dependencies = [
  "egui",
  "lunarlayout",
@@ -2134,8 +2134,8 @@ dependencies = [
 
 [[package]]
 name = "lunarlayout-engine"
-version = "0.5.0"
-source = "git+https://github.com/lunareda/lunarlayout.git?tag=v0.5.0#098b042b75a6905136c93ab93d8292ffedf6533f"
+version = "0.5.1"
+source = "git+https://github.com/lunareda/lunarlayout.git?tag=v0.5.1#7902b32c37208b0dbaf875f93dbfa886f6269705"
 dependencies = [
  "base64 0.22.1",
  "lunarlayout",
@@ -2145,8 +2145,8 @@ dependencies = [
 
 [[package]]
 name = "lunarlayout-verify"
-version = "0.5.0"
-source = "git+https://github.com/lunareda/lunarlayout.git?tag=v0.5.0#098b042b75a6905136c93ab93d8292ffedf6533f"
+version = "0.5.1"
+source = "git+https://github.com/lunareda/lunarlayout.git?tag=v0.5.1#7902b32c37208b0dbaf875f93dbfa886f6269705"
 dependencies = [
  "lunarlayout",
  "serde",
