@@ -7,8 +7,8 @@
 ## Active Focus
 - **"Check GDSII connections" switch (2026-12-27):** on the Extraction and LVS pages, `check_connections` on the
   commands, `--no-connection-check` on the command line; on by default, off in the extraction a simulation makes.
-  Needs a LunarLayout with `single_reading`: on this branch it builds only with that LunarLayout until it is tagged
-  and pinned. *Checked:* `cargo xtask verify` and the desktop app, with the local LunarLayout. *Not checked:* a browser.
+  Pinned: LunarLayout `v0.5.3`, LunarWave `v0.6.3`. *Checked:* `cargo xtask verify` and the desktop app. *Not checked:*
+  a browser for the switch, Linux, Windows.
 - **Current milestone:** v0.1.0 release preparation (target 2026-12-29), tracked in
   [`plan/release-readiness.md`](./release-readiness.md).
 - **Public start (2026-12-28):** the order of the steps, from the freeze to `v0.1.0`, is in item H of that file.
