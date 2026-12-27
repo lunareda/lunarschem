@@ -21,14 +21,13 @@ mod rpc;
 pub use control_channel::control;
 #[cfg(not(target_arch = "wasm32"))]
 pub use control_channel::control_server;
-pub use rpc::{protocol, server};
+pub use rpc::{protocol, server, tools};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use control::{ControlClient, SessionDiscovery, default_session_file};
 #[cfg(not(target_arch = "wasm32"))]
 pub use control_server::{ControlRequest, ControlServer};
 pub use protocol::{
-    MAX_RPC_LINE_BYTES, MCP_PROTOCOL_VERSION, command_id_to_tool_name, mcp_tools_from_catalog,
-    tool_name_to_command_id,
+    MAX_RPC_LINE_BYTES, MCP_PROTOCOL_VERSION, command_id_to_tool_name, tool_name_to_command_id,
 };
 pub use server::{CommandBackend, LineRead, McpServer, read_bounded_line, write_json_line};
