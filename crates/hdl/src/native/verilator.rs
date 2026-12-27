@@ -194,20 +194,13 @@ impl HdlBackend for VerilatorBackend {
         args.extend(common.into_iter().skip(4));
         args.extend(request.sources.iter().map(OsString::from));
         let program = self.verilator.clone();
-        let windows = if cfg!(windows) {
-            Some(windows_build(request, &script, &program)?)
-        } else {
-            None
-        };
-        let (request, script) = windows
-            .as_ref()
-            .map_or((request, script.as_path()), |r| (r, Path::new("vlnggen")));
+        let request = with_build_files(request, &script, &program)?;
         cosim::script_build(
-            request,
+            &request,
             cancel,
             cosim::ScriptBuild {
                 tool: "Verilator (vlnggen)",
-                script,
+                script: Path::new(SCRIPT),
                 args,
                 versions: &versions,
                 cache: self.cache.as_deref(),
@@ -222,11 +215,25 @@ impl HdlBackend for VerilatorBackend {
     }
 }
 
-/// `request` with ngspice's build script for Windows, and the two files of ngspice it compiles.
-///
-/// ngspice for Windows is itself built with another compiler, so its script looks for Verilator in one
-/// fixed folder and asks for that compiler. `make` also loses the `\\` of the paths to its two files.
-fn windows_build(
+/// ngspice's build script.
+const SCRIPT: &str = "vlnggen";
+/// The two of ngspice's files that it compiles, as named here. Except on Windows, the script would take this
+/// folder for that of ngspice's headers if they had their own names.
+const MAIN: &str = if cfg!(windows) {
+    "verilator_main.cpp"
+} else {
+    "block_main.cpp"
+};
+const SHIM: &str = if cfg!(windows) {
+    "verilator_shim.cpp"
+} else {
+    "block_shim.cpp"
+};
+/// Where the script names those two files.
+const FILES: &str = "$fn_main $fn $argv";
+
+/// `request` with ngspice's build script and the two files it compiles, the faults in them mended.
+fn with_build_files(
     request: &HdlRequest,
     script: &Path,
     program: &Path,
@@ -235,28 +242,58 @@ fn windows_build(
         std::fs::read_to_string(path)
             .map_err(|e| HdlError::Run(format!("cannot read {}: {e}", path.display())))
     };
+    let source = |name: &str| read(&script.with_file_name("src").join(name));
+    let text = read(script)?;
+    let text = if cfg!(windows) {
+        windows_script(&text, program)?
+    } else {
+        script_with_own_files(&text)?
+    };
     let mut request = request.clone();
-    let mut add = |path: &str, text: String| {
+    for (path, text) in [
+        (SCRIPT, text),
+        (MAIN, source("verilator_main.cpp")?),
+        (SHIM, mended_shim(&source("verilator_shim.cpp")?)),
+    ] {
         request.files.push(HdlFile {
             path: path.into(),
             text,
         });
-    };
-    add("vlnggen", windows_script(&read(script)?, program)?);
-    for name in ["verilator_main.cpp", "verilator_shim.cpp"] {
-        add(name, read(&script.with_file_name("src").join(name))?);
     }
     Ok(request)
 }
 
+/// The script, compiling the files next to it.
+fn script_with_own_files(script: &str) -> Result<String, HdlError> {
+    if !script.contains(FILES) {
+        return Err(HdlError::NotSupported(
+            "this ngspice's vlnggen script is not one LunarSchem can run".into(),
+        ));
+    }
+    let object = SHIM.replace(".cpp", ".o");
+    Ok(script
+        .replace(FILES, &format!("{MAIN} {SHIM} $argv"))
+        .replace("shimobj=verilator_shim.o", &format!("shimobj={object}")))
+}
+
+/// What ngspice gives a block, bit by bit, without three faults that lose bits of a bus: up to ngspice
+/// 43 a 0 clears all the other bits, a 1 on an `inout` is dropped, and bit 32 and up wrap around.
+fn mended_shim(shim: &str) -> String {
+    shim.replace("&= (1 <<", "&= ~(1 <<")
+        .replace("topp->name | (1 <<", "topp->name |= (1 <<")
+        .replace("(1 <<", "(1ULL <<")
+}
+
+/// The script for Windows. ngspice there is itself built with another compiler, so its script looks for
+/// Verilator in one fixed folder and asks for that compiler. `make` also loses the `\\` of the paths to
+/// its two files.
 fn windows_script(script: &str, program: &Path) -> Result<String, HdlError> {
     const RUNS: [&str; 2] = [
         "set run_verilator=\"sh -c \\\"verilator\"",
         "set run_verilator=\"perl $vloc\"",
     ];
     const CLOSE: &str = "set run_verilator_close=\"\\\"\"";
-    const FILES: &str = "$fn_main $fn $argv";
-    if !RUNS.iter().any(|run| script.contains(run)) || !script.contains(FILES) {
+    if !RUNS.iter().any(|run| script.contains(run)) {
         return Err(HdlError::NotSupported(
             "this ngspice's vlnggen script is not one LunarSchem can run on Windows".into(),
         ));
@@ -268,15 +305,26 @@ fn windows_script(script: &str, program: &Path) -> Result<String, HdlError> {
     let run = format!("set run_verilator=\"{name}\"");
     Ok(RUNS
         .iter()
-        .fold(script.to_owned(), |text, old| text.replace(old, &run))
+        .fold(script_with_own_files(script)?, |text, old| {
+            text.replace(old, &run)
+        })
         .replace(CLOSE, "set run_verilator_close=\"\"")
-        .replace(" --compiler msvc", "")
-        .replace(FILES, "verilator_main.cpp verilator_shim.cpp $argv"))
+        .replace(" --compiler msvc", ""))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_faults_that_lose_bits_of_a_bus_are_mended() {
+        let old = "topp->name |= (1 << at);\ntopp->name &= (1 << at);\ntopp->name | (1 << at);\n";
+        let mended = "topp->name |= (1ULL << at);\ntopp->name &= ~(1ULL << at);\n\
+                      topp->name |= (1ULL << at);\n";
+        assert_eq!(mended_shim(old), mended);
+        let fixed = "topp->name &= ~(1 << at);";
+        assert_eq!(mended_shim(fixed), "topp->name &= ~(1ULL << at);");
+    }
 
     #[test]
     fn the_windows_script_runs_the_verilator_that_was_found() -> Result<(), HdlError> {
@@ -285,9 +333,11 @@ mod tests {
                       + $fn_main $fn $argv$run_verilator_close\n";
         assert_eq!(
             windows_script(script, Path::new("tools/verilator_bin.exe"))?,
-            "setcs cflags=\"--CFLAGS -fpic\"\n\
-             set run_verilator=\"verilator_bin\"      // Verilator is a Perl script\n\
-             + verilator_main.cpp verilator_shim.cpp $argv$run_verilator_close\n"
+            format!(
+                "setcs cflags=\"--CFLAGS -fpic\"\n\
+                 set run_verilator=\"verilator_bin\"      // Verilator is a Perl script\n\
+                 + {MAIN} {SHIM} $argv$run_verilator_close\n"
+            )
         );
         assert!(windows_script("another script", Path::new("verilator_bin.exe")).is_err());
         Ok(())

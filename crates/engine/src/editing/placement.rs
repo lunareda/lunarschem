@@ -28,9 +28,14 @@ pub(crate) struct PinLocation {
 }
 
 /// Split `"R1:2"` into instance name and pin part. The last colon separates them,
-/// so instance names that themselves contain a colon still work.
+/// so instance names that themselves contain a colon still work. That of a range (`U1:d[3:0]`)
+/// does not count.
 fn split_pin_ref(reference: &str) -> Option<(&str, &str)> {
-    let (inst, pin) = reference.trim().rsplit_once(':')?;
+    let reference = reference.trim();
+    let range = reference.ends_with(']').then(|| reference.rfind('['));
+    let before = reference.get(..range.flatten().unwrap_or(reference.len()))?;
+    let (inst, pin) = reference.split_at_checked(before.rfind(':')?)?;
+    let pin = pin.strip_prefix(':')?;
     let inst = inst.trim();
     let pin = pin.trim();
     (!inst.is_empty() && !pin.is_empty()).then_some((inst, pin))
@@ -375,6 +380,8 @@ mod tests {
     fn split_pin_ref_uses_last_colon() {
         assert_eq!(split_pin_ref("R1:2"), Some(("R1", "2")));
         assert_eq!(split_pin_ref(" x1:a:IN "), Some(("x1:a", "IN")));
+        assert_eq!(split_pin_ref("U1:d[3:0]"), Some(("U1", "d[3:0]")));
+        assert_eq!(split_pin_ref("U[1:0]:q"), Some(("U[1:0]", "q")));
         assert_eq!(split_pin_ref("R1"), None);
         assert_eq!(split_pin_ref(":2"), None);
     }
