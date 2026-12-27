@@ -169,11 +169,16 @@ fn run_row(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>)
                 None => (String::new(), theme.text_muted),
             },
         };
+        let help = ui_state.docs.link_for(&text);
         if !text.is_empty() {
             let status = ui.add(egui::Label::new(RichText::new(text).color(color)).wrap());
             frame
                 .layout
                 .register_rect("digital.layout.status", status.rect);
+        }
+        if let Some(link) = help {
+            let link = link.show(ui, theme);
+            frame.layout.register_rect("digital.layout.docs", link.rect);
         }
     });
     if ui_state.digital.layout.is_running() {

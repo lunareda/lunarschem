@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use lunarschem_toolpaths::group::Group;
 
-use crate::{HdlError, TIME_LIMIT};
+use crate::{HdlError, TIME_LIMIT, missing};
 
 /// How often a running step is checked for its deadline, a cancel and the waveform size.
 const POLL: Duration = Duration::from_millis(25);
@@ -70,7 +70,8 @@ pub(crate) fn run_step(
     let mut child = command.spawn().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             HdlError::Run(format!(
-                "{tool} was not found (looked for `{}`); install it or set its path in Preferences",
+                "{tool}{}{}`); install it or set its path in Preferences",
+                missing::NOT_FOUND,
                 program.display()
             ))
         } else {

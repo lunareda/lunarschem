@@ -292,8 +292,27 @@ impl<B: CommandBackend> McpServer<B> {
                 }
                 answer
             }
-            Err(err) => format_tool_error(err),
+            Err(err) => format_tool_error(self.explained(command_id, err)),
         }
+    }
+
+    /// Say what to do where a command's own words are about something an agent does not see.
+    fn explained(&self, command_id: &str, why: String) -> String {
+        if command_id.starts_with("sim.") && why.contains("plot must declare at least 1 variable") {
+            return "there is nothing to simulate: no part of the open sheet is in its netlist. netlist_spice shows it".to_owned();
+        }
+        if command_id.starts_with("hdl.") && why.contains("expected `files` or `project_dir`") {
+            let open = if self.offers_files() {
+                "Open the project's folder with open_file"
+            } else {
+                "Ask the user to open the project in the app"
+            };
+            return format!("no project is open, so there are no Verilog or VHDL sources. {open}");
+        }
+        if command_id == "hdl.layout.report" && why.contains("give `out_dir`") {
+            return "give `out_dir`, the full path of the folder of a layout run, such as /home/me/project/layout/counter".to_owned();
+        }
+        why
     }
 
     /// A part whose symbol nobody has is placed all the same, as a sheet from elsewhere may have one. An

@@ -401,6 +401,7 @@ impl LunarSchemUi {
         let params = Value::Object(params);
         let prepared = match self.session.execute("sim.prepare", &params) {
             Ok(v) => v,
+            Err(_) if self.run_with_sources_of_host(false) => return,
             Err(err) => {
                 let msg = err.to_string();
                 self.sim_ui.status = SimRunStatus::Failed {
@@ -1154,6 +1155,10 @@ fn show_settings_and_status(
                     .small()
                     .color(theme.danger),
             );
+            if let Some(link) = ui_state.docs.link_for(message) {
+                let link = link.show(ui, theme);
+                layout.register_rect("sim.docs", link.rect);
+            }
         }
     }
 

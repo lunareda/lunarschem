@@ -49,14 +49,8 @@ pub(crate) fn show_more_menu(
                     layout.register_rect(format!("top.theme.{}", id.slug()), item.rect);
                 }
                 ui.separator();
-                if ui_state.show_ai_features {
-                    let pending = ui_state.session.proposals().len();
-                    let label = if pending > 0 {
-                        format!("AI Assistant ({pending})")
-                    } else {
-                        "AI Assistant".to_owned()
-                    };
-                    let item = ui.button(label);
+                if ui_state.offers_assistant() {
+                    let item = ui.button(ui_state.assistant_button_name());
                     if item.clicked() {
                         ui_state.toggle_assistant_panel();
                         ui.close_menu();

@@ -8,16 +8,78 @@
 use egui::RichText;
 
 use crate::app::LunarSchemUi;
+use crate::app::docs::DOCS_ADDRESS;
 use crate::app::tabs::PlatformRequest;
 use crate::app::types::{CommandLineLink, HostRuntimeKind, ShellLayoutSnapshot};
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::form::DraftField;
+use crate::components::status::{Tone, inline_message};
 use crate::style::icons::IconId;
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, section_heading, small_mono_font_id};
 
-/// The Tools page body.
+/// The Tools page body: the tools, then where the documentation is.
 pub(crate) fn render_prefs_tools(
+    ui_state: &mut LunarSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    tools(ui_state, ui, theme, layout);
+    ui.add_space(8.0);
+    docs_address(ui_state, ui, theme, layout);
+}
+
+/// Where links to the documentation go: the public site, or a copy of the user's own.
+fn docs_address(
+    ui_state: &mut LunarSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    let docs = &mut ui_state.docs;
+    let current = docs.address().to_owned();
+    theme.card_frame().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(section_heading("Documentation address", theme));
+        ui.label(muted_caption(
+            "Links to the documentation open here. Change it to use a copy of your own.",
+            theme,
+        ));
+        ui.horizontal_wrapped(|ui| {
+            let mut draft = docs.draft.clone().unwrap_or_else(|| current.clone());
+            let field = DraftField::new(&mut draft, &current)
+                .width(260.0)
+                .hint(DOCS_ADDRESS)
+                .show(ui, theme);
+            layout.register_rect("prefs.docs_address", field.response.rect);
+            if field.response.changed() {
+                docs.error = None;
+            }
+            docs.draft = (draft != current).then_some(draft.clone());
+            if field.commit
+                && let Err(problem) = docs.set_address(&draft)
+            {
+                docs.error = Some(problem);
+            }
+            if docs.own_address().is_some() || docs.draft.is_some() {
+                let reset = UiButton::new()
+                    .label("Reset")
+                    .tooltip(DOCS_ADDRESS)
+                    .show(ui, theme);
+                layout.register_rect("prefs.docs_address.reset", reset.rect);
+                if reset.clicked() {
+                    docs.reset_address();
+                }
+            }
+        });
+        if let Some(problem) = docs.error {
+            inline_message(ui, problem, Tone::Danger, theme);
+        }
+    });
+}
+
+fn tools(
     ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,

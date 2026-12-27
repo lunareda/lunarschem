@@ -7,6 +7,7 @@ pub mod appearance;
 mod auto_fit;
 pub(crate) mod beside;
 pub(crate) mod canvas_windows;
+pub mod docs;
 pub(crate) mod document_panels;
 pub(crate) mod escape;
 pub mod file_tabs;
@@ -176,6 +177,8 @@ pub struct LunarSchemUi {
     pub component_dialog: Option<crate::inspector::component_dialog::ComponentDialogState>,
     /// Double-clicking a component, source, or directive opens a dedicated popup dialog instead of only Inspector.
     pub double_click_popup_editor: bool,
+    /// Where links to the documentation go.
+    pub docs: docs::DocsLinks,
     pub connectivity: Option<UiConnectivityCache>,
     pub selected_net: Option<String>,
     pub inspected_net: Option<UiNetDetails>,
@@ -442,6 +445,7 @@ impl LunarSchemUi {
             directive_dialog: None,
             component_dialog: None,
             double_click_popup_editor: true,
+            docs: docs::DocsLinks::default(),
             connectivity: None,
             selected_net: None,
             inspected_net: None,

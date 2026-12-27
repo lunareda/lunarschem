@@ -114,6 +114,9 @@ pub struct PersistedPreferences {
     pub double_click_popup_editor: bool,
     #[serde(default)]
     pub startup_layout: StartupLayout,
+    /// The user's own address of the documentation; `None` is the built-in one.
+    #[serde(default)]
+    pub docs_address: Option<String>,
     #[serde(default)]
     pub favorite_components: Vec<String>,
     #[serde(default)]
@@ -170,6 +173,7 @@ impl Default for PersistedPreferences {
             status_bar: false,
             double_click_popup_editor: true,
             startup_layout: StartupLayout::default(),
+            docs_address: None,
             favorite_components: Vec::new(),
             sim_backend_mode: None,
             sim_bridge_url: None,
@@ -249,6 +253,7 @@ impl PersistedPreferences {
             status_bar: ui.status_bar,
             double_click_popup_editor: ui.double_click_popup_editor,
             startup_layout: ui.startup_layout,
+            docs_address: ui.docs.own_address().map(str::to_owned),
             favorite_components: ui.component_picker.favorites.iter().cloned().collect(),
             sim_backend_mode: ui.web_sim.as_ref().map(|c| c.mode.slug().to_owned()),
             sim_bridge_url: ui.web_sim.as_ref().map(|c| c.bridge_url.clone()),
@@ -291,6 +296,10 @@ impl PersistedPreferences {
         ui.status_bar = self.status_bar;
         ui.double_click_popup_editor = self.double_click_popup_editor;
         ui.startup_layout = self.startup_layout;
+        // An address that is no web address leaves the built-in one.
+        let _ = ui
+            .docs
+            .set_address(self.docs_address.as_deref().unwrap_or_default());
         ui.component_picker
             .set_favorites(self.favorite_components.clone());
         let mut ui_font = self.ui_font.clone();

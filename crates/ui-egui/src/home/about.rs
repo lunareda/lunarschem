@@ -12,6 +12,7 @@ use std::sync::OnceLock;
 use egui::Ui;
 
 use crate::app::LunarSchemUi;
+use crate::app::docs::DocsPage;
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::code_view::CodeView;
 use crate::components::search_box::SearchBox;
@@ -47,6 +48,7 @@ pub struct AboutState {
 
 pub(crate) fn show_home_about(ui_state: &mut LunarSchemUi, ui: &mut Ui, theme: &UiTheme) {
     let runtime = ui_state.env_status.runtime.label();
+    let docs = ui_state.docs.url(DocsPage::Home);
     let state = &mut ui_state.home_ui.about;
     ui.label(page_heading("About LunarSchem", theme));
     ui.label(muted_caption(
@@ -94,6 +96,7 @@ pub(crate) fn show_home_about(ui_state: &mut LunarSchemUi, ui: &mut Ui, theme: &
         ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
             for (label, url) in [
+                ("Documentation", docs.as_str()),
                 ("Website", WEBSITE),
                 ("Source Code", SOURCE),
                 ("Report a Problem", ISSUES),

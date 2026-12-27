@@ -316,6 +316,12 @@ fn run_row(
             let status = ui.add(egui::Label::new(RichText::new(text).color(color)).wrap());
             frame.layout.register_rect("digital.status", status.rect);
         }
+        if let DigitalRunStatus::Failed(message) = &digital.status
+            && let Some(link) = ui_state.docs.link_for(message)
+        {
+            let link = link.show(ui, theme);
+            frame.layout.register_rect("digital.docs", link.rect);
+        }
     });
 }
 

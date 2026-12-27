@@ -11,6 +11,7 @@ use egui::{
 };
 
 use crate::app::types::ShellLayoutSnapshot;
+use crate::components::docs_link::DocsLink;
 use crate::style::icons::{IconId, icon_button};
 use crate::style::theme::UiTheme;
 
@@ -54,6 +55,8 @@ struct Toast {
     remaining: Option<f64>,
     /// When it was last seen, to age it by.
     seen: Option<f64>,
+    /// Shown under the text: the page that helps.
+    link: Option<DocsLink>,
 }
 
 /// Which messages a window shows.
@@ -98,6 +101,14 @@ impl ToastStack {
         self.insert(None, None, severity, text.into());
     }
 
+    /// An error with a link to the page that helps, if there is one.
+    pub fn push_error(&mut self, text: impl Into<String>, link: Option<DocsLink>) {
+        self.insert(None, None, Severity::Error, text.into());
+        if let Some(toast) = self.items.last_mut() {
+            toast.link = link;
+        }
+    }
+
     /// Show `text` in the view `scope`, in place of the last message in `slot`.
     pub fn push_in(
         &mut self,
@@ -128,6 +139,7 @@ impl ToastStack {
             scope,
             remaining: severity.timeout(),
             seen: None,
+            link: None,
         });
         if scope.is_none() && self.items.iter().filter(|t| t.scope.is_none()).count() > MAX_TOASTS {
             // The oldest that would have gone anyway, else the oldest.
@@ -330,16 +342,21 @@ fn message(ui: &mut Ui, theme: &UiTheme, toast: &Toast, width: f32) -> (bool, Re
         .size();
     let size = Vec2::new(size.x.min(max_width) + 1.0, size.y.min(row * MAX_ROWS));
     ui.horizontal(|ui| {
-        ui.allocate_ui(size, |ui| {
-            ui.set_min_size(size);
-            ScrollArea::vertical()
-                .id_salt(("toast_text", toast.seq))
-                .max_height(size.y)
-                .min_scrolled_height(size.y)
-                .show(ui, |ui| {
-                    ui.set_width(size.x);
-                    ui.add(Label::new(RichText::new(&toast.text).color(color)).wrap());
-                });
+        ui.vertical(|ui| {
+            ui.allocate_ui(size, |ui| {
+                ui.set_min_size(size);
+                ScrollArea::vertical()
+                    .id_salt(("toast_text", toast.seq))
+                    .max_height(size.y)
+                    .min_scrolled_height(size.y)
+                    .show(ui, |ui| {
+                        ui.set_width(size.x);
+                        ui.add(Label::new(RichText::new(&toast.text).color(color)).wrap());
+                    });
+            });
+            if let Some(link) = &toast.link {
+                link.show(ui, theme);
+            }
         });
         let tip = if toast.severity == Severity::Error {
             "Dismiss error"

@@ -31,13 +31,15 @@ mega: write `10meg`, not `10M`.
 
 ## Read the results
 
-- **`sim_run`:** go on only with `exit_code` 0 and no errors in `diagnostics`. `plots` lists the analyses, counted from 0,
+- **`sim_run`:** go on only when it is no error, `exit_code` is 0 and `diagnostics` has no errors. With `"circuit": "both"`, and for
+  corners, there is no `exit_code`: a run that failed is an error, and the answer lists those that ran. `plots` lists the analyses, counted from 0,
   with their signals.
 - **Numbers:** `sim_measure {"signal": "v(out)", "plot": 1}`. Names are as `sim_run` lists them, in lower case.
-  - From a transient: minimum, maximum, mean, RMS. With `threshold`, `crossings` holds the times at which the signal crosses
+  - From a transient: minimum, maximum, mean, RMS; with `window`, `[from, to]`, of that part only, such as after it settled. With `threshold`, `crossings` holds the times at which the signal crosses
     it. A delay is the difference between a crossing of the input and one of the output at half the supply. A period is that
     between every second crossing.
   - From a frequency run: `bode` holds the gain, the 3 dB corner, the unity gain frequency and the phase margin.
+    `"ref_signal": "v(in)"` divides by the input first, for a source whose AC value is not 1.
 - **Operating point:** `run_command {"id": "sim.op.summary"}`. Look here first when a circuit does not work: is each
   transistor carrying the current you meant?
 - **A picture:** `sim_plot_render {"signals": ["v(in)", "v(out)"], "format": "png"}`. Name the signals.

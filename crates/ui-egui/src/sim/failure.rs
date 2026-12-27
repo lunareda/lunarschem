@@ -49,6 +49,11 @@ const POINTERS: &[&str] = &[
 /// What the simulator prints for each compiled Verilog-A library it cannot load.
 const OSDI_FAILURE: &str = "error opening osdi lib";
 
+/// How the summary of such a failure begins, and how the one for a missing PDK does.
+pub(crate) const NO_OSDI: &str =
+    "The compiled Verilog-A models (.osdi) of this design's PDK could not be loaded";
+pub(crate) const NO_PDK: &str = "this sheet needs a process design kit (PDK)";
+
 /// What the system's loader says about a library built for another system or processor.
 const FOREIGN_LIBRARY: &[&str] = &[
     "not valid mach-o",
@@ -73,7 +78,7 @@ fn osdi_failure(raw: &str) -> Option<String> {
         "a file is missing or damaged"
     };
     Some(format!(
-        "The compiled Verilog-A models (.osdi) of this design's PDK could not be loaded: {why}.\n\
+        "{NO_OSDI}: {why}.\n\
          Compile them on this computer with OpenVAF, as the PDK's own instructions show.\n\
          {FULL_LOG_HINT}"
     ))
@@ -157,7 +162,7 @@ pub(crate) fn failure_summary(raw: &str) -> String {
     }
     if lower_raw.contains("environmental variable pdk_root") {
         out = format!(
-            "{out}\nHint: this sheet needs a process design kit (PDK). Install the SkyWater 130A pack from the component picker, or set PDK_ROOT to the folder of your PDK."
+            "{out}\nHint: {NO_PDK}. Install the SkyWater 130A pack from the component picker, or set PDK_ROOT to the folder of your PDK."
         );
     }
     if out.lines().count() < lines.len() {

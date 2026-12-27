@@ -3,7 +3,7 @@
 //!
 //! On a phone the text is shown read-only.
 
-use egui::{Id, Key, Modifiers, RichText, TextEdit, Ui};
+use egui::{Id, Key, Layout, Modifiers, RichText, TextEdit, Ui};
 use lunarschem_hdl::SymbolKind;
 
 use crate::app::LunarSchemUi;
@@ -578,6 +578,7 @@ fn status_row(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'
         Some(message) if note.is_empty() => (message.message.clone(), theme.danger),
         _ => (note.clone(), theme.text_muted),
     };
+    let help = ui_state.docs.link_for(note);
     let names: Vec<(Option<usize>, String)> = file
         .outline
         .symbols
@@ -608,7 +609,16 @@ fn status_row(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'
             let check = ui.checkbox(&mut live, "Check while typing");
             frame.layout.register_rect("source.live", check.rect);
         }
-        ui.add(egui::Label::new(RichText::new(text).color(color)).truncate());
+        // From the right end, so that a long message leaves the link its room.
+        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+            if let Some(link) = &help {
+                let link = link.show(ui, theme);
+                frame.layout.register_rect("source.docs", link.rect);
+            }
+            ui.with_layout(Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.add(egui::Label::new(RichText::new(text).color(color)).truncate());
+            });
+        });
     });
     if live == ui_state.digital.no_live_check {
         ui_state.digital.no_live_check = !live;

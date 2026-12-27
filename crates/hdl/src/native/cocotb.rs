@@ -10,6 +10,7 @@ use lunarschem_toolpaths::Tool;
 use serde_json::json;
 
 use super::{Job, program, stage};
+use crate::missing;
 use crate::{
     DUMP_STEM, Diagnostic, HdlError, HdlOutput, HdlRequest, HdlSyntax, Severity, Simulator,
     TestCase, outline,
@@ -49,7 +50,8 @@ pub(crate) fn run(request: &HdlRequest, cancel: &AtomicBool) -> Result<HdlOutput
     let ran = job.step("cocotb", &program(Tool::Python), args)?;
     if job.exit_code() == Some(NO_COCOTB) {
         return Err(HdlError::NotSupported(format!(
-            "cocotb 2 is not installed for {}. Install it in a virtual environment of Python, and name that environment's `python` in Preferences > Tools or under [tools]",
+            "{} for {}. Install it in a virtual environment of Python, and name that environment's `python` in Preferences > Tools or under [tools]",
+            missing::COCOTB,
             program(Tool::Python).display()
         )));
     }

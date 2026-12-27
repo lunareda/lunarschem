@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::app::LunarSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::components::panel::PanelId;
-use crate::digital::state::{DigitalRunStatus, ModuleEntry};
+use crate::digital::state::{DigitalRunStatus, ModuleEntry, RunWhenRead};
 
 /// What a web page tells a user who asks for a run there.
 pub const RUNS_NEED_HOST: &str = "Digital runs in the browser need the Local Bridge: start \
@@ -93,6 +93,42 @@ impl LunarSchemUi {
         }
         self.request_load_project_hdl();
         self.digital.project_beside = true;
+    }
+
+    /// In the web app of a computer: ask it for the sources of the blocks in the deck that could not be
+    /// prepared, and run once they are here. Returns whether they were asked for.
+    pub(crate) fn run_with_sources_of_host(&mut self, corners: bool) -> bool {
+        // Asked for already, and the run still misses one.
+        if self.web_sim.is_none() || self.in_browser_only() || self.digital.run_when_read.is_some()
+        {
+            return false;
+        }
+        let sources = self.session.unread_block_sources();
+        let Some(dir) = self
+            .session
+            .digital_folder()
+            .filter(|_| !sources.is_empty())
+        else {
+            return false;
+        };
+        self.digital.run_when_read = Some(RunWhenRead {
+            tab_id: self.active_tab_id,
+            corners,
+        });
+        let include_dirs = self.session.project_config().digital.include_dirs.clone();
+        self.platform_requests
+            .push(PlatformRequest::LoadHdlProject {
+                dir,
+                sources,
+                include_dirs,
+            });
+        true
+    }
+
+    /// The host could not read the sources it was asked for.
+    pub fn hdl_project_unread(&mut self) {
+        self.digital.run_when_read = None;
+        self.digital.project_beside = false;
     }
 
     /// Check the sources (`lint`) or run the testbench with the panel's settings.

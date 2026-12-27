@@ -127,8 +127,8 @@ impl LunarSchemUi {
         let had_assistant = self.panels.assistant.open;
         change(&mut self.panels);
         self.move_to_document_panels(&preferred);
-        // With AI features off the Assistant does not exist, however it was asked for.
-        if !self.show_ai_features {
+        // Without AI features or an edit to approve the Assistant does not exist, however it was asked for.
+        if !self.offers_assistant() {
             self.panels.close(PanelId::Assistant);
         } else if !had_assistant && self.panels.assistant.open {
             self.ensure_assistant_secret_requested();

@@ -2,6 +2,7 @@
 //! Tests for `lunarschem_mcp::control_server` through the public API.
 
 use lunarschem_engine::Session;
+use lunarschem_mcp::CommandBackend;
 use lunarschem_mcp::control::ControlClient;
 use lunarschem_mcp::control_server::ControlServer;
 use lunarschem_mcp::protocol::{ERR_INVALID_REQUEST, ERR_UNAUTHORIZED, MAX_RPC_LINE_BYTES};
@@ -224,5 +225,31 @@ fn a_silent_client_and_a_long_command_hold_up_nobody() -> Result<(), Box<dyn std
     drop(long);
     let answer = waiting.join().map_err(|_| "the client panicked")?;
     assert!(answer.is_err());
+    Ok(())
+}
+
+/// An agent stays connected for days, and the app is closed and opened in between.
+#[test]
+fn a_connected_agent_finds_the_app_again_after_a_restart() -> Result<(), Box<dyn std::error::Error>>
+{
+    let tmp = TempDirGuard::new("restart")?;
+    let disc_path = tmp.path.join("session.json");
+    let first = ControlServer::start(Some(disc_path.clone()), || {})?;
+    let mut agent = ControlClient::from_discovery_file(&disc_path)?;
+    drop(first);
+    let closed = CommandBackend::execute(&mut agent, "net.list", &Value::Null);
+    assert!(closed.is_err_and(|why| why.contains("Ask the user to open it")));
+
+    let second = ControlServer::start(Some(disc_path), || {})?;
+    let asked =
+        thread::spawn(move || CommandBackend::execute(&mut agent, "net.list", &Value::Null));
+    let mut session = Session::new();
+    let began = Instant::now();
+    while !asked.is_finished() && began.elapsed() < Duration::from_secs(5) {
+        second.drain_into_session(&mut session);
+        thread::sleep(Duration::from_millis(1));
+    }
+    let answer = asked.join().map_err(|_| "the client panicked")??;
+    assert_eq!(answer["nets"], json!([]));
     Ok(())
 }

@@ -23,6 +23,7 @@ use serde_json::Value;
 
 use super::process::{Limits, StepResult, run_step};
 use super::stage::RunDir;
+use crate::missing;
 use crate::{
     Diagnostic, HdlError, LayoutReport, LayoutRequest, LayoutStep, MAX_LOG_BYTES, Severity,
     Simulator, parse_diagnostics,
@@ -68,10 +69,10 @@ pub enum LayoutTools {
 pub fn find_layout_tools(container: Option<bool>) -> Result<LayoutTools, HdlError> {
     let found = |tool| lunarschem_toolpaths::resolve(tool).map(|r| r.path);
     let librelane = found(Tool::Librelane).ok_or_else(|| {
-        HdlError::Run(
-            "LibreLane was not found; install it (librelane.readthedocs.io) or set its path in Preferences"
-                .to_owned(),
-        )
+        HdlError::Run(format!(
+            "{}; install it (librelane.readthedocs.io) or set its path in Preferences",
+            missing::LIBRELANE
+        ))
     })?;
     // Nix installs LibreLane with its tools, which only LibreLane itself sees then.
     let real = lunarschem_files::real_path(&librelane).unwrap_or(librelane);
@@ -82,10 +83,10 @@ pub fn find_layout_tools(container: Option<bool>) -> Result<LayoutTools, HdlErro
     if container != Some(false) && found(Tool::Docker).is_some() {
         return Ok(LayoutTools::Container);
     }
-    Err(HdlError::Run(
-        "LibreLane is installed without the tools it starts (OpenROAD, Yosys and others). Install LibreLane with Nix, which brings them, or install Docker or Podman"
-            .to_owned(),
-    ))
+    Err(HdlError::Run(format!(
+        "{} (OpenROAD, Yosys and others). Install LibreLane with Nix, which brings them, or install Docker or Podman",
+        missing::LIBRELANE_TOOLS
+    )))
 }
 
 /// The folder of the run whose results go to `out_dir`.

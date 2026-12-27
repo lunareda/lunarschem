@@ -7,11 +7,13 @@ use egui::{
 };
 use lunarschem_render::PalettePreset;
 
+use crate::app::docs::DocsPage;
 use crate::app::{LunarSchemUi, NavigationPreset, ShellLayoutSnapshot};
 use crate::components::form::Form;
 use crate::components::segmented::Segmented;
 use crate::components::select::Select;
 use crate::home::thumbs::PrefsCategory;
+use crate::home::title_with_link;
 use crate::style::theme::{UiTheme, UiThemeId};
 use crate::style::typography::{
     CodeFontFamily, HEADER_SIZE_RANGE, LABEL_SIZE_RANGE, MAX_CODE_FONT_SIZE, MAX_UI_FONT_SIZE,
@@ -162,8 +164,21 @@ fn render_prefs_detail(
     pane_w: f32,
 ) {
     let cat = ui_state.home_ui.prefs_category;
-    ui.label(panel_title(cat.label(), theme));
-    ui.label(muted_caption(cat.subtitle(), theme));
+    let title = |ui: &mut egui::Ui| {
+        ui.label(panel_title(cat.label(), theme));
+        ui.label(muted_caption(cat.subtitle(), theme));
+    };
+    let page = match cat {
+        PrefsCategory::Tools => Some(ui_state.tools_docs_page()),
+        PrefsCategory::Ai => Some(DocsPage::Agents),
+        _ => None,
+    };
+    if let Some(page) = page {
+        let docs = ui_state.docs.link(page);
+        title_with_link(ui, theme, layout, "prefs.docs", &docs, title);
+    } else {
+        title(ui);
+    }
     ui.add_space(8.0);
     ui.separator();
     ui.add_space(10.0);
@@ -552,6 +567,7 @@ fn restore_preference_defaults(ui_state: &mut LunarSchemUi) {
     ui_state.show_history_bar = true;
     ui_state.status_bar = false;
     ui_state.double_click_popup_editor = true;
+    ui_state.docs.reset_address();
     ui_state.startup_layout = crate::app::startup::StartupLayout::default();
     ui_state.set_show_ai_features(false);
     ui_state.assistant.settings.compact = false;

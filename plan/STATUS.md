@@ -16,6 +16,37 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **What the test for agents on macOS found (2026-12-27):**
+  - `mcp --connect` finds the app again after a restart. While the app is closed the tools say so. A command that may have reached the
+    app is never sent twice.
+  - An edit of a connected agent shows in the top bar ("1 edit to approve") with **Show AI features** off too, and its panel then has
+    only the edits. Before, nothing showed it on a fresh install. No key is read and no other AI control comes with it.
+  - The skill sent LVS to the cell's own schematic only. A cell whose supply gets its name in the testbench (`ring_osc`,
+    `ring_divider`) mismatches from there and matches from the testbench; the skill says so now. The check itself was right.
+  - The skill explains joints of wires, `hdl.layout.report` and runs without an `exit_code`, and lost advice that later fixes made
+    wrong. Three refusals say what an agent can do. All of this is in the MCP layer; no command changed.
+  - *Checked on Linux:* on screen as a fresh install with an agent held to the assistant's limits: the edit shows, is approved, and
+    the agent goes on after the app was stopped hard and opened again. *Not checked:* macOS and Windows.
+- **Links to the documentation (2026-12-27):**
+  - Four are always there: Preferences > Tools and > AI, Home > Libraries, and Documentation in Home > About (also in the command
+    search). Four more show only beside a message that a tool, a PDK or the bridge is missing: layout checks, the Digital
+    panel and the source editor, a failed simulation, and the web app's Local Bridge.
+  - `app/docs.rs` is the only list of the pages. `assets/docs-pages.txt` repeats it for the docs site, whose check keeps a copy
+    (`scripts/lunarschem-pages.txt`). A new page goes into both; there, old lines stay, for versions already installed.
+  - The address is one setting, at the end of Preferences > Tools. It is the user's own: no workspace file or agent sets it.
+  - *Checked on Linux:* each link in the desktop app, opened against a local copy of the docs, and the narrow window. The web
+    app builds and its links are tested without a browser. *Not checked:* the web app in a browser, macOS and Windows.
+  - The Windows page of the docs has no steps for Verible and cocotb, so there the link opens the page itself.
+- **Close values at the cursors (2026-12-27):** the cursor line above a plot and the Stats tab give two values as many figures as
+  tell them apart, as LunarWave does (`1.799518V` and `1.799382V`, both were `1.8V`). The Stats tab is LunarWave's own now, so it
+  leaves out hidden traces. *Checked:* the buck converter example in the desktop app on Linux.
+- **AC results of a control block with ngspice 42 (2026-12-27):** a testbench whose own block runs an AC analysis gave no results
+  when the circuit has a capacitor, whose current is empty there. *Checked:* with ngspice 42 and 47.
+- **Run on a testbench with a control block (2026-12-27):** Run asked for an analysis although the block has one. It runs it now, and
+  the app names it. *Checked:* an op and AC run of the two stage amplifier in the desktop app on Linux.
+- **Verilog blocks in the served web app (2026-12-27):** a run failed until every source of its blocks was opened by hand. The page
+  asks the computer for them now, runs, and opens a block's source on a double-click. *Checked:* with the tests of the page's host.
+  *Not checked:* in a browser.
 - **Four faults from the MCP test (2026-12-27):**
   - Verilog blocks run by Verilator lost bits of a bus: with ngspice up to 43 a 0 cleared the others, and with every version
     bit 32 and up were wrong and an `inout` kept no 1. LunarSchem now compiles a mended copy of ngspice's two files.

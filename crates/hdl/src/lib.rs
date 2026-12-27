@@ -21,6 +21,7 @@ mod cosim;
 mod diag;
 mod expr;
 mod layout_flow;
+mod missing;
 mod model;
 mod names;
 #[cfg(not(target_arch = "wasm32"))]
@@ -44,6 +45,7 @@ pub use layout_flow::{
     Clock, DEFAULT_LAYOUT_TIMEOUT_MS, LayoutCheck, LayoutReport, LayoutRequest, LayoutStep,
     MAX_LAYOUT_TIMEOUT_MS,
 };
+pub use missing::{MissingTool, missing_tool};
 pub use model::{BitRange, HdlLanguage, HdlModule, HdlParam, HdlPort, PortDir};
 pub use names::{NamedSource, Place, RenameEdit, definition, name_at, rename};
 pub use outline::{Outline, Symbol, SymbolKind, WordSpan, outline, word_at, words};

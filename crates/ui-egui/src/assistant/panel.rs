@@ -2,7 +2,8 @@
 //! Built-in BYOA AI Assistant: controller and panel content (ADR 0007).
 //!
 //! Strictly gated by [`LunarSchemUi::show_ai_features`]: when `false`, no widgets,
-//! controls, HTTP requests, or secret lookups are rendered or emitted.
+//! controls, HTTP requests, or secret lookups are rendered or emitted, except the
+//! edits of a connected agent that wait for approval.
 //!
 //! All network I/O and secret storage stay platform-agnostic via [`PlatformRequest`],
 //! keeping `L4 lunarschem-ui-egui` 100% `wasm32`-clean and headlessly testable while
@@ -146,7 +147,26 @@ impl LunarSchemUi {
         }
     }
 
-    /// Show or close the Assistant Panel. No-op when `show_ai_features` is `false`.
+    /// Whether the Assistant Panel exists. With AI features off it does only while edits wait for a yes: an
+    /// agent connected from outside can still propose them, and nothing else would show that.
+    pub(crate) fn offers_assistant(&self) -> bool {
+        self.show_ai_features || !self.session.proposals().is_empty()
+    }
+
+    /// The name of the button that opens the panel, with the number of edits that wait.
+    pub(crate) fn assistant_button_name(&self) -> String {
+        let name = if self.show_ai_features {
+            "AI Assistant"
+        } else {
+            "Edits to approve"
+        };
+        match self.session.proposals().len() {
+            0 => name.to_owned(),
+            pending => format!("{name} ({pending})"),
+        }
+    }
+
+    /// Show or close the Assistant Panel. No-op while [`Self::offers_assistant`] is `false`.
     pub fn toggle_assistant_panel(&mut self) {
         self.toggle_panel(PanelId::Assistant);
     }
@@ -645,7 +665,7 @@ fn header_lead(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<
 }
 
 fn header_actions(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
-    if slots_fit_header(ui, frame.width, SLOT_ROOM) {
+    if ui_state.show_ai_features && slots_fit_header(ui, frame.width, SLOT_ROOM) {
         panel_actions(ui_state, ui, frame);
     }
 }
@@ -694,6 +714,10 @@ fn panel_actions(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFram
 }
 
 fn body(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+    if !ui_state.show_ai_features {
+        show_waiting_edits(ui_state, ui, frame);
+        return;
+    }
     ui_state.ensure_assistant_secret_requested();
     ui_state.ensure_runner_models_requested();
     let theme = frame.theme;
@@ -711,6 +735,28 @@ fn body(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         top.set_clip_rect(rest.intersect(ui.clip_rect()));
         show_conversation(ui_state, &mut top, frame);
     });
+}
+
+/// All that the panel has with AI features off.
+fn show_waiting_edits(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+    let theme = frame.theme;
+    ui.label(
+        RichText::new(
+            "An agent connected to LunarSchem proposes this. Nothing changes until you approve it.",
+        )
+        .small()
+        .color(theme.text_muted),
+    );
+    ui.add_space(6.0);
+    egui::ScrollArea::vertical()
+        .id_salt("waiting_edits_scroll")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            show_pending_proposals(ui_state, ui, theme, frame.layout);
+        });
+    if !ui_state.offers_assistant() {
+        ui_state.close_panel(PanelId::Assistant);
+    }
 }
 
 fn show_conversation(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {

@@ -16,7 +16,9 @@ pub(crate) const RESULTS_READY: &str = "Waveform results are ready";
 impl LunarSchemUi {
     /// Show an error until it is dismissed or cleared.
     pub fn report_error(&mut self, text: impl Into<String>) {
-        self.toasts.push(Severity::Error, text);
+        let text = text.into();
+        let link = self.docs.link_for(&text);
+        self.toasts.push_error(text, link);
     }
 
     /// Take down every error, as when a later action succeeds.

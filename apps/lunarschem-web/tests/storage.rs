@@ -72,6 +72,7 @@ fn round_trips_preferences_tabs_symbols_and_recent_across_simulated_reload() -> 
     ui.navigation.apply_preset(NavigationPreset::ClassicCad);
     ui.navigation.scroll_zooms = false;
     ui.set_show_ai_features(true);
+    ui.docs.set_address("http://127.0.0.1:4321/docs/")?;
     ui.component_picker.toggle_favorite("devices/res.sym");
     ui.enable_web_sim();
     if let Some(cfg) = ui.web_sim.as_mut() {
@@ -144,6 +145,7 @@ fn round_trips_preferences_tabs_symbols_and_recent_across_simulated_reload() -> 
     assert_eq!(ui2.navigation.preset, NavigationPreset::ClassicCad);
     assert!(!ui2.navigation.scroll_zooms);
     assert!(ui2.show_ai_features);
+    assert_eq!(ui2.docs.address(), "http://127.0.0.1:4321/docs");
     assert!(ui2.component_picker.favorites.contains("devices/res.sym"));
     assert_eq!(
         ui2.web_sim.as_ref().map(|c| c.mode),

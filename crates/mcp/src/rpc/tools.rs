@@ -97,7 +97,7 @@ find_commands with area \"sch\", \"edit\", \"gfx\" or \"sym\" shows the others."
 - layout.wire.add {legs: [{layer: \"67/20\", points: [[x, y], ...]}, ...]} draws a wire, with vias where the layer changes.\n\
 - layout.via.add {lower, upper, at}, layout.ring.add {ids, kind}, layout.shape.add {layer, rect or text}\n\
 - layout.edit.move {ids, dx, dy}, layout.edit.delete {ids}\n\
-Start with run_command: layout.new, then layout.devices.place, which puts in every device of the open schematic and cannot be a step here. layout.tech.info tells the PDK's layers and least widths, layout.items the ids; find_commands with area \"layout\" shows the others.",
+Start with run_command: layout.new, then layout.devices.place, which puts in every device of the open schematic. layout.tech.info tells the PDK's layers and least widths, layout.items the ids; find_commands with area \"layout\" shows the others.",
     },
     Listed {
         id: "layout.probe",
@@ -117,7 +117,7 @@ Start with run_command: layout.new, then layout.devices.place, which puts in eve
     Listed {
         id: "verify.lvs.run",
         reads: false,
-        description: "Compare the open layout, or a file, with the open schematic. Open the cell's own schematic first, not its testbench. Trust `status`: only \"match\" is a pass.",
+        description: "Compare the open layout, or a file, with the open schematic. Open the cell's own schematic first. When `notes` says that a supply gets its name in the testbench, open that and give `schematic_cell`. Trust `status`: only \"match\" is a pass.",
     },
 ];
 

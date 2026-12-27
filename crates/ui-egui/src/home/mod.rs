@@ -22,9 +22,11 @@ pub(crate) mod workspace_settings;
 use egui::{CornerRadius, CursorIcon, Pos2, Rect, RichText, Stroke, StrokeKind, Vec2};
 use lunarschem_core::Document;
 
+use crate::app::docs::DocsPage;
 use crate::app::types::RecentDocEntry;
 use crate::app::{AppView, HomeSection, LunarSchemUi, ShellLayoutSnapshot};
 use crate::components::card_header::CardHeader;
+use crate::components::docs_link::DocsLink;
 use crate::components::menu::menu_button;
 use crate::home::about::show_home_about;
 use crate::home::pages::{
@@ -109,12 +111,22 @@ pub fn show_home_page(
                         HomeSection::Recents => show_home_recents(ui_state, ui, theme, layout),
                         HomeSection::Examples => show_home_examples(ui_state, ui, theme, layout),
                         HomeSection::Libraries => {
-                            page_title(
+                            let docs = ui_state.docs.link(DocsPage::Pdk);
+                            title_with_link(
                                 ui,
                                 theme,
-                                "Libraries",
-                                "PDKs, symbol libraries and PDK variables.",
+                                layout,
+                                "home.libraries.docs",
+                                &docs,
+                                |ui| {
+                                    ui.label(page_heading("Libraries", theme));
+                                    ui.label(muted_caption(
+                                        "PDKs, symbol libraries and PDK variables.",
+                                        theme,
+                                    ));
+                                },
                             );
+                            ui.add_space(12.0);
                             show_libraries_page(ui_state, ui, theme, layout);
                         }
                         HomeSection::Workspace => {
@@ -355,6 +367,34 @@ const fn phone_tab_label(section: HomeSection, label: &'static str) -> &'static 
         HomeSection::Recents => "Recent",
         _ => label,
     }
+}
+
+/// `title` with a link to the documentation at the right end of its row, or under it where the
+/// two do not fit side by side.
+pub(crate) fn title_with_link(
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    id: &str,
+    link: &DocsLink,
+    title: impl FnOnce(&mut egui::Ui),
+) {
+    /// The least width for both.
+    const BESIDE: f32 = 620.0;
+    let shown = if ui.available_width() < BESIDE {
+        title(ui);
+        link.show(ui, theme)
+    } else {
+        ui.horizontal_top(|ui| {
+            ui.vertical(title);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                link.show(ui, theme)
+            })
+            .inner
+        })
+        .inner
+    };
+    layout.register_rect(id, shown.rect);
 }
 
 fn page_title(ui: &mut egui::Ui, theme: &UiTheme, title: &str, caption: &str) {

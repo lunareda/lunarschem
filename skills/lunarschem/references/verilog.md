@@ -28,7 +28,7 @@ $finish;
 
 1. `run_command {"id": "hdl.symbol.generate", "params": {"module": "pdm"}}` makes `pdm.lsym`. It is written with the next
    `save_file` of a schematic.
-2. Place `pdm.lsym` and wire it as any part. Wire a bus pin by its number, as `doc_instances` lists it: `U1:3`.
+2. Place `pdm.lsym` and wire it as any part. A bus pin is named as `doc_instances` lists it: `U1:level[3:0]`.
 3. A bus takes a list of nets as its name, highest bit first. A `lab_pin` with `lab` `"0,VDD,0,VDD"` on a pin `level[3:0]` sets
    it to 5.
 4. `sim_run`. The analog and the digital part run together, and converters are put between them. `digital_blocks` in the
@@ -36,11 +36,11 @@ $finish;
 
 Give the clock as a `PULSE` source and hold the reset at the start: `PULSE(0 1.8 12n 0.1n)` rises once, at 12 ns.
 
-**Check the block's output against its own test.** With ngspice 43 or older, a block built with Verilator reads a bus wrong
-without any message: only single bits arrive right. `lunarschem-cli doctor` shows which ngspice and simulators are used, and
-which of them can run inside a schematic. LunarSchem's own ngspice is new enough.
+**Check the block's output against its own test.** `lunarschem-cli doctor` shows which simulators are used, and which of them can
+run inside a schematic.
 
 ## A layout from Verilog
 
 `run_command {"id": "hdl.layout.status"}` says whether this computer can do it; it needs LibreLane. Then `hdl.layout.run` with
-`top`, and `hdl.layout.report` for the result: timing, area, DRC and LVS. It can take minutes.
+`top`. It can take minutes, and answers with the result: timing, area, DRC and LVS. To read it again later, give the folder of
+the run as a full path: `hdl.layout.report {"out_dir": "/home/me/project/layout/<top>"}`.
