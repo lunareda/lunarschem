@@ -76,6 +76,9 @@ fn mcp_stdio_builds_rc_circuit_netlists_and_renders_png() -> Result<(), Box<dyn 
     let tmp = TempDirGuard::new("stdio")?;
     write_rc_symbol_lib(tmp.path())?;
 
+    fs::write(tmp.path().join("devices/mine.sch"), "mine")?;
+    let call = |id: u32, name: &str, arguments: Value| json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": name, "arguments": arguments } });
+
     let messages = [
         json!({
             "jsonrpc": "2.0",
@@ -141,6 +144,59 @@ fn mcp_stdio_builds_rc_circuit_netlists_and_renders_png() -> Result<(), Box<dyn 
                 "arguments": { "format": "png", "width": 320, "height": 240 }
             }
         }),
+        call(
+            7,
+            "run_command",
+            json!({ "id": "sch.subcircuit.make", "params": { "name": "rc", "indices": [1, 2] } }),
+        ),
+        // Nothing is lost by opening another file, and no other file is written over.
+        call(
+            8,
+            "open_file",
+            json!({ "path": tmp.path().join("devices/res.sym") }),
+        ),
+        call(
+            9,
+            "save_file",
+            json!({ "path": tmp.path().join("devices/mine.sch") }),
+        ),
+        call(
+            10,
+            "save_file",
+            json!({ "path": tmp.path().join("top.lsch") }),
+        ),
+        call(
+            11,
+            "open_file",
+            json!({ "path": tmp.path().join("top.lsch") }),
+        ),
+        call(
+            12,
+            "run_command",
+            json!({ "id": "hier.descend", "params": { "instance": "x1" } }),
+        ),
+        // A symbol that was just made goes along to the next sheet; a sheet that is not saved stays open.
+        call(
+            13,
+            "run_command",
+            json!({ "id": "sym.generate_from_schematic", "params": { "symbol_name": "made.lsym", "register": true } }),
+        ),
+        call(
+            14,
+            "run_command",
+            json!({ "id": "doc.new", "params": { "name": "bench" } }),
+        ),
+        call(
+            15,
+            "sch_instance_place",
+            json!({ "symbol": "made.lsym", "pos": [0, 0] }),
+        ),
+        call(16, "run_command", json!({ "id": "doc.new" })),
+        call(
+            17,
+            "save_file",
+            json!({ "path": tmp.path().join("bench.lsch") }),
+        ),
     ];
 
     let mut payload = String::new();
@@ -176,8 +232,31 @@ fn mcp_stdio_builds_rc_circuit_netlists_and_renders_png() -> Result<(), Box<dyn 
         .lines()
         .map(serde_json::from_str)
         .collect::<Result<_, _>>()?;
-    // 7 messages minus 1 notification = 6 responses.
-    assert_eq!(responses.len(), 6);
+    // 18 messages minus 1 notification = 17 responses.
+    assert_eq!(responses.len(), 17);
+    let failed = |id: usize| responses[id - 1]["result"]["isError"] == json!(true);
+    assert!(
+        !failed(7) && failed(8) && failed(9),
+        "{:?}",
+        &responses[6..9]
+    );
+    assert_eq!(
+        fs::read_to_string(tmp.path().join("devices/mine.sch"))?,
+        "mine"
+    );
+    // The sheet made on the way is saved beside the design, and found again from there.
+    assert!(
+        !failed(10) && !failed(11) && !failed(12),
+        "{:?}",
+        &responses[9..]
+    );
+    assert!(tmp.path().join("rc.lsch").is_file() && tmp.path().join("rc.lsym").is_file());
+    assert!(
+        !failed(13) && !failed(14) && !failed(15) && failed(16) && !failed(17),
+        "{:?}",
+        &responses[12..]
+    );
+    assert!(tmp.path().join("made.lsym").is_file());
 
     assert_eq!(responses[0]["id"], json!(1));
     assert_eq!(
@@ -188,7 +267,13 @@ fn mcp_stdio_builds_rc_circuit_netlists_and_renders_png() -> Result<(), Box<dyn 
     let tools = responses[1]["result"]["tools"]
         .as_array()
         .ok_or("missing tools array")?;
-    for expected in ["sch_wire_add", "edit_batch", "view_render", "netlist_spice"] {
+    for expected in [
+        "open_file",
+        "save_file",
+        "edit_batch",
+        "view_render",
+        "netlist_spice",
+    ] {
         let entry = tools
             .iter()
             .find(|t| t["name"] == json!(expected))

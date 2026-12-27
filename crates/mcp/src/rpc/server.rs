@@ -11,13 +11,33 @@ use serde_json::{Value, json};
 
 use crate::protocol::{
     ERR_INVALID_PARAMS, ERR_INVALID_REQUEST, ERR_METHOD_NOT_FOUND, ERR_PARSE, MAX_RPC_LINE_BYTES,
-    format_tool_error, format_tool_result, jsonrpc_err, jsonrpc_ok, mcp_tools_from_catalog,
+    add_note, format_tool_error, format_tool_result, jsonrpc_err, jsonrpc_ok,
     negotiate_protocol_version, tool_name_to_command_id,
+};
+use crate::tools::{
+    FIND_COMMANDS, OPEN_FILE, RUN_COMMAND, SAVE_FILE, batch_steps, find_commands, listed_tools,
+    unlisted_settings,
 };
 
 /// Abstraction over a local [`Session`] or a remote live UI control client.
 pub trait CommandBackend {
     fn execute(&mut self, command_id: &str, params: &Value) -> Result<Value, String>;
+
+    /// Whether it opens and saves files itself. One that forwards to the app does not: there the
+    /// person opens and saves.
+    fn has_files(&self) -> bool {
+        false
+    }
+
+    /// Answer the tool `open_file`.
+    fn open_file(&mut self, _params: &Value) -> Result<Value, String> {
+        Err("this server opens no files".to_owned())
+    }
+
+    /// Answer the tool `save_file`.
+    fn save_file(&mut self, _params: &Value) -> Result<Value, String> {
+        Err("this server saves no files".to_owned())
+    }
 }
 
 impl CommandBackend for Session {
@@ -133,21 +153,14 @@ impl<B: CommandBackend> McpServer<B> {
                         "serverInfo": {
                             "name": "lunarschem",
                             "version": env!("CARGO_PKG_VERSION"),
-                        }
+                        },
+                        "instructions": self.instructions(),
                     }),
                 ))
             }
             "ping" => Some(jsonrpc_ok(req_id, json!({}))),
             "tools/list" => {
-                let mut tools = mcp_tools_from_catalog();
-                if self.assistant_only {
-                    tools.retain(|tool| {
-                        tool.get("name")
-                            .and_then(Value::as_str)
-                            .and_then(tool_name_to_command_id)
-                            .is_some_and(is_assistant_allowed_command)
-                    });
-                }
+                let tools = listed_tools(self.assistant_only, self.offers_files());
                 Some(jsonrpc_ok(req_id, json!({ "tools": tools })))
             }
             "tools/call" => Some(self.handle_tools_call(req_id, params)),
@@ -190,14 +203,52 @@ impl<B: CommandBackend> McpServer<B> {
             }
         };
 
-        let Some(command_id) = tool_name_to_command_id(tool_name) else {
-            return jsonrpc_err(
-                req_id,
-                ERR_INVALID_PARAMS,
-                format!("unknown tool `{tool_name}`"),
-                None,
-            );
+        let command_id = match tool_name {
+            FIND_COMMANDS => {
+                let found = find_commands(&arguments, self.assistant_only);
+                return jsonrpc_ok(req_id, format_tool_result(FIND_COMMANDS, &found));
+            }
+            OPEN_FILE | SAVE_FILE if self.offers_files() => {
+                let done = if tool_name == OPEN_FILE {
+                    self.backend.open_file(&arguments)
+                } else {
+                    self.backend.save_file(&arguments)
+                };
+                let answer = match done {
+                    Ok(result) => format_tool_result(tool_name, &result),
+                    Err(err) => format_tool_error(err),
+                };
+                return jsonrpc_ok(req_id, answer);
+            }
+            RUN_COMMAND => {
+                let Some(id) = arguments.get("id").and_then(Value::as_str) else {
+                    return jsonrpc_ok(
+                        req_id,
+                        format_tool_error("give the command's `id`; find_commands lists them"),
+                    );
+                };
+                let Some(command_id) = tool_name_to_command_id(id) else {
+                    return jsonrpc_ok(req_id, format_tool_error(self.no_such_command(id)));
+                };
+                arguments = arguments.get("params").cloned().unwrap_or(Value::Null);
+                if !arguments.is_object() && !arguments.is_null() {
+                    return jsonrpc_ok(req_id, format_tool_error("`params` must be an object"));
+                }
+                command_id
+            }
+            _ => {
+                let Some(command_id) = tool_name_to_command_id(tool_name) else {
+                    return jsonrpc_err(
+                        req_id,
+                        ERR_INVALID_PARAMS,
+                        format!("unknown tool `{tool_name}`"),
+                        None,
+                    );
+                };
+                command_id
+            }
         };
+        let notes = unlisted_settings(command_id, &arguments);
 
         if command_id == "script.eval" {
             if !arguments.is_object() {
@@ -208,30 +259,134 @@ impl<B: CommandBackend> McpServer<B> {
             }
         }
 
+        let mut answer = self.run(command_id, &arguments);
+        for note in notes {
+            add_note(&mut answer, note);
+        }
+        jsonrpc_ok(req_id, answer)
+    }
+
+    /// Run a command, held to the assistant's limits when they are on.
+    fn run(&mut self, command_id: &str, arguments: &Value) -> Value {
         if self.assistant_only {
             if !is_assistant_allowed_command(command_id) {
-                return jsonrpc_ok(
-                    req_id,
-                    format_tool_error(format!(
-                        "`{command_id}` is kept for the user; an assistant may not run it"
-                    )),
-                );
+                return format_tool_error(format!(
+                    "`{command_id}` is kept for the user; an assistant may not run it"
+                ));
             }
-            if let Some(why) = assistant_param_refusal(command_id, &arguments) {
-                return jsonrpc_ok(req_id, format_tool_error(why));
+            if let Some(why) = assistant_param_refusal(command_id, arguments) {
+                return format_tool_error(why);
             }
-            if let Some(batch) = assistant_batch(command_id, &arguments) {
+            if let Some(batch) = assistant_batch(command_id, arguments) {
                 return match self.backend.execute("edit.batch", &batch) {
-                    Ok(result) => jsonrpc_ok(req_id, format_tool_result("edit.batch", &result)),
-                    Err(err) => jsonrpc_ok(req_id, format_tool_error(err)),
+                    Ok(result) => format_tool_result("edit.batch", &result),
+                    Err(err) => format_tool_error(err),
                 };
             }
         }
-
-        match self.backend.execute(command_id, &arguments) {
-            Ok(result) => jsonrpc_ok(req_id, format_tool_result(command_id, &result)),
-            Err(err) => jsonrpc_ok(req_id, format_tool_error(err)),
+        match self.backend.execute(command_id, arguments) {
+            Ok(result) => {
+                let mut answer = format_tool_result(command_id, &result);
+                if let Some(note) = self.missing_symbols(command_id, arguments) {
+                    add_note(&mut answer, note);
+                }
+                answer
+            }
+            Err(err) => format_tool_error(err),
         }
+    }
+
+    /// A part whose symbol nobody has is placed all the same, as a sheet from elsewhere may have one. An
+    /// agent that made the name up has to hear of it at once.
+    fn missing_symbols(&mut self, command_id: &str, arguments: &Value) -> Option<String> {
+        const PLACE: &str = "sch.instance.place";
+        let mut placed = Vec::new();
+        let symbol = |params: &Value| params.get("symbol")?.as_str().map(str::to_owned);
+        if command_id == PLACE {
+            placed.extend(symbol(arguments));
+        } else if command_id == "edit.batch" {
+            for step in batch_steps(arguments) {
+                if step.get("id").and_then(Value::as_str) == Some(PLACE) {
+                    placed.extend(step.get("params").and_then(symbol));
+                }
+            }
+        }
+        if placed.is_empty() {
+            return None;
+        }
+        let checked = self.backend.execute("erc.run", &Value::Null).ok()?;
+        let unknown: Vec<&str> = checked
+            .get("issues")?
+            .as_array()?
+            .iter()
+            .filter(|issue| issue.get("rule").and_then(Value::as_str) == Some("unresolved_symbol"))
+            .filter_map(|issue| issue.get("message")?.as_str())
+            .filter(|message| placed.iter().any(|name| message.contains(name.as_str())))
+            .collect();
+        (!unknown.is_empty()).then(|| {
+            format!(
+                "Note: {}. The part has no pins and is not in the netlist. Delete it and use the `id` of a lib_search match.",
+                unknown.join("; ")
+            )
+        })
+    }
+
+    fn no_such_command(&self, id: &str) -> String {
+        let found = find_commands(&json!({ "query": id }), self.assistant_only);
+        let close: Vec<&str> = found
+            .get("commands")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|command| command.get("id")?.as_str())
+            .collect();
+        if close.is_empty() {
+            format!("there is no command `{id}`; find_commands lists them")
+        } else {
+            format!(
+                "there is no command `{id}`; close to it: {}",
+                close.join(", ")
+            )
+        }
+    }
+
+    /// An assistant gets no files of this computer.
+    fn offers_files(&self) -> bool {
+        self.backend.has_files() && !self.assistant_only
+    }
+
+    /// How the tools fit together, which a client gives its agent with them.
+    fn instructions(&self) -> String {
+        // An assistant may not start the layout checks.
+        let checks = if self.assistant_only {
+            "; the user runs DRC and LVS"
+        } else {
+            ", DRC and LVS"
+        };
+        let mut text = format!(
+            "LunarSchem draws, simulates and lays out circuits. Work in this order. \
+             1. Find parts with lib_search and never make up a symbol's name. \
+             2. Place and wire them in one edit_batch, with wire ends such as \"R1:P\". \
+             3. Check with erc_run, net_list and view_render before you simulate. \
+             4. Run sim_run, then sim_measure and sim_plot_render. \
+             5. For a layout: open the cell's own schematic, layout_batch, then layout_probe{checks}. \
+             Commands without a tool of their own: find_commands shows them and run_command runs them. \
+             A run that did not finish is not a pass: read `status`, `problems` and `diagnostics`.",
+        );
+        if self.assistant_only {
+            text.push_str(
+                " Your edits may wait for the user's review: an answer with \"staged\": true has changed nothing yet.",
+            );
+        } else if self.offers_files() {
+            text.push_str(
+                " Start with open_file, and end with save_file: edits are only in memory until then.",
+            );
+        } else {
+            text.push_str(
+                " You work in the app that the user has open; the user opens and saves the files.",
+            );
+        }
+        text
     }
 
     /// Parse and handle one newline-delimited JSON-RPC frame.
@@ -241,6 +396,13 @@ impl<B: CommandBackend> McpServer<B> {
             return None;
         }
         match serde_json::from_str::<Value>(trimmed) {
+            Ok(Value::Array(batch)) if !batch.is_empty() => {
+                let answers: Vec<Value> = batch
+                    .iter()
+                    .filter_map(|request| self.handle_request(request))
+                    .collect();
+                (!answers.is_empty()).then_some(Value::Array(answers))
+            }
             Ok(val) => self.handle_request(&val),
             Err(err) => Some(jsonrpc_err(
                 Value::Null,

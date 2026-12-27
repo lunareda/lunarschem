@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! MCP JSON-RPC 2.0 message constructors, tool schema projection from
-//! `lunarschem_engine::command_catalog()`, and PNG image content encoding.
+//! MCP JSON-RPC 2.0 message constructors, tool names of the engine's commands, and PNG image content
+//! encoding.
 
 use lunarschem_engine::command_catalog;
 use serde_json::{Value, json};
 
-pub const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
-pub const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &["2025-03-26", "2024-11-05"];
+/// The newest version spoken, which a client that asks for one not known here is offered.
+pub const MCP_PROTOCOL_VERSION: &str = "2025-11-25";
+pub const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &[
+    MCP_PROTOCOL_VERSION,
+    "2025-06-18",
+    "2025-03-26",
+    "2024-11-05",
+];
 pub const MAX_RPC_LINE_BYTES: usize = 4 * 1024 * 1024;
 
 pub const ERR_PARSE: i64 = -32700;
@@ -49,29 +55,6 @@ pub fn tool_name_to_command_id(tool_name: &str) -> Option<&'static str> {
     })
 }
 
-/// Project `lunarschem_engine::command_catalog()` into MCP `tools/list` entries.
-#[must_use]
-pub fn mcp_tools_from_catalog() -> Vec<Value> {
-    command_catalog()
-        .into_iter()
-        .map(|meta| {
-            let name = command_id_to_tool_name(meta.id);
-            let description = format!(
-                "[{}] {} (category: {}, mutates: {})",
-                meta.id,
-                meta.label,
-                meta.category,
-                meta.edits()
-            );
-            json!({
-                "name": name,
-                "description": description,
-                "inputSchema": meta.params_schema,
-            })
-        })
-        .collect()
-}
-
 /// Construct a JSON-RPC 2.0 success response object.
 #[must_use]
 pub fn jsonrpc_ok(id: Value, result: Value) -> Value {
@@ -98,8 +81,8 @@ pub fn jsonrpc_err(id: Value, code: i64, message: impl Into<String>, data: Optio
     })
 }
 
-/// Format an engine command output as an MCP `tools/call` result, emitting
-/// an `image` content block when `view.render` produces `png_base64`.
+/// Format an engine command output as an MCP `tools/call` result, with an `image` content block for a
+/// picture (`png_base64`). The JSON has no indentation, which would cost an agent more than the content.
 #[must_use]
 pub fn format_tool_result(command_id: &str, result: &Value) -> Value {
     if matches!(
@@ -112,7 +95,7 @@ pub fn format_tool_result(command_id: &str, result: &Value) -> Value {
             obj.remove("png_base64");
             obj.insert("png_base64_len".to_owned(), Value::from(b64.len()));
         }
-        let meta_text = serde_json::to_string_pretty(&meta).unwrap_or_else(|_| meta.to_string());
+        let meta_text = meta.to_string();
         return json!({
             "content": [
                 {
@@ -129,7 +112,7 @@ pub fn format_tool_result(command_id: &str, result: &Value) -> Value {
         });
     }
 
-    let text = serde_json::to_string_pretty(result).unwrap_or_else(|_| result.to_string());
+    let text = result.to_string();
     json!({
         "content": [
             {
@@ -139,6 +122,13 @@ pub fn format_tool_result(command_id: &str, result: &Value) -> Value {
         ],
         "isError": false,
     })
+}
+
+/// Add a remark for the agent to a tool's result, after the result itself.
+pub(crate) fn add_note(result: &mut Value, note: String) {
+    if let Some(content) = result.get_mut("content").and_then(Value::as_array_mut) {
+        content.push(json!({ "type": "text", "text": note }));
+    }
 }
 
 /// Format a tool execution failure as an MCP `tools/call` error result (`isError: true`).

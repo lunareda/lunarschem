@@ -12,6 +12,21 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **MCP server for outside agents: 20 tools, files, and a skill (2026-12-27):**
+  - `tools/list` gives 20 tools instead of 245 ([ADR 0048](./adr/0048-few-mcp-tools-and-skill-files.md)); `find_commands` and
+    `run_command` reach the rest. Only `crates/mcp` and the command line's `mcp` changed, no command.
+  - The server opens and saves files, answers batches and newer protocol versions, and tells of a symbol that is not found, a setting
+    that does not exist and work that is not saved. `hier.descend` works without the app.
+  - `skills/lunarschem/`: how an agent works with LunarSchem.
+  - *Checked on Linux:* 244 of the 245 commands through the new tools, 12,430 calls with wrong input, the official client library, and
+    the limits and the review in the open app. An inverter and a five-transistor amplifier drawn through the server from schematic to a
+    matching LVS and a run with the layout's wires. Then, following the skill, a NAND gate the whole way with a clean DRC, driven by a
+    tested Verilog block in one simulation.
+  - *Not checked:* `hdl.layout.run` through the server (LibreLane was not there), macOS and Windows, and the skill in each agent.
+  - *Found, not fixed here:* with ngspice 43 or older, a Verilator block reads a bus wrong without a message (its shim clears the
+    other bits; ngspice 44 fixed it). A cell named like a built-in part (`nand2`) gets that part's properties when its symbol is
+    made, and is simulated as that part. `layout.devices.place` fails as a step of `layout.batch`. A bus pin cannot be given by
+    name (`U1:d[3:0]`), only by number.
 - **Every command line option tested, and the faults that came out (2026-12-27):**
   - The workspace's PDK now goes before `$PDK`, as ADR 0026 says, in simulation, DRC, LVS and extraction, and a corner given
     with a temperature keeps its models. Before, such a run used the wrong models without a word.
