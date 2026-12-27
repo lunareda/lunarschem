@@ -118,8 +118,6 @@ LunarSchem is free software under [GPL-3.0-or-later](LICENSE). [`NOTICE`](NOTICE
 list the work it builds on. It has no accounts and no analytics; [`PRIVACY.md`](PRIVACY.md) says when it connects to the internet.
 The LunarEDA names and logos follow the [trademark policy](TRADEMARK.md).
 
-LunarSchem is an independent project, not affiliated with or endorsed by the xschem project.
-
 <div align="center"><br><sub>Part of <a href="https://github.com/lunareda">LunarEDA</a>:
 <b>LunarSchem</b> · <a href="https://github.com/lunareda/lunarwave">LunarWave</a> ·
 <a href="https://github.com/lunareda/lunarlayout">LunarLayout</a></sub></div>
