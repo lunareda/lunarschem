@@ -14,7 +14,7 @@ use lunarschem_core::{
 use crate::bbox::{BoundingBox, HasBounds, symbol_body_bounds, transform_symbol_point};
 use crate::palette::{Color, LayerPalette};
 use crate::resolver::{EmptyResolver, SymbolResolver};
-use crate::stroke_font::{measure_text_height, measure_text_width, readable_text_layout};
+use crate::stroke_font::{Centred, measure_text_height, measure_text_width, readable_text_layout};
 use crate::template::{TemplateContext, expand_template_with_evaluator};
 use crate::transform::{Transform2d, TransformStack};
 
@@ -63,6 +63,8 @@ pub enum DrawItem {
         pos: Point,
         rot: Rotation,
         flip: bool,
+        #[serde(default)]
+        centred: Centred,
         font_size: f64,
         layer: LayerRole,
         color: Color,
@@ -547,6 +549,7 @@ fn emit_graphics<'e>(
             pos: xform.apply_point(local_pos),
             rot,
             flip,
+            centred: text_centred(&text.props),
             font_size: text_font_size(text.xscale, text.yscale) * opts.text_scale(),
             layer,
             color: palette.color_for(layer),
@@ -564,6 +567,7 @@ pub struct InstanceLabelBox {
     pub anchor: Point,
     pub rot: Rotation,
     pub flip: bool,
+    pub centred: Centred,
     pub font_size: f64,
 }
 
@@ -636,12 +640,14 @@ pub fn instance_label_boxes(
         });
         let world_pos = xform.apply_point(local_pos);
         let (rot, flip) = xform.apply_text_orient(text.rot, text.flip);
+        let centred = text_centred(&text.props);
         let font_size = text_font_size(text.xscale, text.yscale) * text_scale;
         let item = DrawItem::Text {
             content: content.clone(),
             pos: world_pos,
             rot,
             flip,
+            centred,
             font_size,
             layer: text.layer,
             color: Color::rgb(0, 0, 0),
@@ -655,6 +661,7 @@ pub fn instance_label_boxes(
                 anchor: world_pos,
                 rot,
                 flip,
+                centred,
                 font_size,
             });
         }
@@ -740,12 +747,14 @@ pub fn draw_item_bounds(item: &DrawItem) -> Option<BoundingBox> {
             pos,
             rot,
             flip,
+            centred,
             font_size,
             ..
         } => {
             let width = measure_text_width(content, *font_size);
             let height = measure_text_height(content, *font_size);
-            let (display_rot, x_shift, y_shift) = readable_text_layout(*rot, *flip, width, height);
+            let (display_rot, x_shift, y_shift) =
+                readable_text_layout(*rot, *flip, *centred, width, height);
             let p0 = transform_symbol_point(Point::new(x_shift, y_shift), *pos, display_rot, false);
             let p1 = transform_symbol_point(
                 Point::new(x_shift + width, y_shift + height),
@@ -769,6 +778,15 @@ fn items_bounds(initial: Option<BoundingBox>, items: &[DrawItem]) -> Option<Boun
         }
     }
     acc
+}
+
+/// How the `hcenter` and `vcenter` attributes of a text place it.
+fn text_centred(props: &Properties) -> Centred {
+    let set = |name| props.get(name).is_some_and(prop_is_true);
+    Centred {
+        x: set("hcenter"),
+        y: set("vcenter"),
+    }
 }
 
 /// Transform an arc's start angle by an instance `(rot, flip)`.

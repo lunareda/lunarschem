@@ -202,6 +202,23 @@ C {missing_part.sym} 120 0 0 0 {name=X9}
 /// tells the formats apart by name and by content, refuses data it cannot place, and leaves
 /// `sim.load_raw` working beside it.
 #[test]
+fn a_dump_without_signals_is_told_from_a_damaged_one() {
+    let empty = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/digital/no_signals.fst"
+    ));
+    let counter = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/digital/counter.fst"
+    ));
+    assert!(crate::is_empty_dump(empty));
+    assert!(!crate::is_empty_dump(counter));
+    assert!(!crate::is_empty_dump(
+        counter.get(..400).unwrap_or_default()
+    ));
+}
+
+#[test]
 fn wave_load_reads_vcd_and_fst_into_the_same_digital_groups()
 -> Result<(), Box<dyn std::error::Error>> {
     const VCD: &[u8] = include_bytes!(concat!(

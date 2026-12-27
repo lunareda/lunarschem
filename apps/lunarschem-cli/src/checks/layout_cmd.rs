@@ -2,12 +2,11 @@
 //! `lunarschem-cli layout`: look into a GDSII or Magic layout and draw it.
 
 use std::path::Path;
-use std::sync::Arc;
 
 use lunarschem_engine::{Session, base64};
 use serde_json::{Map, Value, json};
 
-use super::verify_cmd::failure;
+use super::verify_cmd::{failure, new_session};
 use crate::assets::{infer_render_format, write_file_with_dirs};
 use crate::flags::Flags;
 
@@ -24,8 +23,7 @@ pub(crate) fn run_layout(args: &[String]) -> Result<(), String> {
         return Err("pass one layout file (.gds or .mag)".to_owned());
     };
 
-    let mut session = Session::new();
-    session.set_tool_host(Some(Arc::new(lunarschem_engine::native_tool_host())));
+    let mut session = new_session(file)?;
     let mut load = Map::from_iter([("path".to_owned(), Value::from(file.as_str()))]);
     flags.copy_text(LOAD, &mut load);
     run(&mut session, "layout.load", &Value::Object(load))?;
@@ -120,6 +118,17 @@ fn print_summary(info: &Value) {
             layer.get("name").and_then(Value::as_str).unwrap_or("?"),
             layer.get("shapes_flat").unwrap_or(&Value::Null)
         );
+    }
+    let cells = info.get("cells").and_then(Value::as_array);
+    if let Some(cells) = cells.filter(|cells| !cells.is_empty()) {
+        println!("cells:");
+        for cell in cells {
+            println!(
+                "  {:<32} {:>12} shapes",
+                cell.get("name").and_then(Value::as_str).unwrap_or("?"),
+                cell.get("shapes_flat").unwrap_or(&Value::Null)
+            );
+        }
     }
     for w in info
         .get("warnings")

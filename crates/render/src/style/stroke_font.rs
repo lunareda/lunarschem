@@ -638,12 +638,20 @@ pub const fn glyph_strokes(ch: char) -> &'static [u8] {
 
 pub use lunarschem_core::text_metrics::{measure_text_height, measure_text_width};
 
+/// Whether a text's middle stands on its anchor point, along its lines (`x`) and across them (`y`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Centred {
+    pub x: bool,
+    pub y: bool,
+}
+
 /// Compute xschem's readable text orientation (`Deg0` or `Deg270` — never upside-down)
 /// and local `(shift_x, shift_y)` anchor offset given text block `(width, height)`.
 #[must_use]
 pub const fn readable_text_layout(
     rot: lunarschem_core::Rotation,
     flip: bool,
+    centred: Centred,
     width: f64,
     height: f64,
 ) -> (lunarschem_core::Rotation, f64, f64) {
@@ -656,8 +664,20 @@ pub const fn readable_text_layout(
     };
     let shift_x_flag = (rot.quarter_turns() >= 2) ^ is_odd ^ flip;
     let shift_y_flag = matches!(rot, Rotation::Deg90 | Rotation::Deg180);
-    let shift_x = if shift_x_flag { -width } else { 0.0 };
-    let shift_y = if shift_y_flag { -height } else { 0.0 };
+    let shift_x = if centred.x {
+        width * -0.5
+    } else if shift_x_flag {
+        -width
+    } else {
+        0.0
+    };
+    let shift_y = if centred.y {
+        height * -0.5
+    } else if shift_y_flag {
+        -height
+    } else {
+        0.0
+    };
     (display_rot, shift_x, shift_y)
 }
 

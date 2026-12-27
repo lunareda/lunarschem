@@ -287,6 +287,7 @@ fn write_item(out: &mut String, item: &DrawItem, camera: &Camera2d) {
             pos,
             rot,
             flip,
+            centred,
             font_size,
             color,
             ..
@@ -296,7 +297,7 @@ fn write_item(out: &mut String, item: &DrawItem, camera: &Camera2d) {
             let width_px = measure_text_width(content, px_size);
             let height_px = measure_text_height(content, px_size);
             let (display_rot, x_shift, y_shift) =
-                readable_text_layout(*rot, *flip, width_px, height_px);
+                readable_text_layout(*rot, *flip, *centred, width_px, height_px);
             let angle = display_rot.degrees();
             if content.contains('\n') {
                 let _ = write!(

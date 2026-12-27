@@ -190,13 +190,11 @@ impl Session {
                 self.script_runtime.loaded_sources.push(s.clone());
             }
         }
+        let before = self.pdk_environment().vars;
         self.script_runtime
             .apply_config(loaded.merged.clone(), label.as_deref());
         self.script_runtime.config.strip_privileged_flags();
-        if let Some(provider) = &self.library_provider {
-            self.script_runtime
-                .sync_pdk_vars(&provider.pdk_environment().vars, false);
-        }
+        self.use_pdk_of_config(&before);
         self.workspace = Some(WorkspaceState {
             loaded,
             tools_trusted: false,

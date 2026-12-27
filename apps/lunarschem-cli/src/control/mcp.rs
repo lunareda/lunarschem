@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::io;
 use std::path::PathBuf;
 
-use lunarschem_engine::{NativeLibraryProvider, Session};
+use lunarschem_engine::Session;
 use lunarschem_mcp::{CommandBackend, McpServer};
 use lunarschem_sim::NativeNgspiceBackend;
 use serde_json::Value;
@@ -205,9 +205,7 @@ pub(crate) fn run_mcp(args: &[String]) -> Result<(), String> {
         open_session_from_file(path, &parsed.lib_dirs, &parsed.descend_path)?
     } else {
         let mut session = Session::new();
-        session.set_library_provider(Some(std::sync::Arc::new(NativeLibraryProvider::discover(
-            &parsed.lib_dirs,
-        ))));
+        crate::assets::use_libraries(&mut session, &parsed.lib_dirs);
         (
             session,
             build_search_dirs(None, &parsed.lib_dirs),

@@ -189,6 +189,37 @@ fn a_run_asks_the_host_and_its_waveform_opens() -> Result<(), String> {
 }
 
 #[test]
+fn a_run_without_signals_says_so_and_opens_no_waveform() -> Result<(), String> {
+    let mut h = with_sources(true);
+    h.app.run_hdl(false);
+    let asked = h.app.drain_platform_requests();
+    let (run_id, tab_id) = asked
+        .into_iter()
+        .find_map(|r| match r {
+            PlatformRequest::RunHdl { run_id, tab_id, .. } => Some((run_id, tab_id)),
+            _ => None,
+        })
+        .ok_or("the run did not start")?;
+    let empty = "$timescale 1ps $end\n$enddefinitions $end\n#0\n";
+    let output = HdlOutput {
+        ok: true,
+        dump_bytes: empty.as_bytes().to_vec(),
+        dump_format: Some(DumpFormat::Vcd),
+        ..HdlOutput::default()
+    };
+    h.app.deliver_hdl_result(run_id, tab_id, false, Ok(output));
+    h.idle(3);
+    let front = h.app.active_file_tab().map(|tab| tab.name());
+    assert_ne!(front, Some("tb.vcd"));
+    assert!(h.app.panel_open_here(PanelId::Digital));
+    assert!(matches!(
+        &h.app.digital.status,
+        DigitalRunStatus::Finished { ok: true, summary } if summary.contains("no signals")
+    ));
+    Ok(())
+}
+
+#[test]
 fn a_message_click_shows_its_line() -> Result<(), String> {
     let mut h = with_sources(true);
     h.app.open_source(1);

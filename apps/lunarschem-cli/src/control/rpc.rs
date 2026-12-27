@@ -9,9 +9,8 @@ use lunarschem_files::AssetSearch;
 use std::collections::BTreeSet;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
-use lunarschem_engine::{NativeLibraryProvider, Session};
+use lunarschem_engine::Session;
 use lunarschem_mcp::protocol::{
     ERR_COMMAND_FAILED, ERR_INVALID_PARAMS, ERR_INVALID_REQUEST, ERR_METHOD_NOT_FOUND, ERR_PARSE,
     MAX_RPC_LINE_BYTES, jsonrpc_err, jsonrpc_ok,
@@ -142,9 +141,7 @@ pub(crate) fn run_rpc(args: &[String]) -> Result<(), String> {
                     effective_lib_dirs.push(dir);
                 }
             }
-            session.set_library_provider(Some(Arc::new(NativeLibraryProvider::discover(
-                &effective_lib_dirs,
-            ))));
+            crate::assets::use_libraries(&mut session, &effective_lib_dirs);
             let name = parsed
                 .doc_name
                 .clone()

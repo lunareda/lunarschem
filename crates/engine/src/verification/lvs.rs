@@ -130,6 +130,30 @@ fn incomplete_instances(diagnostics: Option<&Value>) -> Vec<String> {
         .collect()
 }
 
+/// The name of the device that Netgen calls `model:rest`, whose first letter it took off. Several cards
+/// can differ in that letter alone, such as `V1`, `C1` and `X1`.
+pub(crate) fn card_of(spice: &str, model: &str, rest: &str) -> Option<String> {
+    let letter = match model.to_ascii_lowercase().as_str() {
+        "vsrc" => Some('V'),
+        "isrc" => Some('I'),
+        "vcvs" => Some('E'),
+        "vccs" => Some('G'),
+        "cccs" => Some('F'),
+        "ccvs" => Some('H'),
+        "r" | "c" | "l" => model.chars().next(),
+        _ => None,
+    };
+    if let Some(letter) = letter {
+        return Some(format!("{letter}{rest}"));
+    }
+    spice.lines().find_map(|line| {
+        let mut words = line.split_whitespace();
+        let name = words.next()?;
+        let same = name.get(1..)?.eq_ignore_ascii_case(rest);
+        (same && words.any(|word| word.eq_ignore_ascii_case(model))).then(|| name.to_owned())
+    })
+}
+
 impl Session {
     /// The netlist of a given file or of the open schematic. `lvs_format` takes the symbols' LVS form.
     pub(crate) fn schematic_side(
@@ -249,7 +273,7 @@ impl Session {
                 let mut v = json!(d);
                 if from_document
                     && let Some(obj) = v.as_object_mut()
-                    && let Some((key, name)) = self.schematic_object(d, &schematic.cell)
+                    && let Some((key, name)) = self.schematic_object(d, schematic)
                 {
                     obj.insert(key.to_owned(), json!(name));
                 }
@@ -276,16 +300,20 @@ impl Session {
     }
 
     /// What to select in the open schematic for a difference: `("instance", "M1")` or `("net", "out")`.
-    fn schematic_object(&self, d: &Difference, top: &str) -> Option<(&'static str, String)> {
+    fn schematic_object(
+        &self,
+        d: &Difference,
+        side: &SchematicSide,
+    ) -> Option<(&'static str, String)> {
         let name = d.schematic.as_deref()?;
-        if !d.cell.eq_ignore_ascii_case(top) {
+        if !d.cell.eq_ignore_ascii_case(&side.cell) {
             return None;
         }
         match d.kind {
             DifferenceKind::Net | DifferenceKind::Pin => Some(("net", name.to_owned())),
             DifferenceKind::Device | DifferenceKind::Property => {
                 // Netgen writes `model:M1`, or `model:x1/M1` for a cell it took apart.
-                let (_, path) = name.rsplit_once(':')?;
+                let (model, path) = name.rsplit_once(':')?;
                 let first = path.split('/').next()?;
                 let sch = self.document.as_schematic()?;
                 let find = |wanted: &str| {
@@ -294,11 +322,7 @@ impl Session {
                 };
                 // SPICE puts the device letter in front, and Netgen takes one letter off again.
                 find(first)
-                    .or_else(|| {
-                        ["X", "M", "R", "C", "L", "D", "Q", "V", "I"]
-                            .iter()
-                            .find_map(|letter| find(&format!("{letter}{first}")))
-                    })
+                    .or_else(|| find(&card_of(&side.spice, model, first)?))
                     // For KLayout the letter is still there: `XM1`.
                     .or_else(|| find(first.get(1..)?))
                     .map(|n| ("instance", n))

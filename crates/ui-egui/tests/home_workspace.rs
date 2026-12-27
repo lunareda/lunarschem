@@ -6,7 +6,7 @@ use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
 use lunarschem_ui_egui::workspace::NewFileKind;
 use lunarschem_ui_egui::{
     AppView, HomeSection, LunarSchemUi, PanelId, PlatformRequest, PrefsCategory, ToolPathRow,
-    WorkspaceDialogState, search_texts,
+    search_texts,
 };
 use serde_json::json;
 
@@ -359,12 +359,22 @@ fn top_switcher_and_workspace_dialogs_emit_requests_and_close_on_esc() -> Result
         "designs".to_owned(),
         NewFileKind::Schematic,
     );
-    if let Some(WorkspaceDialogState::NewFile { name, .. }) = &mut app.workspace_ui.dialog {
-        *name = "inv_1".to_owned();
-    }
     for _ in 0..4 {
         frame(&mut app, &ctx, Vec::new());
     }
+    // The name can be typed at once, also when the button behind it was double-clicked.
+    let beside = Pos2::new(5.0, 5.0);
+    for pressed in [true, false] {
+        let click = Event::PointerButton {
+            pos: beside,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        frame(&mut app, &ctx, vec![Event::PointerMoved(beside), click]);
+    }
+    frame(&mut app, &ctx, vec![Event::Text("inv_1".to_owned())]);
+    frame(&mut app, &ctx, Vec::new());
     let _ = app.drain_platform_requests();
     click(&mut app, &ctx, "modal.workspace_dialog.confirm")?;
     assert!(app.workspace_ui.dialog.is_none());

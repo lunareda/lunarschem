@@ -97,6 +97,19 @@ fn new_config_and_check_report_mistakes_with_exit_codes() -> TestResult {
             .is_some_and(|f| f.ends_with("lunarschem.local.toml"))
     );
 
+    // A name that is no setting used to be written, and nothing said that it does nothing.
+    let typo = cli(&ws, &["config", "set", "pdk.nam", "sky130A"])?;
+    assert!(!typo.status.success(), "{}", text(&typo));
+    let file = ws.join("lunarschem.toml");
+    let before = fs::read_to_string(&file)?;
+    fs::write(&file, format!("{before}\n[pdq]\nname = \"x\"\n"))?;
+    assert!(text(&cli(&ws, &["check"])?).contains("`pdq`"));
+    fs::write(&file, before)?;
+
+    // `lib` finds the symbols in the workspace's own library folder.
+    let found = cli(&ws, &["lib", "list", "--kind", "project"])?;
+    assert!(text(&found).contains("cell.sym"), "{}", text(&found));
+
     // Secrets are refused, and the TOML edit keeps the file's comments.
     let secret = cli(&ws, &["config", "set", "ai.api_key", "abc"])?;
     assert!(!secret.status.success());
@@ -127,6 +140,29 @@ fn init_converts_xschemrc_with_paths_relative_to_the_workspace() -> TestResult {
     );
     let get = cli(&tmp.0, &["config", "get", "pdk.vars.SKYWATER_MODELS"])?;
     assert_eq!(String::from_utf8_lossy(&get.stdout).trim(), "/pdk/models");
+
+    // Named from outside, a folder whose start-up file reads its own path got one that starts at the
+    // folder the command ran in.
+    fs::create_dir_all(tmp.0.join("old/syms"))?;
+    fs::write(
+        tmp.0.join("old/xschemrc"),
+        "set XSCHEM_LIBRARY_PATH [file dirname [info script]]/syms\n",
+    )?;
+    assert!(cli(&tmp.0, &["init", "old"])?.status.success());
+    let check = cli(&tmp.0, &["check", "--workspace", "old"])?;
+    assert!(check.status.success(), "{}", text(&check));
+    Ok(())
+}
+
+#[test]
+fn asking_for_help_is_no_error() -> TestResult {
+    let here = std::env::temp_dir();
+    for command in ["sim", "drc", "hdl", "check"] {
+        let out = cli(&here, &[command, "--help"])?;
+        assert!(out.status.success(), "{}", text(&out));
+        assert!(text(&out).contains(&format!("lunarschem-cli {command}")));
+    }
+    assert!(text(&cli(&here, &["--version"])?).contains(env!("CARGO_PKG_VERSION")));
     Ok(())
 }
 
@@ -247,6 +283,54 @@ fn test_command_checks_the_decks_own_meas_results() -> TestResult {
         text(&rise).contains("t60 [slow]: failed"),
         "{}",
         text(&rise)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_corner_given_with_a_temperature_keeps_the_models_of_the_workspace() -> TestResult {
+    // `--corner ss_hot:50` used to drop the workspace's section and run the schematic's own.
+    let tmp = TempDir::new("corner")?;
+    fs::write(
+        tmp.0.join("m.lib"),
+        ".lib tt\n.param rval=1k\n.endl\n.lib ss\n.param rval=2k\n.endl\n",
+    )?;
+    fs::write(
+        tmp.0.join("r.spice"),
+        "* r\n.lib \"m.lib\" tt\nV1 a 0 1\nR1 a 0 {rval}\n.op\n.end\n",
+    )?;
+    fs::write(
+        tmp.0.join("lunarschem.toml"),
+        "[corners.ss_hot]\nlib = \"ss\"\ntemperature = 125\n",
+    )?;
+    // The deck is written before ngspice is started, so the test needs no simulator.
+    let deck = |corner: &str| -> Result<String, Box<dyn std::error::Error>> {
+        let args = ["sim", "r.spice", "--corner", corner, "--deck-out", "d.cir"];
+        cli(&tmp.0, &args)?;
+        Ok(fs::read_to_string(tmp.0.join("d.cir"))?)
+    };
+    let hot = deck("ss_hot:50")?;
+    assert!(
+        hot.contains("\"m.lib\" ss") && hot.contains(".temp 50"),
+        "{hot}"
+    );
+    assert!(deck("ss_hot:50:tt")?.contains("\"m.lib\" tt"));
+    Ok(())
+}
+
+/// `--cells` listed the cells only with `--json`.
+#[test]
+fn layout_inspect_lists_the_cells() -> TestResult {
+    let tmp = TempDir::new("cells")?;
+    let head = "magic\ntech none\ntimestamp 1\n<< metal1 >>\nrect 0 0 10 10\n";
+    let placed = "use leaf  leaf_0\ntimestamp 1\ntransform 1 0 20 0 1 0\nbox 0 0 10 10\n";
+    fs::write(tmp.0.join("leaf.mag"), format!("{head}<< end >>\n"))?;
+    fs::write(tmp.0.join("top.mag"), format!("{head}{placed}<< end >>\n"))?;
+    let listed = text(&cli(&tmp.0, &["layout", "inspect", "top.mag", "--cells"])?);
+    let plain = text(&cli(&tmp.0, &["layout", "inspect", "top.mag"])?);
+    assert!(
+        listed.contains("leaf") && !plain.contains("leaf"),
+        "{listed}"
     );
     Ok(())
 }

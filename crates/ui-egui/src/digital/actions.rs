@@ -260,6 +260,10 @@ impl LunarSchemUi {
         if output.cache_hit {
             summary.push_str(", built earlier");
         }
+        let no_signals = !lint && lunarschem_engine::is_empty_dump(&output.dump_bytes);
+        if no_signals {
+            summary.push_str("; the design has no signals to record");
+        }
         self.digital.status = DigitalRunStatus::Finished {
             summary,
             ok: output.ok,
@@ -270,7 +274,13 @@ impl LunarSchemUi {
             self.go_on_with_tests();
             return;
         }
-        if !lint && output.stop.is_none() && !output.dump_bytes.is_empty() {
+        if lint {
+            return;
+        }
+        if no_signals || output.stop.is_some() || output.dump_bytes.is_empty() {
+            // Without a waveform the panel is the only place that says what came of the run.
+            self.open_panel(PanelId::Digital);
+        } else {
             let extension = output.dump_format.map_or("vcd", |f| f.id());
             let stem = ran.unwrap_or_else(|| "digital".to_owned());
             let stem = stem.rsplit('/').next().unwrap_or(&stem);

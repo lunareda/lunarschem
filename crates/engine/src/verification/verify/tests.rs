@@ -236,7 +236,23 @@ fn extraction_runs_the_testbench_with_and_without_the_wires() -> Result<(), Engi
         "{after}"
     );
     assert!(s.execute("verify.pex.decks", &other).is_err());
+
+    // A pin that the layout does not have used to be passed over.
+    let ports = json!({ "deck": deck, "port_map": { "nope": "a" } });
+    let refused = s.execute("verify.pex.decks", &ports);
+    assert!(refused.is_err_and(|e| e.to_string().contains("no pin `nope`")));
     Ok(())
+}
+
+/// Netgen takes the first letter off a name, and the wrong one of `X1`, `V1` and `C1` was selected.
+#[test]
+fn a_device_of_netgen_is_found_by_its_card() {
+    let spice = ".subckt top a b\nX1 a b amp\nV1 a 0 1\nC1 b 0 1p\nM1 a b 0 0 nch w=1\n.ends\n";
+    let card = |model: &str| crate::lvs::card_of(spice, model, "1");
+    assert_eq!(card("vsrc").as_deref(), Some("V1"));
+    assert_eq!(card("c").as_deref(), Some("c1"));
+    assert_eq!(card("amp").as_deref(), Some("X1"));
+    assert_eq!(card("nch").as_deref(), Some("M1"));
 }
 
 /// LunarSchem issue 25: Run with the layouts of the testbench's cells.

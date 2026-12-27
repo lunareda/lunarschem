@@ -147,6 +147,10 @@ pub(crate) fn run_init(args: &[String]) -> Result<(), String> {
 
 /// Read `xschemrc` into a workspace config, as `project.migrate_xschemrc` does.
 fn convert_xschemrc(rc: &Path, name: &str) -> Result<ProjectConfig, String> {
+    // From the root: the script reads its own folder, and a path from the current one would go into
+    // the workspace file.
+    let full = lunarschem_files::real_path(rc).unwrap_or_else(|_| rc.to_path_buf());
+    let rc = full.as_path();
     let text = std::fs::read_to_string(rc).map_err(|e| format!("{}: {e}", rc.display()))?;
     let mut session = Session::new();
     let out = session

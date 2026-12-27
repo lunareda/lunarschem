@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime};
 
-use lunarschem_engine::tools_status;
+use lunarschem_engine::{Session, tools_status};
+use lunarschem_script::LoadedWorkspace;
+use lunarschem_script::folder::list_workspace_entries;
 use lunarschem_script::workspace::LOCK_FILE_NAME;
 
 use super::{COMMANDS, open};
@@ -133,13 +135,16 @@ pub(crate) fn run_watch(args: &[String]) -> Result<ExitCode, String> {
     let mut last = None;
     println!("watching the workspace; press Ctrl-C to stop");
     loop {
-        let (_, ws) = open()?;
-        let stamp = newest_change(&watched_files(&ws));
+        let (session, ws) = open()?;
+        let stamp = state_of(&watched_files(&session, &ws));
         if last != Some(stamp) {
             last = Some(stamp);
             let mut cmd = std::process::Command::new(&exe);
             if let Some(dir) = super::globals::workspace_dir() {
                 cmd.arg("--workspace").arg(dir);
+            }
+            for tool in super::globals::tool_values() {
+                cmd.arg("--tool").arg(tool);
             }
             let status = cmd.arg(&what).status().map_err(|e| e.to_string())?;
             println!("-- {what} finished ({status}); waiting for changes");
@@ -148,23 +153,44 @@ pub(crate) fn run_watch(args: &[String]) -> Result<ExitCode, String> {
     }
 }
 
-fn watched_files(ws: &lunarschem_script::LoadedWorkspace) -> Vec<PathBuf> {
+/// What a run depends on: the workspace's files, and every design, symbol, source and model file in it
+/// and in its library folders. Results are left out, since a run writes them.
+fn watched_files(session: &Session, ws: &LoadedWorkspace) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = [&ws.files.shared, &ws.files.local]
         .into_iter()
         .flatten()
         .map(|(p, _)| PathBuf::from(p))
         .collect();
     let root = Path::new(&ws.root);
-    out.extend(ws.merged.testbenches.values().map(|tb| root.join(&tb.file)));
+    out.push(root.join("xschemrc"));
+    let mut folders = vec![root.to_path_buf()];
+    for dir in session.resolve_project_lib_dirs(root) {
+        if !dir.starts_with(root) {
+            folders.push(dir);
+        }
+    }
+    for folder in folders {
+        let (files, _) = list_workspace_entries(&folder);
+        out.extend(files.iter().map(|file| folder.join(file)));
+    }
+    let is_result = |path: &PathBuf| {
+        let ending = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        ["raw", "vcd", "fst"]
+            .iter()
+            .any(|e| e.eq_ignore_ascii_case(ending))
+    };
+    out.retain(|path| !is_result(path));
     out
 }
 
-fn newest_change(files: &[PathBuf]) -> SystemTime {
-    files
+/// Changes when a file is written, made or removed.
+fn state_of(files: &[PathBuf]) -> (usize, SystemTime) {
+    let times = files
         .iter()
-        .filter_map(|f| std::fs::metadata(f).and_then(|m| m.modified()).ok())
-        .max()
-        .unwrap_or(SystemTime::UNIX_EPOCH)
+        .filter_map(|f| std::fs::metadata(f).and_then(|m| m.modified()).ok());
+    times.fold((0, SystemTime::UNIX_EPOCH), |(count, newest), time| {
+        (count + 1, newest.max(time))
+    })
 }
 
 /// Every subcommand, for completion scripts.
@@ -221,4 +247,31 @@ pub(crate) fn run_completions(args: &[String]) -> Result<(), String> {
     };
     print!("{script}");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A change in a subcircuit or a symbol used to go unseen.
+    #[test]
+    fn a_watch_sees_every_file_of_the_design() -> Result<(), Box<dyn std::error::Error>> {
+        let root = std::env::temp_dir().join(format!("lunarschem_watch_{}", std::process::id()));
+        std::fs::create_dir_all(root.join("cells"))?;
+        for file in [
+            "lunarschem.toml",
+            "cells/amp.lsch",
+            "cells/amp.lsym",
+            "a.raw",
+        ] {
+            std::fs::write(root.join(file), "")?;
+        }
+        let (session, ws) = super::super::open_at(&root)?;
+        let watched = watched_files(&session, &ws);
+        let _ = std::fs::remove_dir_all(&root);
+        let sees = |name: &str| watched.iter().any(|path| path.ends_with(name));
+        assert!(sees("lunarschem.toml") && sees("amp.lsch") && sees("amp.lsym"));
+        assert!(!sees("a.raw"));
+        Ok(())
+    }
 }

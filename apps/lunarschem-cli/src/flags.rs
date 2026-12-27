@@ -13,6 +13,22 @@ pub(crate) struct Flags {
     switches: Vec<String>,
 }
 
+/// `text` from the engine with its parameters named as the options of the command line.
+pub(crate) fn with_flag_names(text: &str) -> String {
+    [
+        ("`port_map`", "`--port`"),
+        ("`includes`", "`--include`"),
+        ("`black_boxes`", "`--black-box`"),
+        ("`layouts`", "`--layout`"),
+        ("`deck_options`", "`--deck-option`"),
+        ("Give `top`", "Give `--top`"),
+    ]
+    .iter()
+    .fold(text.to_owned(), |text, (param, flag)| {
+        text.replace(param, flag)
+    })
+}
+
 impl Flags {
     /// `with_value` and `switches` name every accepted flag, so a typing mistake is an error.
     pub(crate) fn parse(

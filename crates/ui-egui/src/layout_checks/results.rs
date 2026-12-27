@@ -208,7 +208,12 @@ pub(super) fn lvs_results(
             .color(theme.text_muted),
     );
     for (index, d) in lvs.differences.iter().enumerate() {
-        let sides = match (&d.layout, &d.schematic) {
+        // The tool numbers the devices of each kind, which says little without the name on the sheet.
+        let drawn = d.schematic.as_ref().map(|s| match &d.instance {
+            Some(name) if name != s => format!("{name} ({s})"),
+            _ => s.clone(),
+        });
+        let sides = match (&d.layout, &drawn) {
             (Some(l), Some(s)) => format!("layout {l}, schematic {s}"),
             (Some(l), None) => format!("only in layout: {l}"),
             (None, Some(s)) => format!("only in schematic: {s}"),

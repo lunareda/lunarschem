@@ -237,14 +237,29 @@ fn moved_ngspice_gets_its_scripts_and_code_models() -> Result<(), Box<dyn std::e
         scripts.join("spinit"),
         "codemodel $LUNARSCHEM_NGSPICE_LIB/analog.cm\n",
     )?;
-    let env = lunarschem_toolpaths::ngspice_env(&root.path().join("bin/ngspice"));
-    assert_eq!(
-        env,
-        vec![
-            ("SPICE_SCRIPTS", scripts),
-            ("LUNARSCHEM_NGSPICE_LIB", root.path().join("lib/ngspice")),
-        ]
-    );
+    let program = root.path().join("bin/ngspice");
+    let expected = vec![
+        ("SPICE_SCRIPTS", scripts),
+        ("LUNARSCHEM_NGSPICE_LIB", root.path().join("lib/ngspice")),
+    ];
+    assert_eq!(lunarschem_toolpaths::ngspice_env(&program), expected);
+
+    // Through a link, as in `~/.local/bin`, it looked beside the link and found nothing.
+    #[cfg(unix)]
+    {
+        fs::create_dir_all(root.path().join("bin"))?;
+        fs::write(&program, "")?;
+        let elsewhere = TempRunDir::create()?;
+        let link = elsewhere.path().join("ngspice");
+        std::os::unix::fs::symlink(&program, &link)?;
+        let found = lunarschem_toolpaths::ngspice_env(&link);
+        let ends: Vec<bool> = found
+            .iter()
+            .zip(&expected)
+            .map(|(a, b)| a.0 == b.0 && a.1.canonicalize().ok() == b.1.canonicalize().ok())
+            .collect();
+        assert_eq!(ends, [true, true], "{found:?}");
+    }
     assert!(lunarschem_toolpaths::ngspice_env(Path::new("ngspice")).is_empty());
     Ok(())
 }
