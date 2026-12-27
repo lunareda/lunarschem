@@ -33,6 +33,12 @@
   - An extraction with wire resistance in which Magic loses connections (a cell whose ground is no pin, such as the
     `two-stage-opamp` example's `bias`) says so. Its netlist could not simulate.
   - `cargo clippy -D warnings` passes on Linux and Windows again: the dark macOS icon's code is only used on macOS.
+  - From the same test on Windows: every installer now carries `LICENSE` and `NOTICE`, as the portable archives do. The packager settings
+    list them, and the release workflow adds ngspice and the web app to that list.
+  - *Known, Windows:* ngspice 47's own Windows build can accept a wrong step of the Trapezoidal method at a switching edge without a
+    message. In the examples' buck converter the dead-time node then runs to 30 kV, because SKY130's poly resistor model turns
+    negative above about 700 V. The same source built for Linux, with or without OpenMP, never did it in 30 runs. Gear and
+    `trtol = 1` avoid it (16 of 16 runs), so the example uses Gear. After the release: build ngspice for Windows ourselves, and report it.
   - *Known, not changed:* Shift and the mouse wheel do not zoom LunarWave's Y axis, because the wheel then arrives as a sideways
     scroll (over the axis it works; the fix is on LunarWave's `fix/end-to-end-linux`). A label on a metal's drawing layer is not a
     pin for LVS, and the message could name the pin layer. Without a desktop portal or `zenity` the file dialogs do not open

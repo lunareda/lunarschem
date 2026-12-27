@@ -70,6 +70,12 @@ binaries = [
   { path = "lunarschem-desktop", main = true },
   { path = "lunarschem-cli" },
 ]
+# In every installer, as in the portable archives. The release workflow adds the bundled ngspice and the
+# web app at the front of this list.
+resources = [
+  { src = "../../LICENSE", target = "LICENSE" },
+  { src = "../../NOTICE", target = "NOTICE" },
+]
 
 [package.metadata.packager.macos]
 minimum-system-version = "11.0"
