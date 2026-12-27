@@ -41,10 +41,10 @@ def tool(args, work, pdk, limit, stdin=None):
     return run.stdout + run.stderr
 
 
-def magic(work, pdk, layout, cell, steps, limit):
-    """Loads a layout the way the PDK's own script does and runs `steps` on it."""
+def magic(work, pdk, layout, cell, steps, limit, merge_small=False):
+    """Loads a layout and runs `steps` on it. `merge_small` is what SKY130's DRC script does while reading."""
     if layout.endswith(".gds"):
-        merge = "gds flatglob *__example_*\ngds flatten true\n" if pdk.startswith("sky130") else ""
+        merge = "gds flatglob *__example_*\ngds flatten true\n" if merge_small and pdk.startswith("sky130") else ""
         load = f"{merge}gds ordering on\ngds read {{{layout}}}\nload {{{cell}}}\n"
     else:
         load = f"load {{{layout}}} -dereference\n"
@@ -65,7 +65,7 @@ def drc(work, pdk, layout, cell, limit):
     steps = ("drc euclidean on\ndrc style drc(full)\nbox values {*}[box values]\n"
              "box grow c 1um\ndrc check\ndrc catchup\n"
              "foreach {why boxes} [drc listall why] { puts \"RULE $why\" }\n")
-    failed, log = magic(work, pdk, layout, cell, steps, limit)
+    failed, log = magic(work, pdk, layout, cell, steps, limit, merge_small=True)
     if failed:
         return {"result": failed, "rules": []}
     rules = sorted({line[5:].strip() for line in log.splitlines() if line.startswith("RULE ")})
