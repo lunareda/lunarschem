@@ -25,7 +25,7 @@ use crate::cosim::{
 };
 use crate::deck::saves::{source_dirs, supply_save_file};
 use crate::deck::trim::trim_deck;
-use crate::measure::{NOTHING_WRITTEN, with_measure_capture, without_empty_vectors};
+use crate::measure::{EMPTY_VECTOR, NOTHING_WRITTEN, with_measure_capture, without_empty_vectors};
 use crate::raw::MAX_RAW_BYTES;
 use crate::run::launch::retry_busy;
 use crate::run::live::{LivePreview, preview};
@@ -148,7 +148,10 @@ impl NativeNgspiceBackend {
         let result = self.execute_once(request, stop, first, false);
         let nothing = match &result {
             Ok(output) => output.log.contains(NOTHING_WRITTEN),
-            Err(e) => e.to_string().contains(NOTHING_WRITTEN),
+            Err(e) => {
+                let said = e.to_string();
+                said.contains(NOTHING_WRITTEN) || said.contains(EMPTY_VECTOR)
+            }
         };
         if nothing && !stop.load(Ordering::Relaxed) {
             return self.execute_once(request, stop, watch, true);

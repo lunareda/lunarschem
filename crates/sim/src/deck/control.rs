@@ -36,10 +36,18 @@ fn control_statements(deck: &str) -> impl Iterator<Item = &str> {
         .flat_map(|line| line.split(';'))
 }
 
+/// The first analysis that a control block of `deck` runs, such as `ac dec 20 1 1G`.
+#[must_use]
+pub fn first_control_analysis(deck: &str) -> Option<&str> {
+    control_statements(deck)
+        .map(str::trim)
+        .find(|s| ANALYSES.contains(&first_word(s).as_str()))
+}
+
 /// Whether a control block of `deck` runs an analysis, so the block is what has the results.
 #[must_use]
 pub fn control_runs_analyses(deck: &str) -> bool {
-    control_statements(deck).any(|s| ANALYSES.contains(&first_word(s).as_str()))
+    first_control_analysis(deck).is_some()
 }
 
 /// Whether the control blocks change the circuit or repeat themselves, so that
@@ -83,7 +91,9 @@ pub fn with_result_writes(deck: &str) -> Option<String> {
                     .split(';')
                     .any(|s| ANALYSES.contains(&first_word(s).as_str())) =>
             {
-                out.push_str("write ");
+                // An empty vector, such as the current of a capacitor in an AC analysis, keeps
+                // ngspice up to 42 from writing the others.
+                out.push_str("remzerovec\nwrite ");
                 out.push_str(RESULTS_FILE);
                 out.push('\n');
             }
@@ -134,10 +144,13 @@ mod tests {
         let out = with_result_writes(LOOP).unwrap_or_default();
         assert!(out.contains(".control\nset appendwrite\n"), "{out}");
         assert!(
-            out.contains("tran 1n 1u\nwrite lunarschem.raw\nend\n"),
+            out.contains("tran 1n 1u\nremzerovec\nwrite lunarschem.raw\nend\n"),
             "{out}"
         );
-        assert!(out.contains("op\nwrite lunarschem.raw\n.endc"), "{out}");
+        assert!(
+            out.contains("op\nremzerovec\nwrite lunarschem.raw\n.endc"),
+            "{out}"
+        );
         assert!(with_result_writes(&LOOP.replace("op\n", "write a.raw\n")).is_none());
         assert!(!control_runs_analyses("* t\n.control\nsave all\n.endc\n"));
         let cards = analyses_as_cards(LOOP);
