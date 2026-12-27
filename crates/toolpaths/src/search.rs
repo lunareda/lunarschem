@@ -134,6 +134,21 @@ pub fn find_program(name: &str, extra: &[PathBuf]) -> Option<PathBuf> {
     })
 }
 
+/// The first executable from `names` (or `<name>.exe`) inside `dir`.
+pub(crate) fn find_program_in_dir(dir: &Path, names: &[&str]) -> Option<PathBuf> {
+    names.iter().find_map(|name| {
+        let candidates = if cfg!(windows) {
+            [format!("{name}.exe"), (*name).to_owned()]
+        } else {
+            [(*name).to_owned(), format!("{name}.exe")]
+        };
+        candidates
+            .into_iter()
+            .map(|c| dir.join(c))
+            .find(|p| is_program(p) && !is_developer_placeholder(p))
+    })
+}
+
 /// Whether `path` is one of the `/usr/bin` programs that every Mac has and that, without Apple's
 /// developer tools, only open a window offering to install them.
 fn is_developer_placeholder(path: &Path) -> bool {

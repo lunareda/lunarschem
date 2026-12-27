@@ -190,6 +190,21 @@ fn open_files_are_kept_in_the_local_file_and_reopen_with_the_workspace() -> Resu
     assert_eq!(ui.run_choice(), state.runs["designs/amp.sch"]);
     assert_eq!(now.runs, state.runs);
 
+    // Saving a session with no active workspace tab (e.g. Untitled or another workspace in front,
+    // or only saved run choices) must omit `active` instead of writing a TOML-invalid null.
+    let no_active = SessionState {
+        open: vec!["designs/amp.sch".to_owned()],
+        active: None,
+        runs: state.runs.clone(),
+    };
+    save_session(&root, &no_active)?;
+    let runs_only = SessionState {
+        open: Vec::new(),
+        active: None,
+        runs: state.runs.clone(),
+    };
+    save_session(&root, &runs_only)?;
+
     // Nothing open and nothing saved before writes nothing; closing all clears it.
     save_session(&root, &SessionState::default())?;
     let local = fs::read_to_string(dir.join("lunarschem.local.toml")).map_err(|e| e.to_string())?;
@@ -239,7 +254,9 @@ fn desktop_workspace_crud_clean_lock_and_traversal_safety() -> Result<(), String
     assert_eq!(ui.workspace_ui.root.as_deref(), Some(root.as_str()));
     assert!(ws_dir.join("lunarschem.toml").is_file());
     assert!(ws_dir.join("designs").is_dir());
-    assert!(ws_dir.join("rtl/counter.v").is_file() && ws_dir.join("layout").is_dir());
+    assert!(
+        ws_dir.join("rtl").is_dir() && ws_dir.join("tb").is_dir() && ws_dir.join("layout").is_dir()
+    );
     assert!(ui.workspace_ui.dirs.contains(&"designs".to_owned()));
 
     // Issue #11: no name makes the chosen folder itself the workspace, but only when empty.
@@ -435,5 +452,49 @@ fn a_netlist_opens_as_text_and_open_files_follow_a_rename() -> Result<(), String
         .collect();
     let at = |name: &str| (format!("hdl/{name}"), format!("{root}/hdl/{name}"));
     assert_eq!(files, [at("inv.spice"), at("timer.v")]);
+    Ok(())
+}
+
+#[test]
+fn deleting_digital_source_removes_it_from_modules_and_run_list() -> Result<(), String> {
+    let dir = temp_workspace("delete_hdl")?;
+    fs::create_dir_all(dir.join("rtl")).map_err(|e| e.to_string())?;
+    fs::create_dir_all(dir.join("tb")).map_err(|e| e.to_string())?;
+    fs::write(dir.join("rtl/pwm.v"), "module pwm(input clk);\nendmodule\n")
+        .map_err(|e| e.to_string())?;
+    fs::write(
+        dir.join("tb/tb_counter.v"),
+        "module tb_counter;\n  initial $finish;\nendmodule\n",
+    )
+    .map_err(|e| e.to_string())?;
+    let root = dir.to_string_lossy().into_owned();
+
+    let mut ui = LunarSchemUi::new();
+    open_workspace(&mut ui, &dir, &[])?;
+    super::super::hdl_files::open_picked(&mut ui, &[dir.join("rtl/pwm.v")])?;
+    super::super::hdl_files::load_project(
+        &mut ui,
+        &dir,
+        &["rtl/*.v".to_owned(), "tb/*.v".to_owned()],
+        &[],
+    )?;
+    ui.digital.top = Some("tb_counter".to_owned());
+    let listed = ui.hdl_sources_listing()?;
+    assert!(listed.to_string().contains("tb_counter"));
+
+    // Deleting tb_counter.v from the workspace removes it from digital sources and clears top.
+    ops::delete_workspace_entry(&mut ui, &root, "tb/tb_counter.v", false)?;
+    let paths: Vec<&str> = ui.digital.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(paths, ["rtl/pwm.v"]);
+    assert_eq!(ui.digital.top, None);
+    let listed = ui.hdl_sources_listing()?;
+    assert!(!listed.to_string().contains("tb_counter"));
+
+    // External deletion picked up by refresh_workspace_files also prunes clean HDL sources.
+    fs::remove_file(dir.join("rtl/pwm.v")).map_err(|e| e.to_string())?;
+    refresh_workspace_files(&mut ui, Some(&root));
+    assert!(ui.digital.files.is_empty());
+
+    let _ = fs::remove_dir_all(&dir);
     Ok(())
 }

@@ -70,10 +70,22 @@ pub(crate) fn run_new(args: &[String]) -> Result<(), String> {
         init_git(dir, !flags.has("no-hooks"))?;
     }
     println!("created workspace `{}` in {}", starter.name, dir.display());
-    if kind == WorkspaceKind::Digital {
-        println!("next: run its testbench with `lunarschem-cli hdl sim` in that folder");
-    } else {
-        println!("next: put schematics in designs/, then run `lunarschem-cli check`");
+    match kind {
+        WorkspaceKind::Digital => {
+            println!(
+                "next: add Verilog/VHDL sources in rtl/ and testbenches in tb/, then run `lunarschem-cli hdl test`"
+            );
+        }
+        WorkspaceKind::Mixed => {
+            println!(
+                "next: put schematics in designs/, Verilog/VHDL in rtl/, and testbenches in tb/"
+            );
+        }
+        WorkspaceKind::Analog => {
+            println!(
+                "next: put schematics in designs/ and testbenches in tb/, then run `lunarschem-cli check`"
+            );
+        }
     }
     Ok(())
 }

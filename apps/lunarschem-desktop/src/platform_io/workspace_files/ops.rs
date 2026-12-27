@@ -8,9 +8,7 @@ use std::process::Command;
 use lunarschem_engine::{Session, tools_status};
 use lunarschem_files::write_file;
 use lunarschem_script::folder::{self, resolve_inside_root};
-use lunarschem_script::starter::{
-    STARTER_SOURCE, Starter, WorkspaceKind, toml_quote, with_ignore_lines,
-};
+use lunarschem_script::starter::{Starter, toml_quote, with_ignore_lines};
 use lunarschem_script::workspace::LOCK_FILE_NAME;
 use lunarschem_script::{ProjectConfig, WorkspaceFormat, to_text};
 use lunarschem_ui_egui::workspace::{NewFileKind, WorkspaceFileKind, new_source_text};
@@ -70,9 +68,6 @@ pub(crate) fn create_new_workspace(
             .status();
     }
     open_workspace(ui, &dir, lib_dirs)?;
-    if starter.kind == WorkspaceKind::Digital {
-        open_any_file(ui, &dir.join(STARTER_SOURCE), lib_dirs)?;
-    }
     ui.toasts.push(
         Severity::Success,
         format!("Created workspace `{clean_name}`"),
@@ -229,7 +224,9 @@ pub(crate) fn delete_workspace_entry(
     rel_path: &str,
     is_dir: bool,
 ) -> Result<(), String> {
+    let target = resolve_inside_root(Path::new(root), rel_path)?;
     folder::delete_entry(Path::new(root), rel_path, is_dir)?;
+    ui.remove_deleted_workspace_paths(&target.to_string_lossy());
     refresh_workspace_files(ui, Some(root));
     Ok(())
 }

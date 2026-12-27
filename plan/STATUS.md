@@ -12,6 +12,14 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Workspace lifecycle, toolpaths, empty starter folders, recent workspaces, and LunarWave v0.6.3 (2026-12-27):**
+  - **Workspace session TOML serialization:** prevented `null` values (`active: None`) from being written into `lunarschem.local.toml` when closing a workspace with no active workspace tab (`SessionState` skip-serializing + array null pruning).
+  - **Digital source pruning & `default_testbench` fallback:** deleting or closing digital files now removes them from `ui.digital.files`, closes clean tabs, and refreshes HDL modules/test results; stale `[digital] default_testbench` falls back to a sole remaining testbench or explains the config setting clearly.
+  - **Toolpath overrides (`~`, `$VAR`, bin directories):** `ToolPaths::resolve_with` now expands `~` and environment variables and resolves program binaries inside directory overrides (e.g. `~/.local/opt/verible/bin`).
+  - **Empty workflow starter folders:** replaced the pre-generated starter counter with empty starter folders (`designs/`, `tb/`, `layout/` for Analog; `rtl/`, `tb/`, `layout/` for Digital; all four for Mixed) and updated CLI/UI captions.
+  - **Recent Workspaces actions:** added column-aligned remove (`×`) buttons and a right-click context menu (Open, Open in New Window, Reveal in File Manager, Open in Terminal, Copy Path, Remove from Recent) in both the Explorer and Home views.
+  - **LunarWave `v0.6.3`:** bumped `lunarwave*` dependencies to `v0.6.3` (live-results starting signal selection + vertical zoom/pan on digital logic lanes).
+  - *Checked on macOS:* `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, workspace tests, `cargo xtask layers`, `brand-check`, `ui-components`, `third-party`, and live desktop QA. *Not checked:* Linux, Windows, web build.
 - **What the test for agents on macOS found (2026-12-27):**
   - `mcp --connect` finds the app again after a restart. While the app is closed the tools say so. A command that may have reached the
     app is never sent twice.

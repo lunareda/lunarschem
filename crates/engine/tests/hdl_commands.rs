@@ -260,6 +260,45 @@ fn a_project_folder_is_read_through_its_digital_settings() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn missing_default_testbench_falls_back_or_explains_config() -> TestResult {
+    let mut s = Session::new();
+    s.execute(
+        "project.config.load_toml",
+        &json!({ "text": "[digital]\ndefault_testbench = \"tb_deleted\"\n" }),
+    )?;
+    // With a single real testbench present, falls back to it instead of failing on tb_deleted.
+    let prepared = s.execute(
+        "hdl.sim.prepare",
+        &json!({
+            "files": [
+                { "path": "rtl/pwm.v", "text": "module pwm(input clk); endmodule\n" },
+                { "path": "tb/tb_pwm.v", "text": "module tb_pwm; initial $finish; endmodule\n" }
+            ]
+        }),
+    )?;
+    assert_eq!(prepared["top"], "tb_pwm");
+
+    // With no testbench present, reports clearly that default_testbench was not found.
+    let err = s
+        .execute(
+            "hdl.sim.prepare",
+            &json!({
+                "files": [
+                    { "path": "rtl/pwm.v", "text": "module pwm(input clk); endmodule\n" }
+                ]
+            }),
+        )
+        .err()
+        .map(|e| e.to_string())
+        .unwrap_or_default();
+    assert!(
+        err.contains("default_testbench `tb_deleted`"),
+        "expected error to mention missing default_testbench, got: {err}"
+    );
+    Ok(())
+}
+
 /// A signal is found in the layout made from it, by the names in the DEF file beside the layout, and a
 /// place of the layout leads back to the source.
 #[test]

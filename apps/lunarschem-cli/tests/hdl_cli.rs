@@ -161,8 +161,8 @@ fn hdl_sim_runs_a_schematic_of_blocks() -> TestResult {
     Ok(())
 }
 
-/// A new digital workspace passes its own test, and a counter that is wrong does not. The settings
-/// are read in both formats.
+/// A new digital workspace starts empty with rtl/, tb/ and layout/; adding a design and testbench
+/// passes `hdl test`, and a broken design fails. The settings are read in both formats.
 #[test]
 fn a_new_digital_workspace_is_tested() -> TestResult {
     if !has_icarus() {
@@ -173,6 +173,14 @@ fn a_new_digital_workspace_is_tested() -> TestResult {
     let chip = dir.to_string_lossy();
     let new = ["new", &chip, "--kind", "digital", "--yaml", "--no-git"];
     assert!(cli(&new)?.status.success());
+    assert!(dir.join("rtl").is_dir() && dir.join("tb").is_dir() && dir.join("layout").is_dir());
+    let source = dir.join("rtl/counter.v");
+    let tb = dir.join("tb/tb_counter.v");
+    fs::write(&source, COUNTER_V)?;
+    fs::write(
+        &tb,
+        "`timescale 1ns/1ps\nmodule tb_counter;\n  reg clk = 0; reg rst = 1; reg en = 1; wire [3:0] q;\n  counter dut(.clk(clk), .rst(rst), .en(en), .q(q));\n  always #5 clk = ~clk;\n  initial begin\n    repeat (2) @(negedge clk); rst = 0;\n    repeat (5) @(negedge clk);\n    if (q !== 4'd5) $error(\"bad q=%0d\", q);\n    $finish;\n  end\nendmodule\n",
+    )?;
     let test = ["hdl", "test", "--project", &chip, "--json"];
     let report: Value = serde_json::from_slice(&cli(&test)?.stdout)?;
     assert_eq!(
@@ -181,8 +189,7 @@ fn a_new_digital_workspace_is_tested() -> TestResult {
         "{report}"
     );
 
-    let source = dir.join("rtl/counter.v");
-    let wrong = fs::read_to_string(&source)?.replace("count + 1'b1", "count + 2'd2");
+    let wrong = fs::read_to_string(&source)?.replace("q + 1'b1", "q + 2'd2");
     fs::write(&source, wrong)?;
     let out = cli(&test)?;
     assert_eq!(out.status.code(), Some(2));

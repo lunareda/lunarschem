@@ -573,3 +573,43 @@ fn the_command_search_works_from_home() -> Result<(), String> {
     assert_eq!(app.view, AppView::Workspace);
     Ok(())
 }
+
+#[test]
+fn recent_workspace_can_be_removed_from_explorer_and_home() -> Result<(), String> {
+    let ctx = egui::Context::default();
+    let mut app = LunarSchemUi::new();
+    app.workspace_ui.prefs.recent = vec!["/work/my-pwm".to_owned(), "/work/my-amp".to_owned()];
+    app.open_panel(lunarschem_ui_egui::PanelId::Workspace);
+    frame(&mut app, &ctx, Vec::new());
+    frame(&mut app, &ctx, Vec::new());
+
+    let r0 = app
+        .last_layout
+        .control_rects
+        .get("workspace_explorer.recent.remove.0")
+        .copied()
+        .ok_or("missing remove.0")?;
+    let r1 = app
+        .last_layout
+        .control_rects
+        .get("workspace_explorer.recent.remove.1")
+        .copied()
+        .ok_or("missing remove.1")?;
+    assert!(
+        (r0.center().x - r1.center().x).abs() < 0.5,
+        "remove buttons must align in the same column: r0={r0:?}, r1={r1:?}"
+    );
+
+    // Remove first recent entry from the Workspace Explorer sidebar.
+    click(&mut app, &ctx, "workspace_explorer.recent.remove.0")?;
+    assert_eq!(app.workspace_ui.prefs.recent, ["/work/my-amp"]);
+
+    // Remove the remaining entry from Home -> Workspace.
+    app.view = AppView::Home;
+    app.home_section = HomeSection::Workspace;
+    frame(&mut app, &ctx, Vec::new());
+    frame(&mut app, &ctx, Vec::new());
+    click(&mut app, &ctx, "workspace.recent.remove./work/my-amp")?;
+    assert!(app.workspace_ui.prefs.recent.is_empty());
+    Ok(())
+}

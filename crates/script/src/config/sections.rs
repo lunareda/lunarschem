@@ -108,10 +108,13 @@ pub struct AiChoice {
 #[serde(default)]
 pub struct SessionState {
     /// Open files, relative to the workspace.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub open: Vec<String>,
     /// The file shown last.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub active: Option<String>,
     /// What Run simulates, by schematic; those that run as drawn are left out.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub runs: BTreeMap<String, RunChoice>,
 }
 

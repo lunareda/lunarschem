@@ -322,12 +322,7 @@ mod native {
             }
             return Ok(());
         }
-        let mut value = serde_json::json!({ "open": state.open, "active": state.active });
-        if !state.runs.is_empty()
-            && let Some(obj) = value.as_object_mut()
-        {
-            obj.insert("runs".to_owned(), serde_json::json!(state.runs));
-        }
+        let value = serde_json::to_value(state).map_err(|e| e.to_string())?;
         write_setting(root, "session", Some(&value), true).map(|_| ())
     }
 

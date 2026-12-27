@@ -139,7 +139,10 @@ pub(crate) fn show_workspace_dialog(
                     form.row("Options", |ui| {
                         ui.vertical(|ui| {
                             if *kind == WorkspaceKind::Analog {
-                                ui.checkbox(use_designs_dir, "Create designs/ subfolder");
+                                ui.checkbox(
+                                    use_designs_dir,
+                                    "Create subfolders (designs/, tb/, layout/)",
+                                );
                             }
                             ui.checkbox(init_git, "Initialize Git repository");
                         });
@@ -153,11 +156,20 @@ pub(crate) fn show_workspace_dialog(
                     } else {
                         format!("{location}/{clean_name}")
                     };
-                    if kind.has_digital() {
-                        ui.label(muted_caption(
-                            "Starts with a small counter in rtl, its testbench in tb, and a folder for layouts.",
-                            theme,
-                        ));
+                    let summary = match kind {
+                        WorkspaceKind::Analog if *use_designs_dir => {
+                            Some("Starts with empty designs/, tb/, and layout/ folders.")
+                        }
+                        WorkspaceKind::Analog => None,
+                        WorkspaceKind::Digital => Some(
+                            "Starts with empty rtl/, tb/, and layout/ folders with [digital] settings.",
+                        ),
+                        WorkspaceKind::Mixed => Some(
+                            "Starts with empty designs/, rtl/, tb/, and layout/ folders with [digital] settings.",
+                        ),
+                    };
+                    if let Some(summary) = summary {
+                        ui.label(muted_caption(summary, theme));
                     }
                     ui.label(muted_caption(
                         format!("Workspace folder: {target} (must be empty or new)"),

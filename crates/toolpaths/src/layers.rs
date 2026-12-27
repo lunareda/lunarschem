@@ -179,10 +179,17 @@ impl ToolPaths {
         find: &dyn Fn(&str) -> Option<PathBuf>,
     ) -> Option<ResolvedTool> {
         let pick = |raw: &str, source: Source| -> ResolvedTool {
+            let env_or_login = |name: &str| env(name).or_else(|| self.login_env.get(name).cloned());
             let path = if tool.kind() == ToolKind::Program && is_bare_name(raw) {
                 find(raw).unwrap_or_else(|| PathBuf::from(raw))
             } else {
-                PathBuf::from(raw)
+                crate::search::expand_path(raw, None, &env_or_login)
+                    .unwrap_or_else(|_| PathBuf::from(raw))
+            };
+            let path = if tool.kind() == ToolKind::Program && path.is_dir() {
+                crate::search::find_program_in_dir(&path, tool.program_names()).unwrap_or(path)
+            } else {
+                path
             };
             let path = match tool {
                 Tool::Ngspice => crate::search::console_twin(path),
@@ -239,7 +246,10 @@ impl ToolPaths {
 }
 
 fn is_bare_name(raw: &str) -> bool {
-    Path::new(raw).components().count() <= 1 && !raw.contains(['/', '\\'])
+    !raw.starts_with('~')
+        && !raw.contains('$')
+        && Path::new(raw).components().count() <= 1
+        && !raw.contains(['/', '\\'])
 }
 
 static PATHS: RwLock<ToolPaths> = RwLock::new(ToolPaths::new());

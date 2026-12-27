@@ -73,59 +73,6 @@ const IGNORE_LINES: &[&str] = &[
     "/netlist/",
 ];
 
-/// The first source of a digital workspace, which [`Starter::files`] puts in `rtl`.
-pub const STARTER_SOURCE: &str = "rtl/counter.v";
-
-const COUNTER: &str = "\
-// A counter that counts up while it is enabled.
-module counter #(
-    parameter WIDTH = 8
-) (
-    input  wire             clk,
-    input  wire             rst_n,
-    input  wire             en,
-    output reg  [WIDTH-1:0] count
-);
-    always @(posedge clk or negedge rst_n)
-        if (!rst_n)
-            count <= {WIDTH{1'b0}};
-        else if (en)
-            count <= count + 1'b1;
-endmodule
-";
-
-const COUNTER_TEST: &str = "\
-// Checks the counter. A test that calls $error or $fatal has failed.
-`timescale 1ns / 1ps
-module tb_counter;
-    reg        clk = 1'b0;
-    reg        rst_n = 1'b0;
-    reg        en = 1'b0;
-    wire [7:0] count;
-
-    counter #(.WIDTH(8)) dut (
-        .clk  (clk),
-        .rst_n(rst_n),
-        .en   (en),
-        .count(count)
-    );
-
-    always #5 clk = ~clk;
-
-    initial begin
-        repeat (2) @(negedge clk);
-        rst_n = 1'b1;
-        en    = 1'b1;
-        repeat (10) @(negedge clk);
-        if (count !== 8'd10) $error(\"count is %0d after 10 clocks\", count);
-        en = 1'b0;
-        repeat (3) @(negedge clk);
-        if (count !== 8'd10) $error(\"count changed while it was not enabled\");
-        $finish;
-    end
-endmodule
-";
-
 impl Starter {
     /// The files to write, each with its path in the workspace. Folders come with their files.
     ///
@@ -137,10 +84,14 @@ impl Starter {
         let mut file = |path: &str, text: &str| files.push((path.to_owned(), text.to_owned()));
         if self.kind.has_schematics() && self.designs_dir {
             file("designs/.gitkeep", "");
+            if !self.kind.has_digital() {
+                file("tb/.gitkeep", "");
+                file("layout/.gitkeep", "");
+            }
         }
         if self.kind.has_digital() {
-            file(STARTER_SOURCE, COUNTER);
-            file("tb/tb_counter.v", COUNTER_TEST);
+            file("rtl/.gitkeep", "");
+            file("tb/.gitkeep", "");
             file("layout/.gitkeep", "");
         }
         Ok(files)
@@ -167,10 +118,10 @@ impl Starter {
             text.push_str(
                 "\n[digital]\n\
                  sources = [\"rtl/*.v\", \"rtl/*.sv\", \"tb/*.v\", \"tb/*.sv\", \"tb/*.py\"]\n\
-                 default_testbench = \"tb_counter\"\n\
+                 # default_testbench = \"tb_top\"\n\
                  \n\
                  [digital.layout]\n\
-                 top = \"counter\"\n\
+                 # top = \"top\"\n\
                  clock_port = \"clk\"\n\
                  clock_period_ns = 20\n",
             );
@@ -266,8 +217,12 @@ mod tests {
                     .map_err(|e| e.to_string())?;
                 assert_eq!(config.project.name.as_deref(), Some(starter.name.as_str()));
                 assert_eq!(config.digital.sources.is_empty(), !kind.has_digital());
-                let source = files.iter().any(|(path, _)| path == STARTER_SOURCE);
-                assert_eq!(source, kind.has_digital());
+                assert!(config.digital.default_testbench.is_none());
+                let has = |p: &str| files.iter().any(|(path, _)| path == p);
+                assert_eq!(has("designs/.gitkeep"), kind.has_schematics());
+                assert_eq!(has("rtl/.gitkeep"), kind.has_digital());
+                assert!(has("tb/.gitkeep"));
+                assert!(has("layout/.gitkeep"));
             }
         }
         Ok(())
