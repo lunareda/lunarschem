@@ -36,10 +36,18 @@ fn control_statements(deck: &str) -> impl Iterator<Item = &str> {
         .flat_map(|line| line.split(';'))
 }
 
+/// The first analysis that a control block of `deck` runs, such as `ac dec 20 1 1G`.
+#[must_use]
+pub fn first_control_analysis(deck: &str) -> Option<&str> {
+    control_statements(deck)
+        .map(str::trim)
+        .find(|s| ANALYSES.contains(&first_word(s).as_str()))
+}
+
 /// Whether a control block of `deck` runs an analysis, so the block is what has the results.
 #[must_use]
 pub fn control_runs_analyses(deck: &str) -> bool {
-    control_statements(deck).any(|s| ANALYSES.contains(&first_word(s).as_str()))
+    first_control_analysis(deck).is_some()
 }
 
 /// Whether the control blocks change the circuit or repeat themselves, so that
