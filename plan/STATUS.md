@@ -29,6 +29,9 @@
   when the circuit has a capacitor, whose current is empty there. *Checked:* with ngspice 42 and 47.
 - **Run on a testbench with a control block (2026-12-27):** Run asked for an analysis although the block has one. It runs it now, and
   the app names it. *Checked:* an op and AC run of the two stage amplifier in the desktop app on Linux.
+- **Verilog blocks in the served web app (2026-12-27):** a run failed until every source of its blocks was opened by hand. The page
+  asks the computer for them now, runs, and opens a block's source on a double-click. *Checked:* with the tests of the page's host.
+  *Not checked:* in a browser.
 - **Four faults from the MCP test (2026-12-27):**
   - Verilog blocks run by Verilator lost bits of a bus: with ngspice up to 43 a 0 cleared the others, and with every version
     bit 32 and up were wrong and an `inout` kept no 1. LunarSchem now compiles a mended copy of ngspice's two files.
