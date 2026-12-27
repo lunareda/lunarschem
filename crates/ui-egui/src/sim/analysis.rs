@@ -5,6 +5,7 @@
 use std::fmt::Write as _;
 
 use lunarschem_core::{Document, Instance, SymbolResolver, resolve_instance_symbol};
+use lunarschem_sim::control::first_control_analysis;
 use lunarschem_sim::extmodel::testbench::parse_spice_number;
 use lunarschem_sim::{AcSweepKind, format_spice_eng};
 
@@ -298,21 +299,22 @@ pub fn is_source_instance(inst: &Instance, resolver: &dyn SymbolResolver) -> Opt
 /// True when `raw` contains at least one SPICE analysis card (`.tran`, `.ac`, `.dc`, `.op`, `.noise`, `.tf`).
 #[must_use]
 pub fn contains_analysis_directive(raw: &str) -> bool {
-    raw.lines().any(|line| {
-        let head = line
-            .trim()
-            .split_ascii_whitespace()
-            .next()
-            .unwrap_or("")
-            .to_ascii_lowercase();
+    analysis_card(raw).is_some()
+}
+
+/// The first card of `raw` that names an analysis.
+fn analysis_card(raw: &str) -> Option<&str> {
+    raw.lines().map(str::trim).find(|line| {
+        let head = line.split_ascii_whitespace().next().unwrap_or("");
         matches!(
-            head.as_str(),
+            head.to_ascii_lowercase().as_str(),
             ".tran" | ".ac" | ".dc" | ".op" | ".noise" | ".tf"
         )
     })
 }
 
-/// Find the active analysis directive block in `doc`, if one exists.
+/// Find the block of `doc` that names its analysis, if one does: as a card such as `.tran`, or
+/// else as a command of a control block, which Run simulates as it is written.
 #[must_use]
 pub fn detect_schematic_analysis(
     doc: &Document,
@@ -321,33 +323,18 @@ pub fn detect_schematic_analysis(
     let Document::Schematic(sch) = doc else {
         return None;
     };
-    for (idx, inst) in sch.instances.iter().enumerate() {
-        if !is_netlist_command_instance(inst, resolver) {
-            continue;
-        }
-        let Some(raw) = inst.props.get("value") else {
-            continue;
-        };
-        for line in raw.lines() {
-            let trimmed = line.trim();
-            let head = trimmed
-                .split_ascii_whitespace()
-                .next()
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            if matches!(
-                head.as_str(),
-                ".tran" | ".ac" | ".dc" | ".op" | ".noise" | ".tf"
-            ) {
-                return Some(DetectedDirective {
-                    instance_idx: idx,
-                    primary_line: trimmed.to_owned(),
-                    raw_value: raw.to_owned(),
-                });
-            }
-        }
-    }
-    None
+    let find = |line_of: fn(&str) -> Option<&str>| {
+        sch.instances.iter().enumerate().find_map(|(idx, inst)| {
+            let raw = inst.props.get("value")?;
+            let line = line_of(raw)?;
+            is_netlist_command_instance(inst, resolver).then(|| DetectedDirective {
+                instance_idx: idx,
+                primary_line: line.to_owned(),
+                raw_value: raw.to_owned(),
+            })
+        })
+    };
+    find(analysis_card).or_else(|| find(first_control_analysis))
 }
 
 /// List independent voltage/current source instance names on the active schematic.
@@ -974,6 +961,28 @@ mod tests {
 
         let dc = session_with_vsource("3.3");
         assert!(suggest_smart_analysis(&dc.document, &dc.resolver()).is_none());
+    }
+
+    #[test]
+    fn a_control_block_names_the_analysis_unless_a_card_does() {
+        let named = |value: &str| {
+            let mut session = Session::new();
+            let _ = session.execute(
+                "sch.instance.place",
+                &json!({
+                    "symbol": "devices/code_shown.sym",
+                    "pos": [0.0, 0.0],
+                    "props": { "name": "SPICE", "value": value },
+                }),
+            );
+            detect_schematic_analysis(&session.document, &session.resolver())
+                .map(|d| d.primary_line)
+        };
+        let block = ".control\nsave all\nac dec 20 1 1G\n.endc";
+        assert_eq!(named(block).as_deref(), Some("ac dec 20 1 1G"));
+        let both = format!("{block}\n.tran 1n 1u");
+        assert_eq!(named(&both).as_deref(), Some(".tran 1n 1u"));
+        assert_eq!(named(".control\nsave all\n.endc"), None);
     }
 
     #[test]
