@@ -28,7 +28,8 @@ import random
 import re
 import struct
 import subprocess
-from concurrent.futures import ThreadPoolExecutor
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -310,11 +311,19 @@ def main():
                 else:
                     jobs.append(common + (gds,))
     print(f"{len(jobs)} checks", flush=True)
-    with ThreadPoolExecutor(args.jobs) as pool:
-        results = []
-        for done, result in enumerate(pool.map(check, jobs), 1):
-            results.append(result)
+    start = time.time()
+    with ThreadPoolExecutor(args.jobs) as pool, open(out / "progress.log", "w") as progress:
+        waiting = {pool.submit(check, job): at for at, job in enumerate(jobs)}
+        found = {}
+        for done, job in enumerate(as_completed(waiting), 1):
+            result = found[waiting[job]] = job.result()
+            # One line for each check as it ends, so that a run can be followed and stopped early.
+            line = f"{done}/{len(jobs)} {time.time() - start:.0f}s {result['check']} {result['result']} {result['cell']}"
+            print(line, file=progress, flush=True)
+            if result["result"] not in ("clean", "violations", "match", "mismatch", "complete", "no devices"):
+                print(f"ODD {line}: {result['why'][:200]}", flush=True)
             if done % 500 == 0 or done == len(jobs):
+                results = [found[at] for at in sorted(found)]
                 print(f"{done}/{len(jobs)}", flush=True)
                 (out / "results.json").write_text(json.dumps(results))
                 (out / "summary.md").write_text(summary(results))
