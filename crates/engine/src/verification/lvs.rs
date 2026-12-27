@@ -165,7 +165,13 @@ impl Session {
     ) -> Result<SchematicSide, EngineError> {
         let cell = optional_str(params, "schematic_cell")?;
         let Some(file) = optional_str(params, "schematic_netlist")? else {
-            return self.document_side(cell, lvs_format);
+            let mut side = self.document_side(cell, lvs_format)?;
+            // A testbench holds the cell of the layout: compare that one, not the testbench.
+            let asked = optional_str(params, "cell")?.or(Some(layout_name));
+            if let (None, Some(same)) = (cell, circuit_for(&side.spice, asked)) {
+                side.cell = same;
+            }
+            return Ok(side);
         };
         let spice = String::from_utf8_lossy(&host.read_file(file, MAX_NETLIST)?).into_owned();
         // A library's netlist has many circuits: take the one of the layout cell asked for, or else

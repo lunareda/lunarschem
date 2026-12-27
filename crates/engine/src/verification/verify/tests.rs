@@ -427,5 +427,10 @@ fn a_cell_opened_from_its_testbench_keeps_the_global_supply() -> Result<(), Engi
     let cell = s.document_side(None, true)?;
     assert_eq!(cell.cell, "cell");
     assert!(cell.spice.contains(".GLOBAL VDD"), "{}", cell.spice);
+    // From the testbench itself, the layout's cell is compared, not the testbench.
+    s.execute("hier.ascend", &json!({}))?;
+    let params = json!({ "cell": "cell" });
+    let asked = s.schematic_side(&FakeTools::default(), &params, true, "layout")?;
+    assert_eq!(asked.cell, "cell");
     Ok(())
 }
