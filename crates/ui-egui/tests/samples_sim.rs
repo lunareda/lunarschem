@@ -174,7 +174,7 @@ fn text_world_bounds(
 ) -> Option<BoundingBox> {
     let w = measure_text_width(content, font_size);
     let h = measure_text_height(content, font_size);
-    let (display_rot, x_shift, y_shift) = readable_text_layout(rot, flip, w, h);
+    let (display_rot, x_shift, y_shift) = readable_text_layout(rot, flip, Default::default(), w, h);
     let p0 = transform_symbol_point(Point::new(x_shift, y_shift), pos, display_rot, false);
     let p1 = transform_symbol_point(
         Point::new(x_shift + w, y_shift + h),

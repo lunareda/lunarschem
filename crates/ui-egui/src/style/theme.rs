@@ -334,7 +334,9 @@ impl UiTheme {
 
         visuals.widgets.hovered.bg_fill = self.surface_elevated;
         visuals.widgets.hovered.weak_bg_fill = self.surface_elevated;
-        visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, self.border_active);
+        // Not the colour of the field that has the keyboard, or two fields look focused at once.
+        visuals.widgets.hovered.bg_stroke =
+            Stroke::new(1.0_f32, self.text_muted.gamma_multiply(0.6));
         visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, self.text_primary);
         visuals.widgets.hovered.corner_radius = CornerRadius::same(6);
 

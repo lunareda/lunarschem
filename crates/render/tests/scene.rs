@@ -455,6 +455,15 @@ fn instance_label_offsets_transform_under_rotation_and_flip() {
     let height = |b: &lunarschem_render::InstanceLabelBox| b.bounds.max.y - b.bounds.min.y;
     assert!(width(&big_boxes[0]) > width(&boxes[0]) * 1.9);
     assert!(height(&big_boxes[0]) > height(&boxes[0]) * 1.9);
+
+    // `hcenter` and `vcenter` put the middle of the text on its anchor, turned or not.
+    for name in ["hcenter", "vcenter"] {
+        sym.graphics.texts[0].props.set(name, "true");
+    }
+    let centred = lunarschem_render::instance_label_boxes(&sch.instances[0], &sym, None, "", 1.0);
+    let b = &centred[0].bounds;
+    assert!((f64::midpoint(b.min.x, b.max.x) - 95.0).abs() < 1e-6);
+    assert!((f64::midpoint(b.min.y, b.max.y) - 170.0).abs() < 1e-6);
 }
 
 #[test]

@@ -342,6 +342,7 @@ pub(crate) fn paint_item(painter: &egui::Painter, item: &DrawItem, camera: &Came
             pos,
             rot,
             flip,
+            centred,
             font_size,
             color,
             ..
@@ -349,7 +350,8 @@ pub(crate) fn paint_item(painter: &egui::Painter, item: &DrawItem, camera: &Came
             let px_size = (font_size * camera.zoom).clamp(4.0, 240.0);
             let width = measure_text_width(content, *font_size);
             let height = measure_text_height(content, *font_size);
-            let (display_rot, x_shift, y_shift) = readable_text_layout(*rot, *flip, width, height);
+            let (display_rot, x_shift, y_shift) =
+                readable_text_layout(*rot, *flip, *centred, width, height);
             let col = to_color32(*color);
 
             let local = |x: f64| {
