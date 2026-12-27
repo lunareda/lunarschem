@@ -149,6 +149,12 @@ def full_cases() -> list:
     cases.append(Case("IHP comparator: extraction", "pex", "ihp-sg13g2",
                       {"layout": design(IHP, "magic/comparator.mag")}))
 
+    # Contacts in cells of their own, in a cell of few shapes: clean by the PDK's own script.
+    cases.append(Case("Sky130 SRAM inverter: DRC with Magic reports nothing for its contact cells", "drc",
+                      "sky130A", {"layout": "pdk:sky130A/libs.ref/sky130_sram_macros/gds/sky130_sram_1kbyte_1rw1r_8x1024_8.gds",
+                                  "cell": "sky130_sram_1kbyte_1rw1r_8x1024_8_pinv_17", "tool": "magic",
+                                  "clean": True}))
+
     # A metal capacitor is known to Magic by its cell only: extraction must keep it (two transistors and it).
     cases.append(Case("Sky130 metal capacitor beside an inverter: extraction keeps it", "pex", "sky130A",
                       {"layout": str(Path(__file__).resolve().parent / "designs/vpp_cap.mag"), "devices": 3}))
@@ -175,7 +181,9 @@ class Runner:
     # --- inputs ---------------------------------------------------------------------------------
 
     def path(self, value: str) -> Path:
-        """`@repo/path` is a file of a fetched design."""
+        """`@repo/path` is a file of a fetched design, `pdk:path` one of the PDKs."""
+        if value.startswith("pdk:"):
+            return self.pdk_root / value[4:]
         if not value.startswith("@"):
             return Path(value)
         repo, _, rest = value[1:].partition("/")
@@ -333,6 +341,8 @@ class Runner:
         good, status = self.drc(case, layout)
         if good is None:
             return False, status
+        if case.args.get("clean"):
+            return good == 0, f"{good} violations ({status})" + ("" if good == 0 else " (expected none)")
         broken = self.plant_drc_fault(case, layout)
         bad, _ = self.drc(case, broken, label="-planted")
         if bad is None:
