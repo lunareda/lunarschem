@@ -20,16 +20,24 @@ use crate::simulation::with_layouts::{
 use crate::verify::{Job, invalid, schema, tail};
 use crate::{EngineError, Session, parse_bool_param};
 
+pub(crate) fn check_connections_schema() -> Value {
+    json!({
+        "type": "boolean",
+        "description": "Read a GDSII layout a second time to check its connections (default true)"
+    })
+}
+
 pub(crate) fn catalog() -> Vec<CommandMeta> {
     let resistance =
         json!({ "type": "boolean", "description": "Wire resistance as well as capacitance" });
+    let check = check_connections_schema();
     vec![
         CommandMeta {
             id: "verify.pex.extract",
             label: "Extract Parasitics with Magic",
             category: "verify",
             mutates_document: false,
-            params_schema: schema(json!({ "resistance": resistance })),
+            params_schema: schema(json!({ "resistance": resistance, "check_connections": check })),
         },
         CommandMeta {
             id: "verify.pex.simulate",
@@ -38,6 +46,7 @@ pub(crate) fn catalog() -> Vec<CommandMeta> {
             mutates_document: false,
             params_schema: schema(json!({
                 "resistance": resistance,
+                "check_connections": check,
                 "port_map": { "type": "object", "description": "Schematic pin for layout pins with another name" },
                 "deck": { "type": "string", "description": "A SPICE testbench instead of the open schematic" },
                 "config": { "type": "object", "description": "Analyses, as in sim.run" },
@@ -75,12 +84,16 @@ fn check_ports(pex: &PexReport, port_map: &BTreeMap<String, String>) -> Result<(
 impl Session {
     pub(crate) fn prepare_pex(&mut self, params: &Value) -> Result<VerifyRun, EngineError> {
         let resistance = parse_bool_param(params, "resistance", false)?;
+        let single_reading = !parse_bool_param(params, "check_connections", true)?;
         let mut job = self.verify_job(params)?;
         job.extraction = self.extraction_key(params, &job.cell, resistance)?;
         Ok(VerifyRun {
             command: "verify.pex.extract",
             job,
-            kind: CheckKind::Pex { resistance },
+            kind: CheckKind::Pex {
+                resistance,
+                single_reading,
+            },
         })
     }
 
@@ -118,6 +131,7 @@ impl Session {
     /// results as one overlay.
     pub(crate) fn prepare_pex_simulate(&mut self, params: &Value) -> Result<LongRun, EngineError> {
         let resistance = parse_bool_param(params, "resistance", false)?;
+        let single_reading = !parse_bool_param(params, "check_connections", true)?;
         let port_map = names_param(params, "port_map")?;
         let mut sim_params = params.clone();
         if let Some(obj) = sim_params.as_object_mut() {
@@ -155,6 +169,7 @@ impl Session {
                 let options = PexOptions {
                     timeout_ms: job.timeout_ms,
                     resistance,
+                    single_reading,
                 };
                 let host = job.host.as_ref();
                 let pex = run_pex(host, &job.source, &job.pdk, &job.cell, options)?;

@@ -276,6 +276,7 @@ impl Layouts {
                     command: "verify.pex.extract",
                     kind: CheckKind::Pex {
                         resistance: chosen.key.resistance,
+                        single_reading: true,
                     },
                     job: Job {
                         extraction: Some(chosen.key),
@@ -300,6 +301,8 @@ impl Layouts {
                     let options = PexOptions {
                         timeout_ms: job.timeout_ms,
                         resistance: key.resistance,
+                        // A run shows no extraction notes, so a warning would be lost.
+                        single_reading: true,
                     };
                     let host = job.host.as_ref();
                     let made = run_pex(host, &job.source, &job.pdk, &job.cell, options)?;

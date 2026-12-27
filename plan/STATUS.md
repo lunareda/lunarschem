@@ -5,6 +5,10 @@
 > public repository: [`HISTORY.md`](../HISTORY.md).
 
 ## Active Focus
+- **"Check GDSII connections" switch (2026-12-27):** on the Extraction and LVS pages, `check_connections` on the
+  commands, `--no-connection-check` on the command line; on by default, off in the extraction a simulation makes.
+  Needs a LunarLayout with `single_reading`: on this branch it builds only with that LunarLayout until it is tagged
+  and pinned. *Checked:* `cargo xtask verify` and the desktop app, with the local LunarLayout. *Not checked:* a browser.
 - **Current milestone:** v0.1.0 release preparation (target 2026-12-29), tracked in
   [`plan/release-readiness.md`](./release-readiness.md).
 - **Public start (2026-12-26 to 27):** a fresh public repository with one first commit from

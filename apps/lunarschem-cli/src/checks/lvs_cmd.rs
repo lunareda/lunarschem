@@ -82,7 +82,7 @@ fn lvs(args: &[String]) -> Result<bool, String> {
             "layout-netlist",
             "log",
         ],
-        &["json"],
+        &["no-connection-check", "json"],
     )?;
     let [layout, schematic] = flags.positional.as_slice() else {
         return Err("pass a layout (.gds or .mag) and a schematic (.sch or .spice)".to_owned());
@@ -90,6 +90,8 @@ fn lvs(args: &[String]) -> Result<bool, String> {
     let mut params = common(&flags)?;
     params.insert("layout".to_owned(), Value::from(layout.as_str()));
     flags.copy_text(&["schematic-cell", "tool"], &mut params);
+    let check = !flags.has("no-connection-check");
+    params.insert("check_connections".to_owned(), Value::Bool(check));
     copy_deck_options(&flags, &mut params)?;
     for (flag, key) in [("include", "includes"), ("black-box", "black_boxes")] {
         params.insert(key.to_owned(), Value::from(flags.all(flag).to_vec()));

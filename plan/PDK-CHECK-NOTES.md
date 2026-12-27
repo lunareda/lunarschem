@@ -99,6 +99,59 @@ sram_macros ran before later fixes: rerun. IHP SRAM macros: not run.
 - SKY130 IO: 4 sio nhvnative cells are "not complete" from GDSII ("Wire width snapped"), and
   `sio_clamp_Pcap_4x5` writes no netlist. The app reports both honestly.
 
+### LVS mismatches by cause (in progress)
+
+- Each mismatch recompared (flat Netgen) with split nets joined and with transistor bodies ignored
+  (/tmp/ls_perf/why_net.py, 519 cells): 228 differ in pins only, 59 are explained by split nets or
+  floating bodies (a cell without its own taps), 206 still differ.
+- Nets on transistor terminals, Magic against a KLayout trace of the same GDSII
+  (/tmp/ls_perf/kl/run.py), mismatched cells without resistors: 335 agree at once, 30 did not. 20 GF180
+  SRAM cells: Magic joins grounds through the substrate (normal for Magic; a missing metal ground strap
+  is then not seen). IHP and SKY130: 5 are pieces sharing one label, 1 the trace could not read.
+  Cells with resistors (most IO cells) are not covered.
+- OPEN, WRONG ANSWER: IHP sg13g2_GateDecode from GDSII: Magic shorts input `en` to the supply. A pMOS
+  contact whose active is in one cell and `pSD` implant in the neighbour is read as an n-well tap. Plain
+  Magic does the same; with every cell merged while reading it is right (18 nets, as KLayout). The app
+  merges only cells without text. Also in the IOPadTriOut and IOPadInOut cells that hold it.
+  Decided: detect and warn, full fix later (GitHub issue). Warning added (ferrolayout, not committed):
+  GDSII is read a second time with all cells merged and texts below the top left out; extraction, and a
+  mismatching LVS, say so when transistor nets differ. Sample of about 370 cells: no warning on
+  standard cells, SKY130 IO or GF180 IO; GF180 SRAM one (lcol4_512: a real false short, see below). Doubles the time of a GDSII extraction.
+  Switch added (on by default, user's decision): "Check GDSII connections" on the Extraction and LVS
+  pages, `check_connections` on the commands, `--no-connection-check` in the CLI. Off in the extraction a
+  simulation run does, which shows no notes. Checked in the desktop app; not in the browser. LunarSchem
+  builds with it only after LunarLayout is tagged and the pin moved.
+- IHP IO: the schematics list substrate taps (ptap1) that Magic does not extract, so those cells cannot
+  match with Netgen. IHP's KLayout deck also differs on the three tried; its .spice netlist calls
+  devices as empty subcircuits, which the app showed as MISMATCH with 0 devices: now "not complete"
+  (ferrolayout, tested, not committed).
+- LVS of the largest IO cell (top_sio_macro, mismatching) exceeded 15 minutes with the retries.
+
+### Are the unmatched cells the app's doing? (all 206 done)
+
+Each cell extracted by plain Magic four ways (as read, flattened, cells without text merged, both) and
+compared with Netgen against the app's netlist and against the schematic (/tmp/ls_perf/isapp/).
+
+- The app's circuit is one of plain Magic's in all 206 (133 without merging, 72 only with the app's
+  merging). The earlier direct.py cross-check merges as the app does, so it could not see the next point.
+- APP, 5 SKY130 IO cells (gpio_ovtv2_buf_localesd, sio_in_diff_localesd, sio_pudrvr_reg_leak,
+  top_pwrdetv2, gpiov2_buf_localesd): merging makes Magic see the drawn `li1.short`/`met1.short` markers
+  as resistors, which the schematic does not list. They have both ends on one net or one end open. Plain
+  Magic without merging loses them and matches in 3 of the 5. Not changed.
+  User's decision (2026-12-27): document these, fix later. To go on the results page.
+- IHP, schematic lists ptap1 that Magic does not extract, nothing else differs: 27.
+- GF180 SRAM and others, layout has more nets than schematic: 47; KLayout trace of the GDSII agrees
+  (36 at once, 11 with substrate connected). Unstrapped leaf cells is the likely reason (seen in some).
+- Transistor counts differ, GF180 9 and SKY130 11; layout counts agreed with KLayout earlier.
+- SKY130, same devices, more nets: 26; trace agrees for 16, 10 have resistors and were not traced.
+- NOT EXPLAINED, 80: SKY130 several device kinds 31 (20 of the wider set have a wpad block in the
+  schematic Netgen did not open), resistor counts 18, other 5; GF180 sizes or connections 13; IHP taps
+  plus other devices 9 and other 4.
+- With the hierarchy kept, as the app's LVS compares: unmerged Magic is closer to the schematic only for
+  the 3 that match (GDSII cells), merging is closer for 5. Unexplained with the last cell (top_sio): 81,
+  of which 53 differ in connections or devices, 16 only in sizes, 12 only in pins.
+- The IHP pads holding GateDecode also carry the false short (plain Magic has it too).
+
 ## Checks for wrong answers
 
 1. Transistors in the app's GDSII netlist against KLayout's gate regions, every cell
@@ -115,3 +168,30 @@ sram_macros ran before later fixes: rerun. IHP SRAM macros: not run.
    layout fixes; list the recorded exceptions and what the set leaves out.
 
 To do: move the two check scripts into scripts/pdk-checks before their numbers go on the page.
+
+## GF180 SRAM connection warning, settled (2026-12-27)
+
+gf180mcu_ocd_ip_sram `lcol4_512_3v512x8m81` from GDSII: a REAL false short, the warning is right. Magic
+puts six two-terminal source/drain nodes (between series transistors) on the ground net; reading with all
+cells merged keeps them apart, and a KLayout trace of the flattened layout finds them apart
+(/tmp/ls_perf/night/sram/). Plain Magic does the same, so it is not the app. Second confirmed case after
+IHP GateDecode, the first in an SRAM. Other column cells and the full macros were not examined.
+
+## Issue draft, not posted
+
+Held on the user's word (2026-12-27); to be posted on the public repository after launch.
+
+**GDSII extraction can short or open nets when a device's layers are split across cells**
+
+Magic builds its layers from one cell at a time. If the shapes of a contact or transistor are in
+different cells, it can read them wrongly. Example: IHP SG13G2 `sg13g2_GateDecode`. A pMOS contact's
+active is in one cell and its `pSD` implant in the neighbouring cell. Magic reads an n-well tap, which
+shorts input `en` to the supply. Plain Magic does the same. Reading with all cells merged gives the right
+connections.
+
+Current behaviour: LunarLayout warns when a second, merged reading gives a different number of
+transistor nets. The netlist itself is unchanged.
+
+Full fix: produce the netlist from a reading that is right in this case, while keeping pin and net names
+and without joining nets that only share a label. Retest all GDSII checks, including memory arrays and
+large cells.

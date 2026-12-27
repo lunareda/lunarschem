@@ -13,7 +13,7 @@ use crate::check_run::{CheckKind, Checked, VerifyRun};
 use crate::layout::optional_str;
 use crate::registry::CommandMeta;
 use crate::verify::{deck_options, invalid, schema, tail};
-use crate::{EngineError, Session, parse_u32_param};
+use crate::{EngineError, Session, parse_bool_param, parse_u32_param};
 
 /// Differences listed in a result unless `max_differences` says otherwise.
 const DEFAULT_LISTED: u32 = 100;
@@ -237,6 +237,7 @@ impl Session {
             includes,
             black_boxes,
             deck_options,
+            single_reading: !parse_bool_param(params, "check_connections", true)?,
         };
         Ok(VerifyRun {
             command: "verify.lvs.run",

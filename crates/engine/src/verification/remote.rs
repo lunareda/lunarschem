@@ -32,7 +32,7 @@ pub const MAX_REMOTE_LAYOUT_BYTES: usize = 64 * 1024 * 1024;
 const MAX_REPLY_TEXT: usize = 4 * 1024 * 1024;
 
 /// Settings that are passed on. Every other one names a file, or a program to run.
-const PASSED_ON: [&str; 8] = [
+const PASSED_ON: [&str; 9] = [
     "pdk",
     "timeout_s",
     "max_markers",
@@ -41,6 +41,7 @@ const PASSED_ON: [&str; 8] = [
     "lvs_format",
     "black_boxes",
     "resistance",
+    "check_connections",
 ];
 
 /// The files [`answer_remote_check`] looks for in its folder.

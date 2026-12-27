@@ -336,14 +336,27 @@ fn settings(
             }
             ui.end_row();
             against(ui, frame, pressed, choices);
+            ui.end_row();
+            second_reading(ui, frame, state);
         }
         CheckPage::Extraction => {
             let r = ui.checkbox(&mut state.resistance, "Wire resistance too");
             frame
                 .layout
                 .register_rect("layout_checks.resistance", r.rect);
+            ui.end_row();
+            second_reading(ui, frame, state);
         }
     });
+}
+
+fn second_reading(ui: &mut Ui, frame: &mut PanelFrame<'_>, state: &mut LayoutChecksState) {
+    let r = ui
+        .checkbox(&mut state.check_connections, "Check GDSII connections")
+        .on_hover_text("Reads the file a second time and warns when the nets differ. Slower.");
+    frame
+        .layout
+        .register_rect("layout_checks.check_connections", r.rect);
 }
 
 /// What an LVS result is of, when that is not the schematic chosen now.
