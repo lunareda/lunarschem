@@ -52,6 +52,10 @@ python3 scripts/pdk-checks/pdk_checks.py --suite full --only "IHP"
 `cells.py` runs DRC, extraction and LVS on every cell of the installed PDKs and counts the results.
 It takes over an hour, so it is not part of `cargo xtask verify`; run it before updating the docs
 page `reference/pdk-compatibility`.
+A cell whose shapes its `.mag` file does not hold is checked from the GDSII file instead.
+`cells.py --compare-gds 200` checks 200 cells of each PDK from both files and lists where they disagree.
+`direct.py <the --out folder>` runs Magic, KLayout and Netgen on those cells without LunarSchem and lists
+where the two disagree.
 
 `cargo xtask verify` runs everything in one go: the code checks, the browser build, this comparison
 and the full suite above. `--quick` leaves the PDKs out.

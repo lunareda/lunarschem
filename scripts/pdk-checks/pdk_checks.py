@@ -149,6 +149,10 @@ def full_cases() -> list:
     cases.append(Case("IHP comparator: extraction", "pex", "ihp-sg13g2",
                       {"layout": design(IHP, "magic/comparator.mag")}))
 
+    # A metal capacitor is known to Magic by its cell only: extraction must keep it (two transistors and it).
+    cases.append(Case("Sky130 metal capacitor beside an inverter: extraction keeps it", "pex", "sky130A",
+                      {"layout": str(Path(__file__).resolve().parent / "designs/vpp_cap.mag"), "devices": 3}))
+
     # Simulation of the designs' own testbenches.
     for tb in ("tb_icell", "tb_vbias", "tb_thermo15"):
         cases.append(Case(f"Sky130 {tb}: simulation", "sim", "sky130A",
@@ -369,13 +373,19 @@ class Runner:
         layout = self.path(case.args["layout"])
         target = self.out / "pex" / (layout.stem + ".spice")
         target.parent.mkdir(parents=True, exist_ok=True)
-        code, _, err = self.run(case, ["pex", str(layout), "--pdk", case.pdk, "-o", str(target)])
+        code, out, err = self.run(case, ["pex", str(layout), "--pdk", case.pdk, "-o", str(target)])
         if code != 0:
             return False, f"exit {code}: {last_line(err)}"
         text = target.read_text(errors="replace") if target.exists() else ""
         devices = sum(1 for line in text.splitlines() if line[:1] in "XMxm")
         caps = sum(1 for line in text.splitlines() if line[:1] in "Cc")
-        return devices > 0, f"{devices} devices, {caps} capacitors"
+        wanted = case.args.get("devices")
+        if not wanted:
+            return devices > 0, f"{devices} devices, {caps} capacitors"
+        # The command line's own count: the written file also holds the lines around the circuit.
+        told = re.search(r"(\d+) devices", out)
+        found = int(told.group(1)) if told else 0
+        return found == wanted, f"{found} devices" + ("" if found == wanted else f" (expected {wanted})")
 
     # --- planted faults -------------------------------------------------------------------------
 

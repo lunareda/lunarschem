@@ -12,6 +12,11 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Checks compared with the tools run directly (2026-12-27, in progress):** `cells.py` now checks GDS-only cells
+  from GDSII, runs the PDKs' KLayout DRC too (GF180 through `klayout-docker.sh`) and runs in batches; `direct.py`
+  runs Magic, KLayout and Netgen without LunarSchem and lists disagreements. This found three faults, fixed on
+  LunarLayout's `perf/release-batch`. The new PDK suite case (a SKY130 metal capacitor) **fails on the pinned
+  LunarLayout v0.5.0** until a new tag. *Still to run:* most libraries; the docs page is to be rewritten from them.
 - **Final runs on `perf/release-batch` (2026-12-27):**
   - `cargo xtask verify`: all code checks and netlist/simulation parity (156 of 156 as recorded or better) pass; 31 of
     32 PDK checks. The one failure is GF180 DRC with the PDK's KLayout deck: this Mac's KLayout has Ruby 2.6 and the

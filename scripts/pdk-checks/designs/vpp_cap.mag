@@ -1,0 +1,11 @@
+magic
+tech sky130A
+magscale 1 2
+timestamp 1
+use sky130_fd_pr__cap_vpp_11p5x11p7_m1m2m3_shieldl1m5_floatm4 X1
+transform 1 0 0 0 1 0
+box 0 0 2300 2340
+use sky130_fd_sc_hd__inv_1 X2
+transform 1 0 8000 0 1 0
+box 0 0 276 544
+<< end >>
