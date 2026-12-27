@@ -208,7 +208,7 @@ fn show_structured_sections(
             ui.add(
                 egui::TextEdit::singleline(&mut pdk_name_draft)
                     .margin(crate::style::INPUT_MARGIN)
-                    .hint_text("e.g. sky130, gf180mcu")
+                    .hint_text("e.g. sky130A, gf180mcuD")
                     .desired_width(w),
             )
             .accept_set_value(ui, &mut pdk_name_draft);

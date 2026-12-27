@@ -212,3 +212,34 @@ fn a_workspace_opened_again_reads_the_sources_of_its_testbench() -> Result<(), S
     let _ = fs::remove_dir_all(&dir);
     Ok(())
 }
+
+/// The file list stops in a very deep or large folder, and a refresh took the sources beyond for deleted.
+#[test]
+fn a_refresh_keeps_a_source_that_the_file_list_leaves_out() -> Result<(), String> {
+    let dir = scratch_dir("source_deep")?;
+    let below = ["ip"; 12].join("/");
+    let deep = dir.join(&below);
+    fs::create_dir_all(&deep).map_err(|e| e.to_string())?;
+    let write = |path: PathBuf, text: &str| fs::write(path, text).map_err(|e| e.to_string());
+    write(
+        dir.join("lunarschem.toml"),
+        &format!("[digital]\nsources = [\"*.v\", \"{below}/*.v\"]\n"),
+    )?;
+    write(deep.join("counter.v"), "module counter;\nendmodule\n")?;
+    write(
+        dir.join("tb.v"),
+        "module tb;\n  counter dut ();\nendmodule\n",
+    )?;
+    let mut ui = app();
+    super::super::workspace_files::open_workspace(&mut ui, &dir, &[])?;
+    open_files(&mut ui, &[dir.join("tb.v")], &[]);
+    pump_until(&mut ui, None, |ui| ui.digital.files.len() > 1)?;
+    super::super::workspace_files::refresh_workspace_files(&mut ui, None);
+    assert_eq!(ui.digital.files.len(), 2);
+
+    fs::remove_file(deep.join("counter.v")).map_err(|e| e.to_string())?;
+    super::super::workspace_files::refresh_workspace_files(&mut ui, None);
+    assert_eq!(ui.digital.files.len(), 1, "a deleted one goes");
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}

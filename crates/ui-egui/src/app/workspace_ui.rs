@@ -315,6 +315,8 @@ impl LunarSchemUi {
     /// Drop clean in-memory HDL sources under `root` that disappeared from disk (for example,
     /// deleted in the Workspace panel or externally via Finder/terminal).
     fn prune_missing_workspace_sources(&mut self, root: &str, present_rel_files: &[String]) {
+        let host = self.layout_tool_host.0.clone();
+        let on_disk = |path: &str| host.as_ref().is_some_and(|h| h.stamp(path).is_some());
         let mut to_remove = Vec::new();
         for file in &mut self.digital.files {
             let Some(disk_path) = file.disk_path.as_deref() else {
@@ -336,7 +338,8 @@ impl LunarSchemUi {
             {
                 continue;
             }
-            if present_rel_files.iter().any(|p| p == &rel_str) {
+            // The listing stops in very deep and very large folders.
+            if present_rel_files.iter().any(|p| p == &rel_str) || on_disk(disk_path) {
                 continue;
             }
             if file.is_dirty() {

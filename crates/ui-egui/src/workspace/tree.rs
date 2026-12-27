@@ -265,7 +265,7 @@ fn render_node(
         };
         let open_override = (cx.filtering || (cx.reveal && inside().is_some())).then_some(true);
         let label = if count == 0 {
-            format!("{dir_name}/  (empty)")
+            format!("{dir_name}/  (no design files)")
         } else {
             format!("{dir_name}/")
         };

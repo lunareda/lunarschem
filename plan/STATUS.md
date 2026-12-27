@@ -27,6 +27,8 @@
     says **Failed**. A run without a single result is an error, not a plot of ngspice's constants.
   - Also from macOS: a workspace that is closed and opened again reads its Verilog and VHDL files again. Closing lets go of the
     sources without a tab, but they still counted as read, so its testbench failed on an unknown module.
+  - A refresh of the files panel keeps the sources that its list does not reach (more than ten folders deep, or past 4,000 files); it
+    took them for deleted. A folder with only other files in it says "no design files" instead of "empty".
   - LVS against an empty sheet asks for the schematic, and `check` takes a folder with the program inside as a tool path.
   - An extraction with wire resistance in which Magic loses connections (a cell whose ground is no pin, such as the
     `two-stage-opamp` example's `bias`) says so. Its netlist could not simulate.
