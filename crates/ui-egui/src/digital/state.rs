@@ -256,6 +256,17 @@ pub struct DigitalUiState {
     pub(crate) project: Option<String>,
     /// They were asked for because one of them was opened, so they are only listed.
     pub(crate) project_beside: bool,
+    /// The simulation that starts once the host has read the sources of its blocks.
+    pub(crate) run_when_read: Option<RunWhenRead>,
+}
+
+/// A simulation that waits for the sources of its blocks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RunWhenRead {
+    /// The tab of its schematic.
+    pub tab_id: u64,
+    /// All enabled corners, not one run.
+    pub corners: bool,
 }
 
 /// What the editor keeps for the text of one side, when two sources are shown side by side.

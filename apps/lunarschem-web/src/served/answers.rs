@@ -47,6 +47,10 @@ impl ServedHost {
                     self.answered = true;
                     answer.and_then(|answer| self.opened(ui, &answer))
                 }
+                (Ask::Sources, Err(why)) => {
+                    ui.hdl_project_unread();
+                    Err(why)
+                }
                 (_, Err(why)) => Err(why),
                 (Ask::Look, Ok(answer)) => {
                     self.looked(ui, &answer);

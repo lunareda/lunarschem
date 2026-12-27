@@ -126,6 +126,19 @@ impl LunarSchemUi {
     pub fn deliver_hdl_project(&mut self, files: Vec<OpenedHdlFile>) {
         let active = self.digital.active;
         let added = self.add_sources(files, true);
+        if let Some(run) = self.digital.run_when_read {
+            self.digital.active = active;
+            if run.tab_id == self.active_tab_id {
+                self.lend_sources();
+                if run.corners {
+                    self.trigger_run_corners();
+                } else {
+                    self.trigger_run_sim_direct();
+                }
+            }
+            self.digital.run_when_read = None;
+            return;
+        }
         if std::mem::take(&mut self.digital.project_beside) {
             self.digital.active = active;
             return;

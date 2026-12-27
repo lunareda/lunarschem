@@ -298,6 +298,20 @@ impl Session {
         &self.sim_cosim
     }
 
+    /// The sources of the last prepared deck's blocks that the app has not lent: a host whose files
+    /// the engine cannot read itself has to be asked for them.
+    #[must_use]
+    pub fn unread_block_sources(&self) -> Vec<String> {
+        let lent = self.lent_sources();
+        let mut unread: Vec<String> = Vec::new();
+        for path in self.sim_cosim.blocks.iter().flat_map(|b| &b.sources) {
+            if !unread.contains(path) && !lent.iter().any(|f| f.path == *path) {
+                unread.push(path.clone());
+            }
+        }
+        unread
+    }
+
     /// One build job per block module in `deck`, with its sources from `hdl_files` or the
     /// project folder.
     pub(crate) fn cosim_jobs(

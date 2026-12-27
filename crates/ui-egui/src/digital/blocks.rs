@@ -168,7 +168,7 @@ impl LunarSchemUi {
         }
         self.open_panel(PanelId::Digital);
         match self.session.digital_folder() {
-            Some(dir) if self.web_sim.is_none() => {
+            Some(dir) if !self.in_browser_only() => {
                 self.digital.pending_reveal = Some((source, line));
                 let include_dirs = self.session.project_config().digital.include_dirs.clone();
                 self.platform_requests

@@ -101,6 +101,50 @@ fn a_design_opens_from_the_computer_and_saves_back_there() -> Result<(), String>
     Ok(())
 }
 
+/// The page cannot read the Verilog of a block itself. It asks the computer, then runs.
+#[test]
+fn a_run_reads_the_sources_of_its_blocks_from_the_computer() -> Result<(), String> {
+    let mut page = Page::open();
+    page.ui.request_open_workspace_file("/work", "tb.lsch");
+    let symbol = r#"(lunarschem_sym (version 1)
+  (prop "type" "hdl") (prop "template" "name=U1") (prop "hdl_module" "inv")
+  (prop "hdl_language" "verilog") (prop "hdl_sources" "rtl/inv.v")
+  (pin "a" (dir in) (at -20 0) (size 5 5)) (pin "y" (dir out) (at 20 0) (size 5 5)))"#;
+    let text = r#"(lunarschem_sch (version 1)
+  (instance "inv.lsym" (at 0 0) (rot 0) (flip false) (prop "name" "U1"))
+  (instance "devices/code_shown.sym" (at 0 100) (rot 0) (flip false) (prop "name" "S")
+    (prop "value" ".tran 1n 10n")))"#;
+    let symbols = json!([{ "name": "inv.lsym", "text": symbol }]);
+    page.answer(
+        "design",
+        json!({ "stamp": "s1", "text": text, "symbols": symbols, "sheets": [] }),
+    );
+    let runs = |page: &mut Page| {
+        let requests = page.ui.drain_platform_requests();
+        requests
+            .iter()
+            .filter(|r| matches!(r, PlatformRequest::RunSimulation { cosim: Some(_), .. }))
+            .count()
+    };
+
+    page.ui.trigger_run_sim();
+    let file = json!({ "name": "rtl/inv.v", "path": "/work/rtl/inv.v", "stamp": "v1",
+        "text": "module inv(input a, output y); assign y = ~a; endmodule" });
+    let asked = page.answer("sources", json!({ "files": [file] }));
+    assert_eq!(asked["sources"], json!(["rtl/inv.v"]));
+    assert_eq!(runs(&mut page), 1, "{:?}", page.ui.last_error());
+
+    // One that is not there is asked for once, and the run says so.
+    page.ui.digital.files.clear();
+    page.ui.session.lend_sources(Vec::new());
+    page.ui.trigger_run_sim();
+    page.answer("sources", json!({ "files": [] }));
+    assert_eq!(runs(&mut page), 0);
+    assert!(page.asked.borrow().is_empty());
+    assert!(page.ui.last_error().is_some());
+    Ok(())
+}
+
 /// A new design has no file, and the browser's own dialog would save it to the wrong device.
 #[test]
 fn a_new_design_asks_for_a_name_in_the_served_folder() {

@@ -401,6 +401,7 @@ impl LunarSchemUi {
         let params = Value::Object(params);
         let prepared = match self.session.execute("sim.prepare", &params) {
             Ok(v) => v,
+            Err(_) if self.run_with_sources_of_host(false) => return,
             Err(err) => {
                 let msg = err.to_string();
                 self.sim_ui.status = SimRunStatus::Failed {
