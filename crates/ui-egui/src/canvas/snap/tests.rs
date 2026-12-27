@@ -2,7 +2,7 @@
 use lunarschem_core::{
     MemoryLibrary, Pin, PinDirection, Properties, Rotation, Schematic, Symbol, Wire,
 };
-use lunarschem_render::EmptyResolver;
+use lunarschem_render::{EmptyResolver, Scene2d};
 
 use super::*;
 
@@ -68,6 +68,50 @@ fn hit_test_prioritizes_small_wire_near_component_pin() {
         hit_test_document(&doc, &EmptyResolver, Point::new(120.0, 20.0), 12.0),
         HitTarget::Instance(0)
     );
+}
+
+/// A net label on a pin of a block lies over the block, which comes first in the sheet.
+#[test]
+fn hit_test_picks_the_smaller_of_two_parts_over_each_other() -> Result<(), String> {
+    let mut lib = MemoryLibrary::new();
+    for (name, size) in [("block.sym", 60.0), ("label.sym", 10.0)] {
+        let mut sym = Symbol::default();
+        sym.graphics.lines.push(lunarschem_core::Line {
+            layer: lunarschem_core::LayerRole::SymbolBody,
+            a: Point::new(-size, -size),
+            b: Point::new(size, size),
+            props: Properties::default(),
+        });
+        lib.insert_symbol(name, sym);
+    }
+    let mut sch = Schematic::default();
+    for (symbol, x) in [("block.sym", 0.0), ("label.sym", 50.0)] {
+        sch.instances.push(Instance {
+            symbol: symbol.to_owned(),
+            pos: Point::new(x, 0.0),
+            rot: Rotation::Deg0,
+            flip: false,
+            props: Properties::default(),
+            raw_text: None,
+            embedded_symbol: None,
+            label_offsets: Default::default(),
+            hidden_labels: Default::default(),
+        });
+    }
+    let doc = Document::Schematic(sch);
+    let scene = IndexedScene::build(Scene2d::default(), &doc, &lib);
+    for (x, expected) in [(50.0, 1), (0.0, 0)] {
+        let at = Point::new(x, 0.0);
+        assert_eq!(
+            hit_test_document(&doc, &lib, at, 8.0),
+            HitTarget::Instance(expected)
+        );
+        assert_eq!(
+            hit_test_indexed(&scene, &doc, &lib, at, 8.0),
+            HitTarget::Instance(expected)
+        );
+    }
+    Ok(())
 }
 
 #[test]

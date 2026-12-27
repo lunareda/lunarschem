@@ -3,7 +3,7 @@
 //!
 //! On a phone the text is shown read-only.
 
-use egui::{Id, Key, Layout, Modifiers, RichText, TextEdit, Ui};
+use egui::{Event, Id, Key, Layout, Modifiers, RichText, TextEdit, Ui};
 use lunarschem_hdl::SymbolKind;
 
 use crate::app::LunarSchemUi;
@@ -327,6 +327,47 @@ fn keep_undo_step(ctx: &egui::Context, id: Id, before: String) {
     state.store(ctx, id);
 }
 
+/// Keep what was typed in its order when a slow frame brings several keys at once.
+/// [`editing_keys`] takes Enter and Tab before the field sees the text of the frame, so a frame ends
+/// before an Enter or Tab that follows other typing. The rest waits in `later` for the next frame.
+fn hold_later_keys(later: &mut Vec<Event>, ctx: &egui::Context) {
+    let typing = |event: &Event| {
+        matches!(
+            event,
+            Event::Text(_)
+                | Event::Paste(_)
+                | Event::Cut
+                | Event::Copy
+                | Event::Ime(_)
+                | Event::Key { .. }
+        )
+    };
+    ctx.input_mut(|i| {
+        i.events.splice(0..0, later.drain(..));
+        let mut typed = false;
+        let cut = i.events.iter().position(|event| match event {
+            Event::Key {
+                key: Key::Enter | Key::Tab,
+                pressed: true,
+                ..
+            } if typed => true,
+            Event::Key { pressed: false, .. } => false,
+            event => {
+                typed |= typing(event);
+                false
+            }
+        });
+        if let Some(cut) = cut {
+            let (held, others) = i.events.split_off(cut).into_iter().partition(typing);
+            *later = held;
+            i.events.extend::<Vec<Event>>(others);
+        }
+    });
+    if !later.is_empty() {
+        ctx.request_repaint();
+    }
+}
+
 /// The keys the text takes before its field sees them. Returns the selection they leave.
 fn editing_keys(ui_state: &mut LunarSchemUi, ui: &Ui, tab: u64) -> Option<std::ops::Range<usize>> {
     let pressed =
@@ -399,7 +440,10 @@ fn text(
         keep_undo_step(ui.ctx(), id, before);
     }
     let mut edited = ui_state.undo_step(ui.ctx(), tab, id);
-    if !phone && ui.memory(|m| m.has_focus(id)) {
+    if phone || !ui.memory(|m| m.has_focus(id)) {
+        ui_state.digital.later_keys.clear();
+    } else {
+        hold_later_keys(&mut ui_state.digital.later_keys, ui.ctx());
         let before = ui_state.source_file(tab).map(|file| file.text.len());
         if let Some(range) = editing_keys(ui_state, ui, tab) {
             select_text(ui.ctx(), id, range.start, range.end);

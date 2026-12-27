@@ -322,6 +322,32 @@ fn a_source_tab_edits_saves_and_replaces() -> Result<(), String> {
     h.idle(2);
     assert!(h.app.unsaved_sources().is_empty(), "undo takes it back");
 
+    // Typed faster than the frames come: every key keeps its place.
+    let enter = || Event::Key {
+        key: Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    h.frame(vec![
+        Event::Text("// a".to_owned()),
+        enter(),
+        Event::Text("// b".to_owned()),
+        enter(),
+        enter(),
+        Event::Text("// c".to_owned()),
+    ]);
+    h.idle(4);
+    let changed = h.app.unsaved_sources();
+    let text = changed.first().map(|s| s.text.as_str());
+    assert_eq!(text, Some(format!("{COUNTER}// a\n// b\n\n// c").as_str()));
+    for _ in 0..8 {
+        h.key(Key::Z, Modifiers::COMMAND);
+        h.idle(1);
+    }
+    assert!(h.app.unsaved_sources().is_empty());
+
     h.key(Key::F, Modifiers::COMMAND);
     h.idle(2);
     h.frame(vec![Event::Text("CLK".to_owned())]);

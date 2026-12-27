@@ -406,13 +406,19 @@ impl LunarSchemUi {
         Ok(())
     }
 
-    /// Undo the active sheet's latest edit via `edit.undo`.
+    /// Undo the active sheet's latest edit via `edit.undo`. Does nothing when there is none.
     pub fn undo(&mut self) -> Result<(), String> {
+        if !self.session.history().can_undo() {
+            return Ok(());
+        }
         self.exec_history_mutating("edit.undo", &Value::Null)
     }
 
-    /// Redo one undone step on the active sheet via `edit.redo`.
+    /// Redo one undone step on the active sheet via `edit.redo`. Does nothing when there is none.
     pub fn redo(&mut self) -> Result<(), String> {
+        if !self.session.history().can_redo() {
+            return Ok(());
+        }
         self.exec_history_mutating("edit.redo", &Value::Null)
     }
 

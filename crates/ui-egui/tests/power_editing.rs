@@ -453,7 +453,8 @@ fn component_dialog_focuses_lab_and_refocuses_on_reopen() -> Result<(), String> 
     // Close and reopen the same instance: `lab` must autofocus again.
     ui.component_dialog = None;
     run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
-    ui.open_component_dialog(0);
+    // The double-click that opens it must not take the focus away again.
+    double_click_world(&mut ui, &ctx, Point::new(0.0, 0.0), Modifiers::NONE);
     run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
     type_text(&mut ui, &ctx, "2");
     assert_eq!(row_val(&ui, "name").as_deref(), Some("p1"));

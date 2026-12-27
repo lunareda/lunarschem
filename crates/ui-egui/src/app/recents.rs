@@ -3,6 +3,7 @@
 
 use super::LunarSchemUi;
 use super::types::RecentDocEntry;
+use crate::home::samples::builtin_samples;
 
 /// Unpinned recent files kept; pinned ones are kept on top of these.
 pub const MAX_RECENT: usize = 12;
@@ -96,9 +97,13 @@ impl LunarSchemUi {
     }
 
     /// Set the missing-file marker from the host's check; `exists` is asked once per entry.
+    /// A built-in example has no file and is never missing.
     pub fn mark_missing_recents(&mut self, exists: impl Fn(&str) -> bool) {
         for entry in &mut self.recent_docs {
-            entry.missing = !exists(&entry.id);
+            let example = builtin_samples()
+                .iter()
+                .any(|s| s.id == entry.id || s.doc_name == entry.id);
+            entry.missing = !example && !exists(&entry.id);
         }
     }
 

@@ -93,6 +93,7 @@ const ICNS_ENTRIES: &[(&[u8; 4], u32)] = &[
 
 /// The drawings of a mark: as it is, bolder for small sizes, for maskable icons without the
 /// tile's outline, and inverted for macOS Dark Mode app icons.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // the dark drawings are for macOS only
 pub struct IconTrees {
     pub plain: resvg::usvg::Tree,
     pub small: Option<resvg::usvg::Tree>,
@@ -113,6 +114,7 @@ impl IconTrees {
             .unwrap_or(&self.plain)
     }
 
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn get_dark(&self, size: u32) -> &resvg::usvg::Tree {
         self.dark_small
             .as_ref()
@@ -234,6 +236,7 @@ pub fn render_macos_png(trees: &IconTrees, size: u32) -> Result<Vec<u8>, String>
 }
 
 /// Draw the macOS Dark Mode variant (bright mark on dark tile) on the macOS icon grid.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn render_macos_dark_png(trees: &IconTrees, size: u32) -> Result<Vec<u8>, String> {
     render_scaled(trees.get_dark(size), size, MACOS_TILE_SCALE, false)
 }
