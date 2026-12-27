@@ -162,6 +162,13 @@ def full_cases() -> list:
                       {"layout": "cut:sky130A/libs.ref/sky130_fd_io:sky130_fd_pr__nfet_01v8__example_55959141808252",
                        "cell": "sky130_fd_pr__nfet_01v8__example_55959141808252", "devices": 2}))
 
+    # The same from GDSII in LVS: a sub-cell left below the top can lose its substrate connection.
+    clamp = "sky130_fd_io__top_hvclampv2"
+    cases.append(Case("Sky130 high-voltage clamp from GDSII: LVS matches the library netlist", "lvs", "sky130A",
+                      {"layout": f"cut:sky130A/libs.ref/sky130_fd_io:{clamp}", "cell": clamp,
+                       "sch": "pdk:sky130A/libs.ref/sky130_fd_io/spice/sky130_fd_io.spice", "sch_cell": clamp,
+                       "tool": "netgen"}))
+
     # A metal capacitor is known to Magic by its cell only: extraction must keep it (two transistors and it).
     cases.append(Case("Sky130 metal capacitor beside an inverter: extraction keeps it", "pex", "sky130A",
                       {"layout": str(Path(__file__).resolve().parent / "designs/vpp_cap.mag"), "devices": 3}))
@@ -263,6 +270,8 @@ class Runner:
 
     def netlist_args(self, case: Case) -> list:
         a = case.args
+        if "sch_cell" in a:  # A SPICE netlist: no symbols to find.
+            return ["--schematic-cell", a["sch_cell"]]
         return ["--rcfile", self.rcfile(case.pdk), "--lib", str(self.path(a["lib"]))]
 
     def check_netlist(self, case: Case) -> tuple:
