@@ -40,7 +40,8 @@
   - *Checked on Linux:* 146 runs of the commands, the tests, each of these faults on screen against `main`, and an ordinary
     session: edit, save, simulate, waves, descend, DRC, LVS. LibreLane was run once on macOS (`hdl layout`, the PWM example).
     The web app builds and its tests pass. *Not checked:* Windows, macOS otherwise, the web app in a browser.
-  - *Waiting for new tags:* LunarWave (axis labels on a narrow range, whole lane names) and LunarLayout (labels on dark layers).
+  - LunarWave 0.6.1 and LunarLayout 0.5.2 bring axis labels and values that can be told apart on a narrow range, whole names
+    of digital lanes, and labels that read on dark layers.
 - **Checks compared with the tools run directly (2026-12-27, in progress):** `cells.py` now checks GDS-only cells
   from GDSII, runs the PDKs' KLayout DRC too (GF180 through `klayout-docker.sh`) and runs in batches; `direct.py`
   runs Magic, KLayout and Netgen without LunarSchem and lists disagreements. This found five faults, fixed in
