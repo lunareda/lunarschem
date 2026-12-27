@@ -304,6 +304,13 @@ fn make_symbol_from_schematic_layouts_preserves_props_and_netlists_cleanly()
         lunarschem_format::parse_symbol(classic["text"].as_str().ok_or("missing classic text")?)?;
     assert!(classic_sym.pins.iter().all(|p| p.pos.x.abs() == 150.0));
 
+    // A cell that is called like a built-in part takes nothing from that part.
+    let nand2 = s.execute(
+        "sym.generate_from_schematic",
+        &json!({ "symbol_name": "nand2.lsym" }),
+    )?;
+    assert_eq!(nand2["preserved_existing_props"], json!(false));
+
     // Power top/bottom layout: VDD on top (y < body_top), VSS on bottom (y > body_bot), IN left, OUT right.
     let existing_sym = "v {xschem version=3.4.8}\n\
         K {type=subcircuit format=\"@name @pinlist @symname\" template=\"name=x1 W=2u\" custom_tag=keep_me}\n\

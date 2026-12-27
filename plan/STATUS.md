@@ -12,6 +12,14 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Four faults from the MCP test (2026-12-27):**
+  - Verilog blocks run by Verilator lost bits of a bus: with ngspice up to 43 a 0 cleared the others, and with every version
+    bit 32 and up were wrong and an `inout` kept no 1. LunarSchem now compiles a mended copy of ngspice's two files.
+    *Checked:* the PWM example with ngspice 42 and 47 (a pulse of 100 ns; it was 20 ns with 42), and a 36 bit bus with 47.
+  - The symbol of a cell called like a built-in or PDK part (`nand2`) takes nothing from that part any more. Its ideal gate
+    was simulated in place of the circuit.
+  - A step of `layout.batch` gets the netlist of the open schematic, and a pin can be a range (`U1:d[3:0]`).
+  - *Not checked:* Verilator blocks on Windows and macOS.
 - **MCP server for outside agents: 20 tools, files, and a skill (2026-12-27):**
   - `tools/list` gives 20 tools instead of 245 ([ADR 0048](./adr/0048-few-mcp-tools-and-skill-files.md)); `find_commands` and
     `run_command` reach the rest. Only `crates/mcp` and the command line's `mcp` changed, no command.
