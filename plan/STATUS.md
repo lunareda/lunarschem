@@ -12,6 +12,17 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **What the test for agents on macOS found (2026-12-27):**
+  - `mcp --connect` finds the app again after a restart. While the app is closed the tools say so. A command that may have reached the
+    app is never sent twice.
+  - An edit of a connected agent shows in the top bar ("1 edit to approve") with **Show AI features** off too, and its panel then has
+    only the edits. Before, nothing showed it on a fresh install. No key is read and no other AI control comes with it.
+  - The skill sent LVS to the cell's own schematic only. A cell whose supply gets its name in the testbench (`ring_osc`,
+    `ring_divider`) mismatches from there and matches from the testbench; the skill says so now. The check itself was right.
+  - The skill explains joints of wires, `hdl.layout.report` and runs without an `exit_code`, and lost advice that later fixes made
+    wrong. Three refusals say what an agent can do. All of this is in the MCP layer; no command changed.
+  - *Checked on Linux:* on screen as a fresh install with an agent held to the assistant's limits: the edit shows, is approved, and
+    the agent goes on after the app was stopped hard and opened again. *Not checked:* macOS and Windows.
 - **Links to the documentation (2026-12-27):**
   - Four are always there: Preferences > Tools and > AI, Home > Libraries, and Documentation in Home > About (also in the command
     search). Four more show only beside a message that a tool, a PDK or the bridge is missing: layout checks, the Digital

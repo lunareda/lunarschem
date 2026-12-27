@@ -105,8 +105,8 @@ Work in this order. Each step catches the mistakes of the one before.
 
 - **x grows to the right and y grows downward.** Keep to multiples of 20. Put supplies above, grounds below,
   inputs to the left.
-- **Wire ends are `name:pin`,** such as `R1:P`. The wire finds its own way round. A pin's number works too, and is the
-  only way for a bus pin: `U1:3`, not `U1:d[3:0]`.
+- **Wire ends are `name:pin`,** such as `R1:P`. The wire finds its own way round. A bus pin is `U1:d[3:0]`. A pin's
+  number works too: `U1:3`.
 - **`lab` on a wire names its net.** The same name anywhere on the sheet is the same net.
 - **A batch is all or nothing.** When a step fails, nothing of it is kept: mend that step and send the whole batch again.
 - **`flip: true` mirrors a part left to right,** for the second half of a symmetric pair. `rot` turns it by
@@ -135,14 +135,10 @@ drains facing each other.
 
 ## Use a cell in another sheet
 
-A cell is a schematic with `ipin`, `opin` and `iopin`. Give it a name that no part in the libraries has: look with
-`lib_search` first. A cell named `nand2` would get the properties of the built-in `nand2`, and be simulated as that one.
-
-To place the cell elsewhere it needs a symbol:
+A cell is a schematic with `ipin`, `opin` and `iopin`. To place it elsewhere it needs a symbol:
 
 1. With the cell open and saved:
-   `run_command {"id": "sym.generate_from_schematic", "params": {"symbol_name": "amp.lsym", "pin_layout": "power_tb", "register": true}}`.
-   `preserved_existing_props` must be `false` for a new symbol.
+   `run_command {"id": "sym.generate_from_schematic", "params": {"symbol_name": "amp.lsym", "pin_layout": "power_tb", "register": true}}`
 2. `save_file` again. It writes `amp.lsym` beside `amp.lsch`.
 3. In the other sheet, place `amp.lsym`. Its pins are the names of the cell's pins.
 

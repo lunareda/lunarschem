@@ -495,3 +495,52 @@ fn stale_proposal_shows_warning_and_reject_discards_without_mutating() -> Result
     assert_eq!(app.session.history().cursor(), cursor_before_reject);
     Ok(())
 }
+
+/// An agent can be connected without a single AI feature on, and its edits must not wait unseen.
+#[test]
+fn a_waiting_edit_shows_and_can_be_approved_with_ai_features_off() -> Result<(), String> {
+    let ctx = egui::Context::default();
+    let mut app = LunarSchemUi::new();
+    let wire = json!({ "id": "sch.wire.add", "params": { "a": [100.0, 20.0], "b": [140.0, 20.0], "route": "direct" } });
+    app.session
+        .execute(
+            "ai.proposal.stage",
+            &json!({ "label": "Add wire", "commands": [wire] }),
+        )
+        .map_err(|e| e.to_string())?;
+    let wires = |app: &LunarSchemUi| {
+        app.session
+            .document
+            .as_schematic()
+            .map_or(0, |s| s.wires.len())
+    };
+    let before = wires(&app);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    for control in ["top.ai_assistant", "ai.proposal.approve.1"] {
+        let rect = app.last_layout.control_rects.get(control).copied();
+        click_at(
+            &mut app,
+            &ctx,
+            rect.ok_or(format!("missing {control}"))?.center(),
+        );
+    }
+    assert_eq!(wires(&app), before + 1);
+
+    // Nothing waits any more, so nothing of it is left, and no key was asked for on the way.
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    let left = &app.last_layout.registered_controls;
+    assert!(!app.panels.assistant.open);
+    assert!(
+        !left
+            .iter()
+            .any(|id| id.starts_with("ai.") || id == "top.ai_assistant"),
+        "{left:?}"
+    );
+    assert!(
+        !app.drain_platform_requests()
+            .iter()
+            .any(|r| matches!(r, PlatformRequest::AssistantSecretLoad { .. }))
+    );
+    Ok(())
+}

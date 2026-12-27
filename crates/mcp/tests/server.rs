@@ -197,3 +197,18 @@ fn assistant_mode_hides_user_only_commands_and_stages_every_change()
     assert_eq!(server.backend().proposals().len(), 2);
     Ok(())
 }
+
+#[test]
+fn a_refusal_says_what_an_agent_can_do() -> Result<(), Box<dyn std::error::Error>> {
+    let mut server = McpServer::new(Session::new());
+    let mut refusal = |name: &str, arguments: Value| {
+        let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": arguments } });
+        let answer = server.handle_line(&request.to_string());
+        answer.map(|a| a["result"]["content"][0]["text"].to_string())
+    };
+    let tests = refusal("hdl_test_run", json!({})).ok_or("no answer")?;
+    assert!(tests.contains("no project is open"), "{tests}");
+    let report = refusal("run_command", json!({ "id": "hdl.layout.report" })).ok_or("no answer")?;
+    assert!(report.contains("full path"), "{report}");
+    Ok(())
+}
