@@ -6,6 +6,7 @@
 use egui::RichText;
 
 use crate::app::LunarSchemUi;
+use crate::app::docs::DocsPage;
 use crate::app::types::{ShellLayoutSnapshot, WebBridgeHealth, WebSimBackendMode};
 use crate::components::segmented::Segmented;
 use crate::components::text_access::AcceptSetValue;
@@ -134,6 +135,8 @@ pub(crate) fn show_web_sim_backend_controls(
             .small()
             .color(theme.text_muted),
         );
+        let link = ui_state.docs.link(DocsPage::Bridge).show(ui, theme);
+        layout.register_rect(format!("{id_prefix}.bridge_docs"), link.rect);
     }
 
     ui_state.web_sim = Some(cfg);

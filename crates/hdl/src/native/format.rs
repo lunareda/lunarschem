@@ -11,7 +11,7 @@ use super::process::{Limits, run_step};
 use super::program;
 use super::stage::RunDir;
 use crate::diag::last_words;
-use crate::{HdlError, HdlLanguage, MAX_SOURCE_BYTES};
+use crate::{HdlError, HdlLanguage, MAX_SOURCE_BYTES, missing};
 
 const SOURCE: &str = "source.sv";
 const TIMEOUT_MS: u64 = 20_000;
@@ -31,10 +31,10 @@ pub fn format_source(path: &str, text: &str) -> Result<String, HdlError> {
         return Err(HdlError::TooLarge(format!("{path} is too large to format")));
     }
     if lunarschem_toolpaths::resolve(Tool::Verible).is_none() {
-        return Err(HdlError::Run(
-            "Formatting needs Verible, which was not found. Get it from github.com/chipsalliance/verible/releases, or set its path in Preferences"
-                .to_owned(),
-        ));
+        return Err(HdlError::Run(format!(
+            "{}. Get it from github.com/chipsalliance/verible/releases, or set its path in Preferences",
+            missing::VERIBLE
+        )));
     }
     let run = RunDir::create()?;
     run.write(SOURCE, text.as_bytes())?;

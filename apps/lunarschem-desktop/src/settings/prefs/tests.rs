@@ -22,6 +22,7 @@ fn round_trips_preferences_and_recovers_safely_from_corrupt_json() -> Result<(),
     ui.set_ui_font_size(15.0);
     ui.set_code_font_size(16.0);
     ui.set_show_ai_features(true);
+    ui.docs.set_address("http://127.0.0.1:4321/docs/")?;
 
     let captured = DesktopPreferences::from_ui(&ui);
     captured.save_to_path(&path)?;
@@ -36,6 +37,7 @@ fn round_trips_preferences_and_recovers_safely_from_corrupt_json() -> Result<(),
     assert!((ui2.typography.ui_size - 15.0).abs() < 1e-4);
     assert!((ui2.typography.code_size - 16.0).abs() < 1e-4);
     assert!(ui2.show_ai_features);
+    assert_eq!(ui2.docs.address(), "http://127.0.0.1:4321/docs");
 
     fs::write(&path, b"{not valid json").map_err(|e| e.to_string())?;
     assert!(DesktopPreferences::load_from_path(&path).is_none());

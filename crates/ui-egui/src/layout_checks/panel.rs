@@ -5,7 +5,9 @@
 use egui::{Color32, DragValue, Key, RichText, ScrollArea, TextEdit, Ui};
 
 use crate::app::LunarSchemUi;
+use crate::app::docs::DocsPage;
 use crate::components::button::{ButtonVariant, UiButton};
+use crate::components::docs_link::DocsLink;
 use crate::components::panel::{PanelFrame, PanelView};
 use crate::components::segmented::{Segment, Segmented};
 use crate::components::select::Select;
@@ -115,6 +117,7 @@ fn body(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     } else {
         ShowOn::Schematic
     };
+    let docs = ui_state.docs.link(DocsPage::LayoutTools);
     let state = &mut ui_state.layout_checks;
 
     let pages = Segmented::new(Some(state.page))
@@ -137,7 +140,7 @@ fn body(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     }
 
     settings(state, ui, frame, &mut pressed, &choices);
-    tools_line(state, ui, theme);
+    tools_line(state, ui, frame, &docs);
     run_row(state, ui, frame, &mut pressed);
     ui.separator();
 
@@ -399,7 +402,8 @@ fn against(ui: &mut Ui, frame: &mut PanelFrame<'_>, pressed: &mut Pressed, choic
 }
 
 /// Name the programs this page needs that the app did not find.
-fn tools_line(state: &LayoutChecksState, ui: &mut Ui, theme: &UiTheme) {
+fn tools_line(state: &LayoutChecksState, ui: &mut Ui, frame: &mut PanelFrame<'_>, docs: &DocsLink) {
+    let theme = frame.theme;
     if !state.runs_available {
         return;
     }
@@ -421,6 +425,8 @@ fn tools_line(state: &LayoutChecksState, ui: &mut Ui, theme: &UiTheme) {
         names.join(", ")
     );
     ui.add(egui::Label::new(RichText::new(text).color(theme.warning)).wrap());
+    let link = docs.show(ui, theme);
+    frame.layout.register_rect("layout_checks.docs", link.rect);
 }
 
 fn run_row(

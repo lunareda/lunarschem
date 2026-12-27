@@ -8,6 +8,7 @@ pub mod button;
 pub mod card_header;
 pub mod code_view;
 pub mod dialog;
+pub mod docs_link;
 pub mod form;
 pub(crate) mod menu;
 pub mod overlay;

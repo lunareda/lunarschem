@@ -1055,6 +1055,45 @@ fn web_sim_backend_controls_hidden_on_desktop_and_wired_on_web() -> Result<(), B
             version: "ngspice-47".to_owned()
         })
     );
+
+    // The help beside it, and on the Tools page, is the web app's, at the user's own address.
+    app.docs.set_address("http://127.0.0.1:4321")?;
+    app.view = AppView::Home;
+    for (category, link, page) in [
+        (
+            lunarschem_ui_egui::PrefsCategory::Simulation,
+            "prefs.sim.bridge_docs",
+            "/toolchains/web/#start-the-bridge",
+        ),
+        (
+            lunarschem_ui_egui::PrefsCategory::Tools,
+            "prefs.docs",
+            "/toolchains/web/",
+        ),
+    ] {
+        app.set_prefs_category(category);
+        run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+        run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+        let rects = &app.last_layout.control_rects;
+        let pos = rects.get(link).ok_or(link)?.center();
+        let mut opened = Vec::new();
+        for pressed in [true, false] {
+            let mut input = default_input(1280.0, 800.0);
+            input.events.push(Event::PointerMoved(pos));
+            input.events.push(Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+            let commands = run_frame(&mut app, &ctx, input).platform_output.commands;
+            opened.extend(commands.into_iter().filter_map(|command| match command {
+                egui::OutputCommand::OpenUrl(open) => Some(open.url),
+                _ => None,
+            }));
+        }
+        assert_eq!(opened, [format!("http://127.0.0.1:4321{page}")]);
+    }
     Ok(())
 }
 

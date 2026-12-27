@@ -11,7 +11,7 @@ use super::process::{Limits, run_step};
 use super::program;
 use super::stage::{RunDir, include_dirs};
 use crate::diag::last_words;
-use crate::{HdlError, HdlLanguage, HdlRequest, RtlModule, read_rtl};
+use crate::{HdlError, HdlLanguage, HdlRequest, RtlModule, missing, read_rtl};
 
 const TIMEOUT_MS: u64 = 60_000;
 /// Largest netlist read.
@@ -65,10 +65,10 @@ pub fn read_design(design: &HdlRequest) -> Result<RtlModule, HdlError> {
     }
     let _ = write!(script, "hierarchy -top {top}\n{READ}write_json {NETLIST}\n");
     if lunarschem_toolpaths::resolve(Tool::Yosys).is_none() {
-        return Err(HdlError::Run(
-            "Drawing a schematic needs Yosys, which was not found. Get it from github.com/YosysHQ/oss-cad-suite-build/releases or a package manager, or set its path in Preferences"
-                .to_owned(),
-        ));
+        return Err(HdlError::Run(format!(
+            "{}. Get it from github.com/YosysHQ/oss-cad-suite-build/releases or a package manager, or set its path in Preferences",
+            missing::YOSYS
+        )));
     }
     let run = RunDir::create()?;
     run.stage(design)?;

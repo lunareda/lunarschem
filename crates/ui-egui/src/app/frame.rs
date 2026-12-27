@@ -259,6 +259,7 @@ impl LunarSchemUi {
         self.lend_layout_tool_host();
         self.begin_layout_frame(ctx);
         self.run_native_commands(ctx);
+        self.settle_docs_links(ctx);
         self.settle_document_panels();
         self.settle_layouts();
         self.sync_workspace_tab();

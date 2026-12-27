@@ -12,6 +12,16 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Links to the documentation (2026-12-27):**
+  - Four are always there: Preferences > Tools and > AI, Home > Libraries, and Documentation in Home > About (also in the command
+    search). Four more show only beside a message that a tool, a PDK or the bridge is missing: layout checks, the Digital
+    panel and the source editor, a failed simulation, and the web app's Local Bridge.
+  - `app/docs.rs` is the only list of the pages. `assets/docs-pages.txt` repeats it for the docs site, whose check keeps a copy
+    (`scripts/lunarschem-pages.txt`). A new page goes into both; there, old lines stay, for versions already installed.
+  - The address is one setting, at the end of Preferences > Tools. It is the user's own: no workspace file or agent sets it.
+  - *Checked on Linux:* each link in the desktop app, opened against a local copy of the docs, and the narrow window. The web
+    app builds and its links are tested without a browser. *Not checked:* the web app in a browser, macOS and Windows.
+  - The Windows page of the docs has no steps for Verible and cocotb, so there the link opens the page itself.
 - **Four faults from the MCP test (2026-12-27):**
   - Verilog blocks run by Verilator lost bits of a bus: with ngspice up to 43 a 0 cleared the others, and with every version
     bit 32 and up were wrong and an `inout` kept no 1. LunarSchem now compiles a mended copy of ngspice's two files.

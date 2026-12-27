@@ -69,6 +69,7 @@ fn search_terms(id: &str) -> &'static str {
         OPEN_WAVEFORMS_ID => "raw vcd plot",
         MAKE_SYMBOL_ID => "hdl vhdl block convert digital",
         "inspect.erc" => "electrical rule check",
+        DOCS_ID => "docs help manual guide",
         _ => "",
     }
 }
@@ -185,7 +186,9 @@ pub fn show_command_palette(
 
     if let Some(id) = run_id {
         // From Home it works on the workspace, which comes back into view.
-        ui_state.view = crate::app::AppView::Workspace;
+        if id != DOCS_ID {
+            ui_state.view = crate::app::AppView::Workspace;
+        }
         remember_recent(&mut ui_state.command_palette_recent, &id);
         match tool(&id) {
             Some(found) => {
@@ -219,6 +222,8 @@ pub(crate) const OPEN_WAVEFORMS_ID: &str = "file.open_waveforms";
 pub(crate) const PREFERENCES_ID: &str = "ui.preferences";
 /// Opens the Keyboard Shortcuts overlay.
 pub(crate) const SHORTCUTS_ID: &str = "ui.shortcuts";
+/// Opens the documentation in the browser.
+pub(crate) const DOCS_ID: &str = "ui.docs";
 
 fn query_commands(ui_state: &mut LunarSchemUi) -> Vec<PaletteEntry> {
     let schematic = ui_state.session.document.as_schematic().is_some();
@@ -260,6 +265,7 @@ fn query_commands(ui_state: &mut LunarSchemUi) -> Vec<PaletteEntry> {
         (OPEN_WAVEFORMS_ID, "Open Waveforms...", "file", true),
         (PREFERENCES_ID, "Preferences", "view", true),
         (SHORTCUTS_ID, "Keyboard Shortcuts", "view", true),
+        (DOCS_ID, "Documentation", "view", true),
         (RESET_LAYOUT_ID, "Reset Layout", "view", true),
         (ASSISTANT_ID, "Open Assistant", "ai", true),
         (CHAT_HISTORY_ID, "Saved AI Chats", "ai", true),
@@ -370,6 +376,7 @@ fn icon_and_shortcut(id: &str) -> (Option<IconId>, &'static str) {
         RESET_LAYOUT_ID => Some((Some(IconId::LayoutGrid), "")),
         PREFERENCES_ID => Some((Some(IconId::Gear), "Ctrl/Cmd+,")),
         SHORTCUTS_ID => Some((Some(IconId::Keyboard), "?")),
+        DOCS_ID => Some((Some(IconId::ExternalLink), "")),
         "workspace.quick_open" => Some((Some(IconId::FileText), "Ctrl/Cmd+P")),
         "workspace.open" | "workspace.new" | "workspace.add_folder" => {
             Some((Some(IconId::Folder), ""))

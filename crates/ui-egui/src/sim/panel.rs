@@ -1154,6 +1154,10 @@ fn show_settings_and_status(
                     .small()
                     .color(theme.danger),
             );
+            if let Some(link) = ui_state.docs.link_for(message) {
+                let link = link.show(ui, theme);
+                layout.register_rect("sim.docs", link.rect);
+            }
         }
     }
 
