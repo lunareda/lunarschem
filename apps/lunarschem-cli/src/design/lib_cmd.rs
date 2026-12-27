@@ -2,13 +2,12 @@
 //! `lunarschem-cli lib <list|search|inspect>` subcommand for browsing built-in
 //! fundamentals, user directories, and discovered open-source PDK libraries.
 
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
 
-use lunarschem_engine::{NativeLibraryProvider, Session, base64};
+use lunarschem_engine::{Session, base64};
 use serde_json::{Value, json};
 
-use crate::assets::write_file_with_dirs;
+use crate::assets::{load_project_files, use_libraries, write_file_with_dirs};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum LibSubcommand {
@@ -154,9 +153,11 @@ pub(crate) fn parse_lib_args(args: &[String]) -> Result<LibCliArgs, String> {
 pub(crate) fn run_lib(args: &[String]) -> Result<(), String> {
     let parsed = parse_lib_args(args)?;
     let mut session = Session::new();
-    session.set_library_provider(Some(Arc::new(NativeLibraryProvider::discover(
-        &parsed.lib_dirs,
-    ))));
+    let here = Path::new(".");
+    load_project_files(&mut session, here, None, None, false)?;
+    let mut dirs = parsed.lib_dirs.clone();
+    dirs.extend(session.resolve_project_lib_dirs(here));
+    use_libraries(&mut session, &dirs);
 
     let out = match &parsed.subcommand {
         LibSubcommand::List => session

@@ -29,3 +29,4 @@ First public release of LunarSchem across Desktop (`macOS`, `Windows`, `Linux`),
   - `lunarschem-cli serve` gives the web app with a folder, the libraries and the tools of your computer, at an address and port you choose, to use from a phone or another computer. The web app comes with every download.
   - The Windows installer puts `lunarschem-cli` on the `Path`; on macOS and in the Linux archive, **Preferences > Tools** does it with one button.
   - Dockable & floating workspace panels, Mobile PWA `Sheet` navigation, Command Palette (`Ctrl/Cmd+K`), Script Console (Lua/Tcl snippets), Timeline **History** scrubber & diff drawer (`Ctrl/Cmd+Shift+H`), BYOA AI Assistant with review-before-apply diff cards, and headless `lunarschem-cli` / `lunarschem-mcp`.
+  - An MCP server for any agent, with 20 tools that reach every command and open and save files, and a skill in `skills/lunarschem` that teaches agents the way from a schematic to a checked layout.

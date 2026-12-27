@@ -39,7 +39,7 @@ pub(super) fn provider(root: &Path, extra: &[PathBuf]) -> NativeLibraryProvider 
                 .map(|(dir, _)| dir),
         );
     }
-    NativeLibraryProvider::discover(&dirs)
+    NativeLibraryProvider::discover_for(&dirs, session.project_config().pdk.name.as_deref())
 }
 
 /// The folders that hold the PDKs `provider` found.

@@ -273,7 +273,7 @@ pub(crate) fn paint_drag_label_ghost(
     let px_size = (lb.font_size * camera.zoom).clamp(4.0, 240.0);
     let w = measure_text_width(&lb.content, lb.font_size);
     let h = measure_text_height(&lb.content, lb.font_size);
-    let (display_rot, x_shift, y_shift) = readable_text_layout(lb.rot, lb.flip, w, h);
+    let (display_rot, x_shift, y_shift) = readable_text_layout(lb.rot, lb.flip, lb.centred, w, h);
     let local = |x: f64| {
         let pt = transform_symbol_point(
             Point::new(x + x_shift, y_shift),

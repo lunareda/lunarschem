@@ -8,7 +8,8 @@ use std::path::Path;
 use lunarschem_script::{ConfinedVfs, MemoryVfs, ScriptError, ScriptHost};
 #[cfg(not(target_arch = "wasm32"))]
 use lunarschem_script::{
-    DEFAULT_DISCOVERY_MAX_DEPTH, NativeVfs, ScriptVfs, discover_project_files,
+    DEFAULT_DISCOVERY_MAX_DEPTH, NativeVfs, PdkVfs, ProjectConfig, ScriptVfs,
+    discover_project_files,
 };
 use lunarwave::WaveformDataset;
 use serde_json::{Value, json};
@@ -144,12 +145,10 @@ impl Session {
         if reset {
             self.script_runtime.reset();
         }
+        let before = self.pdk_environment().vars;
         self.script_runtime.apply_toml(text, source)?;
         self.script_runtime.config.strip_privileged_flags();
-        if let Some(provider) = &self.library_provider {
-            self.script_runtime
-                .sync_pdk_vars(&provider.pdk_environment().vars, false);
-        }
+        self.use_pdk_of_config(&before);
         self.bump_revision();
         self.cmd_project_config_get()
     }
@@ -186,14 +185,12 @@ impl Session {
         if reset {
             self.script_runtime.reset();
         }
+        let before = self.pdk_environment().vars;
         let hier_path = self.hier_path();
         let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_deref());
         self.script_runtime.load_xschemrc(path, &vfs, &mut host)?;
         self.script_runtime.config.strip_privileged_flags();
-        if let Some(provider) = &self.library_provider {
-            self.script_runtime
-                .sync_pdk_vars(&provider.pdk_environment().vars, false);
-        }
+        self.use_pdk_of_config(&before);
         self.bump_revision();
         self.cmd_project_config_get()
     }
@@ -238,7 +235,41 @@ impl Session {
         rc_path: Option<&Path>,
         toml_path: Option<&Path>,
     ) -> Result<(), EngineError> {
-        let vfs = NativeVfs;
+        let overlay = match toml_path {
+            Some(file) => {
+                let text = NativeVfs.read_to_string(
+                    &file.to_string_lossy(),
+                    self.script_runtime.limits.max_script_bytes,
+                )?;
+                Some(ProjectConfig::from_toml(&text)?)
+            }
+            None => None,
+        };
+        let pdk = overlay.as_ref().and_then(|cfg| cfg.pdk.name.clone());
+        self.load_files_from_disk(rc_path, pdk)?;
+        if let (Some(file), Some(overlay)) = (toml_path, overlay) {
+            let before = self.pdk_environment().vars;
+            self.script_runtime
+                .apply_config(overlay, Some(&file.to_string_lossy()));
+            self.script_runtime.config.strip_privileged_flags();
+            self.use_pdk_of_config(&before);
+            self.bump_revision();
+        }
+        Ok(())
+    }
+
+    /// Load the `xschemrc` at `rc_path`, for a project whose own settings name `pdk`.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn load_files_from_disk(
+        &mut self,
+        rc_path: Option<&Path>,
+        pdk: Option<String>,
+    ) -> Result<(), EngineError> {
+        let before = self.pdk_environment().vars;
+        let vfs = PdkVfs {
+            inner: NativeVfs,
+            pdk,
+        };
         if let Some(rc) = rc_path {
             let rc_str = rc.to_string_lossy();
             let hier_path = self.hier_path();
@@ -246,21 +277,9 @@ impl Session {
             self.script_runtime
                 .load_xschemrc(rc_str.as_ref(), &vfs, &mut host)?;
         }
-        if let Some(toml_file) = toml_path {
-            let toml_str = toml_file.to_string_lossy();
-            let content = vfs.read_to_string(
-                toml_str.as_ref(),
-                self.script_runtime.limits.max_script_bytes,
-            )?;
-            self.script_runtime
-                .apply_toml(&content, Some(toml_str.as_ref()))?;
-        }
         self.script_runtime.config.strip_privileged_flags();
-        if let Some(provider) = &self.library_provider {
-            self.script_runtime
-                .sync_pdk_vars(&provider.pdk_environment().vars, false);
-        }
-        if rc_path.is_some() || toml_path.is_some() {
+        self.use_pdk_of_config(&before);
+        if rc_path.is_some() {
             self.bump_revision();
         }
         Ok(())
@@ -317,8 +336,8 @@ impl Session {
             if let Some(file) = workspace_file
                 && let Some(root) = Path::new(file).parent()
             {
-                self.load_project_files_from_disk(rc_buf.as_deref(), None)?;
                 let loaded = lunarschem_script::load_workspace(&root.to_string_lossy(), &vfs)?;
+                self.load_files_from_disk(rc_buf.as_deref(), loaded.merged.pdk.name.clone())?;
                 self.install_workspace(loaded);
                 return Ok(());
             }
@@ -347,7 +366,10 @@ impl Session {
         self.workspace = None;
         self.script_runtime.reset();
         let rc = dir.join("xschemrc");
-        self.load_project_files_from_disk(rc.is_file().then_some(rc.as_path()), None)?;
+        self.load_files_from_disk(
+            rc.is_file().then_some(rc.as_path()),
+            loaded.merged.pdk.name.clone(),
+        )?;
         self.install_workspace(loaded);
         Ok(self.workspace_info())
     }

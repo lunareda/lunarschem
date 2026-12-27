@@ -92,7 +92,7 @@ pub use remote::{MAX_REMOTE_LAYOUT_BYTES, RemoteRun, answer_remote_check};
 pub use review::{BatchStep, MAX_STAGED_PROPOSALS, StagedProposal};
 pub use search::FindMatch;
 pub use selection::{SelectionMode, SelectionSet};
-pub use sim::{describe_connectivity, outside_include_warnings};
+pub use sim::{PDK_NOT_FOUND, describe_connectivity, outside_include_warnings};
 pub use simulation::cosim::{
     build_cosim_deck, finish_cosim_deck, logic_family, merge_digital_waveform,
 };
@@ -104,7 +104,7 @@ pub use simulation::one_way::{
 };
 pub use simulation::sheet_signals::SheetSignals;
 pub use simulation::sim_run::SimulatedAt;
-pub use simulation::wave_load::{MAX_WAVE_FILE_BYTES, WaveFormat};
+pub use simulation::wave_load::{MAX_WAVE_FILE_BYTES, WaveFormat, is_empty_dump};
 pub use simulation::with_layouts::{Circuit, LayoutCell, SimulatedCircuit, UsedLayout};
 pub use verification::cells::{
     answer_remote_cells, remote_cells_request, take_remote_cell, take_remote_libraries,
@@ -239,6 +239,8 @@ pub struct Session {
     /// The waveform of the last testbench run, which a one-way analog run replays.
     hdl_last_wave: Option<WaveformDataset>,
     hdl_last_log: Option<String>,
+    /// The waveform file of the last run that was asked to keep it.
+    hdl_last_dump: Option<Vec<u8>>,
     /// The block of the last `hdl.layout.find` or `hdl.layout.at`.
     hdl_block: Option<simulation::hdl_links::NamedBlock>,
     /// Third-party models imported with `model.import`, by symbol id.
@@ -325,6 +327,7 @@ impl Default for Session {
             hdl_last_run: None,
             hdl_last_wave: None,
             hdl_last_log: None,
+            hdl_last_dump: None,
             hdl_block: None,
             imported_models: BTreeMap::new(),
         }
@@ -380,12 +383,8 @@ impl Session {
     pub fn set_library_provider(&mut self, provider: Option<Arc<dyn LibraryProvider>>) {
         // What the provider before it named, such as a pack that was removed, is no longer there.
         let before = self.pdk_environment().vars;
-        self.script_runtime.forget_pdk_vars(&before);
-        if let Some(p) = &provider {
-            self.script_runtime
-                .sync_pdk_vars(&p.pdk_environment().vars, false);
-        }
         self.library_provider = provider;
+        self.use_pdk_of_config(&before);
         self.external_symbols = MemoryLibrary::new();
         self.bump_revision();
     }
@@ -705,9 +704,22 @@ impl Session {
     /// Active PDK environment variables and SPICE model directories from the attached provider.
     #[must_use]
     pub fn pdk_environment(&self) -> PdkEnvironment {
-        self.library_provider
+        let found = self
+            .library_provider
             .as_deref()
-            .map_or_else(PdkEnvironment::default, LibraryProvider::pdk_environment)
+            .map_or_else(PdkEnvironment::default, LibraryProvider::pdk_environment);
+        match self.script_runtime.config.pdk.name.as_deref() {
+            Some(name) if !name.trim().is_empty() => found.for_pdk(name),
+            _ => found,
+        }
+    }
+
+    /// Take the variables of the PDK that the project config names, now that it has changed.
+    /// `before` are those from before the change; one that the project set itself stays.
+    pub(crate) fn use_pdk_of_config(&mut self, before: &BTreeMap<String, String>) {
+        self.script_runtime.forget_pdk_vars(before);
+        let now = self.pdk_environment().vars;
+        self.script_runtime.sync_pdk_vars(&now, false);
     }
 
     /// Read-only view of the active simulation analysis configuration.

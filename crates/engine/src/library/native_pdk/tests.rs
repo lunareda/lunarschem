@@ -57,6 +57,7 @@ fn discovers_pdk_root_and_lazily_loads_symbols() -> Result<(), Box<dyn std::erro
         Some(tmp.path()),
         None,
         std::slice::from_ref(&extra_dir),
+        None,
     );
 
     assert_eq!(provider.libraries().len(), 2);
@@ -78,10 +79,10 @@ fn discovers_pdk_root_and_lazily_loads_symbols() -> Result<(), Box<dyn std::erro
     // `$PDK_ROOT` that is not set, and does not replace one that is.
     let root = tmp.path().to_string_lossy().into_owned();
     let folder = [tmp.path().to_path_buf()];
-    let as_pack = NativeLibraryProvider::discover_with_env(None, None, &folder);
+    let as_pack = NativeLibraryProvider::discover_with_env(None, None, &folder, None);
     assert_eq!(as_pack.pdk_environment().vars.get("PDK_ROOT"), Some(&root));
     assert_eq!(as_pack.libraries()[0].kind, LibraryKind::Pdk);
-    let own = NativeLibraryProvider::discover_with_env(Some(&extra_dir), None, &folder);
+    let own = NativeLibraryProvider::discover_with_env(Some(&extra_dir), None, &folder, None);
     let own_root = extra_dir.to_string_lossy().into_owned();
     let own_env = own.pdk_environment();
     assert_eq!(own_env.vars.get("PDK_ROOT"), Some(&own_root));

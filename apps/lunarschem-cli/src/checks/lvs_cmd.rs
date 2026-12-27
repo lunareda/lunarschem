@@ -37,16 +37,7 @@ pub(crate) fn open_schematic(
     });
     if !is_schematic {
         params.insert("schematic_netlist".to_owned(), Value::from(file));
-        return Ok(new_session());
-    }
-    // The project file picks its symbols by $PDK, so a different PDK here would mix two technologies.
-    if let Some(pdk) = flags.one("pdk")
-        && let Ok(env) = std::env::var("PDK")
-        && env != pdk
-    {
-        return Err(format!(
-            "--pdk {pdk} and the environment's PDK={env} differ; run with PDK={pdk}"
-        ));
+        return new_session(file);
     }
     let lib_dirs: Vec<PathBuf> = flags.all("lib").iter().map(PathBuf::from).collect();
     let (mut session, search_dirs, mut loaded) = open_session_from_file_with_project(
@@ -57,6 +48,16 @@ pub(crate) fn open_schematic(
         None,
         false,
     )?;
+    // The symbols are those of the design's own PDK, so another one here would mix two technologies.
+    if let Some(pdk) = flags.one("pdk") {
+        let named = session.project_config().pdk.name.clone();
+        let own = named.or_else(|| std::env::var("PDK").ok());
+        if let Some(own) = own.filter(|own| own != pdk) {
+            return Err(format!(
+                "--pdk {pdk} differs from the schematic's PDK {own}, which the workspace, its xschemrc or the PDK variable names"
+            ));
+        }
+    }
     autoload_hierarchy_for_netlist(&mut session, &search_dirs, &mut loaded)?;
     session.set_tool_host(Some(Arc::new(lunarschem_engine::native_tool_host())));
     Ok(session)

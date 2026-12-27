@@ -2,22 +2,17 @@
 //! `lunarschem-cli mcp` subcommand: JSON-RPC 2.0 MCP server over stdio, either
 //! standalone (`--open` / `--lib`) or live-attached (`--connect` / `--connect-session`).
 
-use lunarschem_files::AssetSearch;
-use std::collections::BTreeSet;
 use std::io;
 use std::path::PathBuf;
 
-use lunarschem_engine::{NativeLibraryProvider, Session};
 use lunarschem_mcp::{CommandBackend, McpServer};
-use lunarschem_sim::NativeNgspiceBackend;
-use serde_json::Value;
 
-use crate::assets::{
-    autoload_for_command, autoload_referenced_symbols, build_search_dirs, open_session_from_file,
-    preload_symbols_from_commands,
-};
 use crate::connect::build_control_client;
 use crate::print_usage;
+
+mod backend;
+
+use backend::CliMcpBackend;
 
 pub(crate) struct McpCliArgs {
     pub(crate) open: Option<PathBuf>,
@@ -144,52 +139,6 @@ pub(crate) fn parse_mcp_args(args: &[String]) -> Result<McpCliArgs, String> {
     })
 }
 
-struct CliMcpBackend {
-    session: Session,
-    search_dirs: AssetSearch,
-    loaded_files: BTreeSet<String>,
-}
-
-impl CommandBackend for CliMcpBackend {
-    fn execute(&mut self, command_id: &str, params: &Value) -> Result<Value, String> {
-        if matches!(command_id, "sch.instance.place" | "edit.batch") {
-            let planned = [(command_id.to_owned(), params.clone())];
-            preload_symbols_from_commands(
-                &mut self.session,
-                &planned,
-                &self.search_dirs,
-                &mut self.loaded_files,
-            )?;
-        }
-
-        autoload_for_command(
-            &mut self.session,
-            command_id,
-            params,
-            &self.search_dirs,
-            &mut self.loaded_files,
-        )?;
-
-        let result = self
-            .session
-            .execute(command_id, params)
-            .map_err(|e| e.to_string())?;
-
-        if matches!(
-            command_id,
-            "doc.load" | "sch.instance.place" | "edit.batch" | "hier.descend"
-        ) {
-            autoload_referenced_symbols(
-                &mut self.session,
-                &self.search_dirs,
-                &mut self.loaded_files,
-            )?;
-        }
-
-        Ok(result)
-    }
-}
-
 pub(crate) fn run_mcp(args: &[String]) -> Result<(), String> {
     let parsed = parse_mcp_args(args)?;
     if parsed.connect {
@@ -201,30 +150,11 @@ pub(crate) fn run_mcp(args: &[String]) -> Result<(), String> {
         return serve(McpServer::new(client), parsed.assistant);
     }
 
-    let (mut session, search_dirs, loaded_files) = if let Some(path) = parsed.open.as_deref() {
-        open_session_from_file(path, &parsed.lib_dirs, &parsed.descend_path)?
-    } else {
-        let mut session = Session::new();
-        session.set_library_provider(Some(std::sync::Arc::new(NativeLibraryProvider::discover(
-            &parsed.lib_dirs,
-        ))));
-        (
-            session,
-            build_search_dirs(None, &parsed.lib_dirs),
-            BTreeSet::new(),
-        )
-    };
-    session.set_sim_backend(Some(Box::new(NativeNgspiceBackend::default())));
-    session.set_tool_host(Some(std::sync::Arc::new(
-        lunarschem_engine::native_tool_host(),
-    )));
-    session.set_hdl_backends(lunarschem_hdl::native::native_backends());
-
-    let backend = CliMcpBackend {
-        session,
-        search_dirs,
-        loaded_files,
-    };
+    let backend = CliMcpBackend::start(
+        parsed.open.as_deref(),
+        parsed.lib_dirs,
+        &parsed.descend_path,
+    )?;
     serve(McpServer::new(backend), parsed.assistant)
 }
 

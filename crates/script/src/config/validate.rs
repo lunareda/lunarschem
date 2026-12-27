@@ -124,6 +124,55 @@ pub fn line_of(text: &str, needle: &str) -> Option<usize> {
         .map(|i| i + 1)
 }
 
+/// The settings in `text` that LunarSchem does not know, by their dotted names: it reads past them, so
+/// a typing mistake would look like a setting that does nothing.
+#[must_use]
+pub fn unknown_settings(text: &str, format: WorkspaceFormat) -> Vec<String> {
+    let raw: Option<serde_json::Value> = match format {
+        WorkspaceFormat::Toml => toml::from_str::<toml::Value>(text)
+            .ok()
+            .and_then(|v| serde_json::to_value(v).ok()),
+        WorkspaceFormat::Yaml => serde_yaml_ng::from_str(text).ok(),
+    };
+    let Some(raw) = raw else { return Vec::new() };
+    // What was read, written out again: a setting that is not in it was not taken.
+    let read = serde_json::from_value::<ProjectConfig>(raw.clone())
+        .ok()
+        .and_then(|config| serde_json::to_value(config).ok());
+    let mut out = Vec::new();
+    if let Some(read) = read {
+        collect_unknown(&raw, &read, "", 0, &mut out);
+    }
+    out
+}
+
+fn collect_unknown(
+    raw: &serde_json::Value,
+    read: &serde_json::Value,
+    at: &str,
+    depth: usize,
+    out: &mut Vec<String>,
+) {
+    let (Some(raw), Some(read)) = (raw.as_object(), read.as_object()) else {
+        return;
+    };
+    for (key, value) in raw {
+        let name = if at.is_empty() {
+            key.clone()
+        } else {
+            format!("{at}.{key}")
+        };
+        // The app's own list of open files leaves out what is empty.
+        if value.is_null() || name == "session" || depth > 32 {
+            continue;
+        }
+        match read.get(key) {
+            Some(known) => collect_unknown(value, known, &name, depth + 1, out),
+            None => out.push(name),
+        }
+    }
+}
+
 /// Checks on one file's own settings.
 #[must_use]
 pub fn validate(config: &ProjectConfig, text: &str, file: &str) -> Vec<Issue> {
@@ -137,6 +186,21 @@ pub fn validate(config: &ProjectConfig, text: &str, file: &str) -> Vec<Issue> {
             hint,
         });
     };
+    let yaml = [".yaml", ".yml"].iter().any(|end| file.ends_with(end));
+    let format = if yaml {
+        WorkspaceFormat::Yaml
+    } else {
+        WorkspaceFormat::Toml
+    };
+    for name in unknown_settings(text, format) {
+        let key = name.rsplit('.').next().unwrap_or(&name);
+        push(
+            Severity::Warning,
+            key,
+            format!("LunarSchem does not know the setting `{name}`, so it does nothing"),
+            Some("check its spelling, or remove it".to_owned()),
+        );
+    }
     for key in config.tools.keys() {
         if Tool::from_key(key).is_none() {
             let known: Vec<&str> = Tool::ALL.iter().map(|t| t.key()).collect();

@@ -65,6 +65,55 @@ impl<T: ScriptVfs + ?Sized> ScriptVfs for &T {
     }
 }
 
+/// The files and variables of `inner`, with `$PDK` naming `pdk` when there is one. A workspace that
+/// names its PDK goes before the variable, also in the `xschemrc` beside it.
+#[derive(Debug, Clone)]
+pub struct PdkVfs<V> {
+    pub inner: V,
+    pub pdk: Option<String>,
+}
+
+impl<V: ScriptVfs> ScriptVfs for PdkVfs<V> {
+    fn read_to_string(&self, path: &str, max_bytes: usize) -> Result<String, ScriptError> {
+        self.inner.read_to_string(path, max_bytes)
+    }
+
+    fn read_data(&self, path: &str, max_bytes: usize) -> Result<String, ScriptError> {
+        self.inner.read_data(path, max_bytes)
+    }
+
+    fn read_include(&self, path: &str, max_bytes: usize) -> Result<String, ScriptError> {
+        self.inner.read_include(path, max_bytes)
+    }
+
+    fn real_path(&self, path: &str) -> String {
+        self.inner.real_path(path)
+    }
+
+    fn exists(&self, path: &str) -> bool {
+        self.inner.exists(path)
+    }
+
+    fn is_dir(&self, path: &str) -> bool {
+        self.inner.is_dir(path)
+    }
+
+    fn is_file(&self, path: &str) -> bool {
+        self.inner.is_file(path)
+    }
+
+    fn current_dir(&self) -> String {
+        self.inner.current_dir()
+    }
+
+    fn env_var(&self, name: &str) -> Option<String> {
+        match &self.pdk {
+            Some(pdk) if name == "PDK" => Some(pdk.clone()),
+            _ => self.inner.env_var(name),
+        }
+    }
+}
+
 /// In-memory [`ScriptVfs`] for `wasm32`, web bundles, and hermetic unit tests.
 #[derive(Debug, Clone, Default)]
 pub struct MemoryVfs {

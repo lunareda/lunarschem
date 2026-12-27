@@ -16,7 +16,7 @@ use crate::options::{
 use crate::palette::Color;
 use crate::scene::{DrawItem, Scene2d, StrokeStyle};
 use crate::stroke_font::{
-    layout_text_segments, measure_text_height, measure_text_width, readable_text_layout,
+    Centred, layout_text_segments, measure_text_height, measure_text_width, readable_text_layout,
 };
 
 /// Rasterize a [`Scene2d`] into PNG-encoded bytes (`tiny-skia` + `png`).
@@ -315,12 +315,13 @@ fn draw_item(pixmap: &mut Pixmap, item: &DrawItem, camera: &Camera2d) {
             pos,
             rot,
             flip,
+            centred,
             font_size,
             color,
             ..
         } => {
             draw_vector_text(
-                pixmap, content, *pos, *rot, *flip, *font_size, *color, camera,
+                pixmap, content, *pos, *rot, *flip, *centred, *font_size, *color, camera,
             );
         }
         DrawItem::InstancePlaceholder {
@@ -379,6 +380,7 @@ fn draw_item(pixmap: &mut Pixmap, item: &DrawItem, camera: &Camera2d) {
                 label_pos,
                 Rotation::Deg0,
                 false,
+                Centred::default(),
                 8.0,
                 *color,
                 camera,
@@ -417,13 +419,14 @@ fn draw_vector_text(
     pos: Point,
     rot: Rotation,
     flip: bool,
+    centred: Centred,
     font_size: f64,
     color: Color,
     camera: &Camera2d,
 ) {
     let width = measure_text_width(content, font_size);
     let height = measure_text_height(content, font_size);
-    let (display_rot, x_shift, y_shift) = readable_text_layout(rot, flip, width, height);
+    let (display_rot, x_shift, y_shift) = readable_text_layout(rot, flip, centred, width, height);
     let paint = make_paint(color);
     let px_size = font_size * camera.zoom;
     let stroke = Stroke {

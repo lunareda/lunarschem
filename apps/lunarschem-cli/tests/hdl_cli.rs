@@ -206,3 +206,68 @@ fn a_test_uses_the_tools_of_the_workspace() -> TestResult {
     assert!(said.contains("/no/such/icarus"), "{said}");
     Ok(())
 }
+
+/// `--workspace` did nothing for `hdl`, and a folder inside the workspace found no sources.
+#[test]
+fn hdl_uses_the_workspace_given_or_the_one_above() -> TestResult {
+    let tmp = TempDir::new("workspace")?;
+    fs::write(
+        tmp.0.join("lunarschem.toml"),
+        "[digital]\nsources = [\"rtl/*.v\"]\n",
+    )?;
+    let given = cli(&["hdl", "sources", "--workspace", &tmp.0.to_string_lossy()])?;
+    assert!(String::from_utf8_lossy(&given.stdout).contains("counter"));
+    let inside = Command::new(env!("CARGO_BIN_EXE_lunarschem-cli"))
+        .current_dir(tmp.0.join("rtl"))
+        .args(["hdl", "sources"])
+        .output()?;
+    assert!(String::from_utf8_lossy(&inside.stdout).contains("counter"));
+    Ok(())
+}
+
+/// The waveform went with the run's folder, and a testbench with nothing to record was an error.
+#[test]
+fn hdl_sim_keeps_a_waveform_and_needs_none() -> TestResult {
+    if !has_icarus() {
+        return Ok(());
+    }
+    let tmp = TempDir::new("waves")?;
+    let folder = tmp.0.to_string_lossy();
+    let wave = tmp.0.join("out/w.vcd");
+    let file = wave.to_string_lossy();
+    let kept = [
+        "hdl",
+        "sim",
+        "rtl/*.v",
+        "--project",
+        &folder,
+        "--top",
+        "stim",
+    ];
+    let out = cli(&[&kept[..], &["--dump-out", &file]].concat())?;
+    assert!(out.status.success());
+    assert!(fs::read_to_string(&wave)?.contains("$var"));
+
+    fs::create_dir_all(tmp.0.join("bare"))?;
+    fs::write(
+        tmp.0.join("bare/t.v"),
+        "module t; initial begin #5 $display(\"HI\"); $finish; end endmodule\n",
+    )?;
+    let bare = tmp.0.join("bare");
+    let out = cli(&["hdl", "sim", "t.v", "--project", &bare.to_string_lossy()])?;
+    let said = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{said}");
+
+    // Code beside the named file is checked too, and the message says why.
+    fs::write(
+        bare.join("other.v"),
+        "module o; initial $system(\"ls\"); endmodule\n",
+    )?;
+    let out = cli(&["hdl", "sim", "t.v", "--project", &bare.to_string_lossy()])?;
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(
+        said.contains("did not name") && said.contains("--trusted"),
+        "{said}"
+    );
+    Ok(())
+}

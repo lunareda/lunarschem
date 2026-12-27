@@ -7,7 +7,7 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use lunarschem_engine::{NativeLibraryProvider, Session};
+use lunarschem_engine::Session;
 use lunarschem_sim::NativeNgspiceBackend;
 use serde_json::{Value, json};
 
@@ -300,9 +300,7 @@ pub(crate) fn run_exec_with_stdin<R: Read>(args: &[String], stdin_reader: R) -> 
                 lib_dirs.push(dir);
             }
         }
-        session.set_library_provider(Some(std::sync::Arc::new(NativeLibraryProvider::discover(
-            &lib_dirs,
-        ))));
+        crate::assets::use_libraries(&mut session, &lib_dirs);
         let search_dirs = build_search_dirs(None, &lib_dirs);
         (session, search_dirs, BTreeSet::new())
     } else if let Some(input) = parsed.input.as_deref() {

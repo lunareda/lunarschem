@@ -65,6 +65,11 @@ impl Session {
         let found = design.modules.iter().find(|(_, module)| module.name == top);
         let (path, _) = found.ok_or_else(|| invalid(format!("no module {top} in the sources")))?;
         let path = path.clone();
+        if HdlLanguage::from_path(&path) == Some(HdlLanguage::Vhdl) {
+            return Err(invalid(format!(
+                "{top} is VHDL; a schematic can be drawn from Verilog only"
+            )));
+        }
         leave_out_others(&mut sources, &design.needed(&top));
         let mut request = HdlRequest::new(Simulator::Verilator);
         request.files = sources.files;

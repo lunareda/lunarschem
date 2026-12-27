@@ -205,7 +205,6 @@ pub(crate) fn show_workspace_dialog(
             let (title, ext) = (kind.title(), kind.extension());
             let validation = validate_entry_name(name);
             let error_msg = validation.as_ref().err().copied();
-            let focus_id = Id::new("workspace_new_file_focus");
             let tried_id = Id::new("workspace_new_file_tried");
             let tried_empty = ctx.data(|d| d.get_temp::<bool>(tried_id).unwrap_or(false));
             let outcome = Dialog::new(
@@ -235,10 +234,6 @@ pub(crate) fn show_workspace_dialog(
                     ui.add_space(4.0);
                     Form::new("workspace_new_file_form").show(ui, |form| {
                         let resp = form.name("File name", name);
-                        if ctx.data(|d| !d.get_temp::<bool>(focus_id).unwrap_or(false)) {
-                            resp.request_focus();
-                            ctx.data_mut(|d| d.insert_temp(focus_id, true));
-                        }
                         rects.push(("modal.workspace_dialog.name", resp.rect));
                     });
                     ui.label(muted_caption(
@@ -250,7 +245,6 @@ pub(crate) fn show_workspace_dialog(
             match outcome {
                 Some(DialogOutcome::Primary) if validation.is_ok() => {
                     ctx.data_mut(|d| {
-                        d.remove::<bool>(focus_id);
                         d.remove::<bool>(tried_id);
                     });
                     let file_name = kind.file_name(&validation.unwrap_or_default());
@@ -267,7 +261,6 @@ pub(crate) fn show_workspace_dialog(
                 }
                 Some(DialogOutcome::Cancel) => {
                     ctx.data_mut(|d| {
-                        d.remove::<bool>(focus_id);
                         d.remove::<bool>(tried_id);
                     });
                     Outcome::Cancel
@@ -278,7 +271,6 @@ pub(crate) fn show_workspace_dialog(
         WorkspaceDialogState::NewFolder { root, dir, name } => {
             let validation = validate_entry_name(name);
             let error_msg = validation.as_ref().err().copied();
-            let focus_id = Id::new("workspace_new_folder_focus");
             let tried_id = Id::new("workspace_new_folder_tried");
             let tried_empty = ctx.data(|d| d.get_temp::<bool>(tried_id).unwrap_or(false));
             let outcome = Dialog::new(
@@ -308,10 +300,6 @@ pub(crate) fn show_workspace_dialog(
                     ui.add_space(4.0);
                     Form::new("workspace_new_folder_form").show(ui, |form| {
                         let resp = form.name("Folder name", name);
-                        if ctx.data(|d| !d.get_temp::<bool>(focus_id).unwrap_or(false)) {
-                            resp.request_focus();
-                            ctx.data_mut(|d| d.insert_temp(focus_id, true));
-                        }
                         rects.push(("modal.workspace_dialog.name", resp.rect));
                     });
                 },
@@ -319,7 +307,6 @@ pub(crate) fn show_workspace_dialog(
             match outcome {
                 Some(DialogOutcome::Primary) if validation.is_ok() => {
                     ctx.data_mut(|d| {
-                        d.remove::<bool>(focus_id);
                         d.remove::<bool>(tried_id);
                     });
                     let clean = validation.unwrap_or_default();
@@ -335,7 +322,6 @@ pub(crate) fn show_workspace_dialog(
                 }
                 Some(DialogOutcome::Cancel) => {
                     ctx.data_mut(|d| {
-                        d.remove::<bool>(focus_id);
                         d.remove::<bool>(tried_id);
                     });
                     Outcome::Cancel
@@ -350,7 +336,6 @@ pub(crate) fn show_workspace_dialog(
         } => {
             let validation = validate_entry_name(new_name);
             let error_msg = validation.as_ref().err().copied();
-            let focus_id = Id::new("workspace_rename_focus");
             let tried_id = Id::new("workspace_rename_tried");
             let tried_empty = ctx.data(|d| d.get_temp::<bool>(tried_id).unwrap_or(false));
             let outcome = Dialog::new(
@@ -375,10 +360,6 @@ pub(crate) fn show_workspace_dialog(
                     ui.add_space(4.0);
                     Form::new("workspace_rename_form").show(ui, |form| {
                         let resp = form.name("New name", new_name);
-                        if ctx.data(|d| !d.get_temp::<bool>(focus_id).unwrap_or(false)) {
-                            resp.request_focus();
-                            ctx.data_mut(|d| d.insert_temp(focus_id, true));
-                        }
                         rects.push(("modal.workspace_dialog.name", resp.rect));
                     });
                 },
@@ -386,7 +367,6 @@ pub(crate) fn show_workspace_dialog(
             match outcome {
                 Some(DialogOutcome::Primary) if validation.is_ok() => {
                     ctx.data_mut(|d| {
-                        d.remove::<bool>(focus_id);
                         d.remove::<bool>(tried_id);
                     });
                     let clean = validation.unwrap_or_default();
@@ -404,7 +384,6 @@ pub(crate) fn show_workspace_dialog(
                 }
                 Some(DialogOutcome::Cancel) => {
                     ctx.data_mut(|d| {
-                        d.remove::<bool>(focus_id);
                         d.remove::<bool>(tried_id);
                     });
                     Outcome::Cancel

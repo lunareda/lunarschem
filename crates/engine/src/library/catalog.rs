@@ -79,6 +79,26 @@ pub struct PdkEnvironment {
     /// the PDK's name.
     #[serde(default)]
     pub other_roots: BTreeMap<String, String>,
+    /// The model variables of each PDK found, by its name. `vars` holds those of the PDK in use.
+    #[serde(default)]
+    pub by_pdk: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+impl PdkEnvironment {
+    /// This environment with `name` as the PDK in use, in place of the one `$PDK` names.
+    #[must_use]
+    pub fn for_pdk(mut self, name: &str) -> Self {
+        if let Some(own) = self.by_pdk.get(name) {
+            self.vars
+                .extend(own.iter().map(|(k, v)| (k.clone(), v.clone())));
+        }
+        let folder = format!("/{name}/libs.tech/ngspice");
+        // The sort is stable, so the others keep their order.
+        self.model_dirs
+            .sort_by_key(|dir| !dir.replace('\\', "/").ends_with(&folder));
+        self.vars.insert("PDK".to_owned(), name.to_owned());
+        self
+    }
 }
 
 /// Host-supplied external symbol library provider (native filesystem PDK discovery

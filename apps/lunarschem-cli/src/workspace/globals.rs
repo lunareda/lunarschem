@@ -10,16 +10,23 @@ use std::sync::OnceLock;
 use lunarschem_toolpaths::{Layer, Tool};
 
 static WORKSPACE: OnceLock<PathBuf> = OnceLock::new();
+static TOOL_VALUES: OnceLock<Vec<String>> = OnceLock::new();
 
 /// The folder given with `--workspace`, if any.
 pub(crate) fn workspace_dir() -> Option<&'static Path> {
     WORKSPACE.get().map(PathBuf::as_path)
 }
 
+/// The `--tool` values given, for a command that starts this program again.
+pub(crate) fn tool_values() -> &'static [String] {
+    TOOL_VALUES.get().map_or(&[], Vec::as_slice)
+}
+
 /// Take the global flags out of `args` and apply them. `--tool` is only taken when its value
 /// is `name=path` with a known tool name, since `drc` and `lvs` have a `--tool` of their own.
 pub(crate) fn take(args: &mut Vec<String>) -> Result<(), String> {
     let mut tools: BTreeMap<Tool, String> = BTreeMap::new();
+    let mut values = Vec::new();
     let mut i = 0;
     while i < args.len() {
         let arg = args.get(i).cloned().unwrap_or_default();
@@ -52,6 +59,7 @@ pub(crate) fn take(args: &mut Vec<String>) -> Result<(), String> {
                 return Err(format!("`--tool {name}=` needs a path"));
             }
             tools.insert(tool, path.trim().to_owned());
+            values.push(value.clone());
             args.drain(i..i + width);
             continue;
         }
@@ -63,6 +71,7 @@ pub(crate) fn take(args: &mut Vec<String>) -> Result<(), String> {
     lunarschem_toolpaths::set_extra_dirs(lunarschem_toolpaths::usual_install_dirs(home.as_deref()));
     if !tools.is_empty() {
         lunarschem_toolpaths::set_layer(Layer::CommandLine, tools);
+        let _ = TOOL_VALUES.set(values);
     }
     Ok(())
 }

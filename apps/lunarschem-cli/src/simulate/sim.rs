@@ -7,7 +7,7 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
-use lunarschem_engine::{Circuit, NativeLibraryProvider, Session, base64};
+use lunarschem_engine::{Circuit, PDK_NOT_FOUND, Session, base64};
 use lunarschem_sim::measure::parse_meas_results;
 use lunarschem_sim::{
     AcConfig, AcSweepKind, AnalysisConfig, AnalysisMode, CornerSpec, DcConfig, MAX_DECK_BYTES,
@@ -349,15 +349,16 @@ fn is_spice_deck_path(path: &Path) -> bool {
 }
 
 /// Includes that read files outside the project work here, but do not go with
-/// the project when it is shared or opened in the web app: say so.
-fn print_outside_includes(prepared: &Value) {
+/// the project when it is shared or opened in the web app: say so. The same for a PDK that the
+/// workspace names and that is not here, since another one's models would stand in for it.
+fn print_warnings(prepared: &Value) {
     let Some(list) = prepared.get("diagnostics").and_then(Value::as_array) else {
         return;
     };
     for message in list
         .iter()
         .filter_map(|d| d.get("message").and_then(Value::as_str))
-        .filter(|m| m.contains("is outside the project folder"))
+        .filter(|m| m.contains("is outside the project folder") || m.contains(PDK_NOT_FOUND))
     {
         eprintln!("warning: {message}");
     }
@@ -392,9 +393,7 @@ pub(crate) fn run_and_measure(
     let mut run_meta: Option<Value> = None;
 
     if let Some(raw_path) = &parsed.raw_input {
-        session.set_library_provider(Some(std::sync::Arc::new(NativeLibraryProvider::discover(
-            &parsed.lib_dirs,
-        ))));
+        crate::assets::use_libraries(&mut session, &parsed.lib_dirs);
         session
             .execute("sim.config.set", &cfg_val)
             .map_err(|e| e.to_string())?;
@@ -420,12 +419,6 @@ pub(crate) fn run_and_measure(
         run_meta = Some(loaded);
     } else if let Some(input_path) = &parsed.input {
         let direct_deck = if is_spice_deck_path(input_path) {
-            session.set_library_provider(Some(std::sync::Arc::new(
-                NativeLibraryProvider::discover(&parsed.lib_dirs),
-            )));
-            session
-                .execute("sim.config.set", &cfg_val)
-                .map_err(|e| e.to_string())?;
             let start_dir = input_path
                 .parent()
                 .filter(|p| !p.as_os_str().is_empty())
@@ -437,6 +430,10 @@ pub(crate) fn run_and_measure(
                 parsed.project.as_deref(),
                 parsed.no_rcfile,
             )?;
+            crate::assets::use_libraries(&mut session, &parsed.lib_dirs);
+            session
+                .execute("sim.config.set", &cfg_val)
+                .map_err(|e| e.to_string())?;
             let file = File::open(input_path)
                 .map_err(|e| format!("failed to open {}: {e}", input_path.display()))?;
             Some(read_bounded_utf8(file, MAX_DECK_BYTES as u64)?)
@@ -505,7 +502,7 @@ pub(crate) fn run_and_measure(
                     .execute("sim.prepare", &Value::Object(prep_map))
                     .map_err(|e| e.to_string())?
             };
-            print_outside_includes(&prepared);
+            print_warnings(&prepared);
             let deck_text = prepared
                 .get("deck")
                 .and_then(Value::as_str)
@@ -742,6 +739,12 @@ fn write_sim_outputs(
                 println!("  plot: {name} ({pts} points)");
             }
         }
+        for measured in &measure_results {
+            report::print_measurement(measured);
+        }
+        if let Some(op) = &op_res {
+            report::print_op_summary(op);
+        }
         if let Some(pinfo) = &plot_info {
             println!(
                 "wrote plot {}",
@@ -884,26 +887,31 @@ fn resolve_corner_output_path(
     }
 }
 
-/// The corners to run. One given only by its name is the workspace's, when it defines any.
+/// The corners to run. One that the workspace defines is taken from there, with the temperature and
+/// model section that the command line gives in place of its own.
 fn named_corners(session: &Session, given: &[CornerSpec]) -> Result<Vec<CornerSpec>, String> {
     let known = &session.project_config().corners;
     given
         .iter()
         .map(|corner| {
+            let name = &corner.name;
             let only_a_name =
                 corner.temp_c.is_none() && corner.lib_section.is_none() && corner.params.is_empty();
-            if !only_a_name || known.is_empty() {
-                return Ok(corner.clone());
-            }
-            let name = &corner.name;
-            let config = known.get(name).ok_or_else(|| {
+            let Some(config) = known.get(name) else {
+                if !only_a_name || known.is_empty() {
+                    return Ok(corner.clone());
+                }
                 let names: Vec<&str> = known.keys().map(String::as_str).collect();
-                format!(
+                return Err(format!(
                     "corner `{name}` is not defined in the workspace (it has {}); give it as <name>:<temp>:<lib section>",
                     names.join(", ")
-                )
-            })?;
-            project_corner(name, config)
+                ));
+            };
+            let mut spec = project_corner(name, config)?;
+            spec.temp_c = corner.temp_c.or(spec.temp_c);
+            spec.lib_section = corner.lib_section.clone().or(spec.lib_section);
+            spec.params.extend(corner.params.clone());
+            Ok(spec)
         })
         .collect()
 }
@@ -915,12 +923,12 @@ fn run_corners_and_write_outputs(
     prep_map: &serde_json::Map<String, Value>,
     working_dir: Option<String>,
 ) -> Result<Value, String> {
-    let corners = named_corners(session, &parsed.corners)?;
+    let specs = named_corners(session, &parsed.corners)?;
     session
-        .execute("sim.corners.set", &json!({ "corners": corners }))
+        .execute("sim.corners.set", &json!({ "corners": specs }))
         .map_err(|e| e.to_string())?;
     let prepared = if parsed.circuit.uses_layouts() {
-        let (dir, at_corners) = (working_dir.as_deref(), !corners.is_empty());
+        let (dir, at_corners) = (working_dir.as_deref(), !specs.is_empty());
         layouts::prepare(session, &parsed.circuit, prep_map, dir, at_corners)?
     } else {
         session
@@ -932,6 +940,22 @@ fn run_corners_and_write_outputs(
         .and_then(Value::as_array)
         .ok_or_else(|| "missing `corners` in sim.corners.prepare result".to_owned())?;
     let corner_count = corners.len();
+    if let Some(first) = corners.first() {
+        print_warnings(first);
+        let deck = first.get("deck").and_then(Value::as_str).unwrap_or("");
+        let takes_section = deck
+            .lines()
+            .any(|line| line.trim_start().to_ascii_lowercase().starts_with(".lib "));
+        for spec in specs
+            .iter()
+            .filter(|c| takes_section && c.lib_section.is_none())
+        {
+            eprintln!(
+                "note: corner `{0}` names no model section, so it runs with the schematic's; give one as {0}:<temp>:<section>",
+                spec.name
+            );
+        }
+    }
 
     let mut corner_reports = Vec::with_capacity(corner_count);
     let mut combined_log = String::new();
@@ -1081,5 +1105,6 @@ fn run_corners_and_write_outputs(
 
 mod blocks;
 pub(crate) mod layouts;
+mod report;
 #[cfg(test)]
 mod tests;

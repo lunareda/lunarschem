@@ -218,13 +218,14 @@ impl Tool {
             Self::Yosys => Some(&["-V"]),
             Self::Verible => Some(&["--version"]),
             Self::Magic => Some(&["-dnull", "-noconsole", "--version"]),
+            // It opens its window for `--version`, and without a screen prints an error instead.
+            Self::Klayout => Some(&["-v"]),
             Self::Netgen => None,
             Self::Tclsh => None,
             Self::Openvaf
             | Self::Cc
             | Self::Verilator
             | Self::Ghdl
-            | Self::Klayout
             | Self::Librelane
             | Self::Docker
             | Self::Python => Some(&["--version"]),

@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use lunarschem_script::edit::{parse_value, set_in_text};
+use lunarschem_script::validate::unknown_settings;
 use lunarschem_script::{LoadedWorkspace, WorkspaceFormat};
 use serde_json::Value;
 
@@ -82,6 +83,13 @@ pub(crate) fn write_setting(
     let text = std::fs::read_to_string(&path).unwrap_or_default();
     let file = path.to_string_lossy().into_owned();
     let out = set_in_text(&text, format, &file, key, value).map_err(|e| e.to_string())?;
+    if value.is_some() {
+        let old = unknown_settings(&text, format);
+        let mut new = unknown_settings(&out, format).into_iter();
+        if let Some(name) = new.find(|name| !old.contains(name)) {
+            return Err(format!("LunarSchem does not know the setting `{name}`"));
+        }
+    }
     std::fs::write(&path, out).map_err(|e| format!("{file}: {e}"))?;
     match value {
         Some(v) => println!("{key} = {} in {file}", show(v)),

@@ -58,7 +58,8 @@ fn pex(args: &[String]) -> Result<bool, String> {
                     return Err(format!("`--{flag}` needs a `--testbench`"));
                 }
             }
-            let mut session = new_session();
+            let mut session =
+                new_session(params.get("layout").and_then(Value::as_str).unwrap_or(""))?;
             let report = session
                 .execute("verify.pex.extract", &Value::Object(params))
                 .map_err(|e| failure(&e))?;

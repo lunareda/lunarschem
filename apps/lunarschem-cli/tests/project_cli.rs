@@ -146,6 +146,63 @@ fn netlist_cli_autodiscovers_xschemrc_and_respects_toml_norcfile_and_strict()
     Ok(())
 }
 
+/// `$PDK` used to go before the workspace's PDK, so a design ran with another process's models and
+/// nothing said so.
+#[test]
+fn the_pdk_of_the_workspace_goes_before_the_variable() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = TempDirGuard::new("two_pdks")?;
+    let pdks = dir.path().join("pdks");
+    for pdk in ["sky130A", "sky130B"] {
+        fs::create_dir_all(pdks.join(pdk).join("libs.tech/ngspice"))?;
+    }
+    let ws = dir.path().join("ws");
+    fs::create_dir_all(&ws)?;
+    fs::write(
+        ws.join("code.sym"),
+        "v {xschem version=3.4.8}\nK {type=netlist_commands format=\"tcleval(@value)\" template=\"name=TT\"}\n",
+    )?;
+    fs::write(
+        ws.join("tb.sch"),
+        "v {xschem version=3.4.8}\nC {code.sym} 0 0 0 0 {name=LIB value=\".lib $::SKYWATER_MODELS/a.lib tt\"}\n",
+    )?;
+    let settings = ws.join("lunarschem.toml");
+    let models = |args: &[&str]| -> Result<String, Box<dyn std::error::Error>> {
+        let out = cli_cmd()
+            .env("PDK_ROOT", &pdks)
+            .env("PDK", "sky130B")
+            .arg("netlist")
+            .arg(ws.join("tb.sch"))
+            .args(args)
+            .output()?;
+        let text = String::from_utf8(out.stdout)?.replace('\\', "/");
+        let line = text.lines().find(|l| l.starts_with(".lib"));
+        Ok(line.ok_or("no .lib line")?.to_owned())
+    };
+    assert!(models(&[])?.contains("/sky130B/libs.tech/ngspice/"));
+
+    fs::write(&settings, "[pdk]\nname = \"sky130A\"\n")?;
+    assert!(models(&[])?.contains("/sky130A/libs.tech/ngspice/"));
+    let file = settings.display().to_string();
+    assert!(models(&["--project", &file])?.contains("/sky130A/libs.tech/ngspice/"));
+
+    // LVS used to compare `--pdk` with the variable, and refuse the workspace's own.
+    let lvs = cli_cmd()
+        .env("PDK_ROOT", &pdks)
+        .env("PDK", "sky130B")
+        .args(["lvs", "none.gds", "--pdk", "sky130A"])
+        .arg(ws.join("tb.sch"))
+        .output()?;
+    assert!(!String::from_utf8_lossy(&lvs.stderr).contains("differ"));
+
+    // An `xschemrc` beside the workspace file is read for the same PDK.
+    fs::write(
+        ws.join("xschemrc"),
+        "set SKYWATER_MODELS $env(PDK_ROOT)/$PDK/libs.tech/combined\n",
+    )?;
+    assert!(models(&[])?.contains("/sky130A/libs.tech/combined/"));
+    Ok(())
+}
+
 /// Some PDKs compute the type of a cell and keep its sheet in `sch/` beside `sym/`. Without both,
 /// the netlist calls a cell that it never defines.
 #[test]

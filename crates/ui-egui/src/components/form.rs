@@ -66,15 +66,17 @@ impl FormRows<'_> {
         })
     }
 
-    /// [`text`](Self::text) with the caret in it from the moment the form opens, for the
-    /// one name a dialog asks for.
+    /// [`text`](Self::text) for the one name a dialog asks for. The caret is in it from the
+    /// moment the form opens, and comes back when a click beside the dialog took it away, such
+    /// as the second one of a double-click on the button that opened it.
     pub fn name(&mut self, label: &str, value: &mut String) -> Response {
         let response = self.text(label, value);
         let ctx = self.ui.ctx().clone();
         let pass = ctx.cumulative_pass_nr();
         let seen = response.id.with("shown_in_pass");
         let before = ctx.data_mut(|d| d.get_temp::<u64>(seen));
-        if before.is_none_or(|last| last + 1 < pass) {
+        let opened = before.is_none_or(|last| last + 1 < pass);
+        if opened || ctx.memory(|m| m.focused().is_none()) {
             response.request_focus();
         }
         ctx.data_mut(|d| d.insert_temp(seen, pass));
