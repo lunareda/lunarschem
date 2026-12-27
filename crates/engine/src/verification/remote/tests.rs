@@ -119,3 +119,24 @@ fn a_sent_check_cannot_name_files_of_the_other_computer() -> Result<(), EngineEr
     assert!(report["notes"].to_string().contains("left out"), "{report}");
     Ok(())
 }
+
+#[test]
+fn from_a_testbench_the_cell_of_the_layout_is_sent_to_be_compared() -> Result<(), EngineError> {
+    let mut s = Session::new();
+    s.execute("doc.new", &json!({ "name": "tb.sch" }))?;
+    let part = json!({ "symbol": "devices/res.sym", "pos": [0, 0], "props": { "name": "R1" } });
+    s.execute("sch.instance.place", &part)?;
+    s.execute(
+        "sch.subcircuit.make",
+        &json!({ "name": "top", "indices": [0] }),
+    )?;
+    s.execute(
+        "layout.load",
+        &json!({ "data_base64": base64::encode(&gds_with_layers(METAL)), "name": "top.gds" }),
+    )?;
+    let mut run = s.verify_prepare_remote("verify.lvs.run", &json!({}))?;
+    let request: Value =
+        serde_json::from_str(&run.take_request()).map_err(|e| invalid(e.to_string()))?;
+    assert_eq!(request.pointer("/schematic/cell"), Some(&json!("top")));
+    Ok(())
+}

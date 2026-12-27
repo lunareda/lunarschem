@@ -75,7 +75,9 @@ def magic(work, pdk, layout, cell, steps, limit, merge=""):
             before += "".join("gds flatglob {" + n + "}\n" for n in names)
         load = f"{before}gds ordering on\ngds read {{{layout}}}\nload {{{cell}}}\n"
     else:
-        load = f"load {{{layout}}} -dereference\n"
+        # The cell's own folder first: another library can hold a different cell of the same name.
+        load = (f"path search \"{Path(layout).parent} [path search]\"\n"
+                f"load {{{layout}}} -dereference\n")
     script = (f"{load}select top cell\nexpand\nputs \"BOX [box values]\"\n{steps}"
               "puts FINISHED\nquit -noprompt\n")
     rc = f"{ROOT}/{pdk}/libs.tech/magic/{pdk}.magicrc"
@@ -148,7 +150,8 @@ def devices(netlist, top):
     def count(n, depth):
         return sum(count(p, depth + 1) if p in parts and depth < 40 else 1 for p in parts.get(n, []))
 
-    return count(top.lower(), 0)
+    # Magic puts an `x` in front of a name that starts with a digit.
+    return count(top.lower() if top.lower() in parts else "x" + top.lower(), 0)
 
 
 EXTRACT = ("file mkdir ext\nextract path ./ext\nextract all\next2spice lvs\n"

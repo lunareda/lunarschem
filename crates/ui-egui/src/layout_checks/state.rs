@@ -338,6 +338,8 @@ pub struct LayoutChecksState {
     pub lvs_tool: LvsTool,
     /// Extract wire resistance as well as capacitance.
     pub resistance: bool,
+    /// Read a GDSII layout a second time to check its connections.
+    pub check_connections: bool,
     /// Stop a tool after this many minutes.
     pub timeout_min: u32,
     /// The app can start the layout programs, itself or through the Local Bridge.
@@ -384,6 +386,7 @@ impl Default for LayoutChecksState {
             drc_tool: DrcTool::Magic,
             lvs_tool: LvsTool::Netgen,
             resistance: false,
+            check_connections: true,
             timeout_min: 10,
             runs_available: false,
             on_bridge: false,
@@ -490,9 +493,17 @@ impl LayoutChecksState {
                 };
                 map.insert("tool".to_owned(), json!(tool));
                 map.insert("max_differences".to_owned(), json!(MAX_LISTED));
+                map.insert(
+                    "check_connections".to_owned(),
+                    json!(self.check_connections),
+                );
             }
             CheckPage::Extraction => {
                 map.insert("resistance".to_owned(), json!(self.resistance));
+                map.insert(
+                    "check_connections".to_owned(),
+                    json!(self.check_connections),
+                );
             }
         }
         Value::Object(map)

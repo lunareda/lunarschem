@@ -41,7 +41,7 @@ fn pex(args: &[String]) -> Result<bool, String> {
             "timeout",
             "log",
         ],
-        &["resistance", "json"],
+        &["resistance", "no-connection-check", "json"],
     )?;
     let [layout] = flags.positional.as_slice() else {
         return Err("pass one layout file (.gds or .mag)".to_owned());
@@ -49,6 +49,8 @@ fn pex(args: &[String]) -> Result<bool, String> {
     let mut params = common(&flags)?;
     params.insert("layout".to_owned(), Value::from(layout.as_str()));
     params.insert("resistance".to_owned(), json!(flags.has("resistance")));
+    let check = !flags.has("no-connection-check");
+    params.insert("check_connections".to_owned(), json!(check));
 
     let (session, report) = match flags.one("testbench") {
         Some(testbench) => simulate(&flags, testbench, params)?,

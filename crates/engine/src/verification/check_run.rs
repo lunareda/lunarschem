@@ -49,6 +49,7 @@ pub(crate) enum CheckKind {
     },
     Pex {
         resistance: bool,
+        single_reading: bool,
     },
 }
 
@@ -191,7 +192,10 @@ impl VerifyRun {
                     listed,
                 }
             }
-            CheckKind::Pex { resistance } => Outcome::Pex {
+            CheckKind::Pex {
+                resistance,
+                single_reading,
+            } => Outcome::Pex {
                 report: crate::pex::extract(
                     host,
                     &job.source,
@@ -200,6 +204,7 @@ impl VerifyRun {
                     PexOptions {
                         timeout_ms: job.timeout_ms,
                         resistance,
+                        single_reading,
                     },
                 ),
             },

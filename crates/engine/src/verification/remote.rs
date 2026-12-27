@@ -15,7 +15,7 @@
 use std::sync::Arc;
 
 use lunarlayout::{Marker, MarkerShape};
-use lunarlayout_verify::{PdkChoice, ToolHost, VerifyError, open_layout};
+use lunarlayout_verify::{PdkChoice, ToolHost, VerifyError, lvs::circuit_for, open_layout};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -32,7 +32,7 @@ pub const MAX_REMOTE_LAYOUT_BYTES: usize = 64 * 1024 * 1024;
 const MAX_REPLY_TEXT: usize = 4 * 1024 * 1024;
 
 /// Settings that are passed on. Every other one names a file, or a program to run.
-const PASSED_ON: [&str; 8] = [
+const PASSED_ON: [&str; 9] = [
     "pdk",
     "timeout_s",
     "max_markers",
@@ -41,6 +41,7 @@ const PASSED_ON: [&str; 8] = [
     "lvs_format",
     "black_boxes",
     "resistance",
+    "check_connections",
 ];
 
 /// The files [`answer_remote_check`] looks for in its folder.
@@ -350,7 +351,7 @@ impl Session {
             .ok_or_else(|| EngineError::UnknownCommand(id.to_owned()))?;
         let (waiting, schematic) = match command {
             "verify.lvs.run" => {
-                let (schematic, sent) = self.sent_schematic()?;
+                let (schematic, sent) = self.sent_schematic(params)?;
                 let listed = crate::lvs::listed(params)?;
                 (Waiting::Lvs { schematic, listed }, Some(sent))
             }
@@ -390,9 +391,19 @@ impl Session {
         send(params, loaded, cell, work)
     }
 
-    fn sent_schematic(&mut self) -> Result<(SchematicSide, SentSchematic), EngineError> {
+    fn sent_schematic(
+        &mut self,
+        params: &Value,
+    ) -> Result<(SchematicSide, SentSchematic), EngineError> {
         let simulation = self.document_side(None, false)?;
-        let lvs = self.document_side(None, true)?;
+        let mut lvs = self.document_side(None, true)?;
+        // As on this computer: of a testbench, the circuit of the layout's cell is compared.
+        let top = self.loaded_layout().map(|l| l.top.clone());
+        let asked = optional_str(params, "cell")?.or(top.as_deref());
+        let named = optional_str(params, "schematic_cell")?.map(str::to_owned);
+        if let Some(cell) = named.or_else(|| circuit_for(&lvs.spice, asked)) {
+            lvs.cell = cell;
+        }
         let sent = SentSchematic {
             lvs_form: lvs.spice.clone(),
             simulation_form: simulation.spice,
