@@ -2,19 +2,17 @@
 //! Auto-height cursor HUD strip and collapsible `Signals | Stats` side drawer for LunarWave.
 
 use egui::RichText;
-use lunarwave::{
-    SignalData, WaveformDataset, analyze_bode, compute_stats, format_si, resolve_trace_signal,
-};
+use lunarwave::{TraceCursorDelta, WaveformDataset, figures_between, format_si};
 
 use crate::app::LunarSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::search_box::SearchBox;
 use crate::style::theme::UiTheme;
-use crate::style::typography::{section_heading_style, small_mono_font_id};
+use crate::style::typography::small_mono_font_id;
 use crate::waveform::analysis::drawer::{
     TabCtx, show_cursors_tab, show_measure_tab, show_notes_tab, show_spectrum_tab,
 };
-use crate::waveform::analysis::readouts::cursor_readout;
+use crate::waveform::analysis::readouts::{cursor_readout, show_stats_tab};
 use crate::waveform::state::{WaveformSideTab, WaveformUiState};
 
 pub(crate) fn show_compact_cursor_hud(
@@ -34,13 +32,14 @@ pub(crate) fn show_compact_cursor_hud(
         return;
     };
     let hud_font = small_mono_font_id(ui);
+    let figs = figures_between(readout.cursor_a, readout.cursor_b, 3);
     let mut open_cursors = false;
     ui.horizontal_wrapped(|ui| {
         ui.label(
             RichText::new(format!(
                 "A: {}  B: {}  ΔX: {}",
-                format_si(readout.cursor_a, x_unit, 3),
-                format_si(readout.cursor_b, x_unit, 3),
+                format_si(readout.cursor_a, x_unit, figs),
+                format_si(readout.cursor_b, x_unit, figs),
                 format_si(readout.delta_x, x_unit, 3),
             ))
             .font(hud_font.clone())
@@ -61,37 +60,18 @@ pub(crate) fn show_compact_cursor_hud(
         let cursors_tab_open = wf.show_sidebar && wf.sidebar_tab == WaveformSideTab::Cursors;
         if !wf.phone.on && !cursors_tab_open {
             const MAX_TRACES: usize = 3;
-            let shown = readout
+            let traces: Vec<String> = readout
                 .traces
                 .iter()
-                .filter(|tr| tr.value_a.is_some() && tr.value_b.is_some() && tr.delta_y.is_some())
-                .count();
-            for tr in readout
-                .traces
-                .iter()
-                .filter(|tr| tr.value_a.is_some() && tr.value_b.is_some() && tr.delta_y.is_some())
-                .take(MAX_TRACES)
-            {
-                if let (Some(va), Some(vb), Some(dy)) = (tr.value_a, tr.value_b, tr.delta_y) {
-                    ui.label(
-                        RichText::new(format!(
-                            "{} [A={} B={} Δ={}{}]",
-                            tr.name,
-                            format_si(va, &tr.unit, 3),
-                            format_si(vb, &tr.unit, 3),
-                            format_si(dy, &tr.unit, 3),
-                            // Over decades of frequency a change per hertz says nothing.
-                            tr.slope
-                                .filter(|_| !matches!(tr.unit.as_str(), "dB" | "deg"))
-                                .map_or_else(String::new, |m| format!(
-                                    " slope={}",
-                                    format_si(m, &format!("{}/{x_unit}", tr.unit), 3)
-                                )),
-                        ))
+                .filter_map(|tr| cursor_values(tr, x_unit))
+                .collect();
+            let shown = traces.len();
+            for text in traces.into_iter().take(MAX_TRACES) {
+                ui.label(
+                    RichText::new(text)
                         .font(hud_font.clone())
                         .color(theme.text_muted),
-                    );
-                }
+                );
             }
             if shown > MAX_TRACES {
                 let more = ui.link(
@@ -107,6 +87,27 @@ pub(crate) fn show_compact_cursor_hud(
         wf.show_sidebar = true;
         wf.sidebar_tab = WaveformSideTab::Cursors;
     }
+}
+
+/// What a trace is at both cursors, with the figures that tell the two values apart.
+fn cursor_values(tr: &TraceCursorDelta, x_unit: &str) -> Option<String> {
+    let (va, vb, dy) = (tr.value_a?, tr.value_b?, tr.delta_y?);
+    let figs = figures_between(va, vb, 3);
+    // Over decades of frequency a change per hertz says nothing.
+    let slope = tr
+        .slope
+        .filter(|_| !matches!(tr.unit.as_str(), "dB" | "deg"))
+        .map_or_else(String::new, |m| {
+            let unit = format!("{}/{x_unit}", tr.unit);
+            format!(" slope={}", format_si(m, &unit, 3))
+        });
+    Some(format!(
+        "{} [A={} B={} Δ={}{slope}]",
+        tr.name,
+        format_si(va, &tr.unit, figs),
+        format_si(vb, &tr.unit, figs),
+        format_si(dy, &tr.unit, 3),
+    ))
 }
 
 pub(crate) fn show_side_drawer(
@@ -269,7 +270,8 @@ pub(crate) fn show_drawer_tab(
                 });
         }
         WaveformSideTab::Measurements => {
-            show_measurements_drawer(&ui_state.waveform_ui, ui, theme, dataset, drawer_h);
+            let chrome = super::wave_chrome(theme);
+            show_stats_tab(&ui_state.waveform_ui, ui, &chrome, dataset, drawer_h);
         }
         tab => {
             let chrome = super::wave_chrome(theme);
@@ -288,89 +290,6 @@ pub(crate) fn show_drawer_tab(
             }
         }
     }
-}
-
-fn show_measurements_drawer(
-    wf: &WaveformUiState,
-    ui: &mut egui::Ui,
-    theme: &UiTheme,
-    dataset: &WaveformDataset,
-    body_h: f32,
-) {
-    let overlay_plots = wf.effective_overlay_plots(dataset);
-    let multi_corner = overlay_plots.len() > 1;
-    egui::ScrollArea::vertical()
-        .id_salt("waveform_measurements_drawer")
-        .max_height((body_h - 36.0).max(40.0))
-        .show(ui, |ui| {
-            for pane in &wf.panes {
-                for tr in &pane.traces {
-                    for &p_idx in &overlay_plots {
-                        let Some(src_plot) = dataset.plots.get(p_idx) else {
-                            continue;
-                        };
-                        let Some(xs) = src_plot.x_values() else {
-                            continue;
-                        };
-                        let Ok(sig) = resolve_trace_signal(src_plot, &tr.expr) else {
-                            continue;
-                        };
-                        let label = if multi_corner {
-                            format!("{} [{}]", tr.display_name(), src_plot.display_label(p_idx))
-                        } else {
-                            tr.display_name().to_owned()
-                        };
-                        ui.label(
-                            RichText::new(label)
-                                .text_style(section_heading_style())
-                                .color(theme.accent),
-                        );
-                        let stats_font = small_mono_font_id(ui);
-                        match &sig.data {
-                            SignalData::Real(ys) => {
-                                if let Some(stats) = compute_stats(&xs, ys, wf.x_range) {
-                                    ui.label(
-                                        RichText::new(format!(
-                                            "min: {}\nmax: {}\npp:  {}\navg: {}\nrms: {}",
-                                            format_si(stats.min, &sig.unit, 3),
-                                            format_si(stats.max, &sig.unit, 3),
-                                            format_si(stats.peak_to_peak, &sig.unit, 3),
-                                            format_si(stats.mean, &sig.unit, 3),
-                                            format_si(stats.rms, &sig.unit, 3),
-                                        ))
-                                        .font(stats_font.clone())
-                                        .color(theme.text_muted),
-                                    );
-                                }
-                            }
-                            SignalData::Complex(cs) => {
-                                if let Some(bode) = analyze_bode(&xs, cs) {
-                                    let bw = bode
-                                        .cutoff_3db_hz
-                                        .map_or_else(|| "—".to_owned(), |f| format_si(f, "Hz", 3));
-                                    let ug = bode
-                                        .unity_gain_hz
-                                        .map_or_else(|| "—".to_owned(), |f| format_si(f, "Hz", 3));
-                                    let pm = bode
-                                        .phase_margin_deg
-                                        .map_or_else(|| "—".to_owned(), |p| format!("{p:.1}°"));
-                                    ui.label(
-                                        RichText::new(format!(
-                                            "DC:   {:.2} dB\n-3dB: {}\nUGBW: {}\nPM:   {}",
-                                            bode.passband_gain_db, bw, ug, pm,
-                                        ))
-                                        .font(stats_font.clone())
-                                        .color(theme.text_muted),
-                                    );
-                                }
-                            }
-                            SignalData::Digital(_) => {}
-                        }
-                        ui.add_space(4.0);
-                    }
-                }
-            }
-        });
 }
 
 fn signal_row(
@@ -449,4 +368,29 @@ pub(crate) fn group_by_hierarchy<'a>(names: &[&'a str]) -> Vec<(&'a str, Vec<&'a
         groups.entry(hierarchy_of(name)).or_default().push(name);
     }
     groups.into_iter().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_close_values_read_apart_at_the_cursors() {
+        let trace = |a: f64, b: f64| TraceCursorDelta {
+            name: "v(vout)".into(),
+            unit: "V".into(),
+            value_a: Some(a),
+            value_b: Some(b),
+            delta_y: Some(b - a),
+            slope: None,
+        };
+        assert_eq!(
+            cursor_values(&trace(1.79781, 1.79789), "s").as_deref(),
+            Some("v(vout) [A=1.79781V B=1.79789V Δ=80uV]")
+        );
+        assert_eq!(
+            cursor_values(&trace(0.0, 1.8), "s").as_deref(),
+            Some("v(vout) [A=0V B=1.8V Δ=1.8V]")
+        );
+    }
 }

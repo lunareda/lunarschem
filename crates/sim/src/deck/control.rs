@@ -83,7 +83,9 @@ pub fn with_result_writes(deck: &str) -> Option<String> {
                     .split(';')
                     .any(|s| ANALYSES.contains(&first_word(s).as_str())) =>
             {
-                out.push_str("write ");
+                // An empty vector, such as the current of a capacitor in an AC analysis, keeps
+                // ngspice up to 42 from writing the others.
+                out.push_str("remzerovec\nwrite ");
                 out.push_str(RESULTS_FILE);
                 out.push('\n');
             }
@@ -134,10 +136,13 @@ mod tests {
         let out = with_result_writes(LOOP).unwrap_or_default();
         assert!(out.contains(".control\nset appendwrite\n"), "{out}");
         assert!(
-            out.contains("tran 1n 1u\nwrite lunarschem.raw\nend\n"),
+            out.contains("tran 1n 1u\nremzerovec\nwrite lunarschem.raw\nend\n"),
             "{out}"
         );
-        assert!(out.contains("op\nwrite lunarschem.raw\n.endc"), "{out}");
+        assert!(
+            out.contains("op\nremzerovec\nwrite lunarschem.raw\n.endc"),
+            "{out}"
+        );
         assert!(with_result_writes(&LOOP.replace("op\n", "write a.raw\n")).is_none());
         assert!(!control_runs_analyses("* t\n.control\nsave all\n.endc\n"));
         let cards = analyses_as_cards(LOOP);

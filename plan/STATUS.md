@@ -12,6 +12,11 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Close values at the cursors (2026-12-27):** the cursor line above a plot and the Stats tab give two values as many figures as
+  tell them apart, as LunarWave does (`1.799518V` and `1.799382V`, both were `1.8V`). The Stats tab is LunarWave's own now, so it
+  leaves out hidden traces. *Checked:* the buck converter example in the desktop app on Linux.
+- **AC results of a control block with ngspice 42 (2026-12-27):** a testbench whose own block runs an AC analysis gave no results
+  when the circuit has a capacitor, whose current is empty there. *Checked:* with ngspice 42 and 47.
 - **Four faults from the MCP test (2026-12-27):**
   - Verilog blocks run by Verilator lost bits of a bus: with ngspice up to 43 a 0 cleared the others, and with every version
     bit 32 and up were wrong and an `inout` kept no 1. LunarSchem now compiles a mended copy of ngspice's two files.

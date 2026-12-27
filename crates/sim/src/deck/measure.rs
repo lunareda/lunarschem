@@ -63,6 +63,9 @@ pub fn with_measure_capture(deck: &str, raw_path: &str) -> Result<Option<String>
 /// `savecurrents` asked of a device that has none, has no values.
 pub const NOTHING_WRITTEN: &str = "no writable vector found";
 
+/// What ngspice up to 42 says instead, and only that.
+pub const EMPTY_VECTOR: &str = "is not available or has zero length";
+
 /// `deck` with `remzerovec` before each `write` of its control blocks, for a run that wrote
 /// nothing. `None` when there is no such `write`.
 #[must_use]
