@@ -11,7 +11,7 @@ use lunarlayout_verify::VerifyError;
 use lunarschem_engine::{EngineError, Session, base64};
 use serde_json::{Map, Value, json};
 
-use crate::assets::{infer_render_format, write_file_with_dirs};
+use crate::assets::{infer_render_format, load_project_files, write_file_with_dirs};
 use crate::flags::Flags;
 
 const COMMON: &[&str] = &["cell", "pdk", "pdk-root"];
@@ -76,10 +76,16 @@ pub(crate) fn copy_deck_options(
     Ok(())
 }
 
-pub(crate) fn new_session() -> Session {
+/// A session with the settings of the workspace that `file` is in: its PDK and its tool paths.
+pub(crate) fn new_session(file: &str) -> Result<Session, String> {
     let mut session = Session::new();
+    let folder = Path::new(file)
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    load_project_files(&mut session, folder, None, None, false)?;
     session.set_tool_host(Some(Arc::new(lunarschem_engine::native_tool_host())));
-    session
+    Ok(session)
 }
 
 pub(crate) fn write_log(session: &Session, flags: &Flags) -> Result<(), String> {
@@ -158,7 +164,7 @@ fn drc(args: &[String]) -> Result<bool, String> {
     }
     copy_deck_options(&flags, &mut params)?;
 
-    let mut session = new_session();
+    let mut session = new_session(file)?;
     let report = session
         .execute(command, &Value::Object(params))
         .map_err(|e| failure(&e))?;

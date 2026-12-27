@@ -250,3 +250,34 @@ fn test_command_checks_the_decks_own_meas_results() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn a_corner_given_with_a_temperature_keeps_the_models_of_the_workspace() -> TestResult {
+    // `--corner ss_hot:50` used to drop the workspace's section and run the schematic's own.
+    let tmp = TempDir::new("corner")?;
+    fs::write(
+        tmp.0.join("m.lib"),
+        ".lib tt\n.param rval=1k\n.endl\n.lib ss\n.param rval=2k\n.endl\n",
+    )?;
+    fs::write(
+        tmp.0.join("r.spice"),
+        "* r\n.lib \"m.lib\" tt\nV1 a 0 1\nR1 a 0 {rval}\n.op\n.end\n",
+    )?;
+    fs::write(
+        tmp.0.join("lunarschem.toml"),
+        "[corners.ss_hot]\nlib = \"ss\"\ntemperature = 125\n",
+    )?;
+    // The deck is written before ngspice is started, so the test needs no simulator.
+    let deck = |corner: &str| -> Result<String, Box<dyn std::error::Error>> {
+        let args = ["sim", "r.spice", "--corner", corner, "--deck-out", "d.cir"];
+        cli(&tmp.0, &args)?;
+        Ok(fs::read_to_string(tmp.0.join("d.cir"))?)
+    };
+    let hot = deck("ss_hot:50")?;
+    assert!(
+        hot.contains("\"m.lib\" ss") && hot.contains(".temp 50"),
+        "{hot}"
+    );
+    assert!(deck("ss_hot:50:tt")?.contains("\"m.lib\" tt"));
+    Ok(())
+}

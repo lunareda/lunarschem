@@ -117,7 +117,18 @@ impl ScriptRuntime {
     /// Layer an already parsed [`ProjectConfig`] (such as a merged workspace) on top of the
     /// current one, and record `source_label` as a loaded source.
     pub fn apply_config(&mut self, overlay: ProjectConfig, source_label: Option<&str>) {
+        let named = overlay
+            .pdk
+            .name
+            .clone()
+            .filter(|name| !name.trim().is_empty() && !overlay.pdk.vars.contains_key("PDK"));
         self.config.merge_overlay(overlay);
+        // The PDK a settings file names goes before `$PDK`, also where a symbol reads the variable.
+        if let Some(name) = named {
+            #[cfg(feature = "compat-xschem")]
+            self.tcl.set_var("env", Some("PDK"), name.clone());
+            self.config.pdk.vars.insert("PDK".to_owned(), name);
+        }
         let vars = self.config.pdk.vars.clone();
         self.sync_pdk_vars(&vars, true);
         if let Some(label) = source_label

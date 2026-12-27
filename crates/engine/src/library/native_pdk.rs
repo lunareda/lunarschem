@@ -35,10 +35,23 @@ impl NativeLibraryProvider {
     /// Discover open-source PDKs (`$PDK_ROOT`), `$XSCHEM_LIBRARY_PATH`, and `extra_dirs`.
     #[must_use]
     pub fn discover(extra_dirs: &[PathBuf]) -> Self {
+        Self::discover_for(extra_dirs, None)
+    }
+
+    /// [`Self::discover`] for a project that names its own `pdk`: its symbols and models come
+    /// before those of the PDK that `$PDK` names.
+    #[must_use]
+    pub fn discover_for(extra_dirs: &[PathBuf], pdk: Option<&str>) -> Self {
         let pdk_root =
             lunarschem_toolpaths::resolve(lunarschem_toolpaths::Tool::PdkRoot).map(|r| r.path);
         let xschem_path = env::var("XSCHEM_LIBRARY_PATH").ok();
-        Self::discover_with_env(pdk_root.as_deref(), xschem_path.as_deref(), extra_dirs)
+        let active = pdk.map(str::to_owned).or_else(|| env::var("PDK").ok());
+        Self::discover_with_env(
+            pdk_root.as_deref(),
+            xschem_path.as_deref(),
+            extra_dirs,
+            active.as_deref(),
+        )
     }
 
     /// Deterministic discovery entry point accepting explicit environment values for testing.
@@ -47,6 +60,7 @@ impl NativeLibraryProvider {
         pdk_root: Option<&Path>,
         xschem_lib_path: Option<&str>,
         extra_dirs: &[PathBuf],
+        active: Option<&str>,
     ) -> Self {
         let mut provider = Self::default();
         let mut seen_roots = BTreeSet::new();
@@ -57,7 +71,7 @@ impl NativeLibraryProvider {
                 .pdk_env
                 .vars
                 .insert("PDK_ROOT".to_owned(), root.to_string_lossy().into_owned());
-            collect_pdk_root_libs(root, None, &mut provider.pdk_env, &mut scan_roots);
+            collect_pdk_root_libs(root, None, active, &mut provider.pdk_env, &mut scan_roots);
         }
 
         if let Some(raw_paths) = xschem_lib_path {
@@ -91,7 +105,13 @@ impl NativeLibraryProvider {
                         known.entry(name.clone()).or_insert_with(|| root.clone());
                     }
                 }
-                collect_pdk_root_libs(dir, Some(&missing), &mut provider.pdk_env, &mut scan_roots);
+                collect_pdk_root_libs(
+                    dir,
+                    Some(&missing),
+                    active,
+                    &mut provider.pdk_env,
+                    &mut scan_roots,
+                );
             } else if dir.is_dir() {
                 let lib_name = dir_label(dir, "user_library");
                 scan_roots.push((lib_name, LibraryKind::User, dir.clone(), Vec::new()));
@@ -191,6 +211,7 @@ fn pdk_names(dir: &Path) -> Vec<String> {
 fn collect_pdk_root_libs(
     pdk_root: &Path,
     only: Option<&[String]>,
+    active: Option<&str>,
     env_out: &mut PdkEnvironment,
     roots_out: &mut Vec<(String, LibraryKind, PathBuf, Vec<String>)>,
 ) {
@@ -203,8 +224,8 @@ fn collect_pdk_root_libs(
         .filter(|p| p.is_dir())
         .collect();
     // The PDK in use comes first: its models and its ngspice start-up file are the ones meant.
-    let active = std::env::var_os("PDK");
-    subdirs.sort_by_key(|dir| (dir.file_name() != active.as_deref(), dir.clone()));
+    let active = active.map(std::ffi::OsStr::new);
+    subdirs.sort_by_key(|dir| (active.is_none() || dir.file_name() != active, dir.clone()));
 
     for pdk_dir in subdirs {
         let Some(pdk_name) = pdk_dir.file_name().and_then(|s| s.to_str()) else {
@@ -220,39 +241,14 @@ fn collect_pdk_root_libs(
             model_dirs.push(ng_str.clone());
             env_out.model_dirs.push(ng_str.clone());
 
-            let lower = pdk_name.to_ascii_lowercase();
-            if lower.starts_with("sky130") {
+            let own = model_vars(pdk_name, &pdk_dir, &ngspice_dir);
+            for (key, value) in &own {
                 env_out
                     .vars
-                    .entry("SKYWATER_MODELS".to_owned())
-                    .or_insert_with(|| ng_str.clone());
-                let stdcells = pdk_dir
-                    .join("libs.ref")
-                    .join("sky130_fd_sc_hd")
-                    .join("spice");
-                if stdcells.is_dir() {
-                    env_out
-                        .vars
-                        .entry("SKYWATER_STDCELLS".to_owned())
-                        .or_insert_with(|| stdcells.to_string_lossy().into_owned());
-                }
-            } else if lower.starts_with("gf180mcu") {
-                env_out
-                    .vars
-                    .entry("GF180MCU_MODELS".to_owned())
-                    .or_insert_with(|| ng_str.clone());
-            } else if lower.contains("sg13g2") {
-                let ihp_models = ngspice_dir.join("models");
-                let chosen = if ihp_models.is_dir() {
-                    ihp_models.to_string_lossy().into_owned()
-                } else {
-                    ng_str.clone()
-                };
-                env_out
-                    .vars
-                    .entry("IHP_MODELS".to_owned())
-                    .or_insert(chosen);
+                    .entry(key.clone())
+                    .or_insert_with(|| value.clone());
             }
+            env_out.by_pdk.insert(pdk_name.to_owned(), own);
         }
 
         let xschem_dir = pdk_dir.join("libs.tech").join("xschem");
@@ -265,6 +261,30 @@ fn collect_pdk_root_libs(
             ));
         }
     }
+}
+
+/// The variables by which the symbols of the PDK `name` find its models.
+fn model_vars(name: &str, pdk_dir: &Path, ngspice_dir: &Path) -> BTreeMap<String, String> {
+    let text = |path: &Path| path.to_string_lossy().into_owned();
+    let mut vars = BTreeMap::new();
+    let lower = name.to_ascii_lowercase();
+    if lower.starts_with("sky130") {
+        vars.insert("SKYWATER_MODELS".to_owned(), text(ngspice_dir));
+        let stdcells = pdk_dir
+            .join("libs.ref")
+            .join("sky130_fd_sc_hd")
+            .join("spice");
+        if stdcells.is_dir() {
+            vars.insert("SKYWATER_STDCELLS".to_owned(), text(&stdcells));
+        }
+    } else if lower.starts_with("gf180mcu") {
+        vars.insert("GF180MCU_MODELS".to_owned(), text(ngspice_dir));
+    } else if lower.contains("sg13g2") {
+        let own = ngspice_dir.join("models");
+        let models = if own.is_dir() { &own } else { ngspice_dir };
+        vars.insert("IHP_MODELS".to_owned(), text(models));
+    }
+    vars
 }
 
 #[allow(clippy::too_many_arguments)]

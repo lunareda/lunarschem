@@ -578,7 +578,10 @@ impl Session {
                 message,
             });
         }
-        for message in pdk_diags {
+        for message in pdk_diags
+            .into_iter()
+            .chain(self.missing_pdk_warning(&raw_deck))
+        {
             extra_diags.push(PrepareDiagnostic {
                 severity: "warning".to_owned(),
                 line: None,
@@ -628,6 +631,30 @@ impl Session {
             prepared.diagnostics = extra_diags;
         }
         Ok((prepared, cfg, spiceinit_opt))
+    }
+}
+
+/// Part of the warning that the PDK a project names was not found.
+pub const PDK_NOT_FOUND: &str = "was not found on this computer";
+
+impl Session {
+    /// A warning when the project names a PDK that is not here, and `deck` takes its models from the
+    /// variables of another one.
+    fn missing_pdk_warning(&self, deck: &str) -> Option<String> {
+        let name = self.script_runtime.config.pdk.name.as_deref()?.trim();
+        let env = self.pdk_environment();
+        if name.is_empty() || env.by_pdk.contains_key(name) || env.other_roots.contains_key(name) {
+            return None;
+        }
+        let (used, _) = env.by_pdk.iter().find(|(_, own)| {
+            own.iter().any(|(var, dir)| {
+                self.script_runtime.config.pdk.vars.get(var) == Some(dir)
+                    && (deck.contains(var.as_str()) || deck.contains(dir.as_str()))
+            })
+        })?;
+        Some(format!(
+            "the project's PDK `{name}` {PDK_NOT_FOUND}; the models of `{used}` are used"
+        ))
     }
 }
 

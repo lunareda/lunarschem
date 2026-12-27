@@ -335,6 +335,13 @@ fn queue_subcircuit_candidates(
     }
 }
 
+/// Give `session` the libraries in `dirs` and the PDKs of this computer, that of its project first.
+pub(crate) fn use_libraries(session: &mut Session, dirs: &[PathBuf]) {
+    let pdk = session.project_config().pdk.name.clone();
+    let found = NativeLibraryProvider::discover_for(dirs, pdk.as_deref());
+    session.set_library_provider(Some(Arc::new(found)));
+}
+
 /// Load the start-up files of a project. A file that the user named must load. One that was only
 /// found next to the design must not keep the design from opening.
 pub(crate) fn load_project_files(
@@ -418,9 +425,7 @@ pub(crate) fn open_session_from_file_with_project(
         }
     }
 
-    session.set_library_provider(Some(Arc::new(NativeLibraryProvider::discover(
-        &effective_lib_dirs,
-    ))));
+    use_libraries(&mut session, &effective_lib_dirs);
 
     let search_dirs = build_search_dirs(Some(input), &effective_lib_dirs);
     session.set_include_dirs(

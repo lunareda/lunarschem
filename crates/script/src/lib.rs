@@ -37,7 +37,7 @@ pub use discover::{
 };
 pub use edit::{SettingLayer, SettingRow};
 pub use exec::{confined, host, runtime};
-pub use host::{ExprEvaluator, MemoryVfs, NoopHost, ScriptHost, ScriptVfs};
+pub use host::{ExprEvaluator, MemoryVfs, NoopHost, PdkVfs, ScriptHost, ScriptVfs};
 #[cfg(not(target_arch = "wasm32"))]
 pub use host::{NativeTclFallbackHost, NativeVfs, TclFallbackHost};
 pub use project::{
