@@ -45,6 +45,9 @@
     path writes a changed layout too and names what is still unsaved; a value typed in the Inspector is kept when another part is
     clicked; a tool path entered while tools are being looked for is looked at afterwards; a new symbol is saved from the open project's
     folder; an LVS result stays with a layout that is saved under a new name.
+  - Last run before the freeze (2026-12-28, Linux, `de7d4a5` with LunarWave 0.6.3 and LunarLayout 0.5.3): 1,495 tests pass and 1 is skipped,
+    clippy and the repository checks pass, the web app builds, every command of the example readmes runs except `hdl layout`
+    (LibreLane), and the MCP server draws, checks and simulates an inverter. The changes after `de7d4a5` are in `plan/` only.
   - *Known, not changed:* where a project names no `[digital]` sources, the open source tabs of another project take part in its runs.
   - *Known:* in the examples' buck converter a switching edge can throw ngspice onto a wrong solution without a message. SKY130's poly
     resistor model (`res_xhigh_po`) loses resistance with the voltage and turns negative near 760 V at the length used, so an impossible

@@ -192,10 +192,9 @@ are on the docs page. Changes against the earlier runs, all to the better:
   on 11; LVS mismatch on 19, time limit on 11. Smallest cell (64x16_c2): direct tools give the same DRC
   and LVS verdicts. Extraction: app 15,702 devices, hierarchical direct run 15,542; the app's 7341 nmos
   and 5176 pmos equal the PDK CDL. LVS mismatch cause not found (property errors and lvsres models seen).
-  **After the 0.1.0 release: find the cause of these 19 mismatches** (the user's decision, 2026-12-28; the docs list them
-  as a known issue). Start from the smallest, then compare the other 18 with Magic and Netgen run directly, which was
-  not done, and give the 11 at the time limit more time. The names of the 19 are not in these notes: add them, here
-  and on the docs page.
+  **After the 0.1.0 release: find the cause** (the user's decision, 2026-12-28; the docs list these macros, as a group,
+  as a known issue). No match is confirmed for any of the 30. Start from the smallest, `RM_IHPSG13_1P_64x16_c2`, the only
+  one compared with Magic and Netgen run directly, and give the 11 at the time limit more time.
 - All 206 analysed mismatching cells still mismatch, so the 81 unexplained cells stand.
 - App against direct tools, final app results against the direct runs: 1569 of 1594 (25 explained on the
   docs page).
