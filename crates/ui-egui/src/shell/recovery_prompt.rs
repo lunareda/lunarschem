@@ -36,17 +36,7 @@ pub(crate) fn show_recovery_prompt(
     .show_modal(ctx, theme, Id::new("recovery_modal"), layout, |ui| {
         ui.label(panel_title("Recover Unsaved Work", theme));
         ui.separator();
-        let noun = if names.len() == 1 {
-            "1 document"
-        } else {
-            &format!("{} documents", names.len())
-        };
-        ui.label(
-            RichText::new(format!(
-                "LunarSchem closed before {noun} with unsaved edits were saved."
-            ))
-            .strong(),
-        );
+        ui.label(RichText::new(closed_before(names.len())).strong());
         ui.add_space(4.0);
         document_list(ui, theme, &names);
         ui.add_space(4.0);
@@ -64,4 +54,25 @@ pub(crate) fn show_recovery_prompt(
     };
     ui_state.answer_recovery(answer);
     ctx.request_repaint();
+}
+
+/// What happened to `count` documents, in words.
+fn closed_before(count: usize) -> String {
+    let what = if count == 1 {
+        "1 document with unsaved edits was".to_owned()
+    } else {
+        format!("{count} documents with unsaved edits were")
+    };
+    format!("LunarSchem closed before {what} saved.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::closed_before;
+
+    #[test]
+    fn one_document_was_saved_and_several_were() {
+        assert!(closed_before(1).ends_with("1 document with unsaved edits was saved."));
+        assert!(closed_before(2).ends_with("2 documents with unsaved edits were saved."));
+    }
 }

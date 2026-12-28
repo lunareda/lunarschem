@@ -208,12 +208,23 @@ pub(crate) fn collect_desktop_environment(cfg: &DesktopProbeConfig) -> HostEnvir
     }
 }
 
+/// Whether the simulator cannot use the Verilator that is there: one build for Windows prints only
+/// "rev v5.054" as its version.
+fn verilator_refused() -> bool {
+    lunarschem_hdl::HdlBackend::version(&lunarschem_hdl::native::VerilatorBackend::default())
+        .is_err()
+}
+
 /// Every tool in the lookup, for Preferences > Tools.
 fn tool_rows() -> Vec<ToolPathRow> {
     Tool::ALL
         .iter()
         .map(|&tool| {
-            let status = lunarschem_toolpaths::status(tool, true);
+            let mut status = lunarschem_toolpaths::status(tool, true);
+            if tool == Tool::Verilator && status.found && verilator_refused() {
+                // The page then says that the program may not start.
+                status.version = None;
+            }
             ToolPathRow {
                 key: tool.key().to_owned(),
                 label: tool.label().to_owned(),
