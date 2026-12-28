@@ -75,6 +75,7 @@ binaries = [
 resources = [
   { src = "../../LICENSE", target = "LICENSE" },
   { src = "../../NOTICE", target = "NOTICE" },
+  { src = "../../ATTRIBUTION.md", target = "ATTRIBUTION.md" },
 ]
 
 [package.metadata.packager.macos]

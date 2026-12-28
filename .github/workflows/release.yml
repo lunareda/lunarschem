@@ -124,7 +124,7 @@ jobs:
       - name: Archive
         run: |
           mkdir -p upload
-          tar -C apps/lunarschem-web -czf upload/LunarSchem_web.tar.gz dist
+          tar -czf upload/LunarSchem_web.tar.gz LICENSE NOTICE ATTRIBUTION.md -C apps/lunarschem-web dist
           cp dist/pdks/sky130-core-v1.zip dist/pdks/sky130-core-v1.json upload/
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -307,7 +307,7 @@ jobs:
           name="LunarSchem_${version}_${{ matrix.name }}"
           bin=target/${{ matrix.target }}/release
           mkdir -p "dist/$name" dist/upload
-          cp LICENSE NOTICE README.md "dist/$name/"
+          cp LICENSE NOTICE ATTRIBUTION.md README.md "dist/$name/"
           mkdir -p "dist/$name/ngspice"
           cp -R dist/ngspice/* "dist/$name/ngspice/"
           cp -R dist/web "dist/$name/web"
