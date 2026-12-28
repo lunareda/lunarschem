@@ -779,7 +779,7 @@
     works. Dialogs are now also *started* on the main thread, as AppKit asks (`PickAndWait`).
 0. **Close the fixed issues** (#8, #9-#15, #17-#22) once `feat/compact-helper-symbols` is merged.
 1. **Dec 19–20 — 5-Machine Hardware & Toolchain Setup Pass:** Run local end-to-end builds, `ngspice`/PDK detection, and desktop QA across macOS ARM, Windows ARM64 (VM), Windows x86_64, Ubuntu x86_64, and Ubuntu ARM64 (Raspberry Pi), capturing setup guides for `lunareda/docs.lunareda.org`.
-2. **`books/`:** extract it into its own repository in the organisation.
+2. **`books/`:** moved to its own public repository, `lunareda/books` (28 December 2026).
 3. **Before the cut:** publish `docs.lunareda.org` (Item B) and settle the LunarLayout wording
    (Item C).
 4. **Dec 26–27 — Fresh-Repo Public CI Rehearsal & `v0.1.0` Release:** Publish the fresh single-commit public repo, upload `sky130-core-v1.zip` + `sky130-core-v1.json` release asset (and lock `sha256`), verify CI `check`/`pdk-smoke`/`release` installers + GitHub Pages live tests, and tag `v0.1.0` (target Dec 29).

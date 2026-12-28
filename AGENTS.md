@@ -177,7 +177,7 @@ overrides any brief that asks for more.
   non-widget crates, only L4 the widgets.
 - `xtask/`: `layers`, `brand-check`, `ui-components`, `third-party`, `web`, `ngspice-wasm`,
   `icons`, `update-keygen`, `update-manifest`. `python/`: the Python package. `plan/`: status,
-  plans and ADRs. `tutorial/`: worked examples.
+  plans and ADRs.
 
 ## Which checks, and when
 | When | Run |

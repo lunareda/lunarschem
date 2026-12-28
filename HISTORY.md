@@ -31,7 +31,9 @@ The code is layered, and the layers are enforced by `cargo xtask layers`:
 
 Also in the repository: `xtask/` (layer check, brand check, UI-component guard, web build,
 ngspice WebAssembly build, icons, update key and manifest tools), `python/` (the Python SDK),
-`scripts/`, `tutorial/` and `plan/` (status, plans, reports and the decision records).
+`scripts/` and `plan/` (status, plans, reports and the decision records). The `tutorial/`
+workspace was removed on 28 December 2026, and `books/` moved to its own public repository,
+`lunareda/books`.
 
 Two rules shaped most of the work. First, everything is a command: every operation is an engine
 command `<area>.<thing>` with a JSON schema, and the UI, the CLI, MCP, scripts and the assistant
@@ -219,8 +221,8 @@ crate (ADR 0025), and checks can run in steps so an app can run a tool on a work
   `src` (`netlist`, `render`, `script`, `verify`, `format`, `mcp`, `core`, `assistant`, `files`,
   `engine`, `sim`, the UI crate, the CLI and both apps).
 - **Books.** Two standalone books were written under `books/`: one on 2D graphics foundations and
-  one on going from a drawing to a netlist, both under open licenses. The plan is to keep them in a
-  repository of their own.
+  one on going from a drawing to a netlist, both under open licenses. On 28 December 2026 they
+  moved to their own public repository, `lunareda/books`.
 - **FerroWave split (see below).**
 
 ### 13 to 14 December: digital and mixed-signal simulation (M11B)
