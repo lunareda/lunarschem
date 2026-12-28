@@ -183,6 +183,10 @@ pub enum SimRunStatus {
     Failed {
         message: String,
     },
+    /// Stopped by the user; the results are what it had computed until then.
+    Stopped {
+        summary: String,
+    },
 }
 
 /// Verilog or VHDL blocks that a mixed-signal run needs built before ngspice starts, as

@@ -68,11 +68,20 @@ fn list_items(line: &str, key: &str) -> Vec<String> {
     for text in after_key(line, key) {
         match text.strip_prefix('[') {
             Some(inner) => {
-                let body = inner.split(']').next().unwrap_or("");
-                out.extend(
-                    body.split_whitespace()
-                        .map(|w| w.trim_matches('"').to_owned()),
-                );
+                // Every second part stands between quotes, and is one item with its spaces.
+                for (at, part) in inner.split('"').enumerate() {
+                    if at % 2 == 1 {
+                        out.push(part.to_owned());
+                        continue;
+                    }
+                    let (bare, end) = part
+                        .split_once(']')
+                        .map_or((part, false), |(b, _)| (b, true));
+                    out.extend(bare.split_whitespace().map(str::to_owned));
+                    if end {
+                        break;
+                    }
+                }
             }
             None => out.push(value_at(text).to_owned()),
         }

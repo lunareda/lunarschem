@@ -43,8 +43,8 @@ mod tool;
 pub use bundled::{bundled_beside, bundled_dir, bundled_with, ngspice_env, register_bundled_tools};
 pub use folders::desktop_prefs_path;
 pub use layers::{
-    Layer, ResolvedTool, Source, ToolPaths, clear_layer, extra_dirs, layer, program, resolve,
-    set_bundled, set_extra_dirs, set_layer, set_login_env, snapshot,
+    Layer, ResolvedTool, Source, ToolPaths, clear_layer, extra_dirs, from_any_folder, layer,
+    program, resolve, set_bundled, set_extra_dirs, set_layer, set_login_env, snapshot,
 };
 pub use probe::{ToolStatus, status};
 #[cfg(not(target_arch = "wasm32"))]

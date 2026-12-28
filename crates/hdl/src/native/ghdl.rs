@@ -447,7 +447,7 @@ fn run_bit_probe(
             port_headers: false,
         },
     )?;
-    let log = cosim::run_check(&bit_probe_deck(&library.model_params))?;
+    let log = cosim::run_check(&bit_probe_deck(&library.model_params), &library.files)?;
     bit_orders(&log).ok_or_else(|| {
         HdlError::Run(format!(
             "the GHDL bit check block ran but ngspice printed no result:\n{}",

@@ -301,6 +301,30 @@ jobs:
           "$app/Contents/MacOS/lunarschem-cli" sim crates/ui-egui/assets/examples/xspice_ripple_counter.lsch \
             --tool "ngspice=$app/Contents/Resources/ngspice/bin/ngspice"
 
+      # A program or library built for a newer macOS does not start on an older one, and only the
+      # app's own two follow Rust's setting.
+      - name: Everything in the app runs on the macOS it promises
+        if: runner.os == 'macOS'
+        run: |
+          app="$PWD/$(find dist/packages -maxdepth 2 -name "LunarSchem.app" | head -1)"
+          promised=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$app/Contents/Info.plist")
+          checked=0
+          bad=0
+          while IFS= read -r f; do
+            file -b "$f" | grep -q "Mach-O" || continue
+            checked=$((checked + 1))
+            needs=$(otool -l "$f" | awk '$1 == "minos" { print $2; exit }
+              $2 == "LC_VERSION_MIN_MACOSX" { old = 1 } old && $1 == "version" { print $2; exit }')
+            echo "${needs:-unknown}  ${f#"$app/"}"
+            if [ "$(printf '%s\n' "${needs:-999}" "$promised" | sort -V | tail -1)" != "$promised" ]; then
+              echo "::error::${f#"$app/"} needs macOS ${needs:-unknown}, and the app promises $promised"
+              bad=1
+            fi
+          done < <(find "$app/Contents" -type f)
+          # The app, the command line tool, ngspice and its code models.
+          [ "$checked" -gt 3 ] || { echo "::error::Only $checked programs were found"; exit 1; }
+          exit "$bad"
+
       - name: Portable archive
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)

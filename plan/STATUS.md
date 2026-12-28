@@ -14,6 +14,38 @@
 - **Public start (2026-12-28):** the order of the steps, from the freeze to `v0.1.0`, is in item H of that file.
 
 ## Last Completed Slice
+- **What the tests of the 0.0.1 installers found (2026-12-28), for 0.0.2:**
+  - A name typed without its ending in a Save dialog gets it: the one of the suggested name, else the first of its kind
+    (`platform_io/save_name.rs`). The dialogs of Linux hand a name back as it was typed, so `amp` was saved without `.lsch`, and
+    the lists that look for one passed it by. When a file with the whole name is there, the app asks before it replaces it.
+  - A check for updates that fails says that it could not check. It said that the update did not finish.
+  - A tool given by a path from the current folder, as in `--tool ngspice=build/ngspice`, is found. ngspice starts in the design's
+    folder, where that path led nowhere.
+  - The ngspice in the macOS app asked for macOS 15, that of the build machine, though the app promises macOS 11.
+    `scripts/build-ngspice-native.sh` now builds it and its code models for the `minimum-system-version` of the installer settings, and
+    the release build checks every program in the app for it. *Not proven yet:* it needs a macOS release build.
+  - `lunarschem-desktop.exe` held no icon, so the desktop shortcut showed a blank one. `build.rs` puts the icon and the version details in
+    (`assets/icon.ico`, drawn by `cargo xtask icons`). *Not proven yet:* tried with the MinGW tools, not with those of the release build.
+  - No installer or archive carried `ATTRIBUTION.md`, which `NOTICE` asks every copy to keep. All do now, and the web app's archive has all
+    three files. The installers have `README.md` as well.
+  - On Home > Libraries the buttons lay over the summary in a window 1050 points wide. They go under it when the row is too narrow.
+  - Verilog and VHDL blocks run inside an analog simulation when ngspice, the compile cache or the script's own sources lie in a folder
+    with a space in its name, as after the Windows installer (`C:\Program Files\LunarSchem`). ngspice drops the quotes of a `.model` line,
+    puts it into lower case and splits it at spaces, so the block's files are copied into the run's folder under short names
+    (`crates/files/src/plain_names.rs`), and the sources of `vlnggen` and `ghnggen` into the build's folder. Icarus blocks also name
+    `ivlng.vpi`, which ngspice looks for in the folder it was built in. *Not proven yet:* Icarus blocks on Windows itself.
+    *Known:* while the blocks are copied, a data file (`filesource`) named by a path relative to the project is not found, and the run says
+    so; an `.include` is. Before, such a run did not start at all.
+  - A run no longer writes `trtol = 7` into a workspace that sets another value: the field of the setup panel still showed the value from
+    before the workspace was opened. In the buck converter example that brought the wrong solutions back.
+  - Layout Checks says above a DRC, LVS or extraction result that the layout was changed after the check. Undoing the change takes it away.
+  - An LVS match by KLayout says that the names of the pins were not compared: the PDKs' decks let two swapped pins or a missing label
+    pass. Comparing them ourselves belongs into LunarLayout (`checks/lvs/klayout.rs`) and needs a new tag of it.
+  - Stop keeps the part of a waveform that was computed, marked **Stopped**. It cleared the plot.
+  - A Verilog block that does not build shows the mistake in its source, not the command that built it.
+  - The entries of the side menus on Home and in Preferences have names for screen readers.
+  - *Known, not changed:* going up out of a subcircuit and down again empties its undo; the first undo in the Verilog editor after moving
+    the cursor moves it back; an LVS difference by KLayout can also list a capacitor whose size is right.
 - **The web build works again (2026-12-27):** with the move to LunarWave `v0.6.3`, two lines of `Cargo.lock` changed as well: `ahash` and
   `tempfile` took `getrandom 0.3.4`, which does not compile for the browser without extra settings. They use `getrandom 0.4.3` as before.
   A later `cargo update` must keep that; `cargo check --target wasm32-unknown-unknown -p lunarschem-web` shows at once when it does not.

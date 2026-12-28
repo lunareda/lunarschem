@@ -592,6 +592,7 @@ fn prefs_cat_row(
     );
     let height = (galley.size().y + 10.0).max(28.0);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+    super::name_entry(ui, &response, selected, label);
     if ui.is_rect_visible(rect) {
         let row_fg = if selected || response.hovered() {
             theme.text_primary

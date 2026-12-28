@@ -11,6 +11,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use lunarschem_files::plain_names;
+
 use crate::SimError;
 use crate::backend::{
     DEFAULT_TIMEOUT_MS, MAX_EXTRA_FILE_BYTES, MAX_EXTRA_FILES, MAX_LOG_BYTES, MAX_TIMEOUT_MS,
@@ -66,6 +68,7 @@ impl NativeNgspiceBackend {
     pub fn program(&self) -> PathBuf {
         self.ngspice_bin
             .clone()
+            .map(lunarschem_toolpaths::from_any_folder)
             .unwrap_or_else(|| lunarschem_toolpaths::program(lunarschem_toolpaths::Tool::Ngspice))
     }
 
@@ -193,6 +196,9 @@ impl NativeNgspiceBackend {
         }
 
         let run_dir = TempRunDir::create()?;
+        let with_copies = copy_blocks(request, run_dir.path())?;
+        let blocks_copied = with_copies.is_some();
+        let request = with_copies.as_ref().unwrap_or(request);
         stage_extra_files(run_dir.path(), &request.extra_files)?;
 
         if let Some(allowed_dirs) = &self.sandbox_include_dirs {
@@ -295,6 +301,9 @@ impl NativeNgspiceBackend {
                 ));
             }
             Some(text)
+        } else if blocks_copied {
+            // It runs in its own folder, where the copies are, and needs a way back to the design's.
+            Some(staged_init.unwrap_or_default())
         } else {
             staged_init
         };
@@ -320,7 +329,9 @@ impl NativeNgspiceBackend {
                     || wd.join("spinit").exists()
                     || wd.join("spice.rc").exists()
             });
-            let effective_cwd = if cwd_has_init || !request.extra_files.is_empty() || own_control {
+            let in_run_dir =
+                cwd_has_init || !request.extra_files.is_empty() || own_control || blocks_copied;
+            let effective_cwd = if in_run_dir {
                 if let Some(wd) = &work_dir
                     && !own_control
                 {
@@ -1090,6 +1101,23 @@ fn write_staged_file(dst: &Path, content: &str) -> Result<(), SimError> {
     }
     fs::write(dst, content.as_bytes())
         .map_err(|e| SimError::ExecutionFailed(format!("failed to write staged model file: {e}")))
+}
+
+/// `request` with its digital blocks copied into `run_dir` under short names, when ngspice could
+/// not find them where they are; see [`plain_names`].
+fn copy_blocks(request: &SimRequest, run_dir: &Path) -> Result<Option<SimRequest>, SimError> {
+    let blocks = &request.cosim.libraries;
+    if blocks.iter().all(|b| plain_names::fits_model_line(b)) {
+        return Ok(None);
+    }
+    let copies = plain_names::copy_plain(blocks, run_dir)
+        .map_err(|e| SimError::ExecutionFailed(format!("cannot copy a digital block: {e}")))?;
+    let mut request = request.clone();
+    request.deck = plain_names::name_copies(&request.deck, &copies);
+    for (_, text) in &mut request.extra_files {
+        *text = plain_names::name_copies(text, &copies);
+    }
+    Ok(Some(request))
 }
 
 fn stage_extra_files(run_dir: &Path, extra_files: &[(String, String)]) -> Result<(), SimError> {

@@ -4,8 +4,9 @@
 //!
 //! - the web app's PNG icons, staged by `cargo xtask web`;
 //! - the desktop window icon (`apps/lunarschem-desktop/assets/icon-256.png`, and
-//!   `icon-macos-256.png` for the macOS Dock; committed and embedded in the binary) and the
-//!   installers' icons (PNG sizes, `icon.ico`, `icon.icns`), written by `cargo xtask icons`.
+//!   `icon-macos-256.png` for the macOS Dock) and the icon inside the Windows program (`icon.ico`
+//!   beside them), committed and embedded in the binary;
+//! - the installers' icons (PNG sizes, `icon.ico`, `icon.icns`), written by `cargo xtask icons`.
 //!
 //! Small sizes come from the bolder `icon-favicon.svg` beside it.
 //!
@@ -24,6 +25,9 @@ pub const BRAND_SVG: &str = "apps/lunarschem-web/icons/icon.svg";
 pub const WINDOW_ICON: &str = "apps/lunarschem-desktop/assets/icon-256.png";
 /// The window icon macOS shows in the Dock, written next to [`WINDOW_ICON`].
 pub const MACOS_WINDOW_ICON_NAME: &str = "icon-macos-256.png";
+/// The icon inside the Windows program (`apps/lunarschem-desktop/build.rs`), written next to
+/// [`WINDOW_ICON`].
+pub const WINDOWS_PROGRAM_ICON_NAME: &str = "icon.ico";
 /// Where `cargo xtask icons` writes the installers' icons by default.
 pub const DEFAULT_PACKAGE_ICON_DIR: &str = "target/icons";
 
@@ -306,6 +310,15 @@ pub fn stage_icons(source_svg: &Path, icons_dir: &Path) -> Result<Vec<PathBuf>, 
     Ok(written)
 }
 
+/// The Windows icon, with every size in it.
+fn render_ico(trees: &IconTrees) -> Result<Vec<u8>, String> {
+    let sizes: Vec<(u32, Vec<u8>)> = ICO_SIZES
+        .iter()
+        .map(|&s| render_png(trees, s, false).map(|png| (s, png)))
+        .collect::<Result<_, _>>()?;
+    ico_bytes(&sizes)
+}
+
 /// Write the installers' icons into `out_dir`: `icon-<size>.png`, `icon.ico` and
 /// `icon.icns`.
 pub fn write_package_icons(trees: &IconTrees, out_dir: &Path) -> Result<Vec<PathBuf>, String> {
@@ -317,12 +330,8 @@ pub fn write_package_icons(trees: &IconTrees, out_dir: &Path) -> Result<Vec<Path
         write(&path, &render_png(trees, size, false)?)?;
         written.push(path);
     }
-    let ico: Vec<(u32, Vec<u8>)> = ICO_SIZES
-        .iter()
-        .map(|&s| render_png(trees, s, false).map(|png| (s, png)))
-        .collect::<Result<_, _>>()?;
     let path = out_dir.join("icon.ico");
-    write(&path, &ico_bytes(&ico)?)?;
+    write(&path, &render_ico(trees)?)?;
     written.push(path);
 
     let icns: Vec<(&[u8; 4], Vec<u8>)> = ICNS_ENTRIES
@@ -626,8 +635,11 @@ fn icons_command(args: &[String]) -> Result<Vec<PathBuf>, String> {
         write(&window, &render_png(&trees, 256, false)?)?;
         let macos = window.with_file_name(MACOS_WINDOW_ICON_NAME);
         write(&macos, &render_macos_png(&trees, 256)?)?;
+        let windows = window.with_file_name(WINDOWS_PROGRAM_ICON_NAME);
+        write(&windows, &render_ico(&trees)?)?;
         written.push(window);
         written.push(macos);
+        written.push(windows);
     }
     written.extend(write_package_icons(&trees, &out)?);
     Ok(written)

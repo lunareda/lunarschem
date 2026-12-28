@@ -168,7 +168,12 @@ pub(super) fn lvs_results(
         ui,
         theme,
         lvs.verdict,
-        "The layout matches the schematic.",
+        // Its note below says that the names of the pins were not compared.
+        if lvs.tool == "KLayout" {
+            "The layout's connections match the schematic."
+        } else {
+            "The layout matches the schematic."
+        },
         &format!(
             "{} difference{} between layout and schematic.",
             lvs.difference_count,

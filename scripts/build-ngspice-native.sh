@@ -61,6 +61,21 @@ if [[ ! -d "${SRC_DIR}" ]]; then
   tar -C "${SRC_PARENT}" -xzf "${TARBALL}"
 fi
 
+# Without it, everything built here asks for the macOS of the build machine. The code models and the
+# Verilog bridge come from the same make, so they follow it too.
+if [[ "$(uname -s)" == "Darwin" ]]; then
+  if [[ -z "${MACOSX_DEPLOYMENT_TARGET:-}" ]]; then
+    MACOSX_DEPLOYMENT_TARGET="$(sed -n 's/^minimum-system-version = "\(.*\)"/\1/p' \
+      "${REPO_ROOT}/apps/lunarschem-desktop/Cargo.toml")"
+  fi
+  if [[ -z "${MACOSX_DEPLOYMENT_TARGET}" ]]; then
+    echo "error: no minimum-system-version in apps/lunarschem-desktop/Cargo.toml" >&2
+    exit 1
+  fi
+  export MACOSX_DEPLOYMENT_TARGET
+  echo "Building for macOS ${MACOSX_DEPLOYMENT_TARGET} and newer"
+fi
+
 cd "${OBJ_DIR}"
 "${SRC_DIR}/configure" \
   --prefix="${STAGE_DIR}" \

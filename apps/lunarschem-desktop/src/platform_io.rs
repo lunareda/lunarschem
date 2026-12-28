@@ -152,7 +152,8 @@ trait PickAndWait {
     fn wait_for_file(self) -> Option<PathBuf>;
     fn wait_for_files(self) -> Vec<PathBuf>;
     fn wait_for_folder(self) -> Option<PathBuf>;
-    fn wait_for_save(self) -> Option<PathBuf>;
+    /// `suggested` is the name to start with. See [`save_name`] for the ending.
+    fn wait_for_save(self, suggested: &str, endings: Endings) -> Option<PathBuf>;
 }
 
 impl PickAndWait for rfd::AsyncFileDialog {
@@ -172,9 +173,32 @@ impl PickAndWait for rfd::AsyncFileDialog {
         path_of(start_and_wait(move || self.pick_folder()))
     }
 
-    fn wait_for_save(self) -> Option<PathBuf> {
-        path_of(start_and_wait(move || self.save_file()))
+    fn wait_for_save(self, suggested: &str, endings: Endings) -> Option<PathBuf> {
+        let pick = |name: &str, folder: Option<&Path>| {
+            let dialog = with_dir(self.clone().set_file_name(name), folder);
+            path_of(start_and_wait(move || dialog.save_file()))
+        };
+        pick_with_ending(endings, suggested, pick, ask_to_replace)
     }
+}
+
+/// Whether the user lets the file at `path` be replaced.
+fn ask_to_replace(path: &Path) -> bool {
+    let mut name = path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    if cfg!(target_os = "linux") {
+        // The text is markup there.
+        name = name.replace('&', "&amp;").replace('<', "&lt;");
+    }
+    let question = rfd::AsyncMessageDialog::new()
+        .set_level(rfd::MessageLevel::Warning)
+        .set_title("Replace File")
+        .set_description(format!("\"{name}\" is there already. Replace it?"))
+        .set_buttons(rfd::MessageButtons::YesNo);
+    start_and_wait(move || question.show()) == rfd::MessageDialogResult::Yes
 }
 
 fn path_of(picked: Option<rfd::FileHandle>) -> Option<PathBuf> {
@@ -254,21 +278,20 @@ impl FileDialogProvider for NativeFileDialogs {
         default_dir: Option<&Path>,
     ) -> Option<PathBuf> {
         let dialog = with_dir(
-            rfd::AsyncFileDialog::new()
-                .set_title("Save As")
-                .set_file_name(suggested_name),
+            rfd::AsyncFileDialog::new().set_title("Save As"),
             default_dir,
         );
-        let dialog = if is_symbol {
+        if is_symbol {
             dialog
                 .add_filter("LunarSchem Symbol (*.lsym)", &["lsym"])
                 .add_filter("xschem Symbol (*.sym)", &["sym"])
+                .wait_for_save(suggested_name, Endings::only(&["lsym", "sym", "fsym"]))
         } else {
             dialog
                 .add_filter("LunarSchem Schematic (*.lsch)", &["lsch"])
                 .add_filter("xschem Schematic (*.sch)", &["sch"])
-        };
-        dialog.wait_for_save()
+                .wait_for_save(suggested_name, Endings::only(&["lsch", "sch", "fsch"]))
+        }
     }
 
     fn pick_export_netlist(
@@ -285,7 +308,7 @@ impl FileDialogProvider for NativeFileDialogs {
         suggested_name: &str,
         default_dir: Option<&Path>,
     ) -> Option<PathBuf> {
-        let (title, filter_label, exts): (&str, &str, &[&str]) = match format {
+        let (title, filter_label, exts): (&str, &str, &'static [&'static str]) = match format {
             NetlistExportFormat::Spice => (
                 "Export SPICE Netlist",
                 "SPICE Netlist",
@@ -299,11 +322,10 @@ impl FileDialogProvider for NativeFileDialogs {
         with_dir(
             rfd::AsyncFileDialog::new()
                 .set_title(title)
-                .set_file_name(suggested_name)
                 .add_filter(filter_label, exts),
             default_dir,
         )
-        .wait_for_save()
+        .wait_for_save(suggested_name, Endings::or_other(exts))
     }
 
     fn pick_open_raw(&self) -> Option<PathBuf> {
@@ -317,22 +339,20 @@ impl FileDialogProvider for NativeFileDialogs {
     fn pick_save_raw(&self, suggested_name: &str) -> Option<PathBuf> {
         rfd::AsyncFileDialog::new()
             .set_title("Export SPICE .raw Waveforms")
-            .set_file_name(suggested_name)
             .add_filter("SPICE Raw Waveforms", &["raw"])
-            .wait_for_save()
+            .wait_for_save(suggested_name, Endings::only(&["raw"]))
     }
 
     fn pick_save_plot(&self, suggested_name: &str, mime: &str) -> Option<PathBuf> {
-        let ext = if mime == "image/svg+xml" {
-            "svg"
+        let exts: &'static [&'static str] = if mime == "image/svg+xml" {
+            &["svg"]
         } else {
-            "png"
+            &["png"]
         };
         rfd::AsyncFileDialog::new()
             .set_title("Export Waveform Plot")
-            .set_file_name(suggested_name)
-            .add_filter("Waveform Image", &[ext])
-            .wait_for_save()
+            .add_filter("Waveform Image", exts)
+            .wait_for_save(suggested_name, Endings::only(exts))
     }
 
     fn pick_open_script_file(&self) -> Option<PathBuf> {
@@ -366,9 +386,8 @@ impl FileDialogProvider for NativeFileDialogs {
     fn pick_save_hdl(&self, suggested_name: &str) -> Option<PathBuf> {
         rfd::AsyncFileDialog::new()
             .set_title("Save Verilog or VHDL")
-            .set_file_name(suggested_name)
             .add_filter("Verilog and VHDL", HDL_EXTENSIONS)
-            .wait_for_save()
+            .wait_for_save(suggested_name, Endings::or_other(HDL_EXTENSIONS))
     }
 
     fn pick_open_layouts(&self) -> Vec<PathBuf> {
@@ -406,12 +425,14 @@ impl FileDialogProvider for NativeFileDialogs {
         with_dir(
             rfd::AsyncFileDialog::new()
                 .set_title("Save Layout")
-                .set_file_name(suggested_name)
                 .add_filter("GDSII layout", &["gds"])
                 .add_filter("Packed GDSII layout", &["gz"]),
             default_dir,
         )
-        .wait_for_save()
+        .wait_for_save(
+            suggested_name,
+            Endings::only(&["gds", "gds2", "gdsii", "gz"]),
+        )
     }
 
     fn pick_open_model_file(&self) -> Option<PathBuf> {
@@ -448,9 +469,8 @@ impl FileDialogProvider for NativeFileDialogs {
     fn pick_save_markdown(&self, suggested_name: &str) -> Option<PathBuf> {
         rfd::AsyncFileDialog::new()
             .set_title("Export Chat")
-            .set_file_name(suggested_name)
             .add_filter("Markdown", &["md"])
-            .wait_for_save()
+            .wait_for_save(suggested_name, Endings::or_other(&["md"]))
     }
 }
 
@@ -463,6 +483,7 @@ pub(crate) mod hdl_files;
 pub(crate) mod history_store;
 pub(crate) mod model_files;
 pub(crate) mod recovery;
+mod save_name;
 pub(crate) mod workspace_files;
 pub(crate) mod workspace_watch;
 use design_files::{DesignSave, design_search_dirs, read_bounded_bytes, save_design};
@@ -470,6 +491,7 @@ pub(crate) use design_files::{
     PartsLoaded, autoload_referenced_symbols, autoload_subcircuit_sheets, read_bounded_utf8,
 };
 use lunarschem_files::AssetSearch;
+use save_name::{Endings, pick_with_ending};
 
 /// Choose the starting folder for file Open/Save dialogs from the active file or workspace.
 pub(crate) fn workspace_default_dir(ui: &LunarSchemUi, for_save: bool) -> Option<PathBuf> {

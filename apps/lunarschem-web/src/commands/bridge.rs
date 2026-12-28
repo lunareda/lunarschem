@@ -370,6 +370,7 @@ pub fn snapshot_ui(ui: &LunarSchemUi, hosts: &WebHosts, online: bool) -> WebStat
             SimRunStatus::Running { .. } => "running".to_owned(),
             SimRunStatus::Completed { summary, .. } => format!("completed:{summary}"),
             SimRunStatus::Failed { message } => format!("failed:{message}"),
+            SimRunStatus::Stopped { summary } => format!("stopped:{summary}"),
         },
         sim_save_currents: ui.sim_ui.save_currents,
         sim_show_op_badges: ui.sim_ui.show_op_badges,

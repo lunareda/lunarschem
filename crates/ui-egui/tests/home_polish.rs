@@ -245,3 +245,63 @@ fn start_opens_layouts_and_waveforms_and_lists_them_without_reading_them_as_sche
     }
     Ok(())
 }
+
+/// On Windows with a PDK found, the buttons lay over the summary in a window 1050 points wide.
+#[test]
+fn the_buttons_of_the_libraries_page_never_cover_its_heading() -> Result<(), String> {
+    let mut beside = 0;
+    let mut below = 0;
+    for width in (400..1400).step_by(20) {
+        let ctx = egui::Context::default();
+        let mut app = LunarSchemUi::new();
+        app.view = AppView::Home;
+        app.home_section = HomeSection::Libraries;
+        for _ in 0..3 {
+            run_frame(&mut app, &ctx, default_input(width as f32, 800.0));
+        }
+        let rect = |name: &str| {
+            let rect = app.last_layout.control_rects.get(name).copied();
+            rect.ok_or(format!("no {name} at {width}"))
+        };
+        let summary = rect("home.libraries.summary")?;
+        let actions = rect("home.libraries.actions")?;
+        if actions.left() >= summary.right() {
+            beside += 1;
+        } else if actions.top() >= summary.bottom() {
+            below += 1;
+        } else {
+            return Err(format!("at {width}: {actions:?} covers {summary:?}"));
+        }
+    }
+    assert!(beside > 0 && below > 0, "{beside} beside, {below} below");
+    Ok(())
+}
+
+/// Found on macOS with 0.0.1: a screen reader read the entries of the side menus as nameless.
+#[test]
+fn the_side_menus_have_names_for_screen_readers() {
+    for folded in [false, true] {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut app = LunarSchemUi::new_on_home();
+        app.home_section = HomeSection::Preferences;
+        app.home_menu_collapsed = folded;
+        run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+        let output = run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+        let update = output.platform_output.accesskit_update;
+        let nodes = update.map(|u| u.nodes).unwrap_or_default();
+        let names: Vec<&str> = nodes.iter().filter_map(|(_, node)| node.label()).collect();
+        for name in [
+            "Back to Schematic",
+            "Recents",
+            "Libraries",
+            "Simulation",
+            "Updates",
+        ] {
+            assert!(
+                names.contains(&name),
+                "{name} (folded: {folded}): {names:?}"
+            );
+        }
+    }
+}

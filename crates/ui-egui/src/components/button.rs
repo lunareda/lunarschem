@@ -110,7 +110,7 @@ impl<'a> UiButton<'a> {
             (None, _, None) => Vec2::splat(22.0),
             (None, _, Some(_)) => Vec2::new(24.0, 22.0),
             (Some(text), Some(_), _) => {
-                Vec2::new(text.size().x + 28.0, (text.size().y + 6.0).max(22.0))
+                Vec2::new(text.size().x + ICON_ROOM, (text.size().y + 6.0).max(22.0))
             }
             (Some(text), None, _) => Vec2::new(
                 text.size().x + ui.spacing().button_padding.x * 2.0,
@@ -184,6 +184,18 @@ impl<'a> UiButton<'a> {
             None => response,
         }
     }
+}
+
+/// What an icon with its margins adds to the width of a button's label.
+const ICON_ROOM: f32 = 28.0;
+
+/// The width of a button with an icon and `label`, for a row that must know whether it fits.
+pub(crate) fn icon_label_width(ui: &Ui, label: &str) -> f32 {
+    let font = TextStyle::Button.resolve(ui.style());
+    let text = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font, Color32::PLACEHOLDER);
+    text.size().x + ICON_ROOM
 }
 
 /// An icon button with its label, or with the label as its tooltip.

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use lunarlayout_verify::{
-    Difference, DifferenceKind, LvsOptions, LvsReport, LvsStatus, MAX_NETLIST, ToolHost,
+    Difference, DifferenceKind, LvsOptions, LvsReport, LvsStatus, MAX_NETLIST, Tool, ToolHost,
     lvs::{circuit_for, first_subckt},
 };
 use serde_json::{Value, json};
@@ -15,6 +15,10 @@ use crate::registry::CommandMeta;
 use crate::verify::{deck_options, invalid, schema, tail};
 use crate::{EngineError, Session, parse_bool_param, parse_u32_param};
 
+/// Goes with a match by KLayout. The PDKs' decks compare how the parts are wired, so two swapped pins or
+/// a pin without its label pass.
+const PINS_NOT_COMPARED: &str = "KLayout compares how the parts are connected, not the names of the pins. \
+     A swapped pin, or one with no label, still matches here; Netgen checks the pins too";
 /// Differences listed in a result unless `max_differences` says otherwise.
 const DEFAULT_LISTED: u32 = 100;
 
@@ -278,6 +282,9 @@ impl Session {
             if report.status == LvsStatus::Match {
                 report.status = LvsStatus::Incomplete;
             }
+        }
+        if report.tool == Tool::Klayout && report.status == LvsStatus::Match {
+            report.notes.push(PINS_NOT_COMPARED.to_owned());
         }
         let differences: Vec<Value> = report
             .differences

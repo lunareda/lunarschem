@@ -274,6 +274,11 @@ pub(super) fn status_text(
             theme.danger,
             format!("{message}\n{open}"),
         )),
+        SimRunStatus::Stopped { summary } => Some((
+            "Stopped".to_owned(),
+            theme.warning,
+            format!("{summary}\n{open}"),
+        )),
     }
 }
 

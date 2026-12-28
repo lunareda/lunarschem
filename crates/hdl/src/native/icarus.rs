@@ -16,6 +16,8 @@ use crate::{
 /// Command file holding the default time unit: `iverilog` takes `+timescale+` only there.
 const COMMAND_FILE: &str = "lunarschem_iverilog.cmd";
 const COMPILED: &str = "lunarschem_sim.vvp";
+/// Icarus's library, which the system finds by this name.
+const LIBVVP: &str = "libvvp";
 
 /// Icarus Verilog, found as `iverilog` and `vvp`.
 #[derive(Debug, Clone)]
@@ -236,7 +238,10 @@ impl IcarusBackend {
                 request.sources = vec!["lunar_check.v".into()];
                 request.top = Some("lunar_check".into());
                 let block = self.compile_block(&request, &AtomicBool::new(false))?;
-                let answer = check_answer(&cosim::run_check(&check_deck(&block.model_params))?);
+                let answer = check_answer(&cosim::run_check(
+                    &check_deck(&block.model_params),
+                    &block.files,
+                )?);
                 if let Ok(mut m) = seen.lock() {
                     m.insert(key, answer.clone());
                 }
@@ -294,11 +299,24 @@ impl IcarusBackend {
             )));
         }
         let vvp_text = cosim::model_path(&path)?;
+        let mut model_params = format!("simulation=\"{lib_text}\" sim_args=[\"{vvp_text}\"]");
+        let mut files = vec![lib_text, vvp_text];
+        // Without its path, `ivlng` looks for this file where ngspice was built.
+        let vpi = lib.with_extension("vpi");
+        if vpi.is_file() {
+            let mut vpi_text = cosim::model_path(&vpi)?;
+            if cfg!(windows) {
+                // Icarus takes a name without `/` for one it has to look for.
+                vpi_text = vpi_text.replace('\\', "/");
+            }
+            model_params.push_str(&format!(" lib_args=[\"{LIBVVP}\" \"{vpi_text}\"]"));
+            files.extend([LIBVVP.to_owned(), vpi_text]);
+        }
         Ok(CosimLibrary {
             module,
             simulator: request.simulator,
-            model_params: format!("simulation=\"{lib_text}\" sim_args=[\"{vvp_text}\"]"),
-            files: vec![lib_text, vvp_text],
+            model_params,
+            files,
             cache_hit,
             log: job.log().to_owned(),
             ports: None,

@@ -116,6 +116,8 @@ pub(crate) fn failure_summary(raw: &str) -> String {
             .iter()
             .copied()
             .filter(move |l| Some(*l) != header_line)
+            // The command that built a digital block: `-Wno-fatal` in it is no reason.
+            .filter(|l| !l.starts_with("$ "))
             .filter(|l| {
                 let lower = l.to_ascii_lowercase();
                 !NOISE.iter().any(|n| lower.contains(n))

@@ -91,6 +91,25 @@ fn bare_names_are_looked_up_and_a_missing_tool_has_no_source() {
 
 /// Issue #9: the ngspice folders are found next to the ngspice in use, and `PDK_ROOT` comes
 /// from the login shell or, failing that, from where PDK installers put PDKs.
+/// A tool runs in the folder of the design, where a path from the current folder leads nowhere.
+#[test]
+fn a_path_from_the_current_folder_works_from_any_other() -> std::io::Result<()> {
+    let here = std::env::current_dir()?;
+    let mut paths = ToolPaths::new();
+    let mut got = |tool, value: &str| {
+        paths.set_layer(Layer::CommandLine, layer(tool, value));
+        let found = paths.resolve_with(tool, &|_| None, &|_| None);
+        found.map(|r| r.path).unwrap_or_default()
+    };
+    for value in ["bin/ngspice", "./bin/ngspice"] {
+        assert_eq!(got(Tool::Ngspice, value), here.join("bin").join("ngspice"));
+    }
+    assert_eq!(got(Tool::PdkRoot, "pdks"), here.join("pdks"));
+    assert_eq!(got(Tool::PdkRoot, "/pdks"), PathBuf::from("/pdks"));
+    assert_eq!(got(Tool::Ngspice, "ngspice"), PathBuf::from("ngspice"));
+    Ok(())
+}
+
 #[test]
 fn folders_are_found_next_to_ngspice_and_pdk_root_from_login_shell_or_home() {
     let nanos = std::time::SystemTime::now()

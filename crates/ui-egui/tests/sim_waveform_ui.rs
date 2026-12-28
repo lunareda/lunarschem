@@ -5,15 +5,17 @@
 //! canvas probing, DC OP badges on `LayerRole::SimAnnotation`, and guarded live `ngspice`.
 
 use std::error::Error;
+use std::sync::Arc;
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
 use lunarschem_core::LayerRole;
 use lunarschem_sim::{
     AnalysisMode, NativeNgspiceBackend, SimBackend, SimError, SimOutput, SimRequest,
+    parse_raw_bytes,
 };
 use lunarschem_ui_egui::{
-    ActiveTool, AppView, BodeDisplayMode, HomeSection, LunarSchemUi, PlatformRequest, Severity,
-    SimDelivery, SimRunStatus, WaveformThemeChoice, WaveformViewMode, WebBridgeHealth,
+    ActiveTool, AppView, BodeDisplayMode, HomeSection, LiveResults, LunarSchemUi, PlatformRequest,
+    Severity, SimDelivery, SimRunStatus, WaveformThemeChoice, WaveformViewMode, WebBridgeHealth,
     WebSimBackendMode, builtin_samples,
 };
 use lunarwave::{PlotTheme, render_plot_png, render_plot_svg};
@@ -260,6 +262,55 @@ fn simulate_ribbon_drawer_and_f5_run_cancel_flow() -> Result<(), Box<dyn Error>>
         cancel_reqs.as_slice(),
         [PlatformRequest::CancelSimulation { run_id: rid }] if *rid == run_id
     ));
+    Ok(())
+}
+
+/// Found on Windows with 0.0.1: Stop took the waveform drawn so far away again.
+#[test]
+fn stop_keeps_what_the_run_had_computed() -> Result<(), Box<dyn Error>> {
+    let mut app = LunarSchemUi::new();
+    let start = |app: &mut LunarSchemUi| -> Result<(u64, u64), Box<dyn Error>> {
+        app.trigger_run_sim();
+        app.drain_platform_requests()
+            .iter()
+            .find_map(|r| match r {
+                PlatformRequest::RunSimulation { run_id, tab_id, .. } => Some((*run_id, *tab_id)),
+                _ => None,
+            })
+            .ok_or_else(|| "no run".into())
+    };
+    let so_far = LiveResults {
+        dataset: Arc::new(parse_raw_bytes(&sample_tran_raw())?),
+        points: 4000,
+        every: 2,
+    };
+    // Stopped before anything was computed.
+    start(&mut app)?;
+    app.cancel_running_sim();
+    assert_eq!(app.sim_ui.status, SimRunStatus::Idle);
+    assert!(app.session.sim_dataset().is_none());
+
+    let (run_id, tab_id) = start(&mut app)?;
+    app.deliver_sim_preview(run_id, tab_id, so_far.clone());
+    app.cancel_running_sim();
+    let SimRunStatus::Stopped { summary } = &app.sim_ui.status else {
+        return Err(format!("{:?}", app.sim_ui.status).into());
+    };
+    assert!(summary.contains("4000 points") && summary.contains("One in 2"));
+    let kept = app.session.sim_dataset().ok_or("nothing kept")?;
+    assert_eq!(kept.plots.len(), so_far.dataset.plots.len());
+    assert!(!app.session.is_sim_stale());
+    // A late answer of that run changes nothing.
+    app.deliver_sim_result(run_id, tab_id, Err("killed".to_owned()));
+    assert!(matches!(app.sim_ui.status, SimRunStatus::Stopped { .. }));
+
+    // Another run gives way to F5, and a new document does not get the results of the old one.
+    let (run_id, tab_id) = start(&mut app)?;
+    app.deliver_sim_preview(run_id, tab_id, so_far);
+    app.session
+        .execute("doc.new", &serde_json::json!({ "kind": "schematic" }))?;
+    app.cancel_running_sim();
+    assert!(!matches!(app.sim_ui.status, SimRunStatus::Stopped { .. }));
     Ok(())
 }
 

@@ -16,9 +16,12 @@ use crate::app::LunarSchemUi;
 use crate::app::types::{
     AppView, HomeSection, HostRuntimeKind, ShellLayoutSnapshot, ToolProbeStatus, WebSimBackendMode,
 };
+use crate::components::button::icon_label_width;
 use crate::style::icons::{IconId, icon_label_button};
 use crate::style::theme::UiTheme;
-use crate::style::typography::{muted_caption, section_heading, small_mono_font_id};
+use crate::style::typography::{
+    muted_caption, section_heading, section_heading_style, small_mono_font_id,
+};
 
 /// The Environment page: the tool status cards with Refresh and the last-checked time.
 pub(crate) fn show_environment_page(
@@ -268,6 +271,33 @@ pub(crate) fn show_environment_page(
     }
 }
 
+const PDK_HEADING: &str = "PDKs & Symbol Libraries";
+const IMPORT_LIBRARY: &str = "Import Library...";
+const COMPONENT_PICKER: &str = "Component Picker [A]";
+
+/// The width that the heading, its summary and the buttons need to stand in one row.
+fn pdk_heading_width(ui: &egui::Ui, summary: &str, picker: bool) -> f32 {
+    /// The margins and the border of the summary's tag.
+    const TAG_ROOM: f32 = 14.0;
+    let text = |text: &str, font| {
+        let galley = ui
+            .painter()
+            .layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER);
+        galley.size().x
+    };
+    let gap = ui.spacing().item_spacing.x;
+    let mut width = text(PDK_HEADING, section_heading_style().resolve(ui.style()))
+        + gap
+        + text(summary, small_mono_font_id(ui))
+        + TAG_ROOM
+        + gap
+        + icon_label_width(ui, IMPORT_LIBRARY);
+    if picker {
+        width += gap + icon_label_width(ui, COMPONENT_PICKER);
+    }
+    width
+}
+
 /// The Libraries page: PDKs and symbol libraries, Import Library and PDK variables.
 pub(crate) fn show_libraries_page(
     ui_state: &mut LunarSchemUi,
@@ -318,7 +348,7 @@ fn show_pdk_libraries_row(
             if icon_label_button(
                 ui,
                 IconId::Upload,
-                "Import Library...",
+                IMPORT_LIBRARY,
                 false,
                 theme.text_primary,
             )
@@ -330,7 +360,7 @@ fn show_pdk_libraries_row(
                 && icon_label_button(
                     ui,
                     IconId::Place,
-                    "Component Picker [A]",
+                    COMPONENT_PICKER,
                     false,
                     theme.text_primary,
                 )
@@ -340,27 +370,29 @@ fn show_pdk_libraries_row(
             }
         };
 
-        if inner_w >= 540.0 {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(section_heading("PDKs & Symbol Libraries", theme));
-                let summary = if ext_libs.is_empty() {
-                    format!("{builtin_count} built-in symbols")
-                } else {
-                    format!(
-                        "{builtin_count} built-in + {ext_sym_total} external symbols ({} librar{})",
-                        ext_libs.len(),
-                        if ext_libs.len() == 1 { "y" } else { "ies" }
-                    )
-                };
+        let summary = if ext_libs.is_empty() {
+            format!("{builtin_count} built-in symbols")
+        } else {
+            format!(
+                "{builtin_count} built-in + {ext_sym_total} external symbols ({} librar{})",
+                ext_libs.len(),
+                if ext_libs.len() == 1 { "y" } else { "ies" }
+            )
+        };
+        if inner_w >= pdk_heading_width(ui, &summary, can_open_picker) {
+            ui.horizontal(|ui| {
+                ui.label(section_heading(PDK_HEADING, theme));
                 muted_tag(ui, &summary, theme);
+                layout.register_rect("home.libraries.summary", ui.min_rect());
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     show_actions(ui, &mut import_clicked, &mut picker_clicked);
+                    layout.register_rect("home.libraries.actions", ui.min_rect());
                 });
             });
         } else {
             ui.horizontal_wrapped(|ui| {
-                ui.label(section_heading("PDKs & Symbol Libraries", theme));
+                ui.label(section_heading(PDK_HEADING, theme));
                 let summary = if ext_libs.is_empty() {
                     format!("{builtin_count} built-in symbols")
                 } else {
@@ -370,10 +402,12 @@ fn show_pdk_libraries_row(
                     )
                 };
                 muted_tag(ui, &summary, theme);
+                layout.register_rect("home.libraries.summary", ui.min_rect());
             });
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
                 show_actions(ui, &mut import_clicked, &mut picker_clicked);
+                layout.register_rect("home.libraries.actions", ui.min_rect());
             });
         }
 

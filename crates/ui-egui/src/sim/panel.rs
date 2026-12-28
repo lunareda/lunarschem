@@ -76,6 +76,8 @@ pub struct SimUiState {
     pub one_way: bool,
     pub timeout_ms: String,
     pub trtol: String,
+    /// What the `trtol` field was last filled with. Only another text is one that was typed in.
+    pub(crate) trtol_shown: String,
     pub synced_config_rev: Option<u64>,
     pub last_diagnostics: Vec<PrepareDiagnostic>,
     /// Probes for the next results, each with the sheet it was asked on.
@@ -130,6 +132,7 @@ impl Default for SimUiState {
             one_way: false,
             timeout_ms: lunarschem_sim::DEFAULT_TIMEOUT_MS.to_string(),
             trtol: lunarschem_sim::DEFAULT_TRTOL.to_owned(),
+            trtol_shown: lunarschem_sim::DEFAULT_TRTOL.to_owned(),
             synced_config_rev: None,
             last_diagnostics: Vec::new(),
             pending_probes: Vec::new(),
@@ -211,7 +214,7 @@ impl LunarSchemUi {
         if let Some(t) = cfg.timeout_ms {
             self.sim_ui.timeout_ms = t.to_string();
         }
-        self.sim_ui.trtol = self.session.solver_in_effect().1;
+        self.show_trtol(self.session.solver_in_effect().1);
         if !self.session.sim_corners().is_empty() {
             self.sim_ui.corners = self.session.sim_corners().to_vec();
         }
@@ -241,8 +244,18 @@ impl LunarSchemUi {
         Ok(())
     }
 
+    fn show_trtol(&mut self, value: String) {
+        self.sim_ui.trtol.clone_from(&value);
+        self.sim_ui.trtol_shown = value;
+    }
+
     /// Take over the `trtol` typed in, when it is another one. An empty field means ngspice's default.
+    /// A field nobody typed in can still show the value of the sheet or workspace open before, which
+    /// must not get into this one's file.
     fn apply_trtol_draft(&mut self) -> Result<(), String> {
+        if self.sim_ui.trtol == self.sim_ui.trtol_shown {
+            return Ok(());
+        }
         let draft = match self.sim_ui.trtol.trim() {
             "" => lunarschem_sim::DEFAULT_TRTOL.to_owned(),
             text => text.to_owned(),
@@ -250,7 +263,9 @@ impl LunarSchemUi {
         if draft == self.session.solver_in_effect().1 {
             return Ok(());
         }
-        self.set_solver_option("trtol", &draft)
+        self.set_solver_option("trtol", &draft)?;
+        self.show_trtol(draft);
+        Ok(())
     }
 
     /// Push the Quick-Sim draft parameters into `Session::execute("sim.config.set", ...)`.
@@ -497,18 +512,58 @@ impl LunarSchemUi {
         self.waveform_ui.apply_sidebar_default(self.waveform_mode());
     }
 
-    /// Cancel an in-flight simulation for the active tab.
+    /// Stop the simulation under way in the active tab. What it had computed stays, as its results.
     pub fn cancel_running_sim(&mut self) {
-        self.sim_ui.active_corner = None;
+        let corner = self.sim_ui.active_corner.take();
+        let so_far = self.sim_ui.preview.take();
         let ends = self.sim_ui.take_running();
-        if !ends.is_empty() {
-            self.platform_requests.extend(ends);
-            self.sim_ui.status = SimRunStatus::Idle;
-            self.toasts.push(
-                crate::components::toast::Severity::Info,
-                "Simulation stopped. Nothing new was loaded.",
-            );
+        if ends.is_empty() {
+            return;
         }
+        self.platform_requests.extend(ends);
+        self.sim_ui.status = SimRunStatus::Idle;
+        let with_layouts = corner.is_some_and(|c| c.with_layouts);
+        let kept = so_far.and_then(|results| self.keep_stopped_run(results, with_layouts));
+        self.toasts.push(
+            Severity::Info,
+            kept.unwrap_or_else(|| "Simulation stopped. Nothing new was loaded.".to_owned()),
+        );
+    }
+
+    /// Make what a stopped run had computed the results. Returns what to tell the user, or `None`
+    /// when nothing was kept.
+    fn keep_stopped_run(&mut self, so_far: LiveResults, with_layouts: bool) -> Option<String> {
+        // The run was of a document that has been replaced.
+        if self.sim_ui.document_generation != self.session.document_generation() {
+            return None;
+        }
+        let LiveResults {
+            dataset,
+            points,
+            every,
+        } = so_far;
+        let dataset = std::sync::Arc::unwrap_or_clone(dataset);
+        if dataset.plots.is_empty() {
+            return None;
+        }
+        let run_of = self.sim_ui.run_of.clone();
+        self.session
+            .keep_stopped_results(dataset, run_of, with_layouts)
+            .ok()?;
+        self.sim_ui.cached_op_rev = None;
+        self.sim_ui.broken_off = None;
+        let drawn = if every > 1 {
+            format!(" One in {every} is drawn.")
+        } else {
+            String::new()
+        };
+        self.sim_ui.status = SimRunStatus::Stopped {
+            summary: format!("Stopped after {points} points, before the end.{drawn}"),
+        };
+        self.finish_loaded_dataset();
+        Some(format!(
+            "Simulation stopped after {points} points. They stay in the waveforms.{drawn}"
+        ))
     }
 
     pub(crate) fn finish_loaded_dataset(&mut self) {
@@ -793,6 +848,7 @@ fn status_word(status: &SimRunStatus) -> &'static str {
         SimRunStatus::Running { .. } => "Running",
         SimRunStatus::Completed { .. } => "Done",
         SimRunStatus::Failed { .. } => "Failed",
+        SimRunStatus::Stopped { .. } => "Stopped",
     }
 }
 
@@ -802,6 +858,7 @@ fn header_lead(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<
         let color = match ui_state.sim_ui.status {
             SimRunStatus::Failed { .. } => frame.theme.danger,
             SimRunStatus::Running { .. } => frame.theme.accent,
+            SimRunStatus::Stopped { .. } => frame.theme.warning,
             _ => frame.theme.text_muted,
         };
         ui.label(
@@ -815,6 +872,9 @@ fn header_lead(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<
 /// Analysis settings, run controls, status and the log or deck, in one scroll.
 fn body(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     ui_state.sync_sim_drafts_from_session();
+    if ui_state.sim_ui.trtol == ui_state.sim_ui.trtol_shown {
+        ui_state.show_trtol(ui_state.session.solver_in_effect().1);
+    }
     egui::ScrollArea::vertical()
         .id_salt("sim_drawer_scroll")
         .auto_shrink([false, false])
@@ -1150,6 +1210,13 @@ fn show_settings_and_status(
                 RichText::new(format!("Status: {summary}{dur}"))
                     .small()
                     .color(theme.text_primary),
+            );
+        }
+        SimRunStatus::Stopped { summary } => {
+            ui.label(
+                RichText::new(format!("Status: {summary}"))
+                    .small()
+                    .color(theme.warning),
             );
         }
         SimRunStatus::Failed { message } => {
