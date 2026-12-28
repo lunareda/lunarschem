@@ -54,7 +54,8 @@
     with a space in its name, as after the Windows installer (`C:\Program Files\LunarSchem`). ngspice drops the quotes of a `.model` line,
     puts it into lower case and splits it at spaces, so the block's files are copied into the run's folder under short names
     (`crates/files/src/plain_names.rs`), and the sources of `vlnggen` and `ghnggen` into the build's folder. Icarus blocks also name
-    `ivlng.vpi`, which ngspice looks for in the folder it was built in. *Not proven yet:* Icarus blocks on Windows itself.
+    `ivlng.vpi`, which ngspice looks for in the folder it was built in. On Windows the copy of
+    `ivlng.dll` keeps its name, by which `ivlng.vpi` loads it: 0.0.2 renamed it, and Icarus blocks did not run.
     *Known:* while the blocks are copied, a data file (`filesource`) named by a path relative to the project is not found, and the run says
     so; an `.include` is. Before, such a run did not start at all.
   - A run no longer writes `trtol = 7` into a workspace that sets another value: the field of the setup panel still showed the value from

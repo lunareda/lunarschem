@@ -8,6 +8,10 @@
 use std::io;
 use std::path::Path;
 
+/// ngspice's Icarus library on Windows. Its helper `ivlng.vpi` loads it by this very name, so a copy
+/// under another name leaves the block without a function: its outputs then stay at 0.
+const LOADED_BY_NAME: &str = "ivlng.dll";
+
 /// Whether ngspice finds `path` when a `.model` line names it.
 #[must_use]
 pub fn fits_model_line(path: &str) -> bool {
@@ -22,7 +26,8 @@ pub fn fits_model_line(path: &str) -> bool {
 /// such as `./lunar_block0.so`. Names of libraries that the system finds by itself are left out.
 ///
 /// # Errors
-/// The error of the first copy that fails.
+/// The error of the first copy that fails, or two different files that both need the name
+/// `ivlng.dll`.
 pub fn copy_plain<'a>(
     files: impl IntoIterator<Item = &'a String>,
     dir: &Path,
@@ -37,9 +42,23 @@ pub fn copy_plain<'a>(
             .extension()
             .map(|e| format!(".{}", e.to_string_lossy().to_ascii_lowercase()))
             .unwrap_or_default();
-        let name = format!("lunar_block{}{ending}", copies.len());
+        let by_name = path
+            .file_name()
+            .is_some_and(|n| n.eq_ignore_ascii_case(LOADED_BY_NAME));
+        let name = if by_name {
+            LOADED_BY_NAME.to_owned()
+        } else {
+            format!("lunar_block{}{ending}", copies.len())
+        };
+        let given = format!("./{name}");
+        if let Some((other, _)) = copies.iter().find(|(_, copy)| *copy == given) {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!("one run can use only one {name}, but its blocks name {other} and {file}"),
+            ));
+        }
         std::fs::copy(path, dir.join(&name))?;
-        copies.push((file.clone(), format!("./{name}")));
+        copies.push((file.clone(), given));
     }
     Ok(copies)
 }
@@ -72,15 +91,31 @@ mod tests {
         std::fs::create_dir_all(dir.join("run"))?;
         let library = dir.join("Program Files").join("IVLNG.DLL");
         std::fs::write(&library, "library")?;
+        let helper = library.with_extension("vpi");
+        std::fs::write(&helper, "helper")?;
         let library = library.to_string_lossy().into_owned();
-        let files = [library.clone(), "libvvp".to_owned(), library.clone()];
+        let helper = helper.to_string_lossy().into_owned();
+        // Two blocks name the same library.
+        let files = [
+            library.clone(),
+            "libvvp".to_owned(),
+            helper.clone(),
+            library.clone(),
+        ];
         let copies = copy_plain(&files, &dir.join("run"))?;
-        let deck = format!(".model b d_cosim simulation=\"{library}\" lib_args=[\"libvvp\"]");
+        let deck =
+            format!(".model b d_cosim simulation=\"{library}\" lib_args=[\"libvvp\" \"{helper}\"]");
+        // The helper loads the library by its own name, so that name stays.
         assert_eq!(
             name_copies(&deck, &copies),
-            ".model b d_cosim simulation=\"./lunar_block0.dll\" lib_args=[\"libvvp\"]"
+            ".model b d_cosim simulation=\"./ivlng.dll\" lib_args=[\"libvvp\" \"./lunar_block1.vpi\"]"
         );
-        assert!(dir.join("run/lunar_block0.dll").is_file());
+        assert!(dir.join("run/ivlng.dll").is_file());
+        // Another library of that name would take the first one's place.
+        let other = dir.join("ivlng.dll");
+        std::fs::write(&other, "other")?;
+        let both = [library, other.to_string_lossy().into_owned()];
+        assert!(copy_plain(&both, &dir.join("run")).is_err());
         std::fs::remove_dir_all(&dir)
     }
 }
