@@ -37,6 +37,8 @@ a file comes from the project. The web app already updates itself through its se
      copied with `ditto` beside the installed one, and at Restart the two are renamed. Copies run
      from the disk image or from a translocated folder are told to move to Applications first.
      The new bundle is written by the app itself, so it carries no quarantine flag.
+     It is opened with `open -n`, so that it also starts while a second window of the old version is open. That
+     window is neither closed nor asked about: it may hold unsaved work, and it runs on until its user closes it.
    - Portable folders (`.tar.gz`, Windows `.zip`, found by `LICENSE` and `NOTICE` beside the
      program): unpacked with the system `tar` into `.update-staged`; at Restart each top-level
      entry is replaced and the old ones wait in `.update-old`; files the user added stay.

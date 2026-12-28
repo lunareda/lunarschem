@@ -307,3 +307,11 @@ fn a_portable_folder_is_replaced_and_keeps_the_users_files() -> Result<(), Strin
     assert!(!old.exists());
     Ok(())
 }
+
+#[test]
+fn the_new_mac_app_opens_beside_a_window_that_is_still_open() {
+    let bundle = Path::new("/Applications/LunarSchem.app");
+    let command = apply::mac::open_command(bundle);
+    assert!(command.iter().any(|arg| arg == Path::new("-n")));
+    assert_eq!(command.last().map(PathBuf::as_path), Some(bundle));
+}
