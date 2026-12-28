@@ -87,8 +87,8 @@ jobs:
 
       - name: Install Rust
         run: |
-          rustup toolchain install stable --profile minimal -t wasm32-unknown-unknown
-          rustup default stable
+          # The version in rust-toolchain.toml.
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal -t wasm32-unknown-unknown
 
       - name: Access to LunarWave and LunarLayout
         env:
@@ -174,8 +174,8 @@ jobs:
 
       - name: Install Rust
         run: |
-          rustup toolchain install stable --profile minimal -t ${{ matrix.target }}
-          rustup default stable
+          # The version in rust-toolchain.toml.
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal -t ${{ matrix.target }}
 
       # LunarWave and LunarLayout are public; the token is used only while one is still private.
       - name: Access to LunarWave and LunarLayout

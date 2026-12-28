@@ -297,7 +297,7 @@ impl<'a> Parser<'a> {
                 match coerce_numeric(&v)? {
                     ExprValue::Int(n) => Ok(n
                         .checked_neg()
-                        .map_or_else(|| ExprValue::Float(-(n as f64)), ExprValue::Int)),
+                        .map_or(ExprValue::Float(-(n as f64)), ExprValue::Int)),
                     ExprValue::Float(f) => Ok(ExprValue::Float(-f)),
                     ExprValue::String(_) => Err(ScriptError::Eval("expected numeric value".into())),
                 }
@@ -492,7 +492,7 @@ fn apply_mul_div(op: Token, lhs: &ExprValue, rhs: &ExprValue) -> Result<ExprValu
         (ExprValue::Int(a), ExprValue::Int(b)) => match op {
             Token::Star => Ok(a
                 .checked_mul(b)
-                .map_or_else(|| ExprValue::Float((a as f64) * (b as f64)), ExprValue::Int)),
+                .map_or(ExprValue::Float((a as f64) * (b as f64)), ExprValue::Int)),
             Token::Slash => tcl_int_div(a, b),
             _ => Err(ScriptError::Eval("invalid operator".into())),
         },

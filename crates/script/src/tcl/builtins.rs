@@ -858,7 +858,7 @@ fn cmd_scan(interp: &mut TclInterp, args: &[String]) -> Result<String, ScriptErr
                     parsed
                 }
             }
-            'f' | 'e' | 'g' => {
+            'e'..='g' => {
                 in_pos = skip_ws(input, in_pos);
                 let slice = input.get(in_pos..).unwrap_or("");
                 let (len, parsed) = scan_float_token(slice, width);
