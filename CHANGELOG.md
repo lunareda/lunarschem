@@ -32,7 +32,7 @@ A test release with the fixes for what the tests of 0.0.1 found on macOS, Window
 - **Installers:** the ngspice in the macOS app runs on macOS 11 and newer. The Windows program has its icon and version details.
 - A check for updates that fails says that it could not check.
 - When an assistant stops by itself, its reason is shown and not lost.
-- An LVS match by KLayout says that the names of the pins were not compared.
+- **LVS with KLayout:** the names of the pins are compared, so two swapped pins or a pin without its label are found. Filler cells and capacitors of the right size are no longer listed as differences (LunarLayout 0.5.4).
 
 ## [0.0.1] - 2026-12-28
 

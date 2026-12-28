@@ -7,7 +7,7 @@
 ## Active Focus
 - **"Check GDSII connections" switch (2026-12-27):** on the Extraction and LVS pages, `check_connections` on the
   commands, `--no-connection-check` on the command line; on by default, off in the extraction a simulation makes.
-  Pinned: LunarLayout `v0.5.3`, LunarWave `v0.6.3`. *Checked:* `cargo xtask verify` and the desktop app. *Not checked:*
+  Pinned: LunarLayout `v0.5.4`, LunarWave `v0.6.3`. *Checked:* `cargo xtask verify` and the desktop app. *Not checked:*
   a browser for the switch, Linux, Windows.
 - **Current milestone:** v0.1.0 release preparation (target 2026-12-29), tracked in
   [`plan/release-readiness.md`](./release-readiness.md).
@@ -48,8 +48,8 @@
     another order, and all of them moved. *Known:* the first real change still sorts them. A symbol's first line starts on its own line.
   - `lock` gives a tool that is slow to start 30 seconds, not 3, and says when it got no version. Yosys was left out after a cold start.
   - Layout Checks says above a DRC, LVS or extraction result that the layout was changed after the check. Undoing the change takes it away.
-  - An LVS match by KLayout says that the names of the pins were not compared: the PDKs' decks let two swapped pins or a missing label
-    pass. Comparing them ourselves belongs into LunarLayout (`checks/lvs/klayout.rs`) and needs a new tag of it.
+  - LVS with KLayout compares the names of the pins, with LunarLayout `v0.5.4`: the PDKs' decks let two swapped pins or a missing label pass.
+    Filler cells, and capacitors whose size is right, are no differences any more. Tried with 20 layouts and 32 standard cells against Netgen.
   - Stop keeps the part of a waveform that was computed, marked **Stopped**. It cleared the plot.
   - A Verilog block that does not build shows the mistake in its source, not the command that built it.
   - The entries of the side menus on Home and in Preferences have names for screen readers.
@@ -74,8 +74,7 @@
     Ctrl/Cmd+Enter (ADR 0008, section 6). The old listener never got a key. *Not tried:* a real browser.
   - **Web app, icon:** the browser on an iPad showed a grey letter in the tab. The files, their types and links are right in the 0.0.1 build, so the cause is
     not known. The page now has a `favicon.ico` and a 32 pixel PNG beside the SVG, under new names. *Not proven:* that browser.
-  - *Known, not changed:* going up out of a subcircuit and down again empties its undo; an LVS difference by KLayout can also list a
-    capacitor whose size is right (fixed in LunarLayout 0.5.4).
+  - *Known, not changed:* going up out of a subcircuit and down again empties its undo.
 - **The web build works again (2026-12-27):** with the move to LunarWave `v0.6.3`, two lines of `Cargo.lock` changed as well: `ahash` and
   `tempfile` took `getrandom 0.3.4`, which does not compile for the browser without extra settings. They use `getrandom 0.4.3` as before.
   A later `cargo update` must keep that; `cargo check --target wasm32-unknown-unknown -p lunarschem-web` shows at once when it does not.
@@ -509,7 +508,7 @@
   - *Checked:* a chip of the `blinker` block (sky130A, 83 cells) and an inverter: symbol, simulation netlist, Place Missing
     Devices, wires, and LVS with Netgen (match). A wrong wire and a changed cell inside the block are both found. On screen in the
     macOS app up to placing the devices.
-  - *Known limits:* KLayout's LVS does not match such a chip: it leaves out cells without devices, such as fill and tap cells.
+  - *Known limits:* KLayout's LVS did not match such a chip, because of its fill and tap cells; LunarLayout `v0.5.4` allows for them, not tried on this chip.
     A symbol made before the layout has no supply pins; LVS says to make it again.
 - **A schematic drawn from Verilog (2026-12-24, [ADR 0042](./adr/0042-digital-design-in-ferroschem.md) point 12):** target 9 of [`digital-plan.md`](./digital-plan.md). Schematic in the editor's toolbar,
   `hdl.schematic.make` and `lunarschem-cli hdl draw` draw a module as Yosys reads it. Show in Source on a part goes to its line.
