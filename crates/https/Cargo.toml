@@ -1,0 +1,17 @@
+[package]
+name = "lunarschem-https"
+description = "Which certificates the app's downloads and requests trust: the web's public ones and the system's own"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# The certificates that the system trusts (Apache-2.0 OR ISC OR MIT).
+rustls-native-certs = "0.8"
+ureq = "3"
+# The public ones, the same list that `ureq` uses by itself (CDLA-Permissive-2.0).
+webpki-root-certs = "1"
+
+[lints]
+workspace = true

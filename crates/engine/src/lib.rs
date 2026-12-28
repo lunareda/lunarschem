@@ -68,14 +68,14 @@ pub use layout::{
     LoadedLayout,
     edit::{LayoutCopy, LayoutMatch, LayoutProposal, SavedLayout},
 };
-#[cfg(not(target_arch = "wasm32"))]
-pub use library::NativeLibraryProvider;
 pub use library::{
     CatalogEntry, LibraryInfo, LibraryKind, LibraryProvider, PdkEnvironment, PdkPackSpec,
     PdkPackStatus, STARTER_LIBRARY_NAME, SessionResolver, UnpackedPdkPack, builtin_fundamentals,
     builtin_pdk_packs, find_pdk_pack, is_builtin_path, starter_model_text, starter_symbol_id,
     unpack_pdk_pack_zip,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use library::{NativeLibraryProvider, downloaded_pdk_packs};
 pub use long_run::{LongDone, LongRun};
 pub use lunarlayout_verify::FileStamp;
 pub use lunarschem_core::{
@@ -93,7 +93,11 @@ pub use remote::{MAX_REMOTE_LAYOUT_BYTES, RemoteRun, answer_remote_check};
 pub use review::{BatchStep, MAX_STAGED_PROPOSALS, StagedProposal};
 pub use search::FindMatch;
 pub use selection::{SelectionMode, SelectionSet};
-pub use sim::{NET_SHORT, PDK_NOT_FOUND, describe_connectivity, outside_include_warnings};
+pub use sim::{
+    LEFT_OUT, NET_SHORT, PDK_NOT_FOUND, describe_connectivity, outside_include_warnings,
+    parts_left_out,
+};
+pub use simulation::corner_part::{NO_MODELS, place_corner_part};
 pub use simulation::cosim::{
     build_cosim_deck, finish_cosim_deck, logic_family, merge_digital_waveform,
 };
@@ -928,7 +932,7 @@ impl Session {
             "net.highlight.clear" => Ok(self.cmd_net_highlight_clear()),
             "net.highlight.list" => Ok(self.cmd_net_highlight_list()),
             "net.highlight.boundary" => self.cmd_net_highlight_boundary(),
-            "netlist.spice" => self.cmd_netlist_spice(params),
+            "netlist.spice" => self.cmd_netlist_spice_for_export(params),
             "netlist.verilog" => self.cmd_netlist_verilog(params),
             "netlist.vhdl" => self.cmd_netlist_vhdl(params),
             "erc.run" => self.cmd_erc_run(params),

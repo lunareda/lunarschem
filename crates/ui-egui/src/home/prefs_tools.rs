@@ -6,7 +6,9 @@
 //! workspace file, its local file and the command line still win over it.
 
 use egui::RichText;
+use lunarschem_toolpaths::Tool;
 
+use crate::ToolPathRow;
 use crate::app::LunarSchemUi;
 use crate::app::docs::DOCS_ADDRESS;
 use crate::app::tabs::PlatformRequest;
@@ -79,6 +81,15 @@ fn docs_address(
     });
 }
 
+/// What the page says of a program that is there and may not start.
+const NO_VERSION: &str = "found, but gives no version: it may not start";
+
+/// Whether the program of `row` was asked for its version and gave none.
+fn no_version(row: &ToolPathRow) -> bool {
+    let asked = Tool::from_key(&row.key).is_some_and(|tool| tool.version_args().is_some());
+    row.found && asked && row.version.is_none()
+}
+
 fn tools(
     ui_state: &mut LunarSchemUi,
     ui: &mut egui::Ui,
@@ -122,6 +133,10 @@ fn tools(
             ));
         }
     });
+    ui.label(muted_caption(
+        "Install a tool that is not found and click Detect again, or type its path here and press Enter.",
+        theme,
+    ));
     ui.add_space(8.0);
 
     if let Some(link) = ui_state.command_line {
@@ -171,10 +186,10 @@ fn tools(
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 ui.label(section_heading(&row.label, theme));
-                let (text, color) = if row.found {
-                    ("found", theme.success)
-                } else {
-                    ("not found", theme.warning)
+                let (text, color) = match (row.found, no_version(row)) {
+                    (true, false) => ("found", theme.success),
+                    (true, true) => (NO_VERSION, theme.warning),
+                    (false, _) => ("not found", theme.warning),
                 };
                 ui.label(RichText::new(text).small().color(color));
                 if let Some(version) = &row.version {

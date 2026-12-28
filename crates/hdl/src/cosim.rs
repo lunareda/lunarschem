@@ -8,8 +8,9 @@
 //! then the other of Icarus through ngspice's `ivlng` library (the default) and Verilator through
 //! ngspice's `vlnggen` script; for VHDL, GHDL through ngspice's `ghnggen` script.
 
+use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -22,6 +23,16 @@ pub struct CosimJob {
     pub language: HdlLanguage,
     /// The files and options; `top` is the module, `simulator` is the one to try first.
     pub request: HdlRequest,
+    /// The user set `request.simulator`; it is not only the one tried first.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub simulator_set: bool,
+}
+
+/// How many blocks one run holds, each in every call of its subcircuit counted.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CosimCount {
+    pub verilog: usize,
+    pub vhdl: usize,
 }
 
 /// A built block.
@@ -35,6 +46,9 @@ pub struct CosimLibrary {
     pub files: Vec<String>,
     pub cache_hit: bool,
     pub log: String,
+    /// Why this simulator built the block, when the user may expect another.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
     /// The order the block's simulator binds `d_cosim` ports in, when it is not the order the
     /// ports are declared in. Verilator's binding follows the headers it generates.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -44,6 +58,76 @@ pub struct CosimLibrary {
     /// is found by running a small check block.
     #[serde(default, skip_serializing_if = "plain_bit_order")]
     pub reversed_bits: [bool; 3],
+}
+
+/// Makes the names of copies that are being written differ within this program.
+static COPIES: AtomicU64 = AtomicU64::new(0);
+
+impl CosimLibrary {
+    /// One line for the log of a run.
+    #[must_use]
+    pub fn built_line(&self) -> String {
+        format!(
+            "Digital block {} built with {}{}{}{}",
+            self.module,
+            self.simulator.id(),
+            if self.cache_hit { " (cached)" } else { "" },
+            if self.note.is_empty() { "" } else { ": " },
+            self.note
+        )
+    }
+
+    /// The same block for its `number`th use in one run, counted from 1. A library keeps in one place
+    /// what its outputs were, so two blocks that share it come out wrong; each use after the first gets
+    /// a copy of the files, beside them.
+    ///
+    /// # Errors
+    /// A copy that cannot be written.
+    pub fn for_use(&self, number: usize) -> Result<Self, HdlError> {
+        let mut library = self.clone();
+        if number < 2 {
+            return Ok(library);
+        }
+        for file in &mut library.files {
+            let path = Path::new(file.as_str());
+            let failed = |e: std::io::Error| {
+                HdlError::Run(format!(
+                    "cannot copy the library of digital block `{}` for its next use: {e}",
+                    self.module
+                ))
+            };
+            let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+            let ending = path
+                .extension()
+                .map(|e| format!(".{}", e.to_string_lossy()))
+                .unwrap_or_default();
+            let copy = path.with_file_name(format!("{stem}_use{number}{ending}"));
+            let built = std::fs::read(path).map_err(failed)?;
+            let there = || std::fs::read(&copy).ok().as_ref() == Some(&built);
+            if !there() {
+                // Written under a name of its own: another run may be making the same copy.
+                let part = path.with_file_name(format!(
+                    "{stem}_use{number}.{}-{}",
+                    std::process::id(),
+                    COPIES.fetch_add(1, Ordering::Relaxed)
+                ));
+                let made = std::fs::copy(path, &part).and_then(|_| std::fs::rename(&part, &copy));
+                if let Err(e) = made {
+                    let _ = std::fs::remove_file(&part);
+                    // Windows replaces no library that is in use; the other run's copy is as good.
+                    if !there() {
+                        return Err(failed(e));
+                    }
+                }
+            }
+            let copy = copy.to_string_lossy().into_owned();
+            library.model_params = library
+                .model_params
+                .replace(&format!("\"{file}\""), &format!("\"{copy}\""));
+            *file = copy;
+        }
+        Ok(library)
+    }
 }
 
 fn plain_bit_order(reversed: &[bool; 3]) -> bool {
@@ -181,6 +265,26 @@ pub fn cosim_candidates(language: HdlLanguage, preferred: Simulator) -> &'static
     }
 }
 
+/// Why Icarus cannot take part in a run with other blocks. Its library runs one simulation in a program,
+/// and copies of it do not change that.
+const ICARUS_ALONE: &str =
+    "Icarus can run only one Verilog block in a simulation, and none beside a VHDL block";
+
+/// Whether the blocks of one run can work side by side at all.
+///
+/// # Errors
+/// More than one VHDL block: the outputs of all of them would stay at their first value.
+pub fn check_cosim_count(count: CosimCount) -> Result<(), HdlError> {
+    if count.vhdl > 1 {
+        return Err(HdlError::NotSupported(format!(
+            "this circuit has {} VHDL blocks, and GHDL can run only one in a simulation. Verilog blocks \
+             can be more, with Verilator",
+            count.vhdl
+        )));
+    }
+    Ok(())
+}
+
 /// Build `job` with the first backend among `backends` that can, in [`cosim_candidates`]
 /// order. When none can, the error says what each one is missing.
 ///
@@ -189,10 +293,25 @@ pub fn cosim_candidates(language: HdlLanguage, preferred: Simulator) -> &'static
 pub fn build_cosim(
     backends: &[Arc<dyn HdlBackend>],
     job: &CosimJob,
+    count: CosimCount,
     cancel: &AtomicBool,
 ) -> Result<CosimLibrary, HdlError> {
+    check_cosim_count(count)?;
+    let several = count.verilog + count.vhdl > 1;
+    let icarus_set = job.simulator_set && job.request.simulator == Simulator::Icarus;
+    if several && icarus_set && job.language != HdlLanguage::Vhdl {
+        return Err(HdlError::NotSupported(format!(
+            "{ICARUS_ALONE}, and this circuit has {} blocks. Verilator can run several: set `simulator` \
+             under `[digital]` to `verilator`, or leave it out",
+            count.verilog + count.vhdl
+        )));
+    }
     let mut missing: Vec<String> = Vec::new();
     for simulator in cosim_candidates(job.language, job.request.simulator) {
+        if several && *simulator == Simulator::Icarus {
+            missing.push(ICARUS_ALONE.to_owned());
+            continue;
+        }
         let Some(backend) = backends.iter().find(|b| b.simulator() == *simulator) else {
             missing.push(format!("{} is not set up", simulator.id()));
             continue;
@@ -205,7 +324,12 @@ pub fn build_cosim(
                 if request.timeout_ms == 0 {
                     request.timeout_ms = BUILD_TIMEOUT_MS;
                 }
-                let built = backend.build_cosim(&request, cancel);
+                let built = backend.build_cosim(&request, cancel).map(|mut library| {
+                    if several && !job.simulator_set && *simulator == Simulator::Verilator {
+                        library.note = ICARUS_ALONE.to_owned();
+                    }
+                    library
+                });
                 if missing.is_empty() || cancel.load(Ordering::Relaxed) {
                     return built;
                 }
@@ -297,17 +421,24 @@ mod tests {
                 files: Vec::new(),
                 cache_hit: false,
                 log: String::new(),
+                note: String::new(),
                 ports: None,
                 reversed_bits: [false; 3],
             })
         }
     }
 
+    const ONE: CosimCount = CosimCount {
+        verilog: 1,
+        vhdl: 0,
+    };
+
     fn job(language: HdlLanguage) -> CosimJob {
         CosimJob {
             module: "counter".into(),
             language,
             request: HdlRequest::new(Simulator::Icarus),
+            simulator_set: false,
         }
     }
 
@@ -318,21 +449,43 @@ mod tests {
             Arc::new(Fake(Simulator::Icarus, true)),
             Arc::new(Fake(Simulator::Verilator, true)),
         ];
-        let built = build_cosim(&both, &job(HdlLanguage::Verilog), &cancel)?;
+        let built = build_cosim(&both, &job(HdlLanguage::Verilog), ONE, &cancel)?;
         assert_eq!(built.simulator, Simulator::Icarus);
         assert_eq!(built.module, "counter");
 
         let mut asked = job(HdlLanguage::Verilog);
         asked.request.simulator = Simulator::Verilator;
-        let built = build_cosim(&both, &asked, &cancel)?;
+        let built = build_cosim(&both, &asked, ONE, &cancel)?;
         assert_eq!(built.simulator, Simulator::Verilator);
 
         let no_icarus: Vec<Arc<dyn HdlBackend>> = vec![
             Arc::new(Fake(Simulator::Icarus, false)),
             Arc::new(Fake(Simulator::Verilator, true)),
         ];
-        let built = build_cosim(&no_icarus, &job(HdlLanguage::Verilog), &cancel)?;
+        let built = build_cosim(&no_icarus, &job(HdlLanguage::Verilog), ONE, &cancel)?;
         assert_eq!(built.simulator, Simulator::Verilator);
+        Ok(())
+    }
+
+    #[test]
+    fn blocks_that_cannot_run_side_by_side_are_not_built() -> Result<(), HdlError> {
+        let cancel = AtomicBool::new(false);
+        let both: Vec<Arc<dyn HdlBackend>> = vec![
+            Arc::new(Fake(Simulator::Icarus, true)),
+            Arc::new(Fake(Simulator::Verilator, true)),
+        ];
+        let count = |verilog, vhdl| CosimCount { verilog, vhdl };
+        let mut verilog = job(HdlLanguage::Verilog);
+        for several in [count(2, 0), count(1, 1)] {
+            let built = build_cosim(&both, &verilog, several, &cancel)?;
+            assert_eq!(built.simulator, Simulator::Verilator);
+            assert!(built.built_line().contains("Icarus can run only one"));
+        }
+        verilog.simulator_set = true;
+        let set = build_cosim(&both, &verilog, count(2, 0), &cancel);
+        assert!(set.is_err_and(|e| e.to_string().contains("Verilator can run several")));
+        let vhdl = build_cosim(&both, &job(HdlLanguage::Vhdl), count(0, 2), &cancel);
+        assert!(vhdl.is_err_and(|e| e.to_string().contains("GHDL can run only one")));
         Ok(())
     }
 
@@ -340,13 +493,13 @@ mod tests {
     fn a_block_nobody_can_build_says_why() {
         let cancel = AtomicBool::new(false);
         let none: Vec<Arc<dyn HdlBackend>> = vec![Arc::new(Fake(Simulator::Verilator, false))];
-        let err = build_cosim(&none, &job(HdlLanguage::Verilog), &cancel)
+        let err = build_cosim(&none, &job(HdlLanguage::Verilog), ONE, &cancel)
             .err()
             .map(|e| e.to_string())
             .unwrap_or_default();
         assert!(err.contains("verilator lacks it"), "{err}");
         assert!(err.contains("icarus is not set up"), "{err}");
-        let vhdl = build_cosim(&none, &job(HdlLanguage::Vhdl), &cancel)
+        let vhdl = build_cosim(&none, &job(HdlLanguage::Vhdl), ONE, &cancel)
             .err()
             .map(|e| e.to_string())
             .unwrap_or_default();

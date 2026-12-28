@@ -169,6 +169,8 @@ struct Shared {
     skipped: Option<String>,
     /// When the last check started (seconds since 1970), set by the host.
     last_checked: Option<u64>,
+    /// How the last check since the start ended, as [`AppUpdates::last_answer`] tells it.
+    last_answer: Option<Result<Option<String>, String>>,
     /// Why this program does not install updates; `None` when its host does.
     unsupported: Option<String>,
     requests: Vec<UpdateRequest>,
@@ -185,6 +187,7 @@ impl Default for AppUpdates {
             auto_check: true,
             skipped: None,
             last_checked: None,
+            last_answer: None,
             unsupported: Some("This program does not install updates.".to_owned()),
             requests: Vec::new(),
         })))
@@ -246,6 +249,13 @@ impl AppUpdates {
         self.lock().last_checked = unix;
     }
 
+    /// How the last check since the start ended: the newer version, if there is one, or why it failed. It
+    /// outlives the notice that said it.
+    #[must_use]
+    pub fn last_answer(&self) -> Option<Result<Option<String>, String>> {
+        self.lock().last_answer.clone()
+    }
+
     /// The requests left since the last call, oldest first.
     #[must_use]
     pub fn take_requests(&self) -> Vec<UpdateRequest> {
@@ -281,6 +291,11 @@ impl AppUpdates {
     pub fn check_finished(&self, result: Result<CheckFound, String>) {
         let mut shared = self.lock();
         let manual = matches!(shared.status, UpdateStatus::Checking { manual: true });
+        shared.last_answer = Some(match &result {
+            Ok(CheckFound::UpToDate { .. }) => Ok(None),
+            Ok(CheckFound::Available(offer)) => Ok(Some(offer.version.clone())),
+            Err(message) => Err(message.clone()),
+        });
         shared.status = match result {
             Ok(CheckFound::UpToDate { latest }) => UpdateStatus::UpToDate { manual, latest },
             Ok(CheckFound::Available(offer)) => {

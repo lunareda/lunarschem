@@ -7,7 +7,7 @@
 //! waits for this process to end and opens the new version; the app quits
 //! right after. A failed swap puts the old files back.
 
-mod mac;
+pub(crate) mod mac;
 mod portable;
 
 use std::fs;
@@ -81,7 +81,7 @@ pub fn install(prepared: &Prepared, pid: u32) -> Result<InstallOutcome, String> 
     match prepared {
         Prepared::MacApp { bundle, staged } => {
             let old = mac::swap(bundle, staged, pid)?;
-            relaunch_after(pid, &old, &["/usr/bin/open".into(), bundle.clone()])?;
+            relaunch_after(pid, &old, &mac::open_command(bundle))?;
             Ok(InstallOutcome::Restarting)
         }
         Prepared::Portable {

@@ -26,6 +26,7 @@ pub(crate) struct UreqFetcher {
 impl UreqFetcher {
     pub(crate) fn new() -> Self {
         let agent = ureq::Agent::config_builder()
+            .tls_config(lunarschem_https::tls_config())
             .http_status_as_error(false)
             .timeout_connect(Some(Duration::from_secs(15)))
             .timeout_global(Some(Duration::from_secs(120)))

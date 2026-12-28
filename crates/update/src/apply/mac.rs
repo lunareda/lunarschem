@@ -111,6 +111,13 @@ pub(super) fn swap(bundle: &Path, staged: &Path, pid: u32) -> Result<PathBuf, St
     Ok(old)
 }
 
+/// The command that opens the new version. Without `-n`, `open` only brings a LunarSchem forward that is
+/// already open: with a second window, that would be the old version, and the new one would not start. The
+/// second window is left alone, with whatever is unsaved in it.
+pub(crate) fn open_command(bundle: &Path) -> [PathBuf; 3] {
+    ["/usr/bin/open".into(), "-n".into(), bundle.to_path_buf()]
+}
+
 pub(super) fn cleanup(bundle: &Path) {
     let _ = fs::remove_dir_all(staged_path(bundle));
     let Some(parent) = bundle.parent() else {

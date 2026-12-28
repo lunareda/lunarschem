@@ -253,3 +253,48 @@ fn a_cell_with_a_computed_type_and_its_sheet_in_another_folder_is_defined()
     assert!(String::from_utf8_lossy(&run()?.stderr).contains("inv.sym"));
     Ok(())
 }
+
+#[test]
+fn the_pack_that_the_app_downloaded_is_found_and_a_missing_symbol_is_an_error()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = TempDirGuard::new("app_pack")?;
+    // Where the desktop app keeps its preferences: `$XDG_CONFIG_HOME`, or `%APPDATA%` on Windows.
+    let config = dir.path().join("config");
+    let sheet = dir.path().join("n.sch");
+    fs::write(
+        &sheet,
+        "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {}\nV {}\nS {}\nE {}\n\
+         C {sky130_fd_pr/nfet_01v8.sym} 0 0 0 0 {name=M1 spiceprefix=X}\n",
+    )?;
+    let netlist = || {
+        let mut cmd = cli_cmd();
+        cmd.env("XDG_CONFIG_HOME", &config).env("APPDATA", &config);
+        cmd.arg("netlist").arg(&sheet).output()
+    };
+
+    let without = netlist()?;
+    let said = String::from_utf8_lossy(&without.stderr).into_owned();
+    assert!(!without.status.success(), "{said}");
+    assert!(
+        said.contains("M1 (`sky130_fd_pr/nfet_01v8.sym`) is not in the netlist"),
+        "{said}"
+    );
+
+    let parts = config.join("lunarschem/pdks/sky130-core/sky130A/libs.tech/xschem/sky130_fd_pr");
+    fs::create_dir_all(&parts)?;
+    fs::write(
+        parts.join("nfet_01v8.sym"),
+        "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {type=nmos\n\
+         format=\"@spiceprefix@name @pinlist from_the_pack\"}\nV {}\nS {}\nE {}\n\
+         B 5 -2.5 -2.5 2.5 2.5 {name=D dir=inout}\n",
+    )?;
+    let with = netlist()?;
+    let text = String::from_utf8_lossy(&with.stdout).into_owned();
+    assert!(
+        with.status.success(),
+        "{}",
+        String::from_utf8_lossy(&with.stderr)
+    );
+    assert!(text.contains("from_the_pack"), "{text}");
+    Ok(())
+}

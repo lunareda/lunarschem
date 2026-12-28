@@ -37,6 +37,7 @@ pub fn usual_install_dirs(home: Option<&Path>) -> Vec<PathBuf> {
         if let Some(home) = home {
             out.push(home.join("scoop").join("shims"));
         }
+        out.extend(guide_dirs(Path::new("C:\\Tools")));
         return out;
     }
     for fixed in [
@@ -63,6 +64,37 @@ pub fn usual_install_dirs(home: Option<&Path>) -> Vec<PathBuf> {
         out.push(home.join(".nix-profile").join("bin"));
     }
     out
+}
+
+/// Where the Windows guide in the docs puts the tools that have no installer, under its `C:\Tools`:
+/// the folders of their builds, and those of the small `.cmd` starters that it makes for others.
+#[must_use]
+pub fn guide_dirs(tools: &Path) -> Vec<PathBuf> {
+    let under = |sub: &[&str]| {
+        sub.iter()
+            .fold(tools.to_path_buf(), |dir, part| dir.join(part))
+    };
+    vec![
+        under(&["iverilog", "bin"]),
+        under(&["verilator", "bin"]),
+        under(&["OpenVAF"]),
+        // `magic.cmd` and `netgen.cmd`, then `yosys.cmd`.
+        under(&["layout"]),
+        under(&[]),
+    ]
+}
+
+/// The file names that a program called `name` can have, in the order they are tried. Windows starts
+/// only what has an ending, and some tools have a script without one beside them. A `.cmd` file starts
+/// a program that needs settings of its own first.
+#[must_use]
+pub fn file_names(name: &str, windows: bool) -> Vec<String> {
+    let exe = format!("{name}.exe");
+    if windows {
+        vec![exe, format!("{name}.cmd"), name.to_owned()]
+    } else {
+        vec![name.to_owned(), exe]
+    }
 }
 
 /// The `Python3*` folders in `base`, the newest version first.
@@ -101,7 +133,7 @@ pub(crate) fn console_twin(program: PathBuf) -> PathBuf {
     program
 }
 
-/// The first `name` (or `name.exe`) on `PATH`, then in `extra`. A name with a folder in it
+/// The first `name` ([`file_names`]) on `PATH`, then in `extra`. A name with a folder in it
 /// is checked as it is.
 #[must_use]
 pub fn find_program(name: &str, extra: &[PathBuf]) -> Option<PathBuf> {
@@ -122,28 +154,18 @@ pub fn find_program(name: &str, extra: &[PathBuf]) -> Option<PathBuf> {
         // a program installed anywhere else comes first.
         dirs.sort_by_key(|dir| dir.ends_with("WindowsApps"));
     }
-    // Windows starts only what has an ending, and some tools have a script without one beside them.
-    let names = if cfg!(windows) {
-        [format!("{name}.exe"), name.to_owned()]
-    } else {
-        [name.to_owned(), format!("{name}.exe")]
-    };
+    let names = file_names(name, cfg!(windows));
     dirs.iter().find_map(|dir| {
         let mut found = names.iter().map(|name| dir.join(name));
         found.find(|p| is_program(p) && !is_developer_placeholder(p))
     })
 }
 
-/// The first executable from `names` (or `<name>.exe`) inside `dir`.
+/// The first executable from `names` ([`file_names`] of each) inside `dir`.
 #[must_use]
 pub fn find_program_in_dir(dir: &Path, names: &[&str]) -> Option<PathBuf> {
     names.iter().find_map(|name| {
-        let candidates = if cfg!(windows) {
-            [format!("{name}.exe"), (*name).to_owned()]
-        } else {
-            [(*name).to_owned(), format!("{name}.exe")]
-        };
-        candidates
+        file_names(name, cfg!(windows))
             .into_iter()
             .map(|c| dir.join(c))
             .find(|p| is_program(p) && !is_developer_placeholder(p))

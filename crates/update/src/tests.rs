@@ -111,6 +111,16 @@ fn installation_is_detected_from_where_the_program_runs() {
         "/opt/fs/NOTICE",
         "/opt/fs/LICENSE",
         "/home/a/Apps/LunarSchem.AppImage",
+        // The installers put the licence files beside the programs too.
+        "/usr/lib/lunarschem/NOTICE",
+        "/usr/lib/lunarschem/LICENSE",
+        "C:\\Program Files\\LunarSchem\\NOTICE",
+        "C:\\Program Files\\LunarSchem\\LICENSE",
+        "D:\\Apps\\LunarSchem\\NOTICE",
+        "D:\\Apps\\LunarSchem\\LICENSE",
+        "D:\\Apps\\LunarSchem\\Uninstall LunarSchem.lnk",
+        "D:\\Portable\\NOTICE",
+        "D:\\Portable\\LICENSE",
     ];
     let is_file = |p: &Path| files.iter().any(|f| Path::new(f) == p);
     let env = |os: &str| DetectEnv {
@@ -159,10 +169,12 @@ fn installation_is_detected_from_where_the_program_runs() {
             file: PathBuf::from("/home/a/Apps/LunarSchem.AppImage")
         }
     );
-    assert_eq!(
-        detect("/usr/bin/lunarschem-desktop", &env("linux")),
-        Installation::Deb
-    );
+    for exe in [
+        "/usr/bin/lunarschem-desktop",
+        "/usr/lib/lunarschem/lunarschem-desktop",
+    ] {
+        assert_eq!(detect(exe, &env("linux")), Installation::Deb, "{exe}");
+    }
     // A program folder matches however Windows spells the path (this bug
     // made installed copies look unknown on Windows).
     for exe in [
@@ -176,6 +188,24 @@ fn installation_is_detected_from_where_the_program_runs() {
                 Installation::WindowsMsi { .. }
             ),
             "{exe}"
+        );
+    }
+    // On another system `\\` is part of a name, so these have no folder to look in there.
+    if cfg!(windows) {
+        // Installed to a folder of the user's choice, which the shortcut tells from a portable one.
+        assert!(matches!(
+            detect(
+                "D:\\Apps\\LunarSchem\\lunarschem-desktop.exe",
+                &env("windows")
+            ),
+            Installation::WindowsMsi { .. }
+        ));
+        assert_eq!(
+            detect("D:\\Portable\\lunarschem-desktop.exe", &env("windows")),
+            Installation::Portable {
+                dir: PathBuf::from("D:\\Portable"),
+                exe_name: "lunarschem-desktop.exe".to_owned()
+            }
         );
     }
     assert!(matches!(
@@ -306,4 +336,12 @@ fn a_portable_folder_is_replaced_and_keeps_the_users_files() -> Result<(), Strin
     );
     assert!(!old.exists());
     Ok(())
+}
+
+#[test]
+fn the_new_mac_app_opens_beside_a_window_that_is_still_open() {
+    let bundle = Path::new("/Applications/LunarSchem.app");
+    let command = apply::mac::open_command(bundle);
+    assert!(command.iter().any(|arg| arg == Path::new("-n")));
+    assert_eq!(command.last().map(PathBuf::as_path), Some(bundle));
 }

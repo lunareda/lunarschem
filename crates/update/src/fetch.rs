@@ -19,6 +19,7 @@ const MAX_REDIRECTS: u32 = 8;
 
 fn agent(config: &UpdateConfig, total: Duration) -> ureq::Agent {
     ureq::Agent::config_builder()
+        .tls_config(lunarschem_https::tls_config())
         .http_status_as_error(false)
         .timeout_connect(Some(CONNECT_TIMEOUT))
         .timeout_global(Some(total))

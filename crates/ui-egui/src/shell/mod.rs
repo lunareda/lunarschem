@@ -13,6 +13,7 @@ pub(crate) mod history_bar;
 pub mod native_menu;
 mod nav_pill;
 pub(crate) mod panels_ui;
+pub(crate) mod path_question;
 pub(crate) mod phone;
 pub(crate) mod phone_pages;
 pub(crate) mod pinned_ui;

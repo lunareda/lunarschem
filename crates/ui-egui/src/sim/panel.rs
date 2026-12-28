@@ -28,6 +28,7 @@ use crate::components::text_access::AcceptSetValue;
 use crate::components::toast::Severity;
 use crate::sim::circuit::{Extracting, FoundLayouts};
 use crate::sim::corners::{ActiveCornerRun, PendingCornerRun};
+use crate::sim::failure::ADD_CORNER;
 use crate::style::icons::{IconId, icon_label_button};
 use crate::style::theme::UiTheme;
 use crate::style::typography::code_font_id;
@@ -91,6 +92,8 @@ pub struct SimUiState {
     pub cached_op_rev: Option<u64>,
     pub cached_op_voltages: BTreeMap<String, f64>,
     pub last_prepared_deck: Option<String>,
+    /// The part whose absence made the last run fail ([`Session::missing_corner_part`]).
+    pub(crate) corner_part: Option<String>,
     pub show_deck_preview: bool,
     pub show_log_preview: bool,
     pub corners: Vec<CornerSpec>,
@@ -144,6 +147,7 @@ impl Default for SimUiState {
             cached_op_rev: None,
             cached_op_voltages: BTreeMap::new(),
             last_prepared_deck: None,
+            corner_part: None,
             show_deck_preview: false,
             show_log_preview: true,
             corners: Vec::new(),
@@ -460,6 +464,7 @@ impl LunarSchemUi {
         self.sim_ui.last_prepared_deck = Some(deck.clone());
         self.clear_error();
         self.warn_of_shorts();
+        self.warn_of_parts_left_out();
         self.warn_of_unsaved_parts();
         self.sim_ui.status = SimRunStatus::Running {
             run_id,
@@ -508,6 +513,29 @@ impl LunarSchemUi {
             };
             let text = format!("The schematic has a {first}{more}.");
             self.toasts.push(Severity::Warning, text);
+        }
+    }
+
+    /// Say at once that parts of the drawing are not in the circuit: the run ends without an error.
+    pub(crate) fn warn_of_parts_left_out(&mut self) {
+        let mut messages = self.sim_ui.last_diagnostics.iter().map(|d| &d.message);
+        if let Some(text) = messages.find(|m| m.contains(lunarschem_engine::LEFT_OUT)) {
+            self.toasts.push(Severity::Warning, text.clone());
+        }
+    }
+
+    /// Place the part that loads the PDK's models, and run again.
+    pub(crate) fn add_corner_part(&mut self) {
+        let Some(part) = self.sim_ui.corner_part.take() else {
+            return;
+        };
+        let place = serde_json::json!({ "symbol": part, "name_in_use": "next" });
+        match self.session.execute("sch.instance.place", &place) {
+            Ok(_) => {
+                self.sync_from_revision();
+                self.trigger_run_sim_interactive();
+            }
+            Err(err) => self.report_error(err.to_string()),
         }
     }
 
@@ -1245,6 +1273,7 @@ fn show_settings_and_status(
     });
 
     ui.separator();
+    let mut add_corner = false;
     match &ui_state.sim_ui.status {
         SimRunStatus::Idle => {
             ui.label(
@@ -1288,7 +1317,21 @@ fn show_settings_and_status(
                 let link = link.show(ui, theme);
                 layout.register_rect("sim.docs", link.rect);
             }
+            if message.contains(lunarschem_engine::NO_MODELS)
+                && ui_state.sim_ui.corner_part.is_some()
+                // The part belongs in the top schematic.
+                && ui_state.session.hier_path().is_empty()
+            {
+                let add = UiButton::new().label(ADD_CORNER);
+                let add = add.variant(ButtonVariant::Secondary).show(ui, theme);
+                layout.register_rect("sim.add_corner", add.rect);
+                add_corner = add.clicked();
+            }
         }
+    }
+
+    if add_corner {
+        ui_state.add_corner_part();
     }
 
     if !ui_state.sim_ui.last_diagnostics.is_empty() {

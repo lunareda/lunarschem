@@ -84,6 +84,9 @@ fn osdi_failure(raw: &str) -> Option<String> {
     ))
 }
 
+/// The button that adds the part that loads a PDK's models.
+pub(crate) const ADD_CORNER: &str = "Add Corner Part and Run";
+
 /// How many reason lines the status shows.
 const MAX_REASONS: usize = 2;
 

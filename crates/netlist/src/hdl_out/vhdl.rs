@@ -659,7 +659,7 @@ fn emit_vhdl_subcircuit_recursive(
             .push(ConnectivityDiagnostic::UnresolvedSymbol {
                 instance_index: 0,
                 instance_name: inst.instance_name().map(str::to_owned),
-                symbol: format!("subcircuit sheet for `{}`", inst.symbol),
+                symbol: format!("{}`{}`", crate::connectivity::SHEET_OF, inst.symbol),
             });
         return Ok(());
     };

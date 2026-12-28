@@ -230,6 +230,7 @@ fn tool_rows() -> Vec<ToolPathRow> {
 fn digital_simulators() -> ToolProbeStatus {
     let mut found = Vec::new();
     let mut missing = Vec::new();
+    let mut broken = Vec::new();
     let mut blocks = Vec::new();
     for backend in lunarschem_hdl::native::native_backends() {
         let name = match backend.simulator() {
@@ -239,20 +240,34 @@ fn digital_simulators() -> ToolProbeStatus {
         };
         match backend.version() {
             Ok(version) => found.push(truncate_detail(&format!("{name} {version}"))),
-            Err(_) => missing.push(name),
+            Err(e) if lunarschem_hdl::missing_tool(&e.to_string()).is_some() => missing.push(name),
+            Err(_) => broken.push(name),
         }
         if backend.cosim_support().is_ok() {
             blocks.push(name);
         }
     }
     if found.is_empty() {
+        let mut detail = Vec::new();
+        if !missing.is_empty() {
+            detail.push(format!("not found: {}", missing.join(", ")));
+        }
+        if !broken.is_empty() {
+            detail.push(format!("does not start: {}", broken.join(", ")));
+        }
         return ToolProbeStatus::Unavailable {
-            detail: "Icarus Verilog, Verilator and GHDL not found on PATH".to_owned(),
+            detail: format!(
+                "{}. Set the path in Preferences > Tools",
+                detail.join(" · ")
+            ),
         };
     }
     let mut detail = found.join(" · ");
     if !missing.is_empty() {
         detail.push_str(&format!(" · not found: {}", missing.join(", ")));
+    }
+    if !broken.is_empty() {
+        detail.push_str(&format!(" · does not start: {}", broken.join(", ")));
     }
     if blocks.is_empty() {
         detail.push_str(" · blocks in analog runs: not set up");

@@ -103,6 +103,10 @@ installable **Full Web IDE** with:
   `crates/ui-egui/src/app/host_keys.rs`. A test reads the shortcuts out of the code, so a new one cannot be left out.
 - The browser keeps copy, cut and paste, since only it can hand over the clipboard, zooming its page, reloading with F5 and
   its developer tools.
+- Some browsers leave a full screen window on `Esc`. The page keeps the key while it would end or close something in the app, by
+  the same rule that the app ends it with (`escape_has_work` in `app/escape.rs`), and leaves it to the browser otherwise, so nobody
+  is caught in full screen. A key held down keeps going where its first press went. The page never asks for full screen itself:
+  there the browser takes `Esc` first, and a page could only hold it with keyboard lock.
 - `Cmd+N` and `Cmd+W` (`Ctrl` on Windows and Linux) never reach a page, nor does `Cmd+H` on a Mac. Menus and tooltips show what works
   instead: `Ctrl` in place of `Cmd` on a Mac, and nothing elsewhere, where the File menu has both. Run is `Ctrl/Cmd+Enter`, on the
   desktop beside F5.

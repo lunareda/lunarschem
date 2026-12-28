@@ -7,7 +7,9 @@
 //! plot opens the trace or pane menu as an action sheet, and the axis and
 //! expression dialog opens as a sheet too.
 
-use egui::{Color32, CornerRadius, Id, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
+use egui::{
+    Color32, CornerRadius, Id, Rect, Response, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2,
+};
 use lunarwave::{Plot, PlotTheme, ScaleMode, WaveformDataset};
 
 use crate::app::LunarSchemUi;
@@ -22,13 +24,17 @@ use crate::waveform::dialog::AxisEditDialog;
 use crate::waveform::drawer::show_drawer_tab;
 use crate::waveform::interact::keys::nudge_cursor;
 use crate::waveform::menus::{ContextZone, show_waveform_context_menu};
-use crate::waveform::state::{WaveformPaneConfig, WaveformThemeChoice, WaveformUiState};
+use crate::waveform::state::{
+    WaveformPaneConfig, WaveformSideTab, WaveformThemeChoice, WaveformUiState,
+};
 use crate::waveform::viewer::{export_active_plot_png, export_active_plot_svg};
 
 /// Height of a row a finger can hit.
 const ROW: f32 = 44.0;
 /// Height of the row of sheet buttons.
 const BAR: f32 = 52.0;
+/// More height than any table of a sheet needs, so that it does not scroll by itself.
+const WHOLE_TABLE: f32 = 100_000.0;
 pub use lunarwave_egui::state::phone::{CURSOR_GRAB, PhoneWaveSheet, WaveformPhone};
 
 /// Bottom edge sheets keep clear of: the screen less the on-screen keyboard.
@@ -151,9 +157,22 @@ pub(crate) fn show_phone_sheets(
                 .id_salt(("waveform_phone_sheet_scroll", sheet.slug()))
                 .auto_shrink([false, false])
                 .show(ui, |ui| match sheet.tab() {
-                    Some(tab) => show_drawer_tab(
-                        ui_state, ui, theme, layout, dataset, plot, tab, width, height,
-                    ),
+                    Some(tab) => {
+                        // The signals scroll below their filter. The tables of the other tabs are only
+                        // as wide as their text, so they get all the height they need, and the sheet
+                        // scrolls them on its whole width.
+                        let height = match tab {
+                            WaveformSideTab::Signals => height,
+                            _ => WHOLE_TABLE,
+                        };
+                        let top_left = ui.available_rect_before_wrap().min;
+                        let room = Rect::from_min_size(top_left, Vec2::new(width, height));
+                        ui.scope_builder(UiBuilder::new().max_rect(room), |ui| {
+                            show_drawer_tab(
+                                ui_state, ui, theme, layout, dataset, plot, tab, width, height,
+                            );
+                        });
+                    }
                     None => next = show_more(ui_state, ui, theme, layout, dataset, plot),
                 });
         });

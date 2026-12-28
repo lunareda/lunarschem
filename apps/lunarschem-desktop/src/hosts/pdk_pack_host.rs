@@ -252,6 +252,7 @@ fn fetch_pack_bytes(url: &str, progress: &dyn Fn(u64, u64)) -> Result<Vec<u8>, S
         return Err(format!("refused non-HTTPS PDK pack URL `{url}`"));
     }
     let agent: ureq::Agent = ureq::Agent::config_builder()
+        .tls_config(lunarschem_https::tls_config())
         .http_status_as_error(false)
         .timeout_connect(Some(CONNECT_TIMEOUT))
         .timeout_global(Some(TOTAL_TIMEOUT))

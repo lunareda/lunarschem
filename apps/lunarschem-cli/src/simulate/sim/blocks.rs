@@ -31,12 +31,7 @@ pub(crate) fn finish_blocks(prepared: &Value, deck: &str) -> Result<(String, Cos
     )
     .map_err(|e| e.to_string())?;
     for lib in &libraries {
-        eprintln!(
-            "digital block {} built with {}{}",
-            lib.module,
-            lib.simulator.id(),
-            if lib.cache_hit { " (cached)" } else { "" }
-        );
+        eprintln!("{}", lib.built_line());
     }
     Ok((finished, run))
 }

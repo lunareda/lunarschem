@@ -184,3 +184,87 @@ fn escape_inside_focused_inspector_field_blurs_first_then_collapses() {
     frame(&mut app, esc());
     assert!(app.panels.inspector.collapsed);
 }
+
+/// A browser in full screen gets Esc only when `escape_has_work` is `false`: a state that Esc does not
+/// end would keep the user there.
+#[test]
+fn pressing_escape_always_comes_to_an_end() {
+    type Start = (&'static str, fn(&mut LunarSchemUi));
+    let starts: [Start; 12] = [
+        ("a tool", |app| app.set_tool(ActiveTool::Wire)),
+        ("a wire", |app| {
+            app.set_tool(ActiveTool::Wire);
+            app.wire_draw.start = Some(lunarschem_core::Point::new(0.0, 0.0));
+        }),
+        ("a selection", |app| {
+            let _ = app
+                .session
+                .execute("sel.set", &serde_json::json!({ "instances": [0] }));
+            app.sync_from_revision();
+        }),
+        ("the picker", |app| app.open_component_picker()),
+        ("the palette", |app| app.toggle_command_palette()),
+        ("quick open", |app| app.toggle_quick_open()),
+        ("the preferences", |app| app.preferences_open = true),
+        ("an error", |app| app.report_error("wrong".to_owned())),
+        ("the inspector", |app| app.open_panel(PanelId::Inspector)),
+        ("the waveforms", |app| {
+            app.deliver_raw_import("test.raw", RAW);
+            app.waveform_ui.extras.show_shortcuts_help = true;
+        }),
+        ("the axis dialog", |app| {
+            app.deliver_raw_import("test.raw", RAW);
+            app.waveform_ui.axis_dialog = Some(AxisEditDialog::for_add_expr(None));
+        }),
+        ("the start page", |app| app.view = AppView::Home),
+    ];
+    let everything = |app: &mut LunarSchemUi| {
+        for (_, start) in &starts {
+            start(app);
+        }
+        app.view = AppView::Workspace;
+    };
+    let all = [("everything", &everything as &dyn Fn(&mut LunarSchemUi))];
+    let one_by_one = starts
+        .iter()
+        .map(|(name, start)| (*name, start as &dyn Fn(&mut LunarSchemUi)));
+    for (name, start) in one_by_one.chain(all) {
+        let ctx = egui::Context::default();
+        let mut app = LunarSchemUi::new();
+        let frame = |app: &mut LunarSchemUi, events| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 800.0),
+                )),
+                events,
+                ..egui::RawInput::default()
+            };
+            let _ = ctx.run(input, |ctx| app.ui(ctx));
+        };
+        frame(&mut app, Vec::new());
+        assert!(!app.escape_has_work(&ctx), "{name}: before");
+        start(&mut app);
+        frame(&mut app, Vec::new());
+        frame(&mut app, Vec::new());
+        assert!(app.escape_has_work(&ctx), "{name}: nothing to end");
+        let mut presses = 0;
+        while app.escape_has_work(&ctx) {
+            presses += 1;
+            assert!(presses < 25, "{name} does not end");
+            for pressed in [true, false] {
+                frame(
+                    &mut app,
+                    vec![egui::Event::Key {
+                        key: egui::Key::Escape,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers: egui::Modifiers::NONE,
+                    }],
+                );
+            }
+            frame(&mut app, Vec::new());
+        }
+    }
+}

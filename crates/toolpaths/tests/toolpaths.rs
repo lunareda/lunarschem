@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use lunarschem_toolpaths::search::parse_marked_env;
+use lunarschem_toolpaths::search::{file_names, guide_dirs, parse_marked_env};
 use lunarschem_toolpaths::{Layer, Source, Tool, ToolPaths, expand_path};
 
 fn layer(tool: Tool, value: &str) -> BTreeMap<Tool, String> {
@@ -345,4 +345,28 @@ fn preferences_override_expands_tilde_and_resolves_program_inside_directory()
 
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
+}
+
+#[test]
+fn the_programs_of_the_windows_guide_are_found_where_it_puts_them() {
+    let tools = Path::new("Tools");
+    let dirs = guide_dirs(tools);
+    for (name, place) in [
+        ("iverilog", "iverilog/bin/iverilog.exe"),
+        ("vvp", "iverilog/bin/vvp.exe"),
+        ("verilator_bin", "verilator/bin/verilator_bin.exe"),
+        ("openvaf-r", "OpenVAF/openvaf-r.exe"),
+        ("magic", "layout/magic.cmd"),
+        ("netgen", "layout/netgen.cmd"),
+        ("yosys", "yosys.cmd"),
+    ] {
+        let names = file_names(name, true);
+        let mut tried = dirs
+            .iter()
+            .flat_map(|dir| names.iter().map(|n| dir.join(n)));
+        let wanted = tools.join(place);
+        assert!(tried.any(|path| path == wanted), "{place}");
+    }
+    // Elsewhere a `.cmd` file is nothing to start.
+    assert_eq!(file_names("yosys", false), ["yosys", "yosys.exe"]);
 }

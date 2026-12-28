@@ -37,8 +37,8 @@ mod verilog_pre;
 mod vhdl;
 
 pub use cosim::{
-    CosimJob, CosimLibrary, CosimPort, CosimPorts, MAX_COSIM_PORT_WIDTH, MAX_COSIM_PORTS,
-    build_cosim, cosim_candidates,
+    CosimCount, CosimJob, CosimLibrary, CosimPort, CosimPorts, MAX_COSIM_PORT_WIDTH,
+    MAX_COSIM_PORTS, build_cosim, check_cosim_count, cosim_candidates,
 };
 pub use diag::{Diagnostic, MAX_DIAGNOSTICS, Severity, Simulator, parse_diagnostics};
 pub use layout_flow::{

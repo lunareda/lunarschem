@@ -37,7 +37,7 @@ mod wasm_entry {
     use std::time::Duration;
 
     use egui::os::OperatingSystem;
-    use lunarschem_ui_egui::host_keys::{KeyHost, app_takes_key, set_key_host};
+    use lunarschem_ui_egui::host_keys::{EscapeKey, KeyHost, app_takes_key, set_key_host};
     use lunarschem_ui_egui::{FileHost, LunarSchemUi};
     use serde_json::json;
     use wasm_bindgen::JsCast;
@@ -53,6 +53,9 @@ mod wasm_entry {
         derive_web_environment_status, has_coarse_pointer, is_browser_online,
         keyboard_inset_css_px, should_warn_before_unload,
     };
+
+    /// Whether the app or the browser gets Esc.
+    static ESCAPE: EscapeKey = EscapeKey::new();
 
     static BRIDGE: OnceLock<SharedBridge> = OnceLock::new();
 
@@ -215,6 +218,7 @@ mod wasm_entry {
                 self.ui.set_environment_status(env);
             }
             self.ui.ui(ctx);
+            ESCAPE.set_work(self.ui.escape_has_work(ctx));
             self.hosts.file.prune_closed_tabs(&self.ui);
             handle_web_platform_requests(&mut self.ui, &mut self.hosts);
             if !self.ui.pending_platform_requests().is_empty() {
@@ -297,9 +301,20 @@ mod wasm_entry {
             .await
     }
 
-    /// Whether the page keeps a key press from the browser, because the app uses it.
+    /// Whether the page keeps a key press from the browser, because the app uses it. `repeat` marks those
+    /// that the browser sends while the key stays down.
     #[wasm_bindgen]
-    pub fn lunarschem_takes_key(key: &str, ctrl: bool, meta: bool, alt: bool, shift: bool) -> bool {
+    pub fn lunarschem_takes_key(
+        key: &str,
+        ctrl: bool,
+        meta: bool,
+        alt: bool,
+        shift: bool,
+        repeat: bool,
+    ) -> bool {
+        if key == "Escape" && !(ctrl || meta || alt) {
+            return ESCAPE.take(repeat);
+        }
         let modifiers = egui::Modifiers {
             alt,
             ctrl,

@@ -143,99 +143,35 @@ pub(crate) trait FileDialogProvider {
     fn end_batch(&self) {}
 }
 
-/// Starts a dialog and waits for its answer (on the worker thread running it).
-///
-/// macOS looks up the app's windows while a dialog starts, which only the main thread may do.
-/// The start goes through the main queue, so it runs between events and never inside an event
-/// handler.
-trait PickAndWait {
-    fn wait_for_file(self) -> Option<PathBuf>;
-    fn wait_for_files(self) -> Vec<PathBuf>;
-    fn wait_for_folder(self) -> Option<PathBuf>;
-    /// `suggested` is the name to start with. See [`save_name`] for the ending.
-    fn wait_for_save(self, suggested: &str, endings: Endings) -> Option<PathBuf>;
-}
-
-impl PickAndWait for rfd::AsyncFileDialog {
-    fn wait_for_file(self) -> Option<PathBuf> {
-        path_of(start_and_wait(move || self.pick_file()))
-    }
-
-    fn wait_for_files(self) -> Vec<PathBuf> {
-        start_and_wait(move || self.pick_files())
-            .unwrap_or_default()
-            .iter()
-            .map(|h| h.path().to_path_buf())
-            .collect()
-    }
-
-    fn wait_for_folder(self) -> Option<PathBuf> {
-        path_of(start_and_wait(move || self.pick_folder()))
-    }
-
-    fn wait_for_save(self, suggested: &str, endings: Endings) -> Option<PathBuf> {
-        let pick = |name: &str, folder: Option<&Path>| {
-            let dialog = with_dir(self.clone().set_file_name(name), folder);
-            path_of(start_and_wait(move || dialog.save_file()))
-        };
-        pick_with_ending(endings, suggested, pick, ask_to_replace)
-    }
-}
-
-/// Whether the user lets the file at `path` be replaced.
-fn ask_to_replace(path: &Path) -> bool {
-    let mut name = path
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned();
-    if cfg!(target_os = "linux") {
-        // The text is markup there.
-        name = name.replace('&', "&amp;").replace('<', "&lt;");
-    }
-    let question = rfd::AsyncMessageDialog::new()
-        .set_level(rfd::MessageLevel::Warning)
-        .set_title("Replace File")
-        .set_description(format!("\"{name}\" is there already. Replace it?"))
-        .set_buttons(rfd::MessageButtons::YesNo);
-    start_and_wait(move || question.show()) == rfd::MessageDialogResult::Yes
-}
-
-fn path_of(picked: Option<rfd::FileHandle>) -> Option<PathBuf> {
-    picked.map(|h| h.path().to_path_buf())
-}
-
-fn start_and_wait<F: std::future::Future + Send>(start: impl FnOnce() -> F + Send) -> F::Output {
-    #[cfg(target_os = "macos")]
-    let answer = dispatch2::run_on_main(move |_| start());
-    #[cfg(not(target_os = "macos"))]
-    let answer = start();
-    pollster::block_on(answer)
-}
-
-fn waveform_dialog(title: &str) -> rfd::AsyncFileDialog {
-    rfd::AsyncFileDialog::new()
-        .set_title(title)
-        .add_filter("Waveforms (.raw, .vcd, .fst)", &["raw", "vcd", "fst"])
-        .add_filter("SPICE Raw Waveforms", &["raw"])
-        .add_filter("Value Change Dump", &["vcd"])
-        .add_filter("Fast Signal Trace", &["fst"])
-}
-
-fn with_dir(dialog: rfd::AsyncFileDialog, dir: Option<&Path>) -> rfd::AsyncFileDialog {
-    match dir.filter(|d| d.is_dir()) {
-        Some(d) => dialog.set_directory(d),
-        None => dialog,
-    }
-}
-
 /// Production desktop file-picker implementation backed by `rfd` (MIT).
 ///
-/// Uses the asynchronous dialogs: on macOS they open as a sheet with a completion handler
-/// instead of a modal panel that spins a nested event loop inside the event handler, which
+/// Uses the asynchronous dialogs ([`file_dialog`]): on macOS they open as a sheet with a completion
+/// handler instead of a modal panel that spins a nested event loop inside the event handler, which
 /// aborted the app (issue #22). Each call blocks until the user answers, so it must run on a
 /// worker thread; [`deferred_dialogs::DeferredDialogs`] does that.
-pub(crate) struct NativeFileDialogs;
+#[derive(Default)]
+pub(crate) struct NativeFileDialogs {
+    asker: Arc<Asker>,
+}
+
+impl NativeFileDialogs {
+    /// Asks for a path in the app's window where the system has no dialog.
+    pub(crate) const fn asker(&self) -> &Arc<Asker> {
+        &self.asker
+    }
+
+    fn dialog(&self, title: impl Into<String>) -> FileDialog {
+        FileDialog::new(&self.asker, title)
+    }
+
+    fn waveform_dialog(&self, title: &str) -> FileDialog {
+        self.dialog(title)
+            .add_filter("Waveforms (.raw, .vcd, .fst)", &["raw", "vcd", "fst"])
+            .add_filter("SPICE Raw Waveforms", &["raw"])
+            .add_filter("Value Change Dump", &["vcd"])
+            .add_filter("Fast Signal Trace", &["fst"])
+    }
+}
 
 impl FileDialogProvider for NativeFileDialogs {
     fn pick_open_file(&self) -> Option<PathBuf> {
@@ -243,27 +179,23 @@ impl FileDialogProvider for NativeFileDialogs {
     }
 
     fn pick_open_file_in(&self, default_dir: Option<&Path>) -> Option<PathBuf> {
-        with_dir(
-            rfd::AsyncFileDialog::new()
-                .set_title("Open File")
-                .add_filter(
-                    "All LunarSchem files",
-                    lunarschem_ui_egui::workspace::OPEN_EXTENSIONS,
-                )
-                .add_filter(
-                    "Schematics & Symbols",
-                    &["lsch", "lsym", "sch", "sym", "fsch", "fsym"],
-                )
-                .add_filter("LunarSchem Native", &["lsch", "lsym", "fsch", "fsym"])
-                .add_filter("xschem ASCII", &["sch", "sym"]),
-            default_dir,
-        )
-        .wait_for_file()
+        self.dialog("Open File")
+            .add_filter(
+                "All LunarSchem files",
+                lunarschem_ui_egui::workspace::OPEN_EXTENSIONS,
+            )
+            .add_filter(
+                "Schematics & Symbols",
+                &["lsch", "lsym", "sch", "sym", "fsch", "fsym"],
+            )
+            .add_filter("LunarSchem Native", &["lsch", "lsym", "fsch", "fsym"])
+            .add_filter("xschem ASCII", &["sch", "sym"])
+            .folder(default_dir)
+            .wait_for_file()
     }
 
     fn pick_library_folder(&self) -> Option<PathBuf> {
-        rfd::AsyncFileDialog::new()
-            .set_title("Import Symbol / PDK Library Folder")
+        self.dialog("Import Symbol / PDK Library Folder")
             .wait_for_folder()
     }
 
@@ -277,10 +209,7 @@ impl FileDialogProvider for NativeFileDialogs {
         is_symbol: bool,
         default_dir: Option<&Path>,
     ) -> Option<PathBuf> {
-        let dialog = with_dir(
-            rfd::AsyncFileDialog::new().set_title("Save As"),
-            default_dir,
-        );
+        let dialog = self.dialog("Save As").folder(default_dir);
         if is_symbol {
             dialog
                 .add_filter("LunarSchem Symbol (*.lsym)", &["lsym"])
@@ -319,26 +248,22 @@ impl FileDialogProvider for NativeFileDialogs {
             }
             NetlistExportFormat::Vhdl => ("Export VHDL Netlist", "VHDL Netlist", &["vhdl", "vhd"]),
         };
-        with_dir(
-            rfd::AsyncFileDialog::new()
-                .set_title(title)
-                .add_filter(filter_label, exts),
-            default_dir,
-        )
-        .wait_for_save(suggested_name, Endings::or_other(exts))
+        self.dialog(title)
+            .add_filter(filter_label, exts)
+            .folder(default_dir)
+            .wait_for_save(suggested_name, Endings::or_other(exts))
     }
 
     fn pick_open_raw(&self) -> Option<PathBuf> {
-        waveform_dialog("Import Waveforms").wait_for_file()
+        self.waveform_dialog("Import Waveforms").wait_for_file()
     }
 
     fn pick_open_waveforms(&self) -> Vec<PathBuf> {
-        waveform_dialog("Open Waveform Files").wait_for_files()
+        self.waveform_dialog("Open Waveform Files").wait_for_files()
     }
 
     fn pick_save_raw(&self, suggested_name: &str) -> Option<PathBuf> {
-        rfd::AsyncFileDialog::new()
-            .set_title("Export SPICE .raw Waveforms")
+        self.dialog("Export SPICE .raw Waveforms")
             .add_filter("SPICE Raw Waveforms", &["raw"])
             .wait_for_save(suggested_name, Endings::only(&["raw"]))
     }
@@ -349,22 +274,19 @@ impl FileDialogProvider for NativeFileDialogs {
         } else {
             &["png"]
         };
-        rfd::AsyncFileDialog::new()
-            .set_title("Export Waveform Plot")
+        self.dialog("Export Waveform Plot")
             .add_filter("Waveform Image", exts)
             .wait_for_save(suggested_name, Endings::only(exts))
     }
 
     fn pick_open_script_file(&self) -> Option<PathBuf> {
-        rfd::AsyncFileDialog::new()
-            .set_title("Run Lua or Tcl Script")
+        self.dialog("Run Lua or Tcl Script")
             .add_filter("Lua / Tcl Scripts", &["lua", "tcl"])
             .wait_for_file()
     }
 
     fn pick_open_python_script(&self) -> Option<PathBuf> {
-        rfd::AsyncFileDialog::new()
-            .set_title("Run Python Script")
+        self.dialog("Run Python Script")
             .add_filter("Python Scripts", &["py"])
             .wait_for_file()
     }
@@ -374,18 +296,14 @@ impl FileDialogProvider for NativeFileDialogs {
     }
 
     fn pick_open_hdl_files_in(&self, default_dir: Option<&Path>) -> Vec<PathBuf> {
-        with_dir(
-            rfd::AsyncFileDialog::new()
-                .set_title("Open Verilog or VHDL")
-                .add_filter("Verilog and VHDL", HDL_EXTENSIONS),
-            default_dir,
-        )
-        .wait_for_files()
+        self.dialog("Open Verilog or VHDL")
+            .add_filter("Verilog and VHDL", HDL_EXTENSIONS)
+            .folder(default_dir)
+            .wait_for_files()
     }
 
     fn pick_save_hdl(&self, suggested_name: &str) -> Option<PathBuf> {
-        rfd::AsyncFileDialog::new()
-            .set_title("Save Verilog or VHDL")
+        self.dialog("Save Verilog or VHDL")
             .add_filter("Verilog and VHDL", HDL_EXTENSIONS)
             .wait_for_save(suggested_name, Endings::or_other(HDL_EXTENSIONS))
     }
@@ -395,26 +313,20 @@ impl FileDialogProvider for NativeFileDialogs {
     }
 
     fn pick_open_layouts_in(&self, default_dir: Option<&Path>) -> Vec<PathBuf> {
-        with_dir(
-            rfd::AsyncFileDialog::new()
-                .set_title("Open Layouts")
-                .add_filter(
-                    "Layouts",
-                    &["gds", "gds2", "gdsii", "gz", "mag", "def", "lef", "tlef"],
-                ),
-            default_dir,
-        )
-        .wait_for_files()
+        self.dialog("Open Layouts")
+            .add_filter(
+                "Layouts",
+                &["gds", "gds2", "gdsii", "gz", "mag", "def", "lef", "tlef"],
+            )
+            .folder(default_dir)
+            .wait_for_files()
     }
 
     fn pick_cell_file_in(&self, default_dir: Option<&Path>) -> Option<PathBuf> {
-        with_dir(
-            rfd::AsyncFileDialog::new()
-                .set_title("Place a Cell From")
-                .add_filter("GDSII layouts", &["gds", "gds2", "gdsii", "gz"]),
-            default_dir,
-        )
-        .wait_for_file()
+        self.dialog("Place a Cell From")
+            .add_filter("GDSII layouts", &["gds", "gds2", "gdsii", "gz"])
+            .folder(default_dir)
+            .wait_for_file()
     }
 
     fn pick_save_layout_in(
@@ -422,44 +334,34 @@ impl FileDialogProvider for NativeFileDialogs {
         suggested_name: &str,
         default_dir: Option<&Path>,
     ) -> Option<PathBuf> {
-        with_dir(
-            rfd::AsyncFileDialog::new()
-                .set_title("Save Layout")
-                .add_filter("GDSII layout", &["gds"])
-                .add_filter("Packed GDSII layout", &["gz"]),
-            default_dir,
-        )
-        .wait_for_save(
-            suggested_name,
-            Endings::only(&["gds", "gds2", "gdsii", "gz"]),
-        )
+        self.dialog("Save Layout")
+            .add_filter("GDSII layout", &["gds"])
+            .add_filter("Packed GDSII layout", &["gz"])
+            .folder(default_dir)
+            .wait_for_save(
+                suggested_name,
+                Endings::only(&["gds", "gds2", "gdsii", "gz"]),
+            )
     }
 
     fn pick_open_model_file(&self) -> Option<PathBuf> {
-        rfd::AsyncFileDialog::new()
-            .set_title("Import Model File")
+        self.dialog("Import Model File")
             .add_filter("Model files", lunarschem_ui_egui::MODEL_FILE_EXTENSIONS)
             .add_filter("All files", &["*"])
             .wait_for_file()
     }
 
     fn pick_workspace_folder(&self) -> Option<PathBuf> {
-        rfd::AsyncFileDialog::new()
-            .set_title("Open Workspace Folder")
-            .wait_for_folder()
+        self.dialog("Open Workspace Folder").wait_for_folder()
     }
 
     fn pick_export_folder(&self, default_dir: Option<&Path>) -> Option<PathBuf> {
-        let mut dialog =
-            rfd::AsyncFileDialog::new().set_title("Choose a folder for the xschem files");
-        if let Some(dir) = default_dir {
-            dialog = dialog.set_directory(dir);
-        }
-        dialog.wait_for_folder()
+        let dialog = self.dialog("Choose a folder for the xschem files");
+        dialog.folder(default_dir).wait_for_folder()
     }
 
     fn pick_tool_path(&self, tool: lunarschem_toolpaths::Tool) -> Option<PathBuf> {
-        let dialog = rfd::AsyncFileDialog::new().set_title(format!("Choose {}", tool.label()));
+        let dialog = self.dialog(format!("Choose {}", tool.label()));
         match tool.kind() {
             lunarschem_toolpaths::ToolKind::Folder => dialog.wait_for_folder(),
             lunarschem_toolpaths::ToolKind::Program => dialog.wait_for_file(),
@@ -467,8 +369,7 @@ impl FileDialogProvider for NativeFileDialogs {
     }
 
     fn pick_save_markdown(&self, suggested_name: &str) -> Option<PathBuf> {
-        rfd::AsyncFileDialog::new()
-            .set_title("Export Chat")
+        self.dialog("Export Chat")
             .add_filter("Markdown", &["md"])
             .wait_for_save(suggested_name, Endings::or_other(&["md"]))
     }
@@ -479,6 +380,7 @@ const HDL_EXTENSIONS: &[&str] = &["v", "sv", "vh", "svh", "vhd", "vhdl", "py"];
 
 pub(crate) mod deferred_dialogs;
 mod design_files;
+mod file_dialog;
 pub(crate) mod hdl_files;
 pub(crate) mod history_store;
 pub(crate) mod model_files;
@@ -490,8 +392,9 @@ use design_files::{DesignSave, design_search_dirs, read_bounded_bytes, save_desi
 pub(crate) use design_files::{
     PartsLoaded, autoload_referenced_symbols, autoload_subcircuit_sheets, read_bounded_utf8,
 };
+use file_dialog::{Asker, FileDialog};
 use lunarschem_files::AssetSearch;
-use save_name::{Endings, pick_with_ending};
+use save_name::Endings;
 
 /// Choose the starting folder for file Open/Save dialogs from the active file or workspace.
 pub(crate) fn workspace_default_dir(ui: &LunarSchemUi, for_save: bool) -> Option<PathBuf> {

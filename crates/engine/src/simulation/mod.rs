@@ -3,6 +3,7 @@
 
 pub(crate) mod behavioral;
 pub(crate) mod compiled_models;
+pub(crate) mod corner_part;
 pub(crate) mod cosim;
 pub(crate) mod ext_models;
 pub(crate) mod hdl;

@@ -23,6 +23,9 @@ a file comes from the project. The web app already updates itself through its se
    plain `http` only to this computer for tests). Only versions newer than the running one are
    offered, so an old signed list cannot downgrade anyone. `FERROSCHEM_UPDATE_URL` points the
    check at another list for testing; the keys stay the built-in ones.
+   Since 2026-12-28 every request of the desktop app and the command line trusts the system's own
+   certificates beside the public ones (`crates/https`), so that it works on a network that
+   inspects traffic. The list's signature does not depend on that.
 3. **Keys.** `cargo xtask update-keygen` makes the pair. The secret key is kept by the owner
    outside the repository (kept offline, never on a build machine) and in the
    `LUNARSCHEM_UPDATE_KEY` secret of the public repository; the release job stops without it.
@@ -34,11 +37,14 @@ a file comes from the project. The web app already updates itself through its se
      copied with `ditto` beside the installed one, and at Restart the two are renamed. Copies run
      from the disk image or from a translocated folder are told to move to Applications first.
      The new bundle is written by the app itself, so it carries no quarantine flag.
+     It is opened with `open -n`, so that it also starts while a second window of the old version is open. That
+     window is neither closed nor asked about: it may hold unsaved work, and it runs on until its user closes it.
    - Portable folders (`.tar.gz`, Windows `.zip`, found by `LICENSE` and `NOTICE` beside the
      program): unpacked with the system `tar` into `.update-staged`; at Restart each top-level
      entry is replaced and the old ones wait in `.update-old`; files the user added stay.
    - AppImage (`$APPIMAGE`): the new file is written beside it and renamed over it.
-   - Windows installer (`.msi`, program under Program Files): after the app quits, a hidden
+   - Windows installer (`.msi`, program under Program Files or beside the installer's
+     `Uninstall LunarSchem.lnk`; checked before the portable case, as both have the licence files): after the app quits, a hidden
      helper runs `msiexec /i ... /passive` (Windows asks for permission) and starts the app again.
    - Debian package: the system's package manager owns it, so the app downloads and checks the
      package and opens it in the software installer (`xdg-open`), and shows the

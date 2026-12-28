@@ -2157,7 +2157,7 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-assistant"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "lunarschem-core",
  "lunarschem-engine",
@@ -2170,7 +2170,7 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-cli"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "brotli",
  "flate2",
@@ -2178,6 +2178,7 @@ dependencies = [
  "lunarschem-engine",
  "lunarschem-files",
  "lunarschem-hdl",
+ "lunarschem-https",
  "lunarschem-mcp",
  "lunarschem-script",
  "lunarschem-sim",
@@ -2190,14 +2191,14 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-core"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "lunarschem-desktop"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "dispatch2",
  "eframe",
@@ -2208,6 +2209,7 @@ dependencies = [
  "lunarschem-engine",
  "lunarschem-files",
  "lunarschem-hdl",
+ "lunarschem-https",
  "lunarschem-mcp",
  "lunarschem-script",
  "lunarschem-sim",
@@ -2219,13 +2221,15 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
+ "tempfile",
  "ureq",
  "winresource",
+ "zbus 5.13.2",
 ]
 
 [[package]]
 name = "lunarschem-engine"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "lunarlayout",
  "lunarlayout-engine",
@@ -2250,11 +2254,11 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-files"
-version = "0.0.2"
+version = "0.0.3"
 
 [[package]]
 name = "lunarschem-format"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "lunarschem-core",
  "thiserror 2.0.21",
@@ -2262,7 +2266,7 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-hdl"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "flate2",
  "lunarschem-core",
@@ -2274,8 +2278,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "lunarschem-https"
+version = "0.0.3"
+dependencies = [
+ "rustls-native-certs",
+ "ureq",
+ "webpki-root-certs",
+]
+
+[[package]]
 name = "lunarschem-mcp"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "getrandom 0.4.3",
  "lunarschem-engine",
@@ -2285,7 +2298,7 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-netlist"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "lunarschem-core",
  "serde",
@@ -2294,7 +2307,7 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-render"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "lunarschem-core",
  "serde",
@@ -2304,7 +2317,7 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-script"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "gc-arena",
  "getrandom 0.2.17",
@@ -2323,7 +2336,7 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-sim"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "lunarschem-core",
  "lunarschem-files",
@@ -2337,7 +2350,7 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-toolpaths"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "serde",
  "win32job",
@@ -2345,7 +2358,7 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-ui-egui"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "egui",
  "lunarlayout",
@@ -2369,8 +2382,9 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-update"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
+ "lunarschem-https",
  "minisign-verify",
  "semver",
  "serde",
@@ -2382,7 +2396,7 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-web"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "eframe",
  "egui",
@@ -2980,6 +2994,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "openssl-probe"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
+
+[[package]]
 name = "orbclient"
 version = "0.3.55"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3544,6 +3564,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustls-native-certs"
+version = "0.8.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a073f5dc7469f984c52ad2752b63b0807745133b6de880b7b64c1ac4c48aec4"
+dependencies = [
+ "openssl-probe",
+ "rustls-pki-types",
+ "schannel",
+ "security-framework 3.7.0",
+]
+
+[[package]]
 name = "rustls-pki-types"
 version = "1.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3593,6 +3625,12 @@ checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
 dependencies = [
  "winapi-util",
 ]
+
+[[package]]
+name = "schannel"
+version = "0.1.31"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9d6a5ee0111f29595ffb95fc780133e0761a4482075b081b45b35a75aa526078"
 
 [[package]]
 name = "scoped-tls"
@@ -4697,6 +4735,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "webpki-root-certs"
+version = "1.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "293198dcebfb821155b5092ab94b5a82ff180eddd7241df3bd6e66a4ffd1a585"
+dependencies = [
+ "rustls-pki-types",
+]
+
+[[package]]
 name = "webpki-roots"
 version = "1.0.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5365,7 +5412,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "minisign",
  "minisign-verify",

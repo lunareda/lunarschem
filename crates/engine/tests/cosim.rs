@@ -4,11 +4,13 @@
 //! runs it with ngspice and brings back its digital waveform. The run skips when
 //! ngspice or a simulator that can build blocks is missing.
 
-use lunarschem_engine::Session;
-use lunarschem_hdl::Simulator;
+use std::sync::atomic::AtomicBool;
+
+use lunarschem_engine::{Session, build_cosim_deck};
 use lunarschem_hdl::native::{native_backends, skip_live_check};
+use lunarschem_hdl::{CosimJob, HdlFile, HdlLanguage, HdlRequest, Simulator};
 use lunarschem_sim::measure::parse_meas_results;
-use lunarschem_sim::{NativeNgspiceBackend, SimBackend, SimRequest};
+use lunarschem_sim::{NativeNgspiceBackend, SimBackend, SimRequest, parse_raw_bytes};
 use serde_json::{Value, json};
 
 const COUNTER_V: &str = include_str!("../../hdl/tests/fixtures/counter.v");
@@ -240,5 +242,106 @@ fn a_vhdl_counter_runs_inside_an_analog_run() -> TestResult {
         assert!(traces >= 7, "{out}");
         assert_counts(&out);
     }
+    Ok(())
+}
+
+const PICK_V: &str =
+    "module pick(input a, input b, input s, output y); assign y = s ? b : a; endmodule\n";
+const TURN_V: &str = "module turn(input a, output y); assign y = ~a; endmodule\n";
+
+/// Three blocks, two of them of one module with their inputs swapped. `a`, `b` and `s` take all their
+/// combinations.
+const THREE_BLOCKS: &str = "* three blocks
+Va a 0 pulse(0 1.8 5n 0.1n 0.1n 4.9n 10n)
+Vb b 0 pulse(0 1.8 10n 0.1n 0.1n 9.9n 20n)
+Vs s 0 pulse(0 1.8 20n 0.1n 0.1n 19.9n 40n)
+Ain [a b s] [ad bd sd] in
+.model in adc_bridge(in_low=0.9 in_high=0.9)
+* lunar-cosim-ports pick in=a:1,b:1,s:1 out=y:1 inout=
+AU1 [ad bd sd] [y1d] null lunar_cosim_pick
+.model lunar_cosim_pick d_cosim simulation=\"lunar-cosim:pick\"
+* lunar-cosim-ports turn in=a:1 out=y:1 inout=
+AU2 [sd] [y2d] null lunar_cosim_turn
+.model lunar_cosim_turn d_cosim simulation=\"lunar-cosim:turn\"
+* lunar-cosim-ports pick in=a:1,b:1,s:1 out=y:1 inout=
+AU3 [bd ad sd] [y3d] null lunar_cosim_pick
+Aout [y1d y2d y3d] [y1 y2 y3] out
+.model out dac_bridge(out_low=0 out_high=1.8 t_rise=0.1n t_fall=0.1n)
+R1 y1 0 1k
+R2 y2 0 1k
+R3 y3 0 1k
+.tran 0.1n 80n
+.end
+";
+
+/// Blocks that shared their number or their library crashed the run, or ended it as if all was well
+/// with wrong outputs, so every point is compared with the logic.
+#[test]
+fn several_blocks_of_a_run_each_have_the_right_output() -> TestResult {
+    let ngspice = NativeNgspiceBackend::default();
+    let backends = native_backends();
+    let verilator = backends
+        .iter()
+        .find(|b| b.simulator() == Simulator::Verilator)
+        .ok_or("no Verilator backend")?;
+    if let Some(reason) = ngspice
+        .probe_version()
+        .err()
+        .map(|e| e.to_string())
+        .or_else(|| verilator.cosim_support().err().map(|e| e.to_string()))
+    {
+        skip_live_check(&reason, false)?;
+        return Ok(());
+    }
+    let job = |module: &str, text: &str| {
+        let path = format!("{module}.v");
+        let mut request = HdlRequest::new(Simulator::Verilator);
+        request.top = Some(module.into());
+        request.sources = vec![path.clone()];
+        request.files = vec![HdlFile {
+            path,
+            text: text.into(),
+        }];
+        CosimJob {
+            module: module.into(),
+            language: HdlLanguage::Verilog,
+            request,
+            simulator_set: true,
+        }
+    };
+    let jobs = [job("pick", PICK_V), job("turn", TURN_V)];
+    let stop = AtomicBool::new(false);
+    let (deck, cosim, _) = build_cosim_deck(&backends, THREE_BLOCKS, &jobs, &[], &stop)?;
+    let mut request = SimRequest::new(deck);
+    request.cosim = cosim;
+    let data = parse_raw_bytes(&ngspice.run(&request)?.raw_bytes)?;
+    let plot = data.plots.first().ok_or("no plot")?;
+    let times = plot.x_values().ok_or("no time axis")?;
+    let level = |name: &str, i: usize| -> Result<bool, String> {
+        let (_, signal) = plot.signal_by_name(name).ok_or(format!("no {name}"))?;
+        Ok(signal.data.real_at(i).ok_or(format!("{name} is short"))? > 0.9)
+    };
+    let (mut compared, mut seen) = (0, [[false; 2]; 3]);
+    for (i, t) in times.iter().enumerate() {
+        // Every input changes at a multiple of 5 ns, and the outputs follow 1 ns later for the
+        // converter, 1 ns for the block and the length of the edges.
+        if (t * 1e9) % 5.0 < 2.5 {
+            continue;
+        }
+        let (a, b, s) = (level("v(a)", i)?, level("v(b)", i)?, level("v(s)", i)?);
+        let right = [if s { b } else { a }, !s, if s { a } else { b }];
+        for (n, right) in right.into_iter().enumerate() {
+            let name = format!("v(y{})", n + 1);
+            assert_eq!(level(&name, i)?, right, "{name} at {t:e} s");
+            seen[n][usize::from(right)] = true;
+        }
+        compared += 1;
+    }
+    assert!(compared > 100, "{compared} points");
+    assert_eq!(seen, [[true; 2]; 3]);
+
+    let vector = THREE_BLOCKS.replace("AU1 ", "AU1[1:0] ");
+    let refused = build_cosim_deck(&backends, &vector, &jobs, &[], &stop);
+    assert!(refused.is_err_and(|e| e.to_string().contains("vector of blocks")));
     Ok(())
 }

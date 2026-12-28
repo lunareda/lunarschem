@@ -2,7 +2,8 @@
 //! The update notice (ADR 0036): a card in the bottom right corner (across the
 //! bottom on a phone) that offers a new version, shows the download, and asks
 //! to restart. It never covers the work: Later puts it away until something
-//! changes, and an automatic check that finds nothing shows nothing.
+//! changes, and an automatic check that finds nothing shows nothing. While
+//! Preferences > Updates is open, that page shows the same instead of the card.
 
 use egui::{Context, Id, RichText, Ui};
 use lunarschem_engine::app_update::{CURRENT_VERSION, UpdateFinish, UpdateOffer, UpdateStatus};
@@ -23,6 +24,9 @@ const CARD_WIDTH: f32 = 380.0;
 const NOTES_HEIGHT: f32 = 180.0;
 /// Room kept below the card for the status bar.
 const BOTTOM_ROOM: f32 = 28.0;
+
+/// The page's button that checks for updates: registered in a frame that shows the page.
+pub(crate) const PAGE_CHECK: &str = "prefs.updates.check";
 
 /// What a button on the card asked for.
 enum Action {
@@ -60,6 +64,10 @@ pub(crate) fn show_update_notice(
         }
         _ => {}
     }
+    // Preferences covers the corner, so its page has the buttons then.
+    if layout.registered_controls.contains(PAGE_CHECK) {
+        return;
+    }
     let shown = matches!(
         status,
         UpdateStatus::Checking { manual: true }
@@ -84,7 +92,7 @@ pub(crate) fn show_update_notice(
     let mut notes_open = ui_state.update_notice.notes_open;
     let shown = Overlay::corner(Id::new("update_notice"), bounds, 12.0).show(ctx, theme, |ui| {
         ui.set_width(width);
-        card_body(ui, theme, &status, &mut notes_open, layout)
+        card_body(ui, theme, &status, &mut notes_open, true, layout)
     });
     layout.register_rect("update.notice", shown.rect);
     ui_state.update_notice.notes_open = notes_open;
@@ -95,10 +103,48 @@ pub(crate) fn show_update_notice(
         ctx.request_repaint_after(std::time::Duration::from_millis(250));
     }
 
-    match shown.inner {
+    take_action(ui_state, ctx, &status, shown.inner);
+}
+
+/// The same on Preferences > Updates, without the frame. That page itself tells of a check.
+pub(crate) fn update_on_page(
+    ui_state: &mut LunarSchemUi,
+    ui: &mut Ui,
+    theme: &UiTheme,
+    status: &UpdateStatus,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    if status.offer().is_none() {
+        return;
+    }
+    ui.add_space(8.0);
+    let mut notes_open = ui_state.update_notice.notes_open;
+    let action = theme
+        .card_frame()
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            card_body(ui, theme, status, &mut notes_open, false, layout)
+        })
+        .inner;
+    ui_state.update_notice.notes_open = notes_open;
+    if matches!(status, UpdateStatus::Downloading { .. }) {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(250));
+    }
+    let ctx = ui.ctx().clone();
+    take_action(ui_state, &ctx, status, action);
+}
+
+fn take_action(
+    ui_state: &mut LunarSchemUi,
+    ctx: &Context,
+    status: &UpdateStatus,
+    action: Option<Action>,
+) {
+    match action {
         Some(Action::Run(id)) => ui_state.run_update_command(id, &json!({})),
-        Some(Action::Later) => ui_state.update_notice.hidden = Some(notice_key(&status)),
-        Some(Action::Close) => updates.dismiss(),
+        Some(Action::Later) => ui_state.update_notice.hidden = Some(notice_key(status)),
+        Some(Action::Close) => ui_state.app_updates().dismiss(),
         Some(Action::Open(url)) => ctx.open_url(egui::OpenUrl::new_tab(url)),
         Some(Action::Copy(text)) => {
             ctx.copy_text(text);
@@ -110,11 +156,13 @@ pub(crate) fn show_update_notice(
     }
 }
 
+/// `later`: whether it can be put away, as the card can and the page cannot.
 fn card_body(
     ui: &mut Ui,
     theme: &UiTheme,
     status: &UpdateStatus,
     notes_open: &mut bool,
+    later: bool,
     layout: &mut ShellLayoutSnapshot,
 ) -> Option<Action> {
     let mut action = None;
@@ -167,13 +215,15 @@ fn card_body(
                         Action::Run("app.update.download"),
                     );
                 }
-                button(
-                    ui,
-                    "Later",
-                    "update.later",
-                    ButtonVariant::Secondary,
-                    Action::Later,
-                );
+                if later {
+                    button(
+                        ui,
+                        "Later",
+                        "update.later",
+                        ButtonVariant::Secondary,
+                        Action::Later,
+                    );
+                }
                 button(
                     ui,
                     "Skip This Version",
@@ -239,13 +289,15 @@ fn card_body(
                     ButtonVariant::Primary,
                     Action::Run("app.update.install"),
                 );
-                button(
-                    ui,
-                    "Later",
-                    "update.later",
-                    ButtonVariant::Secondary,
-                    Action::Later,
-                );
+                if later {
+                    button(
+                        ui,
+                        "Later",
+                        "update.later",
+                        ButtonVariant::Secondary,
+                        Action::Later,
+                    );
+                }
             });
         }
         UpdateStatus::Installing { offer } => {

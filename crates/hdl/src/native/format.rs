@@ -32,7 +32,7 @@ pub fn format_source(path: &str, text: &str) -> Result<String, HdlError> {
     }
     if lunarschem_toolpaths::resolve(Tool::Verible).is_none() {
         return Err(HdlError::Run(format!(
-            "{}. Get it from github.com/chipsalliance/verible/releases, or set its path in Preferences",
+            "{}. Get it from github.com/chipsalliance/verible/releases, or set its path in Preferences > Tools",
             missing::VERIBLE
         )));
     }

@@ -14,6 +14,36 @@
 - **Public start (2026-12-28):** the order of the steps, from the freeze to `v0.1.0`, is in item H of that file.
 
 ## Last Completed Slice
+- **Several Verilog and VHDL blocks in one circuit (2026-12-28), for 0.0.3** (ADR 0024, last point):
+  - `separate_cosim_blocks` (`crates/netlist/src/spice_out/cosim_copies.rs`) writes a model line with its own number for every block, and
+    a subcircuit with blocks once per call. The exported netlist has it too. `CosimLibrary::for_use` copies the library for each use
+    after the first; a copy that fails ends the run. On Linux `with_own_names` keeps the names of each library to itself.
+  - With several blocks Verilator builds the Verilog ones and the log says why. Icarus set in the project, Icarus alone on the computer,
+    two VHDL blocks or a vector of blocks (`U1[1:0]`) stop with the reason before ngspice starts. One VHDL block runs beside Verilog.
+  - *Checked:* both outputs against the logic at every point of the run, on macOS and in a Linux container (ngspice 47, Verilator 5, GHDL 6 and
+    7), and on screen in the macOS app. On Windows the same circuits are right too, also from the cache and beside the open
+    app on the same cache. *Not checked:* VHDL blocks on Windows.
+- **After 0.0.2 (2026-12-28), two faults left from the Linux tests of 0.0.1:**
+  - Where Linux has neither a portal with file dialogs nor `zenity`, `rfd` answers as if the user had cancelled. The desktop app now looks
+    first and asks for the path in its own window (`platform_io/file_dialog.rs`, `shell/path_question.rs`), and asks there too whether to
+    replace a file when `zenity` is missing, which the portal cannot ask.
+  - `ureq` trusted only the web's public certificates. `crates/https` adds the system's for every request of the apps.
+- **What the published 0.0.1 showed on Windows (2026-12-28), after 0.0.2:**
+  - `lunarschem-cli` did not look for the pack that the app downloads. `downloaded_pdk_packs` hands it over last, so that a `PDK_ROOT` and
+    the user's libraries win, as in the app. Only the web bridge knew it.
+  - A part without its symbol was left out of the deck with at most a warning, and the run ended with exit code 0. `parts_left_out`
+    makes it an error: in `sim.run` and `sim.corners.run` before the simulator starts, on the command line after the results are
+    written. The sheet of a subcircuit that is missing stays a warning, because a model file can define the subcircuit.
+  - SKY130 keeps its models behind a part of its own (`corner.sym`). `Session::missing_corner_part` finds it for a deck that uses
+    SKY130's parts and loads no library. GF180 and IHP have no such part, so there the message stays as ngspice words it.
+- **Reported while 0.0.2 was built (2026-12-28):**
+  - On a phone the Signals sheet did not scroll: each name sensed drags, and egui gives a drag to the widget under it before the list
+    around it. `InputMode::drags_items` decides it now for this list and the file tree: not by touch, and not on a phone-sized window.
+    The tables of Cursors, Measure, Stats and Notes come from LunarWave and are as wide as their text, so the sheet scrolls them.
+    LunarWave's own signal list has the same row; it needs the change only when LunarWave itself runs on a touch screen.
+  - `usual_install_dirs` knows the folders of the Windows guide (`guide_dirs`), last, and Windows finds `.cmd` files too.
+  - "Did not report a version" names the exit code, what Windows means by it and what the program printed. *Not known yet:* why the
+    Verilator in one `C:\Tools\verilator` gives none.
 - **What the tests of the 0.0.1 installers found (2026-12-28), for 0.0.2:**
   - A name typed without its ending in a Save dialog gets it: the one of the suggested name, else the first of its kind
     (`platform_io/save_name.rs`). The dialogs of Linux hand a name back as it was typed, so `amp` was saved without `.lsch`, and
@@ -33,7 +63,8 @@
     with a space in its name, as after the Windows installer (`C:\Program Files\LunarSchem`). ngspice drops the quotes of a `.model` line,
     puts it into lower case and splits it at spaces, so the block's files are copied into the run's folder under short names
     (`crates/files/src/plain_names.rs`), and the sources of `vlnggen` and `ghnggen` into the build's folder. Icarus blocks also name
-    `ivlng.vpi`, which ngspice looks for in the folder it was built in. *Not proven yet:* Icarus blocks on Windows itself.
+    `ivlng.vpi`, which ngspice looks for in the folder it was built in. On Windows the copy of
+    `ivlng.dll` keeps its name, by which `ivlng.vpi` loads it: 0.0.2 renamed it, and Icarus blocks did not run.
     *Known:* while the blocks are copied, a data file (`filesource`) named by a path relative to the project is not found, and the run says
     so; an `.include` is. Before, such a run did not start at all.
   - A run no longer writes `trtol = 7` into a workspace that sets another value: the field of the setup panel still showed the value from
@@ -126,7 +157,7 @@
   - *Known, not changed:* Shift and the mouse wheel do not zoom LunarWave's Y axis, because the wheel then arrives as a sideways
     scroll (over the axis it works; the fix is on LunarWave's `fix/end-to-end-linux`). A label on a metal's drawing layer is not a
     pin for LVS, and the message could name the pin layer. Without a desktop portal or `zenity` the file dialogs do not open
-    (the install page says so).
+    (the install page says so; since 2026-12-28 the app asks for the path itself).
 - **Workspace lifecycle, toolpaths, empty starter folders, recent workspaces, and LunarWave v0.6.3 (2026-12-27):**
   - **Workspace session TOML serialization:** prevented `null` values (`active: None`) from being written into `lunarschem.local.toml` when closing a workspace with no active workspace tab (`SessionState` skip-serializing + array null pruning).
   - **Digital source pruning & `default_testbench` fallback:** deleting or closing digital files now removes them from `ui.digital.files`, closes clean tabs, and refreshes HDL modules/test results; stale `[digital] default_testbench` falls back to a sole remaining testbench or explains the config setting clearly.

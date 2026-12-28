@@ -8,9 +8,12 @@ mod dock_support;
 
 use dock_support::Harness;
 use egui::{Key, Modifiers};
+use lunarschem_engine::app_update::{CheckFound, UpdateFinish, UpdateOffer, UpdateRequest};
 use lunarschem_ui_egui::app::startup::{StartupMode, StartupView};
 use lunarschem_ui_egui::components::panel::PanelId;
-use lunarschem_ui_egui::{ActiveTool, AppView, HomeSection, LunarSchemUi, PlatformRequest};
+use lunarschem_ui_egui::{
+    ActiveTool, AppView, HomeSection, LunarSchemUi, PlatformRequest, PrefsCategory,
+};
 
 #[test]
 fn an_empty_document_offers_first_steps_until_one_is_taken() -> Result<(), String> {
@@ -52,6 +55,39 @@ fn preferences_open_over_the_document_and_on_home() -> Result<(), String> {
     assert_eq!(h.app.home_section, HomeSection::Preferences);
     assert!(!h.app.preferences_open, "Home shows them as its own page");
     assert!(h.has("prefs.theme"));
+    Ok(())
+}
+
+/// Preferences covered the card with the Update button, so its own page offers the update.
+#[test]
+fn the_updates_page_has_the_update_button_while_it_covers_the_card() -> Result<(), String> {
+    let mut h = Harness::new();
+    let updates = h.app.app_updates().clone();
+    updates.set_unsupported(None);
+    updates.request_check(true);
+    let _ = updates.take_requests();
+    updates.check_finished(Ok(CheckFound::Available(UpdateOffer {
+        version: "99.0.0".to_owned(),
+        date: None,
+        notes: "Something new.".to_owned(),
+        release_page: None,
+        size: None,
+        finish: UpdateFinish::RunInstaller,
+        manual_reason: None,
+    })));
+    h.idle(3);
+    assert!(h.has("update.notice"));
+
+    h.app.set_prefs_category(PrefsCategory::Updates);
+    h.app.preferences_open = true;
+    h.idle(3);
+    assert!(!h.has("update.notice"), "not offered twice");
+    h.click("update.download")?;
+    assert_eq!(updates.take_requests(), vec![UpdateRequest::Download]);
+
+    h.key(Key::Escape, Modifiers::NONE);
+    h.idle(3);
+    assert!(h.has("update.notice"), "the card goes on after the page");
     Ok(())
 }
 

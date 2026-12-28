@@ -122,7 +122,44 @@ fn escape_action(cx: &EscapeContext) -> Option<EscapeAction> {
 }
 
 impl LunarSchemUi {
-    fn escape_context(&self, ctx: &egui::Context) -> EscapeContext {
+    /// Whether Esc would end or close something in the app now. A browser that shows the page in full
+    /// screen leaves it on Esc, and gets the key only when this is `false`.
+    #[must_use]
+    pub fn escape_has_work(&self, ctx: &egui::Context) -> bool {
+        // The dialogs that take Esc before the rule below is asked.
+        let dialog = self.path_question_open()
+            || self
+                .recovery_offer()
+                .is_some_and(|offer| offer.answer.is_none())
+            || self.pending_pdk_sample.is_some()
+            || self.workspace_ui.trust_prompt.is_some()
+            || self.model_import.is_open()
+            || self.subcircuit_dialog.is_some();
+        // What follows the pointer while its button is down: a signal, a zoom box, a selection box.
+        let dragging = ctx.input(|i| i.pointer.any_down());
+        let bar = &self.toolbar_menu;
+        let toolbar = self.view == AppView::Workspace
+            && (bar.open.is_some() || bar.customise || bar.overflow);
+        // The plot hears its keys only with the pointer over it.
+        let plot = self.last_layout.control_rects.get("waveform.plot");
+        let over_plot = plot.is_some_and(|rect| {
+            ctx.pointer_hover_pos()
+                .is_some_and(|pos| rect.contains(pos))
+        });
+        let viewer = &self.waveform_ui;
+        let plot_work = (plot.is_some() && viewer.extras.show_shortcuts_help)
+            || (over_plot
+                && (viewer.extras.selected_trace.is_some() || viewer.analysis.placing_note));
+        let popup = self.menu_open || popup_drawn(ctx);
+        dialog
+            || dragging
+            || toolbar
+            || self.source_has_escape_work()
+            || plot_work
+            || escape_action(&self.escape_context(popup)).is_some()
+    }
+
+    fn escape_context(&self, popup: bool) -> EscapeContext {
         let workspace = self.view == AppView::Workspace;
         let has_schematic = self.session.document.as_schematic().is_some();
         let full_tab = workspace && self.document_covered();
@@ -134,8 +171,6 @@ impl LunarSchemUi {
                     FloatingId::Pinned(key) => self.is_pinned_expanded(key),
                 }
         };
-        // A menu or combo list: egui closes it on this press.
-        let popup = self.menu_open || popup_on_screen(ctx, !self.popup_windows.is_empty());
         // Overlays are drawn only over the workspace, the picker only over the canvas.
         EscapeContext {
             tab_close_dialog: self.question_open(),
@@ -212,7 +247,9 @@ impl LunarSchemUi {
 
     /// Handle one press of Esc.
     pub(crate) fn press_escape(&mut self, ctx: &egui::Context) {
-        let Some(action) = escape_action(&self.escape_context(ctx)) else {
+        // A menu or combo list: egui closes it on this press.
+        let popup = self.menu_open || popup_on_screen(ctx, !self.popup_windows.is_empty());
+        let Some(action) = escape_action(&self.escape_context(popup)) else {
             return;
         };
         // A second press in the same frame must not see the field as focused.

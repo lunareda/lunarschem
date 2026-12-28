@@ -139,6 +139,21 @@ impl Session {
         }))
     }
 
+    /// `netlist.spice`: the netlist as another program reads it, with a model line for every Verilog
+    /// and VHDL block. A run does that later, once cells may have been taken from their layouts.
+    pub(crate) fn cmd_netlist_spice_for_export(
+        &mut self,
+        params: &Value,
+    ) -> Result<Value, EngineError> {
+        let mut out = self.cmd_netlist_spice(params)?;
+        if let Some(text) = out["spice"].as_str() {
+            let separate = lunarschem_netlist::separate_cosim_blocks(text)
+                .map_err(EngineError::InvalidParams)?;
+            out["spice"] = json!(separate);
+        }
+        Ok(out)
+    }
+
     pub(crate) fn cmd_netlist_spice(&mut self, params: &Value) -> Result<Value, EngineError> {
         // The sheet shown, or the top sheet although one below it is shown.
         let whole = parse_bool_param(params, "whole_document", false)?;

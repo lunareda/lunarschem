@@ -143,6 +143,12 @@ pub struct Net {
     pub global_names: Vec<String>,
 }
 
+/// How the `symbol` of a diagnostic begins when it is the sheet inside a part that is missing: the part
+/// itself is in the netlist, and a model library may define it.
+pub(crate) const SHEET_OF: &str = "subcircuit sheet for ";
+/// The same for a sheet that a part names itself, when the one of its symbol is used instead.
+pub(crate) const OTHER_SHEET: &str = "schematic ";
+
 /// Non-fatal diagnostic emitted while extracting schematic connectivity.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ConnectivityDiagnostic {
@@ -173,6 +179,24 @@ pub enum ConnectivityDiagnostic {
         feature: String,
         detail: String,
     },
+}
+
+impl ConnectivityDiagnostic {
+    /// The name and symbol of a part that is not in the netlist at all, because its symbol was not found.
+    #[must_use]
+    pub fn part_left_out(&self) -> Option<(&str, &str)> {
+        match self {
+            Self::UnresolvedSymbol {
+                instance_name,
+                symbol,
+                ..
+            } if !symbol.starts_with(SHEET_OF) && !symbol.starts_with(OTHER_SHEET) => Some((
+                instance_name.as_deref().unwrap_or("a part without a name"),
+                symbol,
+            )),
+            _ => None,
+        }
+    }
 }
 
 /// Deterministic connectivity graph extracted from a [`Schematic`].

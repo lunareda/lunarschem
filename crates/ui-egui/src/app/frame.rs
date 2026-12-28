@@ -286,6 +286,7 @@ impl LunarSchemUi {
         // Decided before drawing, so that closing one dialog does not pass the
         // same press of Enter on to the next.
         let covered = self.question_open()
+            || self.path_question_open()
             || self.model_import.is_open()
             || self.workspace_ui.dialog.is_some()
             || self.source_dialog.is_some()
@@ -322,6 +323,7 @@ impl LunarSchemUi {
             }
         }
         // Over every other dialog, so it is drawn after them, but Enter is its own.
+        let path_enter = self.path_question_open() && std::mem::take(&mut self.dialog_enter);
         let quit_enter = self.quit_question().is_some() && std::mem::take(&mut self.dialog_enter);
         show_close_prompt(self, ctx, &theme, &mut layout);
         show_replace_prompt(self, ctx, &theme, &mut layout);
@@ -335,6 +337,7 @@ impl LunarSchemUi {
         crate::inspector::component_dialog::show_component_dialog(self, ctx, &theme, &mut layout);
         crate::home::workspace::show_trust_prompt(self, ctx, &theme, &mut layout);
         show_quit_prompt(self, ctx, &theme, &mut layout, quit_enter);
+        crate::shell::path_question::show_path_question(self, ctx, &theme, &mut layout, path_enter);
         if std::mem::take(&mut self.suppress_tab_focus) {
             ctx.memory_mut(|m| {
                 if let Some(id) = m.focused() {

@@ -5,6 +5,10 @@ use std::path::{Path, PathBuf};
 
 use crate::manifest::PackageKind;
 
+/// The shortcut that the Windows installer puts beside the program, in whatever folder it installs
+/// to. The portable zip has no such file.
+const UNINSTALL_SHORTCUT: &str = "Uninstall LunarSchem.lnk";
+
 /// How the running copy was installed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Installation {
@@ -110,8 +114,20 @@ impl Installation {
         {
             return Self::AppImage { file: file.clone() };
         }
-        // The portable archives hold the licence files beside the programs;
-        // no installer puts them there.
+        // The installers put the licence files beside the programs too, so what tells an installed
+        // copy comes before the check for a portable one.
+        if env.os == "linux" && (dir.starts_with("/usr/bin") || dir.starts_with("/usr/lib")) {
+            return Self::Deb;
+        }
+        if env.os == "windows"
+            && (is_file(&dir.join(UNINSTALL_SHORTCUT))
+                || env.program_dirs.iter().any(|p| windows_inside(exe, p)))
+        {
+            return Self::WindowsMsi {
+                exe: exe.to_path_buf(),
+            };
+        }
+        // The portable archives hold the licence files beside the programs.
         if is_file(&dir.join("NOTICE")) && is_file(&dir.join("LICENSE")) {
             let exe_name = exe
                 .file_name()
@@ -120,14 +136,6 @@ impl Installation {
             return Self::Portable {
                 dir: dir.to_path_buf(),
                 exe_name,
-            };
-        }
-        if env.os == "linux" && (dir.starts_with("/usr/bin") || dir.starts_with("/usr/lib")) {
-            return Self::Deb;
-        }
-        if env.os == "windows" && env.program_dirs.iter().any(|p| windows_inside(exe, p)) {
-            return Self::WindowsMsi {
-                exe: exe.to_path_buf(),
             };
         }
         not_installed()

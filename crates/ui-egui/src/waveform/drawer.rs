@@ -7,6 +7,7 @@ use lunarwave::{TraceCursorDelta, WaveformDataset, figures_between, format_si};
 use crate::app::LunarSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::search_box::SearchBox;
+use crate::style::layout::InputMode;
 use crate::style::theme::UiTheme;
 use crate::style::typography::small_mono_font_id;
 use crate::waveform::analysis::drawer::{
@@ -241,6 +242,8 @@ pub(crate) fn show_drawer_tab(
             egui::ScrollArea::vertical()
                 .id_salt("waveform_signal_list")
                 .max_height((drawer_h - 60.0).max(40.0))
+                // The whole width scrolls, not only the names.
+                .auto_shrink([false, true])
                 .show(ui, |ui| {
                     for (group, members) in grouped {
                         if group.is_empty() {
@@ -303,12 +306,15 @@ fn signal_row(
     let digital = plot.digital_traces().any(|t| t.name == name);
     let active = wf.contains_trace(name);
     ui.horizontal(|ui| {
-        let mut row = ui
-            .selectable_label(active, leaf_name(name))
-            .interact(egui::Sense::click_and_drag())
-            .on_hover_text(format!(
-                "{name}\nDrag onto a pane, or Shift-click for a new pane"
-            ));
+        let mut row = ui.selectable_label(active, leaf_name(name));
+        // "+" is the way to another pane where a drag scrolls the list.
+        if InputMode::drags_items(ui.ctx()) {
+            row = row
+                .interact(egui::Sense::click_and_drag())
+                .on_hover_text(format!(
+                    "{name}\nDrag onto a pane, or Shift-click for a new pane"
+                ));
+        }
         if highlighted {
             row = row.highlight();
         }
@@ -340,8 +346,8 @@ fn signal_row(
                 wf.add_pane_for(name);
             }
         }
+        layout.register_rect(format!("waveform.sig.{name}"), row.rect);
     });
-    layout.register(format!("waveform.sig.{name}"));
 }
 
 /// The hierarchy path of a simulator signal name: `v(x1.x2.out)` sits under `x1.x2`.

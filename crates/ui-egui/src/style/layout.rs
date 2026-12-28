@@ -118,6 +118,14 @@ impl InputMode {
             .unwrap_or_default()
     }
 
+    /// Whether a drag moves the item it starts on, to drop it elsewhere. A finger scrolls the list
+    /// instead, and so does a drag on any phone-sized window: egui gives a drag to the item when it
+    /// senses one, and the list around it then stands still.
+    #[must_use]
+    pub fn drags_items(ctx: &Context) -> bool {
+        Self::of_ctx(ctx) != Self::Touch && SizeClass::of_ctx(ctx) != SizeClass::Phone
+    }
+
     /// Remember the mode for the widgets drawn this frame, and set how long
     /// a press lasts before it is a long press: shorter for fingers.
     pub(crate) fn store(self, ctx: &Context) {

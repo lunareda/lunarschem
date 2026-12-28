@@ -335,14 +335,17 @@ fn queue_subcircuit_candidates(
     }
 }
 
-/// Give `session` the libraries in `dirs` and the PDKs of this computer, that of its project first.
+/// Give `session` the libraries in `dirs` and the PDKs of this computer, that of its project first and the
+/// packs that the desktop app downloaded last.
 pub(crate) fn use_libraries(session: &mut Session, dirs: &[PathBuf]) {
     // Without its symbols a netlist has holes in it, and a typing mistake would be all it takes.
     for dir in dirs.iter().filter(|dir| !dir.is_dir()) {
         eprintln!("warning: library folder {} does not exist", dir.display());
     }
     let pdk = session.project_config().pdk.name.clone();
-    let mut found = NativeLibraryProvider::discover_for(dirs, pdk.as_deref());
+    let mut all = dirs.to_vec();
+    all.extend(lunarschem_engine::downloaded_pdk_packs());
+    let mut found = NativeLibraryProvider::discover_for(&all, pdk.as_deref());
     if let Some(workspace) = session.workspace() {
         found = found.with_project(Path::new(&workspace.root));
     }
