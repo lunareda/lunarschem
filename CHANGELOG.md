@@ -7,6 +7,10 @@ All notable changes to **LunarSchem** are documented in this file.
 ### Fixed
 - **Linux without a file dialog:** where neither the desktop's portal nor `zenity` offers one, **Open**, **Save As** and every export ask for the path in the app and say what to install. They did nothing before.
 - **Networks that inspect traffic:** the update check, the SKY130 pack, model downloads and the assistant trust the certificates that your system trusts, as the browser does. They stopped with "invalid peer certificate" before. Certificates, the update's signature and the checksums are checked as before.
+- **Command line and agents:** `lunarschem-cli` and the MCP server find the SKY130 pack that the app downloaded. A PDK of your own still comes first.
+- **Missing parts:** a part whose symbol is not found is left out of the netlist. `sim`, `netlist` and `test` still write what they have, then end with an error that names the part. They ended as if all was well before. An agent's run stops with that error, and the app says it when a run starts.
+- **SKY130:** when a run fails because the design does not load the PDK's models, the message names the part to place, and **Add Corner Part and Run** in Setup & Log places it.
+- **Preferences > Updates** keeps the result of the last check, with its time.
 
 ## [0.0.2] - 2026-12-28
 

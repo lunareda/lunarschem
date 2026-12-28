@@ -97,5 +97,12 @@ fn an_update_goes_from_check_to_install_in_every_tab() -> Result<(), EngineError
     updates.request_check(false);
     updates.check_finished(Err("offline".to_owned()));
     assert_eq!(updates.status(), UpdateStatus::Idle);
+    // Preferences > Updates still tells how each check ended.
+    assert_eq!(updates.last_answer(), Some(Err("offline".to_owned())));
+    updates.request_check(true);
+    let latest = CURRENT_VERSION.to_owned();
+    updates.check_finished(Ok(CheckFound::UpToDate { latest }));
+    updates.dismiss();
+    assert_eq!(updates.last_answer(), Some(Ok(None)));
     Ok(())
 }

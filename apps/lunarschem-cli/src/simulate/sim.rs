@@ -7,7 +7,9 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
-use lunarschem_engine::{Circuit, NET_SHORT, PDK_NOT_FOUND, Session, base64};
+use lunarschem_engine::{
+    Circuit, LEFT_OUT, NET_SHORT, PDK_NOT_FOUND, Session, base64, place_corner_part,
+};
 use lunarschem_sim::measure::parse_meas_results;
 use lunarschem_sim::{
     AcConfig, AcSweepKind, AnalysisConfig, AnalysisMode, CornerSpec, DcConfig, MAX_DECK_BYTES,
@@ -372,13 +374,28 @@ fn print_warnings(prepared: &Value) {
 pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
     let parsed = parse_sim_args(args)?;
     let (mut session, run_meta, measure_results) = run_and_measure(&parsed)?;
-    let broken = broken_off_runs(run_meta.as_ref());
+    let broken = incomplete_run(run_meta.as_ref());
     write_sim_outputs(&mut session, &parsed, run_meta, measure_results)?;
     broken.map_or(Ok(()), Err)
 }
 
-/// Why ngspice broke off the run, or some of its corners or circuits, of [`run_and_measure`]'s report.
-pub(crate) fn broken_off_runs(run_meta: Option<&Value>) -> Option<String> {
+/// Why the results of [`run_and_measure`]'s report are not those of the whole design: parts are not in the
+/// circuit, or ngspice broke off a run.
+pub(crate) fn incomplete_run(run_meta: Option<&Value>) -> Option<String> {
+    let left_out = |meta: &Value| {
+        let list = meta.get("diagnostics")?.as_array()?;
+        let mut messages = list.iter().filter_map(|d| d.get("message")?.as_str());
+        messages
+            .find(|m| m.contains(LEFT_OUT))
+            .map(ToOwned::to_owned)
+    };
+    run_meta
+        .and_then(left_out)
+        .or_else(|| broken_off_runs(run_meta))
+}
+
+/// Why ngspice broke off the run, or some of its corners or circuits.
+fn broken_off_runs(run_meta: Option<&Value>) -> Option<String> {
     let meta = run_meta?;
     if let Some(why) = meta.get("broken_off").and_then(Value::as_str) {
         return Some(why.to_owned());
@@ -404,8 +421,16 @@ fn note_broken_off(report: &mut Value, log: &str) {
     }
 }
 
-/// Run the simulation `parsed` asks for and take its `--measure` measurements. Also used by
-/// `lunarschem-cli test`, which checks the measurements against a testbench's limits.
+/// [`failure`] of a run of `deck`, with what to add when the PDK's models were never loaded.
+fn run_failure(session: &Session, deck: &str, error: &SimError) -> String {
+    let text = failure(error);
+    let part = session.missing_corner_part(deck);
+    match place_corner_part(part.as_deref(), &text) {
+        Some(hint) => format!("{text}\n{hint}"),
+        None => text,
+    }
+}
+
 /// What went wrong in a simulation. A long one can need more than the time it gets by default.
 pub(crate) fn failure(error: &SimError) -> String {
     match error {
@@ -417,6 +442,8 @@ pub(crate) fn failure(error: &SimError) -> String {
     }
 }
 
+/// Run the simulation `parsed` asks for and take its `--measure` measurements. Also used by
+/// `lunarschem-cli test`, which checks the measurements against a testbench's limits.
 pub(crate) fn run_and_measure(
     parsed: &SimCliArgs,
 ) -> Result<(Session, Option<Value>, Vec<Value>), String> {
@@ -561,7 +588,8 @@ pub(crate) fn run_and_measure(
                 cosim,
                 spiceinit: explicit_spiceinit,
             };
-            let sim_out = backend.run(&req).map_err(|e| failure(&e))?;
+            let ran = backend.run(&req);
+            let sim_out = ran.map_err(|e| run_failure(&session, &req.deck, &e))?;
 
             if let Some(raw_out) = &parsed.raw_out {
                 write_file_with_dirs(raw_out, &sim_out.raw_bytes)?;
@@ -1047,8 +1075,9 @@ fn run_corners_and_write_outputs(
     }
 
     let ran = lunarschem_sim::run_each(&runs, |(_, _, req)| backend.run(req));
-    for (idx, ((corner_name, deck_written, _), sim_out)) in runs.into_iter().zip(ran).enumerate() {
-        let sim_out = sim_out.map_err(|e| failure(&e))?;
+    for (idx, ((corner_name, deck_written, req), sim_out)) in runs.into_iter().zip(ran).enumerate()
+    {
+        let sim_out = sim_out.map_err(|e| run_failure(session, &req.deck, &e))?;
 
         let raw_written = if let Some(raw_base) = &parsed.raw_out {
             let out_path = resolve_corner_output_path(raw_base, corner_name, corner_count, "raw");

@@ -90,6 +90,26 @@ pub fn find_pdk_pack(id: &str) -> Option<&'static PdkPackSpec> {
     PDK_PACKS.iter().find(|pack| pack.id == id)
 }
 
+/// The PDK packs that the desktop app downloaded to this computer, as folders for
+/// [`NativeLibraryProvider::discover_for`]. They go last, so that a PDK installed by the user, or named by a
+/// setting, is the one in use, as in the app.
+///
+/// [`NativeLibraryProvider::discover_for`]: crate::NativeLibraryProvider::discover_for
+#[cfg(not(target_arch = "wasm32"))]
+#[must_use]
+pub fn downloaded_pdk_packs() -> Vec<std::path::PathBuf> {
+    let prefs = lunarschem_toolpaths::desktop_prefs_path();
+    let Some(base) = prefs.as_deref().and_then(std::path::Path::parent) else {
+        return Vec::new();
+    };
+    let packs = builtin_pdk_packs().iter();
+    packs
+        .map(|pack| (base.join("pdks").join(pack.id), pack.pdk_name))
+        .filter(|(dir, pdk)| dir.join(pdk).is_dir())
+        .map(|(dir, _)| dir)
+        .collect()
+}
+
 /// Validate SHA-256 (when configured) and extract allowed symbol/model/rc files from a PDK zip.
 pub fn unpack_pdk_pack_zip(
     bytes: &[u8],

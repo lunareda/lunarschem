@@ -9,7 +9,7 @@
 use super::panel::LiveResults;
 use std::io::BufRead;
 
-use lunarschem_engine::{LongDone, Session, base64};
+use lunarschem_engine::{LongDone, Session, base64, place_corner_part};
 use lunarschem_sim::{RawLoadOptions, broken_off};
 use lunarwave::resolve_trace_signal;
 use serde_json::{Value, json};
@@ -22,6 +22,7 @@ use crate::app::{AppView, LunarSchemUi};
 use crate::canvas::probe::ProbeRequest;
 use crate::components::toast::{Severity, ToastStack};
 use crate::sim::corners::{ActiveCornerRun, PendingCornerRun, RunKind, corner_stem_from_filename};
+use crate::sim::failure::ADD_CORNER;
 use crate::sim::panel::{SimUiState, format_dataset_status};
 use crate::sim::sheet_names::in_results;
 use crate::waveform::state::WaveformUiState;
@@ -544,7 +545,13 @@ impl SimTab<'_> {
             Ok(delivery) => delivery,
             Err(msg) => {
                 // The status gets the reason; Setup & Log keeps all of it.
-                let summary = super::failure::failure_summary(&msg);
+                let mut summary = super::failure::failure_summary(&msg);
+                let deck = self.sim_ui.last_prepared_deck.as_deref().unwrap_or("");
+                let corner_part = self.session.missing_corner_part(deck);
+                if let Some(hint) = place_corner_part(corner_part.as_deref(), &msg) {
+                    summary = format!("{hint}, or press \"{ADD_CORNER}\" in Setup & Log.");
+                }
+                self.sim_ui.corner_part = corner_part;
                 self.session.record_failed_run_log(msg);
                 return self.fail(match corner {
                     Some(c) if c.kind == RunKind::Corner => {

@@ -564,13 +564,27 @@ impl Session {
         let spiceinit_opt = self.resolve_spiceinit(&prepared.deck, explicit_spiceinit)?;
 
         let mut extra_diags: Vec<PrepareDiagnostic> = netlist_diags
-            .into_iter()
+            .iter()
             .map(|diag| PrepareDiagnostic {
-                severity: "warning".to_owned(),
+                severity: match diag.part_left_out() {
+                    Some(_) => "error",
+                    None => "warning",
+                }
+                .to_owned(),
                 line: None,
-                message: describe_connectivity(&diag),
+                message: describe_connectivity(diag),
             })
             .collect();
+        if let Some(message) = parts_left_out(&netlist_diags) {
+            extra_diags.insert(
+                0,
+                PrepareDiagnostic {
+                    severity: "error".to_owned(),
+                    line: None,
+                    message,
+                },
+            );
+        }
         for message in cosim_warnings {
             extra_diags.push(PrepareDiagnostic {
                 severity: "warning".to_owned(),
@@ -636,6 +650,46 @@ impl Session {
 
 /// How the warning begins that a net has several names, such as a pin that is wired to ground.
 pub const NET_SHORT: &str = "net short on";
+/// Part of the error that some parts are not in the netlist.
+pub const LEFT_OUT: &str = "not in the netlist";
+/// How the symbols of the open-source PDKs begin.
+const PDK_PARTS: &[&str] = &["sky130", "gf180mcu", "sg13"];
+/// Most parts that such an error names.
+const MAX_NAMED: usize = 3;
+
+/// The error that parts of the design are not in its netlist, which has a hole in their place.
+#[must_use]
+pub fn parts_left_out(diagnostics: &[ConnectivityDiagnostic]) -> Option<String> {
+    let parts: Vec<_> = diagnostics
+        .iter()
+        .filter_map(ConnectivityDiagnostic::part_left_out)
+        .collect();
+    let named = parts.iter().take(MAX_NAMED);
+    let mut names: Vec<String> = named
+        .map(|(name, symbol)| format!("{name} (`{symbol}`)"))
+        .collect();
+    let more = parts.len().saturating_sub(MAX_NAMED);
+    if more > 0 {
+        names.push(format!("{more} more"));
+    }
+    let (are, symbols) = match parts.len() {
+        0 => return None,
+        1 => ("is", "its symbol was not found"),
+        _ => ("are", "their symbols were not found"),
+    };
+    let mut text = format!("{} {are} {LEFT_OUT}: {symbols}", names.join(", "));
+    if parts
+        .iter()
+        .any(|(_, symbol)| PDK_PARTS.iter().any(|pdk| symbol.starts_with(pdk)))
+    {
+        text.push_str(
+            ". Install the PDK, or the SkyWater 130A pack from the desktop app's component picker, or set \
+             PDK_ROOT to the folder of your PDK",
+        );
+    }
+    Some(text)
+}
+
 /// Part of the warning that the PDK a project names was not found.
 pub const PDK_NOT_FOUND: &str = "was not found on this computer";
 

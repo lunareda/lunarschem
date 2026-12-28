@@ -115,6 +115,7 @@ impl LunarSchemUi {
         } else {
             self.sim_ui.last_diagnostics.clear();
         }
+        self.warn_of_parts_left_out();
 
         let working_dir = self
             .source_path

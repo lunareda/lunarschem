@@ -15,13 +15,14 @@ use serde_json::{Value, json};
 
 use lunarschem_netlist::cosim_placeholder_modules;
 
+use super::corner_part::place_corner_part;
 use super::cosim::merge_digital_waveform;
 use super::with_layouts::{
     AFTER, BEFORE, Circuit, Extractor, Layouts, SimulatedCircuit, WithLayouts,
 };
 use crate::long_run::LongRun;
 use crate::sheet::SimMark;
-use crate::sim::summarize_dataset;
+use crate::sim::{LEFT_OUT, summarize_dataset};
 use crate::{EngineError, Session};
 
 /// Results for the session, and the state of the design that they are of: it can be edited while the
@@ -173,8 +174,10 @@ impl Session {
 
     pub(crate) fn prepare_sim_run(&mut self, params: &Value) -> Result<LongRun, EngineError> {
         let (ready, layouts) = self.sim_ready(params, "sim.prepare")?;
+        whole_circuit(&ready.prepared.diagnostics)?;
+        let corner = self.missing_corner_part(&ready.prepared.deck);
         Ok(LongRun::new(
-            move |stop| sim_run(ready, layouts, stop),
+            move |stop| sim_run(ready, layouts, stop).map_err(|e| without_models(e, corner)),
             keep,
         ))
     }
@@ -195,13 +198,39 @@ impl Session {
             ));
         }
         let (ready, layouts) = self.sim_ready(params, "sim.corners.prepare")?;
+        whole_circuit(&ready.prepared.diagnostics)?;
+        let corner = self.missing_corner_part(&ready.prepared.deck);
         if layouts.circuit == Circuit::Both {
             return Err(EngineError::InvalidParams(NO_BOTH_CORNERS.into()));
         }
         Ok(LongRun::new(
-            move |stop| corners_run(ready, layouts, &enabled, stop),
+            move |stop| {
+                corners_run(ready, layouts, &enabled, stop).map_err(|e| without_models(e, corner))
+            },
             keep,
         ))
+    }
+}
+
+/// An error when parts of the design are not in its deck. Whoever runs a simulation through a command, an
+/// agent above all, does not see the drawing and takes the results for those of the design.
+fn whole_circuit(diagnostics: &[PrepareDiagnostic]) -> Result<(), EngineError> {
+    let mut messages = diagnostics.iter().map(|d| &d.message);
+    match messages.find(|m| m.contains(LEFT_OUT)) {
+        Some(message) => Err(SimError::InvalidConfig(message.clone()).into()),
+        None => Ok(()),
+    }
+}
+
+/// `error` with the part to add when the models of the design's PDK were never loaded.
+fn without_models(error: EngineError, corner: Option<String>) -> EngineError {
+    match error {
+        EngineError::Sim(SimError::ExecutionFailed(text)) => {
+            let hint = place_corner_part(corner.as_deref(), &text);
+            let text = hint.map_or(text.clone(), |hint| format!("{text}\n{hint}"));
+            SimError::ExecutionFailed(text).into()
+        }
+        error => error,
     }
 }
 

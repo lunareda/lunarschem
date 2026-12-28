@@ -20,6 +20,8 @@ pub use fundamentals::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use native_pdk::NativeLibraryProvider;
+#[cfg(not(target_arch = "wasm32"))]
+pub use pdk_pack::downloaded_pdk_packs;
 pub use pdk_pack::{
     PdkPackSpec, PdkPackStatus, UnpackedPdkPack, builtin_pdk_packs, find_pdk_pack,
     unpack_pdk_pack_zip,

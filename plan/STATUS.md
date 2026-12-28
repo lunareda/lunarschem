@@ -19,6 +19,14 @@
     first and asks for the path in its own window (`platform_io/file_dialog.rs`, `shell/path_question.rs`), and asks there too whether to
     replace a file when `zenity` is missing, which the portal cannot ask.
   - `ureq` trusted only the web's public certificates. `crates/https` adds the system's for every request of the apps.
+- **What the published 0.0.1 showed on Windows (2026-12-28), after 0.0.2:**
+  - `lunarschem-cli` did not look for the pack that the app downloads. `downloaded_pdk_packs` hands it over last, so that a `PDK_ROOT` and
+    the user's libraries win, as in the app. Only the web bridge knew it.
+  - A part without its symbol was left out of the deck with at most a warning, and the run ended with exit code 0. `parts_left_out`
+    makes it an error: in `sim.run` and `sim.corners.run` before the simulator starts, on the command line after the results are
+    written. The sheet of a subcircuit that is missing stays a warning, because a model file can define the subcircuit.
+  - SKY130 keeps its models behind a part of its own (`corner.sym`). `Session::missing_corner_part` finds it for a deck that uses
+    SKY130's parts and loads no library. GF180 and IHP have no such part, so there the message stays as ngspice words it.
 - **What the tests of the 0.0.1 installers found (2026-12-28), for 0.0.2:**
   - A name typed without its ending in a Save dialog gets it: the one of the suggested name, else the first of its kind
     (`platform_io/save_name.rs`). The dialogs of Linux hand a name back as it was typed, so `amp` was saved without `.lsch`, and

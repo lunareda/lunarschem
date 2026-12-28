@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use lunarschem_engine::{LibraryProvider, NativeLibraryProvider, Session, builtin_pdk_packs};
+use lunarschem_engine::{LibraryProvider, NativeLibraryProvider, Session, downloaded_pdk_packs};
 use serde_json::{Value, json};
 
 use super::ServeState;
@@ -28,17 +28,7 @@ pub(super) fn provider(root: &Path, extra: &[PathBuf]) -> NativeLibraryProvider 
     } else {
         own
     });
-    // The PDK packs that the desktop app downloaded.
-    let prefs = lunarschem_toolpaths::desktop_prefs_path();
-    if let Some(base) = prefs.as_deref().and_then(Path::parent) {
-        let packs = builtin_pdk_packs().iter();
-        dirs.extend(
-            packs
-                .map(|pack| (base.join("pdks").join(pack.id), pack.pdk_name))
-                .filter(|(dir, pdk)| dir.join(pdk).is_dir())
-                .map(|(dir, _)| dir),
-        );
-    }
+    dirs.extend(downloaded_pdk_packs());
     NativeLibraryProvider::discover_for(&dirs, session.project_config().pdk.name.as_deref())
 }
 

@@ -49,6 +49,7 @@ mega: write `10meg`, not `10M`.
 | The message | The cause |
 | --- | --- |
 | `unknown subckt: ... sky130_fd_pr__...` | The models are not placed (step 4), or the PDK is not set |
+| `... is not in the netlist: its symbol was not found` | The part's library or PDK is not here. Nothing was simulated. `lib_search` gives the `id` of a part that is; without the PDK, tell the user |
 | `singular matrix: check node ...`, `timestep too small` | An open pin. `erc_run` names it; it is only a warning there, but it can stop the run |
 | `no analysis directive found; appended .op` | No analysis line on the sheet. The run gave only the operating point |
 | `no simulation results loaded` | The last `sim_run` failed; there is nothing to measure |

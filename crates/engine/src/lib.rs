@@ -68,14 +68,14 @@ pub use layout::{
     LoadedLayout,
     edit::{LayoutCopy, LayoutMatch, LayoutProposal, SavedLayout},
 };
-#[cfg(not(target_arch = "wasm32"))]
-pub use library::NativeLibraryProvider;
 pub use library::{
     CatalogEntry, LibraryInfo, LibraryKind, LibraryProvider, PdkEnvironment, PdkPackSpec,
     PdkPackStatus, STARTER_LIBRARY_NAME, SessionResolver, UnpackedPdkPack, builtin_fundamentals,
     builtin_pdk_packs, find_pdk_pack, is_builtin_path, starter_model_text, starter_symbol_id,
     unpack_pdk_pack_zip,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use library::{NativeLibraryProvider, downloaded_pdk_packs};
 pub use long_run::{LongDone, LongRun};
 pub use lunarlayout_verify::FileStamp;
 pub use lunarschem_core::{
@@ -93,7 +93,11 @@ pub use remote::{MAX_REMOTE_LAYOUT_BYTES, RemoteRun, answer_remote_check};
 pub use review::{BatchStep, MAX_STAGED_PROPOSALS, StagedProposal};
 pub use search::FindMatch;
 pub use selection::{SelectionMode, SelectionSet};
-pub use sim::{NET_SHORT, PDK_NOT_FOUND, describe_connectivity, outside_include_warnings};
+pub use sim::{
+    LEFT_OUT, NET_SHORT, PDK_NOT_FOUND, describe_connectivity, outside_include_warnings,
+    parts_left_out,
+};
+pub use simulation::corner_part::{NO_MODELS, place_corner_part};
 pub use simulation::cosim::{
     build_cosim_deck, finish_cosim_deck, logic_family, merge_digital_waveform,
 };

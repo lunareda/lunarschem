@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use lunarschem_engine::{
     ConnectivityDiagnostic, Session, describe_connectivity, outside_include_warnings,
+    parts_left_out,
 };
 use serde_json::{Value, json};
 
@@ -355,7 +356,7 @@ pub(crate) fn run_netlist(args: &[String]) -> Result<(), String> {
             out_dir.display(),
             files.len()
         );
-        return Ok(());
+        return left_out(&result).map_or(Ok(()), Err);
     }
 
     let text_field = match parsed.opts.format {
@@ -384,7 +385,17 @@ pub(crate) fn run_netlist(args: &[String]) -> Result<(), String> {
     } else {
         print!("{output_text}");
     }
-    Ok(())
+    left_out(&result).map_or(Ok(()), Err)
+}
+
+/// The error that parts are not in the netlist, which is written all the same.
+fn left_out(result: &Value) -> Option<String> {
+    let list = result.get("diagnostics")?.as_array()?;
+    let diagnostics: Vec<ConnectivityDiagnostic> = list
+        .iter()
+        .filter_map(|d| serde_json::from_value(d.clone()).ok())
+        .collect();
+    parts_left_out(&diagnostics)
 }
 
 #[cfg(test)]
