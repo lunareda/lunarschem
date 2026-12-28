@@ -13,7 +13,12 @@
 //! `LUNARSCHEM_UPDATE_KEY` environment variable (or `--key-file`). Options:
 //! `--changelog <file>` (notes from the version's section),
 //! `--release-page <url>`, `--product <name>` (default `lunarschem`),
-//! `--prefix <name>` (default `LunarSchem`), `--unsigned` (for a look only).
+//! `--prefix <name>` (default `LunarSchem`), `--unsigned` (for a look only),
+//! `--notes-out <file>` (writes the version's changelog section there too, for
+//! the release page). With `--changelog`, a version with no section is an
+//! error. Before the signature is written, it is checked against the public
+//! keys the app trusts (`crates/update/src/keys.rs`): a list signed with any
+//! other key would be refused by every installed copy.
 
 use std::fs;
 use std::io::Cursor;
@@ -22,6 +27,10 @@ use std::process::ExitCode;
 
 use minisign::{KeyAlgorithm, KeyPair, PublicKey, SecretKeyBox};
 use sha2::{Digest, Sha256};
+
+/// The app's own list of trusted public keys, read from the same file it is built from.
+#[path = "../../crates/update/src/keys.rs"]
+mod app_keys;
 
 const KINDS: &[&str] = &["dmg", "msi", "zip", "tar.gz", "AppImage", "deb"];
 const PLATFORMS: &[&str] = &[
@@ -150,12 +159,23 @@ fn manifest(args: &[String]) -> Result<(), String> {
         ));
     }
     let notes = match flag(args, "--changelog") {
-        Some(path) => changelog_section(
-            &fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?,
-            version,
-        ),
+        Some(path) => {
+            let notes = changelog_section(
+                &fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?,
+                version,
+            );
+            if notes.is_empty() {
+                return Err(format!(
+                    "{path} has no section `## [{version}]` with text in it"
+                ));
+            }
+            notes
+        }
         None => String::new(),
     };
+    if let Some(out) = flag(args, "--notes-out") {
+        fs::write(out, format!("{notes}\n")).map_err(|e| format!("{out}: {e}"))?;
+    }
     let mut doc = serde_json::json!({
         "format": 1,
         "product": product,
@@ -187,6 +207,7 @@ fn manifest(args: &[String]) -> Result<(), String> {
             .map_err(|_| format!("set {KEY_ENV} to the secret key, or pass --key-file"))?,
     };
     let signature = sign(&text, &secret, product, version)?;
+    check_trusted(text.as_bytes(), &signature, app_keys::TRUSTED)?;
     let sig_path = dir.join("latest.json.minisig");
     fs::write(&sig_path, signature).map_err(|e| e.to_string())?;
     println!("wrote {}", sig_path.display());
@@ -208,6 +229,25 @@ fn sign(text: &str, secret: &str, product: &str, version: &str) -> Result<String
     )
     .map_err(|e| e.to_string())?;
     Ok(sig.into_string())
+}
+
+/// Checks the signature the way the app does (`crates/update/src/verify.rs`), so a key that
+/// is valid but not trusted by the app stops the release before anything is published. The
+/// error never shows the key.
+fn check_trusted(manifest: &[u8], signature: &str, trusted: &[&str]) -> Result<(), String> {
+    let signature = minisign_verify::Signature::decode(signature).map_err(|e| e.to_string())?;
+    for key in trusted {
+        if let Ok(key) = minisign_verify::PublicKey::from_base64(key.trim())
+            && key.verify(manifest, &signature, false).is_ok()
+        {
+            return Ok(());
+        }
+    }
+    Err(format!(
+        "the signing key in {KEY_ENV} does not belong to any public key in \
+         crates/update/src/keys.rs, so installed copies would refuse this update list; \
+         nothing was signed"
+    ))
 }
 
 /// `(platform, kind)` of `<prefix>_<version>_<platform>.<kind>`.
@@ -265,5 +305,29 @@ mod tests {
             "# Changelog\n\n## [0.2.0] - 2027-01-10\n\n### Fixed\n- a\n\n## [0.1.0] - x\n- b\n";
         assert_eq!(changelog_section(log, "0.2.0"), "### Fixed\n- a");
         assert_eq!(changelog_section(log, "0.1.0"), "- b");
+    }
+
+    #[test]
+    fn only_a_trusted_key_passes_the_check() -> Result<(), String> {
+        let trusted = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519)
+            .map_err(|e| e.to_string())?;
+        let other = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519)
+            .map_err(|e| e.to_string())?;
+        let text = "{\"format\": 1}\n";
+        let secret = trusted
+            .sk
+            .to_box(None)
+            .map_err(|e| e.to_string())?
+            .into_string();
+        let signature = sign(text, &secret, "lunarschem", "0.0.1")?;
+        let trusted_pk = trusted.pk.to_base64();
+        let other_pk = other.pk.to_base64();
+        assert!(check_trusted(text.as_bytes(), &signature, &[trusted_pk.as_str()]).is_ok());
+        match check_trusted(text.as_bytes(), &signature, &[other_pk.as_str()]) {
+            Ok(()) => return Err("an untrusted key passed".to_owned()),
+            Err(message) => assert!(!message.contains(&secret), "the error never shows the key"),
+        }
+        assert!(check_trusted(b"changed", &signature, &[trusted_pk.as_str()]).is_err());
+        Ok(())
     }
 }
