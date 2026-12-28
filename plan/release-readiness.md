@@ -33,7 +33,7 @@ testbench) and #40 (installer with tools).
 
 | # | Item | Who | Agent hours | State |
 |---|---|---|---|---|
-| A | Actions running again: on the public repositories Actions is free, so the first push there runs `check` and `pdk-smoke`; then a by-hand release run with `linux-x64` | Owner (billing), then agent | 0.5 | When the repositories are public |
+| A | Actions running again: on the public repositories Actions is free, so the first pull request into `main` runs `check` and `pdk-smoke` (or start them by hand); then a by-hand release run with `linux-x64` | Owner (billing), then agent | 0.5 | When the repositories are public |
 | B | Docs site (issue #5), see below | Agent | 4 to 6 | Layout, install and feature pages are on the site; `reference/pdk-compatibility` is left |
 | C | LunarLayout wording (issue #6), see below | Agent | 1 | Done (issue #6 closed) |
 | D | Two netlist warnings: generator symbols with `@lab`, and `bus_replacement_char`, both unsupported today without a word | Agent | 1 | Done |
@@ -96,7 +96,7 @@ brand files are held back in the website repository's `brand/` folder.
   the desktop or the Local Bridge), and a phone pass in both orientations.
 - The web build is live-tested with the local browser agent, not by the owner.
 - The release gate (M12): desktop, CLI, MCP and web QA, and the full PDK run green on the three PDKs
-  (`pdk-full`, now weekly and by hand).
+  (`pdk-full`, nightly and by hand).
 - Fixes from the checks, each merge into `main` on the owner's word.
 
 ### H. Going public
@@ -185,5 +185,5 @@ Settled on 15 December:
    repository for LunarSchem and LunarWave ([ADR 0032](./adr/0032-release-builds-installers-and-icons.md)).
 6. Keep `AGENTS.md` only; the second agent instruction file goes in the name cleanup.
 7. The handbook under `docs/` is not updated; it is dropped before the public repository.
-8. CI: `check` and `pdk-smoke` on pushes to `main`, pull requests and by hand; `pdk-full` weekly and
-   by hand; `release` by hand with a choice of platforms, and on tags.
+8. CI: `check` on pull requests into `main`, on `main` after each merge and by hand; `pdk-smoke` on
+   pull requests into `main` and by hand; `pdk-full` nightly on `main` and by hand; `release` by hand with a choice of platforms, and on tags.

@@ -44,7 +44,7 @@ runs:
 
     - name: Cache the layout tools
       id: eda-cache
-      uses: actions/cache@v4
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: ~/eda
         key: eda-${{ runner.os }}-ngspice${{ env.NGSPICE_VERSION }}-magic${{ env.MAGIC_VERSION }}-netgen${{ env.NETGEN_VERSION }}-openvaf${{ env.OPENVAF_VERSION }}-v1
@@ -91,7 +91,7 @@ runs:
 
     - name: Cache the PDKs
       id: pdk-cache
-      uses: actions/cache@v4
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: ~/pdk
         key: pdk-${{ inputs.pdks }}-${{ env.OPEN_PDKS_COMMIT }}-${{ env.IHP_COMMIT }}-v1
@@ -142,7 +142,7 @@ runs:
         done
 
     - name: Cache the release build
-      uses: actions/cache@v4
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: |
           ~/.cargo/registry
@@ -160,7 +160,7 @@ runs:
       run: |
         set -euo pipefail
         bash .github/scripts/git-dependency-access.sh
-        rustup toolchain install stable --profile minimal
-        rustup default stable
+        # The version in rust-toolchain.toml.
+        rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
         cargo build --release -p lunarschem-cli
         echo "LUNARSCHEM_CLI=$GITHUB_WORKSPACE/target/release/lunarschem-cli" >> "$GITHUB_ENV"

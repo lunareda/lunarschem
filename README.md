@@ -11,7 +11,7 @@ Draw a circuit, simulate it, read the waveforms, and draw and check the layout, 
 On your desktop or in your browser, written in Rust.
 
 [![Checks](https://github.com/lunareda/lunarschem/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/lunareda/lunarschem/actions/workflows/check.yml)
-[![PDK smoke test](https://github.com/lunareda/lunarschem/actions/workflows/pdk-smoke.yml/badge.svg?branch=main)](https://github.com/lunareda/lunarschem/actions/workflows/pdk-smoke.yml)
+[![PDK checks, nightly](https://github.com/lunareda/lunarschem/actions/workflows/pdk-full.yml/badge.svg?branch=main)](https://github.com/lunareda/lunarschem/actions/workflows/pdk-full.yml)
 [![Latest release](https://img.shields.io/github/v/release/lunareda/lunarschem?color=8ec07c)](https://github.com/lunareda/lunarschem/releases/latest)
 [![Licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-fabd2f)](LICENSE)
 [![Platforms: macOS, Windows, Linux, web](https://img.shields.io/badge/runs%20on-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20web-83a598)](#install)
