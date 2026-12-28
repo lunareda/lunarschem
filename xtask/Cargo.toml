@@ -11,6 +11,8 @@ resvg = { version = "0.45", default-features = false }
 tiny-skia.workspace = true
 # Signs release update manifests (MIT); build tool only (ADR 0036).
 minisign = "0.11"
+# Checks the signature the way the app does (MIT); build tool only.
+minisign-verify = "0.3"
 serde_json.workspace = true
 sha2 = "0.10"
 

@@ -2,6 +2,11 @@
 
 All notable changes to **LunarSchem** are documented in this file.
 
+## [0.0.1] - 2026-12-28
+
+A test release, to try the installers, the SKY130 pack download and the update check on macOS,
+Windows and Linux before 0.1.0. It holds what the 0.1.0 entry of this changelog lists.
+
 ## [0.1.0] - 2026-12-29
 
 First public release of LunarSchem across Desktop (`macOS`, `Windows`, `Linux`), Web/WASM, and Mobile PWA.

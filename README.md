@@ -103,7 +103,7 @@ cd lunarschem
 cargo run --release -p lunarschem-desktop
 ```
 
-This is version 0.1.0, the first public release. Expect rough edges, and please
+LunarSchem is new and this is one of its first public versions. Expect rough edges, and please
 [report them](https://github.com/lunareda/lunarschem/issues). [`CHANGELOG.md`](CHANGELOG.md) lists what is in it.
 
 ## Contributing
