@@ -21,7 +21,8 @@
   - With several blocks Verilator builds the Verilog ones and the log says why. Icarus set in the project, Icarus alone on the computer,
     two VHDL blocks or a vector of blocks (`U1[1:0]`) stop with the reason before ngspice starts. One VHDL block runs beside Verilog.
   - *Checked:* both outputs against the logic at every point of the run, on macOS and in a Linux container (ngspice 47, Verilator 5, GHDL 6 and
-    7), and on screen in the macOS app. *Not checked:* Windows.
+    7), and on screen in the macOS app. On Windows the same circuits are right too, also from the cache and beside the open
+    app on the same cache. *Not checked:* VHDL blocks on Windows.
 - **After 0.0.2 (2026-12-28), two faults left from the Linux tests of 0.0.1:**
   - Where Linux has neither a portal with file dialogs nor `zenity`, `rfd` answers as if the user had cancelled. The desktop app now looks
     first and asks for the path in its own window (`platform_io/file_dialog.rs`, `shell/path_question.rs`), and asks there too whether to

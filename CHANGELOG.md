@@ -2,9 +2,17 @@
 
 All notable changes to **LunarSchem** are documented in this file.
 
-## [Unreleased]
+## [0.0.3] - 2026-12-28
+
+A test release with the fixes for what the tests of 0.0.1 and 0.0.2 found on macOS, Windows and Linux.
+
+**Windows, once by hand:** if you installed 0.0.1 or 0.0.2 with the Windows installer (`.msi`), download the 0.0.3 installer and run it yourself. The update inside those versions ends with "Access is denied". Later updates work inside the app.
 
 ### Fixed
+- **Updates on Windows:** a copy from the Windows installer is updated with the installer. It was taken for a portable copy before.
+- **Updates on macOS:** the new version opens after an update also when a second window is open. The old version came to the front before. This works for updates from 0.0.3 on; when you update to 0.0.3, close other windows first.
+- **Preferences > Updates** shows the update with its buttons, and keeps the result of the last check with its time.
+- **Icarus on Windows:** a Verilog block in a schematic runs with Icarus again. In 0.0.2 its outputs stayed at 0.
 - **Linux without a file dialog:** where neither the desktop's portal nor `zenity` offers one, **Open**, **Save As** and every export ask for the path in the app and say what to install. They did nothing before.
 - **Networks that inspect traffic:** the update check, the SKY130 pack, model downloads and the assistant trust the certificates that your system trusts, as the browser does. They stopped with "invalid peer certificate" before. Certificates, the update's signature and the checksums are checked as before.
 - **Command line and agents:** `lunarschem-cli` and the MCP server find the SKY130 pack that the app downloaded. A PDK of your own still comes first.
@@ -14,8 +22,7 @@ All notable changes to **LunarSchem** are documented in this file.
 - **Web app:** **Esc** that ends a wire, a placement or a selection, or closes a menu or dialog, no longer takes the browser out of full screen too. When nothing is left to end, it does.
 - **Windows:** the tools in `C:\Tools`, where the guide puts them, are found without setting their paths, the `.cmd` starters for Yosys, Magic and Netgen too.
 - A simulator that is there but does not start says why, such as a missing library with its exit code. **Preferences > Tools** marks a program that gives no version.
-- **Several Verilog blocks in one circuit:** they run side by side and each has its own output, also in a subcircuit that is used more than once. Before, a second block crashed the simulator on a Mac, and on Linux a run could end as if all was well with a wrong output. It needs Verilator, which LunarSchem takes by itself and says so. Icarus runs one block per simulation, and GHDL one VHDL block, beside Verilog blocks too. A circuit that they cannot run stops before the simulator starts, with the reason.
-- **Preferences > Updates** keeps the result of the last check, with its time.
+- **Several Verilog blocks in one circuit:** they run side by side and each has its own output, also in a subcircuit that is used more than once. Before, a second block crashed the simulator, or the run ended as if all was well with a wrong output. It needs Verilator, which LunarSchem takes by itself and says so. Icarus runs one block per simulation, and GHDL one VHDL block, beside Verilog blocks too. A circuit that they cannot run stops before the simulator starts, with the reason.
 
 ## [0.0.2] - 2026-12-28
 

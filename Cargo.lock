@@ -2157,7 +2157,7 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-assistant"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "lunarschem-core",
  "lunarschem-engine",
@@ -2170,7 +2170,7 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-cli"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "brotli",
  "flate2",
@@ -2191,14 +2191,14 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-core"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "lunarschem-desktop"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "dispatch2",
  "eframe",
@@ -2229,7 +2229,7 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-engine"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "lunarlayout",
  "lunarlayout-engine",
@@ -2254,11 +2254,11 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-files"
-version = "0.0.2"
+version = "0.0.3"
 
 [[package]]
 name = "lunarschem-format"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "lunarschem-core",
  "thiserror 2.0.21",
@@ -2266,7 +2266,7 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-hdl"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "flate2",
  "lunarschem-core",
@@ -2279,7 +2279,7 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-https"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "rustls-native-certs",
  "ureq",
@@ -2288,7 +2288,7 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-mcp"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "getrandom 0.4.3",
  "lunarschem-engine",
@@ -2298,7 +2298,7 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-netlist"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "lunarschem-core",
  "serde",
@@ -2307,7 +2307,7 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-render"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "lunarschem-core",
  "serde",
@@ -2317,7 +2317,7 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-script"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "gc-arena",
  "getrandom 0.2.17",
@@ -2336,7 +2336,7 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-sim"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "lunarschem-core",
  "lunarschem-files",
@@ -2350,7 +2350,7 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-toolpaths"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "serde",
  "win32job",
@@ -2358,7 +2358,7 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-ui-egui"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "egui",
  "lunarlayout",
@@ -2382,7 +2382,7 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-update"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "lunarschem-https",
  "minisign-verify",
@@ -2396,7 +2396,7 @@ dependencies = [
 
 [[package]]
 name = "lunarschem-web"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "eframe",
  "egui",
@@ -5412,7 +5412,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "minisign",
  "minisign-verify",
