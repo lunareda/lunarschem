@@ -33,7 +33,7 @@ testbench) and #40 (installer with tools).
 
 | # | Item | Who | Agent hours | State |
 |---|---|---|---|---|
-| A | Actions running again: on the public repositories Actions is free, so the first push there runs `check` and `pdk-smoke`; then a by-hand release run with `linux-x64` | Owner (billing), then agent | 0.5 | When the repositories are public |
+| A | Actions running again: on the public repositories Actions is free, so the first pull request into `main` runs `check` and `pdk-smoke` (or start them by hand); then a by-hand release run with `linux-x64` | Owner (billing), then agent | 0.5 | When the repositories are public |
 | B | Docs site (issue #5), see below | Agent | 4 to 6 | Layout, install and feature pages are on the site; `reference/pdk-compatibility` is left |
 | C | LunarLayout wording (issue #6), see below | Agent | 1 | Done (issue #6 closed) |
 | D | Two netlist warnings: generator symbols with `@lab`, and `bus_replacement_char`, both unsupported today without a word | Agent | 1 | Done |
