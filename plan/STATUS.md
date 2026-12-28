@@ -74,6 +74,8 @@
     Ctrl/Cmd+Enter (ADR 0008, section 6). The old listener never got a key. *Not tried:* a real browser.
   - **Web app, icon:** the browser on an iPad showed a grey letter in the tab. The files, their types and links are right in the 0.0.1 build, so the cause is
     not known. The page now has a `favicon.ico` and a 32 pixel PNG beside the SVG, under new names. *Not proven:* that browser.
+  - The macOS release build can run on a Mac of ours, named by the repository variable `MACOS_RUNNER` (ADR 0032). *Checked:* the choice
+    of machines, for every kind of run. *Not tried:* a build on such a Mac.
   - *Known, not changed:* going up out of a subcircuit and down again empties its undo.
 - **The web build works again (2026-12-27):** with the move to LunarWave `v0.6.3`, two lines of `Cargo.lock` changed as well: `ahash` and
   `tempfile` took `getrandom 0.3.4`, which does not compile for the browser without extra settings. They use `getrandom 0.4.3` as before.
