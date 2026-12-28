@@ -1,21 +1,22 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
-# FerroSchem history
+# LunarSchem history
 
-This file records the private development of FerroSchem from 24 October to 20 December 2026,
-before the public repository started. It is not updated; the public git history continues from
-here. Dates are the dates of the commits in the private repository (305 commits). Paths are
+This file records the private development of LunarSchem, first called SchemCraft and then
+FerroSchem, from 24 October to 28 December 2026, before the repository went public. It is not
+updated; the public git history continues from here. Dates are the dates of the commits in the
+private repository (445 commits on `main` by 28 December). Paths are
 relative to the repository root and point at files that exist at the public start.
 
 ## Overview
 
-FerroSchem is a pure-Rust schematic capture and netlisting application that reads and writes
-xschem `.sch` / `.sym` files losslessly and also has its own S-expression format (`.fsch` /
-`.fsym`). It has an egui desktop app, a WebAssembly web app (installable as a PWA, with a phone
-layout), a command-line tool, an MCP server, scripting hosts (Tcl, Lua, Python) and a bring-your-own
-AI assistant. It simulates with ngspice, plots with the FerroWave viewer, and runs digital,
-mixed-signal and layout verification flows through open-source tools. The license is
-GPL-3.0-or-later.
+LunarSchem is a pure-Rust schematic capture and netlisting application that reads and writes xschem
+`.sch` / `.sym` files losslessly and also has its own S-expression format (`.lsch` / `.lsym`,
+earlier `.fsch` / `.fsym`). It has an egui desktop app, a WebAssembly web app (installable as a PWA,
+with a phone layout), a command-line tool, an MCP server, scripting hosts (Tcl, Lua, Python) and a
+bring-your-own AI assistant. It simulates with ngspice, plots with the LunarWave viewer, edits
+layouts with LunarLayout, and runs digital, mixed-signal and layout verification flows through
+open-source tools. The license is GPL-3.0-or-later.
 
 The code is layered, and the layers are enforced by `cargo xtask layers`:
 
@@ -26,7 +27,7 @@ The code is layered, and the layers are enforced by `cargo xtask layers`:
 | L2 | `crates/engine` | `Session`, the command registry, history, hierarchy, review queue |
 | L3 | `crates/mcp`, `crates/assistant` | Headless adapters over the engine: MCP server and control channel, AI assistant |
 | L4 | `crates/ui-egui` | The UI. Only this layer and the apps use egui, eframe, winit, wgpu or rfd |
-| Apps | `apps/ferroschem-desktop`, `apps/ferroschem-web`, `apps/ferroschem-cli` | Thin hosts |
+| Apps | `apps/lunarschem-desktop`, `apps/lunarschem-web`, `apps/lunarschem-cli` | Thin hosts |
 
 Also in the repository: `xtask/` (layer check, brand check, UI-component guard, web build,
 ngspice WebAssembly build, icons, update key and manifest tools), `python/` (the Python SDK),
@@ -320,15 +321,89 @@ Decisions are in ADR 0024; built on `plan/digital-sim` and merged into `main` on
 - A tutorial workspace for a SKY130A buck converter (`tutorial/sky130-buck-converter`) and macOS
   setup notes, later carried into the install and toolchain pages of docs.ferroeda.org.
 
+### 21 to 22 December: layout editing and pre-release fixes
+
+- 21 December: waveforms stay fresh when moving through the hierarchy, workspace symbols load in
+  child sheets, `.meas` results can be used in test limits, a tab menu with close actions and a
+  list of tabs that overflow, and schematic text size as a view setting.
+- 22 December: layouts and waveform files open in their own tabs, and layouts are edited there
+  with FerroLayout's editor, its layout tools and its PDK rules. Layout checks run through
+  FerroLayout's verify crate, also in the web app, and dock beside layout and waveform tabs.
+  Export for xschem, the SKY130 pack built by the release workflow and usable beside another
+  `PDK_ROOT`, FerroWave 0.4.3, and the fixes from a pre-release live test.
+
+### 23 December: layout beside the schematic
+
+- Layouts are edited beside the schematic, and the two show each other's selection; cells are
+  placed from the PDK's libraries and from other files; subcircuits are made from a selection.
+- The app asks before quitting with unsaved work and before replacing files that another program
+  changed, and keeps unsaved layouts in the browser. Nets and parts are named right for every
+  element of a flat netlist. FerroLayout pinned to its `v0.2.0` tag.
+
+### 24 December: Verilog to layout, and Windows
+
+- Verilog and VHDL open in tabs with a full editor; testbenches report pass or fail; tabs can sit
+  side by side; a schematic can be drawn from Verilog; digital sources are found in nested
+  workspaces.
+- Verilog to layout with LibreLane in digital workspaces, and a finished digital block placed in
+  an analog chip. Links between source, waveform and layout, and DEF and LEF files.
+- Assistants can check and test Verilog in the app and edit sources, and their changes can be
+  undone. The app runs on Windows with every tool, with the integration method chosen in the
+  settings; Verilog blocks, OpenVAF, Stop and the window icon work on Linux.
+- FerroLayout `v0.4.1` to `v0.4.3`: tools stop with everything they started, LVS supply
+  mismatches are explained, LEF and DEF are read.
+
+### 25 December: release candidate for three systems
+
+- The release was set to version 0.1.0 for three tested systems: macOS on Apple silicon,
+  Windows x64 and Linux x64.
+- Fixes from working through everything on Linux and from a first design, a review before
+  v0.1.0 (lost work, wrong circuits, what other people's files may do, ADR 0043), four
+  first-round UX issues, and the Mac app simulating digital blocks in a fresh install.
+- Run simulates with the layout's wires (ADR 0044) and follows the file in front; workspace files
+  are one click away; a top bar with room for the open files; bright icons.
+- The family was renamed from FerroEDA to FerroMicro, and FerroWave to FerroSignal (ADR 0045).
+
+### 26 December: LunarEDA, and faster simulation
+
+- The family was renamed again, to LunarEDA: FerroSchem became LunarSchem, FerroSignal became
+  LunarWave and FerroLayout became LunarLayout, under the `lunareda` organisation (ADR 0046).
+- Waveforms show while a simulation runs, corners run side by side, and only the devices a
+  circuit uses are loaded, on the desktop and in the browser. Every PDK cell is checked, PDK
+  testbenches run as written, and transistor power and source current are right for every model.
+- `lunarschem-cli serve` serves the web app with the files and tools of the computer (ADR 0047).
+  Releases shrink the web app with `wasm-opt`; downloads of the web app and PDK packs show their
+  progress and retry.
+
+### 27 December: tests of everything
+
+- Fixes from testing every command line option, the examples in the app, a new user on Linux, and
+  outside agents on macOS; agents get 20 MCP tools and a skill file in place of every command
+  (ADR 0048).
+- Layout checks: GDSII layouts are compared cell by cell before flat, small SKY130 cells get no
+  false DRC violations, high-voltage devices survive extraction, and a switch reads GDSII
+  connections a second way. The PDK cell checks were compared with the tools run by themselves.
+- Simulation with the workspace's PDK and corner; a run that breaks off is not a success; close
+  values are told apart at the cursors.
+- A new readme with a recorded demo, links from the app to the documentation, `LICENSE` and
+  `NOTICE` in every installer. LunarWave `v0.6.1` to `v0.6.3` and LunarLayout `v0.5.1` and
+  `v0.5.2`.
+
+### 28 December: freeze
+
+- Fixes from a full Windows test, live waveforms with ngspice's Windows package, the final PDK
+  reruns, the last test run before the freeze, and LunarLayout `v0.5.3`. The LVS of the IHP SRAM
+  macros is listed as a known issue. The code was frozen for the release.
+
 ## Related repositories split out
 
-| Date | Repository | What moved | How FerroSchem uses it |
+| Date | Repository | What moved | How LunarSchem uses it |
 |---|---|---|---|
-| 2 December to 13 December | `ferro-eda/ferrowave` | The waveform core, the SPICE `.raw` reader and the viewer widget started as `crates/waveform` and related crates (ADR 0009, ADR 0023) and were moved on 13 December | Git dependencies pinned to a tag: `ferrowave`, `ferrowave-raw`, `ferrowave-vcd`, `ferrowave-fst`, `ferrowave-egui` (tag `v0.4.3` at the public start). Any layer may use the first four; only L4 may use the widget |
-| 13 December | `ferro-eda/ferrowave` | v0.1.0 taken on 13 December; v0.3.0 added VCD and FST on the same day; v0.3.1 on 14 December; v0.4.0 (unified undo/redo, drag and drop, keyboard navigation, accessibility) on 14 December; v0.4.1 (wrapped legend, every corner in the Cursors tab) on 20 December; v0.4.3 (AC cursors in dB, clearer default traces) on 22 December | Tag bumps in `Cargo.toml` |
-| 20 December | `ferro-eda/ferrolayout` | The layout reader and viewer crates (`crates/layout-view`, begun 13 December as ADR 0020, and `crates/layout-view-egui`, ADR 0025) moved after the viewer upgrade (ADR 0034) | Git dependencies `ferrolayout` and `ferrolayout-egui` at tag `v0.1.0`. Any layer may use the first; only L4 may use the widget |
+| 2 December to 13 December | `lunareda/lunarwave` (first `ferro-eda/ferrowave`) | The waveform core, the SPICE `.raw` reader and the viewer widget started as `crates/waveform` and related crates (ADR 0009, ADR 0023) and were moved on 13 December | Git dependencies pinned to a tag: `lunarwave`, `lunarwave-raw`, `lunarwave-vcd`, `lunarwave-fst`, `lunarwave-egui` (tag `v0.6.3` at the public start). Any layer may use the first four; only L4 may use the widget |
+| 20 December | `lunareda/lunarlayout` (first `ferro-eda/ferrolayout`) | The layout reader and viewer crates (`crates/layout-view`, begun 13 December as ADR 0020, and `crates/layout-view-egui`, ADR 0025) moved after the viewer upgrade (ADR 0034); the editor and the layout checks followed from 22 December | Git dependencies `lunarlayout`, `lunarlayout-engine`, `lunarlayout-verify` and `lunarlayout-egui` (tag `v0.5.3` at the public start). Only L4 may use the widget |
 
-CI fetches both repositories with a read token while they are private.
+Both repositories are public, so the build fetches them without a token. Their own history files
+list their versions.
 
 ## Decision records
 
@@ -427,13 +502,13 @@ ADRs and the timeline above.
   and one crash on a hostile design; all were fixed with tests. Planted LVS faults were all found.
 - **FerroWave split plan (13 December)** and **FerroLayout plans (20 December).** See "Related
   repositories" below and ADRs 0023 and 0034; the FerroLayout viewer upgrade and its visual
-  proposal now live in `ferro-eda/ferrolayout` (`plan/`).
-- **Compact helper symbols** (issue #15, ADR 0033) and **unsaved work recovery and saved history**
+  proposal now live in `lunareda/lunarlayout` (`plan/`).
+- **Compact helper symbols** (ADR 0033) and **unsaved work recovery and saved history**
   (ADR 0035), both 20 December.
-- **Overnight desktop QA (19 to 20 December).** Issues #8 to #22 fixed one commit each, FerroWave
+- **Overnight desktop QA (19 to 20 December).** Fifteen reported issues fixed one commit each, FerroWave
   v0.4.1 fixes, and a SKY130 design run end to end through the command line and the desktop app.
 
-## State at the public start (20 December 2026)
+## State on 20 December 2026
 
 - Planned first release: version 0.1.0, targeted for 29 December 2026, for desktop (macOS,
   Linux, Windows), the web (GitHub Pages) and a phone PWA. The release workflow, installers and
@@ -451,9 +526,27 @@ ADRs and the timeline above.
 - Open items at the start: the docs site and install pages, wording for FerroLayout, a name and
   documentation clean-up pass, the multi-machine hand-check pass, a quit prompt for unsaved tabs
   and histories that span several sheet files, a flaky macOS file dialog that ignored clicks once
-  (issue 23, probable cause: dialogs started off the main thread), Windows ARM installers (the
+  (probable cause: dialogs started off the main thread), Windows ARM installers (the
   installer tool cannot build an ARM64 `.msi`), a Linux arm64 build that is too new for older
   Raspberry Pi OS releases, and a few FerroLayout follow-ups (stippled export, 2.5D and 3D views).
 - Planning documents in `plan/` (`STATUS.md`, `release-readiness.md`, `architecture.md`, the ADRs
   and the plans) describe the state on the last private day; after the public start, git is
   the record.
+
+## Before the public start
+
+The history was tidied before the repository went public. Branches, tags, dates and commit
+messages were kept. Commit ids changed, so a commit id quoted in an older file is not in the
+public repository.
+
+## State at the public start (28 December 2026)
+
+- First release: version 0.1.0 on 29 December 2026, for macOS on Apple silicon, Windows x64 and
+  Linux x64, and the web app on GitHub Pages. The installers are not signed yet. The release job
+  needs the `LUNARSCHEM_UPDATE_KEY` secret.
+- LunarWave (tag `v0.6.3`) and LunarLayout (tag `v0.5.3`) are git dependencies from their own
+  public repositories.
+- Known issue at the release: the LVS of the 30 IHP SG13G2 SRAM macros is not confirmed to match;
+  the docs list it. Planned after
+  the release: stimulus files, user-compiled Verilog-A in a testbench, and an installer that
+  brings the tools.
