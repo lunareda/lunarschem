@@ -84,8 +84,8 @@ brand files are held back in the website repository's `brand/` folder.
 - The xschem author is named only in `ATTRIBUTION.md` and in the `Adapted from XSCHEM` copyright
   lines the ported files must keep.
 - The brand check also knows browser names now.
-- Still open: `books/` (its own repository, or dropped) carries AI and font names in its prefaces
-  and figures.
+- `books/` moved to its own public repository, `lunareda/books` (28 December 2026), and the `tutorial/`
+  workspace was removed.
 
 ### G. Hand checks and QA pass
 
