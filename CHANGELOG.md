@@ -2,6 +2,17 @@
 
 All notable changes to **LunarSchem** are documented in this file.
 
+## [0.0.4] - 2026-12-28
+
+A test release for designs drawn in xschem.
+
+### Fixed
+- **Designs from xschem:** 56 more parts of xschem's `devices` library work without xschem on the computer. In 0.0.3, 101 of the 263 example schematics of the open PDKs ended with an error about a missing part; 3 are left.
+  - **Command blocks:** `simulator_commands` and `simulator_commands_shown` bring their text into the netlist when they are for the simulator in use, and stay out of it otherwise. Before 0.0.3 their text was dropped with at most a warning. The older `netlist` blocks and `param` work too.
+  - **Parts with a line in the netlist:** `nmos4`, `pmos4` and their relatives, `parax_cap`, `ic`, `k`, `sqwsource`, `switch_ngspice` and others write the same line as in xschem.
+  - **Parts that add nothing**, such as `ngspice_probe`, `lab_show` and `title-3`, no longer stop a netlist. The sheet shows them as a box with their name.
+- **Known limit:** 26 rarely used parts, such as `short`, `crystal` and `vcr`, are still unknown. A design with one ends with the error that names it, because the circuit would be wrong without it.
+
 ## [0.0.3] - 2026-12-28
 
 A test release with the fixes for what the tests of 0.0.1 and 0.0.2 found on macOS, Windows and Linux.

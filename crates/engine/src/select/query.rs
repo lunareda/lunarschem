@@ -232,6 +232,7 @@ impl Session {
             logic_families: self.logic_families(),
             connect_rules: self.connect_rules(),
             bus_replacement_char,
+            simulator: self.script_runtime.active_spice_simulator(&vfs),
         };
         let result = {
             let mut evaluator = self.script_runtime.evaluator(&vfs, &mut host);

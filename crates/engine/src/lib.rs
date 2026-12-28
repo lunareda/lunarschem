@@ -477,7 +477,7 @@ impl Session {
             self.external_symbols.insert_symbol(canonical_key, sym);
             return true;
         }
-        builtin_fundamentals().memory.contains_symbol(sym_ref)
+        library::builtin_answers(&builtin_fundamentals().memory, sym_ref)
     }
 
     /// Materialize a lazy external subcircuit schematic from the attached [`LibraryProvider`]

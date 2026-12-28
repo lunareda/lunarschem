@@ -10,7 +10,9 @@ mod fundamentals;
 mod native_pdk;
 pub mod pdk_pack;
 mod starter;
+mod xschem_parts;
 
+pub(crate) use catalog::builtin_answers;
 pub use catalog::{
     CatalogEntry, LibraryInfo, LibraryKind, LibraryProvider, PdkEnvironment, SessionResolver,
     is_builtin_path, score_catalog_entry, symbol_display_name,
