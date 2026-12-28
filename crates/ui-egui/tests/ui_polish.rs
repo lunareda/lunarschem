@@ -65,7 +65,7 @@ fn the_updates_page_has_the_update_button_while_it_covers_the_card() -> Result<(
     let updates = h.app.app_updates().clone();
     updates.set_unsupported(None);
     updates.request_check(true);
-    updates.take_requests();
+    let _ = updates.take_requests();
     updates.check_finished(Ok(CheckFound::Available(UpdateOffer {
         version: "99.0.0".to_owned(),
         date: None,

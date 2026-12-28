@@ -235,6 +235,8 @@ const SHIM: &str = if cfg!(windows) {
 } else {
     "block_shim.cpp"
 };
+/// What a block's library shows to others where libraries share their names (see [`with_own_names`]).
+const NAMES: &str = "block_names.map";
 /// Where the script names those two files.
 const FILES: &str = "$fn_main $fn $argv";
 
@@ -256,6 +258,16 @@ fn with_build_files(
         script_with_own_files(&text)?
     };
     let mut request = request.clone();
+    let shared_names = cfg!(all(unix, not(target_os = "macos")));
+    let text = if shared_names {
+        request.files.push(HdlFile {
+            path: NAMES.into(),
+            text: "{ global: Cosim_setup; local: *; };\n".into(),
+        });
+        with_own_names(&text)?
+    } else {
+        text
+    };
     for (path, text) in [
         (SCRIPT, text),
         (MAIN, source("verilator_main.cpp")?),
@@ -280,6 +292,20 @@ fn script_with_own_files(script: &str) -> Result<String, HdlError> {
     Ok(script
         .replace(FILES, &format!("{MAIN} {SHIM} $argv"))
         .replace("shimobj=verilator_shim.o", &format!("shimobj={object}")))
+}
+
+/// The script, linking a library that keeps its names to itself. ngspice loads every library with its
+/// names open to the others, and all that Verilator makes use the same ones. Where the system looks a
+/// name up among all libraries, the second block would run the first one's code: the run ends as if all
+/// was well, and the output of the second never changes. ngspice cuts an unquoted option at its comma.
+fn with_own_names(script: &str) -> Result<String, HdlError> {
+    const LINK: &str = "g++ --shared ";
+    if !script.contains(LINK) {
+        return Err(HdlError::NotSupported(
+            "this ngspice's vlnggen script is not one LunarSchem can run".into(),
+        ));
+    }
+    Ok(script.replace(LINK, &format!("{LINK}\"-Wl,--version-script={NAMES}\" ")))
 }
 
 /// What ngspice gives a block, bit by bit, without three faults that lose bits of a bus: up to ngspice
@@ -330,6 +356,16 @@ mod tests {
         assert_eq!(mended_shim(old), mended);
         let fixed = "topp->name &= ~(1 << at);";
         assert_eq!(mended_shim(fixed), "topp->name &= ~(1ULL << at);");
+    }
+
+    #[test]
+    fn a_library_can_keep_its_names_to_itself() -> Result<(), HdlError> {
+        let named = with_own_names("shell g++ --shared $v_objs -o $soname")?;
+        assert!(named.contains(&format!(
+            "--shared \"-Wl,--version-script={NAMES}\" $v_objs"
+        )));
+        assert!(with_own_names("shell ld -o $soname").is_err());
+        Ok(())
     }
 
     #[test]

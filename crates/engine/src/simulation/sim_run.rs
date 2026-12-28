@@ -362,6 +362,7 @@ fn sim_run(
                 "module": l.module,
                 "simulator": l.simulator.id(),
                 "cache_hit": l.cache_hit,
+                "note": l.note,
             })
         })
         .collect();

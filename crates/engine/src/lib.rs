@@ -932,7 +932,7 @@ impl Session {
             "net.highlight.clear" => Ok(self.cmd_net_highlight_clear()),
             "net.highlight.list" => Ok(self.cmd_net_highlight_list()),
             "net.highlight.boundary" => self.cmd_net_highlight_boundary(),
-            "netlist.spice" => self.cmd_netlist_spice(params),
+            "netlist.spice" => self.cmd_netlist_spice_for_export(params),
             "netlist.verilog" => self.cmd_netlist_verilog(params),
             "netlist.vhdl" => self.cmd_netlist_vhdl(params),
             "erc.run" => self.cmd_erc_run(params),

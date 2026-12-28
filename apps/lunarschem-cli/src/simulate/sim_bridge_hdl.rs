@@ -183,14 +183,7 @@ impl HdlBridge {
         req.cosim = run;
         Ok(libraries
             .iter()
-            .map(|lib| {
-                format!(
-                    "Digital block {} built with {}{}\n",
-                    lib.module,
-                    lib.simulator.id(),
-                    if lib.cache_hit { " (cached)" } else { "" }
-                )
-            })
+            .map(|lib| format!("{}\n", lib.built_line()))
             .collect())
     }
 }

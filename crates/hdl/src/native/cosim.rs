@@ -489,6 +489,7 @@ pub(crate) fn script_build(
             files,
             cache_hit,
             log,
+            note: String::new(),
             ports,
             reversed_bits: [false; 3],
         })

@@ -68,3 +68,10 @@ public release (M12), and answered the plan's eleven questions on 2026-12-13.
   for that run, never the project's; `hdl.*` commands that read or run sources stay out of
   scripts, batches and the built-in assistant; and stopping a run is a flag the host sets, since
   the engine runs one command at a time.
+- From the tests of 0.0.2: several blocks in one run. ngspice needs a number of its own (`irreversible`) for every `d_cosim` model,
+  or it crashes; `verilator_shim.cpp` keeps the last outputs in one place per loaded library, so two blocks that share a library both
+  come out wrong with no error; and ngspice loads libraries with their names open to each other, so on Linux the second Verilog block
+  ran the first one's code. So every block always gets its own model line, number and copy of the library, and on Linux the library
+  shows only `Cosim_setup`. `libvvp` (Icarus) runs one simulation per program, and copies of it do not change that; two GHDL blocks
+  never change their outputs. Those circuits are refused before the run. A case that is not known to be right is refused, never run
+  with a warning.

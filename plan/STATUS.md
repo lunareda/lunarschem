@@ -14,6 +14,14 @@
 - **Public start (2026-12-28):** the order of the steps, from the freeze to `v0.1.0`, is in item H of that file.
 
 ## Last Completed Slice
+- **Several Verilog and VHDL blocks in one circuit (2026-12-28), for 0.0.3** (ADR 0024, last point):
+  - `separate_cosim_blocks` (`crates/netlist/src/spice_out/cosim_copies.rs`) writes a model line with its own number for every block, and
+    a subcircuit with blocks once per call. The exported netlist has it too. `CosimLibrary::for_use` copies the library for each use
+    after the first; a copy that fails ends the run. On Linux `with_own_names` keeps the names of each library to itself.
+  - With several blocks Verilator builds the Verilog ones and the log says why. Icarus set in the project, Icarus alone on the computer,
+    two VHDL blocks or a vector of blocks (`U1[1:0]`) stop with the reason before ngspice starts. One VHDL block runs beside Verilog.
+  - *Checked:* both outputs against the logic at every point of the run, on macOS and in a Linux container (ngspice 47, Verilator 5, GHDL 6 and
+    7), and on screen in the macOS app. *Not checked:* Windows.
 - **After 0.0.2 (2026-12-28), two faults left from the Linux tests of 0.0.1:**
   - Where Linux has neither a portal with file dialogs nor `zenity`, `rfd` answers as if the user had cancelled. The desktop app now looks
     first and asks for the path in its own window (`platform_io/file_dialog.rs`, `shell/path_question.rs`), and asks there too whether to

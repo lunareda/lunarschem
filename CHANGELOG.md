@@ -14,6 +14,7 @@ All notable changes to **LunarSchem** are documented in this file.
 - **Web app:** **Esc** that ends a wire, a placement or a selection, or closes a menu or dialog, no longer takes the browser out of full screen too. When nothing is left to end, it does.
 - **Windows:** the tools in `C:\Tools`, where the guide puts them, are found without setting their paths, the `.cmd` starters for Yosys, Magic and Netgen too.
 - A simulator that is there but does not start says why, such as a missing library with its exit code. **Preferences > Tools** marks a program that gives no version.
+- **Several Verilog blocks in one circuit:** they run side by side and each has its own output, also in a subcircuit that is used more than once. Before, a second block crashed the simulator on a Mac, and on Linux a run could end as if all was well with a wrong output. It needs Verilator, which LunarSchem takes by itself and says so. Icarus runs one block per simulation, and GHDL one VHDL block, beside Verilog blocks too. A circuit that they cannot run stops before the simulator starts, with the reason.
 - **Preferences > Updates** keeps the result of the last check, with its time.
 
 ## [0.0.2] - 2026-12-28

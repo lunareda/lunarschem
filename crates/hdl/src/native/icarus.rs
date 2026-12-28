@@ -328,6 +328,7 @@ impl IcarusBackend {
             files,
             cache_hit,
             log: job.log().to_owned(),
+            note: String::new(),
             ports: None,
             reversed_bits: [false; 3],
         })

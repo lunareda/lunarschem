@@ -9,11 +9,11 @@
 
 use std::collections::BTreeMap;
 
-use lunarschem_hdl::{CosimJob, CosimLibrary, HdlLanguage};
+use lunarschem_hdl::{CosimCount, CosimJob, CosimLibrary, HdlLanguage};
 use lunarschem_netlist::{
     ConnectRule, CosimPortList, CosimReport, DEFAULT_LOGIC_FAMILY, LogicFamily,
     apply_cosim_bit_order, apply_cosim_port_order, cosim_placeholder_modules,
-    replace_cosim_placeholders,
+    replace_cosim_placeholders, separate_cosim_blocks,
 };
 use lunarschem_script::LogicFamilyConfig;
 use lunarschem_script::eng::{format_sig_figs, from_eng};
@@ -68,7 +68,8 @@ pub fn logic_family(cfg: &LogicFamilyConfig) -> LogicFamily {
     }
 }
 
-/// Put each built library into `deck` and list the files the run may load. Blocks whose
+/// Put each built library into `deck` and list the files the run may load. Several libraries of one
+/// module go to its blocks in turn. Blocks whose
 /// simulator takes buses low bit first get each bus reversed, and blocks whose simulator binds
 /// ports in its own order get their nodes in that order.
 ///
@@ -102,11 +103,13 @@ pub fn finish_cosim_deck(
         ])
     })
     .map_err(invalid)?;
+    let mut used: BTreeMap<String, usize> = BTreeMap::new();
     let finished = replace_cosim_placeholders(&ordered, |module| {
-        libraries
-            .iter()
-            .find(|l| l.module == module)
-            .map(|l| l.model_params.clone())
+        let next = used.entry(module.to_owned()).or_insert(0);
+        let mut own = libraries.iter().filter(|l| l.module == module);
+        let library = own.nth(*next)?;
+        *next += 1;
+        Some(library.model_params.clone())
     })
     .map_err(|module| invalid(format!("digital block `{module}` was not built")))?;
     let mut allowed: Vec<String> = Vec::new();
@@ -116,6 +119,31 @@ pub fn finish_cosim_deck(
         }
     }
     Ok((finished, allowed))
+}
+
+/// A block named as a vector (`U1[1:0]`) is one line in the deck, which ngspice cannot read.
+fn refuse_vector_blocks(deck: &str) -> Result<(), EngineError> {
+    let blocks = lunarschem_netlist::cosim_block_lines(deck).map_err(invalid)?;
+    match blocks.iter().find(|b| b.instance.contains('[')) {
+        Some(b) => Err(invalid(format!(
+            "digital block `{}` ({}) is a vector of blocks, which cannot be simulated. Place each \
+             block by itself, with a name that has no brackets",
+            // Without the letter that a block's line starts with.
+            b.instance.get(1..).unwrap_or(""),
+            b.module
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// How many model lines of `deck` wait for the library of `module`.
+fn cosim_uses(deck: &str, module: &str) -> usize {
+    let mut uses = 0usize;
+    let counted = replace_cosim_placeholders(deck, |found| {
+        uses += usize::from(found == module);
+        Some(String::new())
+    });
+    counted.map_or(0, |_| uses)
 }
 
 /// Build each job with the first of `backends` that can, put the libraries into `deck`,
@@ -136,9 +164,20 @@ pub fn build_cosim_deck(
             "this run has Verilog or VHDL blocks, and no digital simulator is set up here",
         ));
     }
+    refuse_vector_blocks(deck)?;
+    let separate = separate_cosim_blocks(deck).map_err(invalid)?;
+    let uses = |module: &str| cosim_uses(&separate, module);
+    let count = jobs.iter().fold(CosimCount::default(), |mut count, job| {
+        match job.language {
+            HdlLanguage::Vhdl => count.vhdl += uses(&job.module),
+            _ => count.verilog += uses(&job.module),
+        }
+        count
+    });
     let mut libraries = Vec::with_capacity(jobs.len());
+    let mut for_uses = Vec::new();
     for job in jobs {
-        let lib = lunarschem_hdl::build_cosim(backends, job, stop).map_err(|e| {
+        let lib = lunarschem_hdl::build_cosim(backends, job, count, stop).map_err(|e| {
             invalid(format!(
                 "digital block `{}` could not be built: {e}. Without co-simulation you can \
                  still run one-way: run the block's testbench, then turn on the one-way \
@@ -146,9 +185,12 @@ pub fn build_cosim_deck(
                 job.module
             ))
         })?;
+        for number in 1..=uses(&job.module).max(1) {
+            for_uses.push(lib.for_use(number).map_err(|e| invalid(e.to_string()))?);
+        }
         libraries.push(lib);
     }
-    let (finished, allowed) = finish_cosim_deck(deck, &libraries)?;
+    let (finished, allowed) = finish_cosim_deck(&separate, &for_uses)?;
     let run = CosimRun {
         libraries: allowed,
         digital_nodes: digital_nodes.to_vec(),
@@ -390,6 +432,7 @@ impl Session {
                 module,
                 language,
                 request,
+                simulator_set: self.project_config().digital.simulator.is_some(),
             });
         }
         Ok(jobs)
@@ -483,6 +526,7 @@ mod tests {
             files: vec!["/c/counter.so".into()],
             cache_hit: false,
             log: String::new(),
+            note: String::new(),
             ports: None,
             reversed_bits: [true, true, true],
         };

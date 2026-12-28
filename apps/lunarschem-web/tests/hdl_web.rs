@@ -68,6 +68,7 @@ fn counter_plan() -> Box<CosimPlan> {
             module: "counter".into(),
             language: HdlLanguage::Verilog,
             request,
+            simulator_set: false,
         }],
         digital_nodes: vec!["clk_d".into()],
     })
