@@ -1,6 +1,0 @@
-# LunarSchem: this machine's settings and generated files
-lunarschem.local.toml
-lunarschem.local.yaml
-lunarschem.local.yml
-/simulation/
-/netlist/
