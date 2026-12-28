@@ -244,15 +244,25 @@ fn a_project_folder_is_read_through_its_digital_settings() -> TestResult {
     std::fs::write(root.join("rtl/counter.v"), COUNTER_V)?;
     std::fs::write(root.join("tb/tb_counter.v"), TB_V)?;
 
+    let config = "[digital]\nsources = [\"rtl/*.v\", \"tb/*.v\"]\ndefault_testbench = \"tb_counter\"\ndump = \"fst\"\n";
     let mut s = Session::new();
     s.set_hdl_backends(native_backends());
-    s.execute(
-        "project.config.load_toml",
-        &json!({ "text": "[digital]\nsources = [\"rtl/*.v\", \"tb/*.v\"]\ndefault_testbench = \"tb_counter\"\ndump = \"fst\"\n" }),
-    )?;
+    s.execute("project.config.load_toml", &json!({ "text": config }))?;
     let dir = root.to_string_lossy().into_owned();
     let run = s.execute("hdl.sim.run", &json!({ "project_dir": dir }));
+
+    // With the workspace open, as in the app, an agent need not name the folder.
+    let mut open = Session::new();
+    let files = json!({ (root.join("lunarschem.toml").to_string_lossy()): config });
+    open.execute("workspace.load", &json!({ "root": dir, "files": files }))?;
+    let listed = open.execute("hdl.sources.list", &Value::Null);
     let _ = std::fs::remove_dir_all(&root);
+    let listed = listed?;
+    assert_eq!(
+        listed["sources"].as_array().map(Vec::len),
+        Some(2),
+        "{listed}"
+    );
     let run = run?;
     assert_eq!(run["ok"], true, "{run}");
     assert_eq!(run["top"], "tb_counter");

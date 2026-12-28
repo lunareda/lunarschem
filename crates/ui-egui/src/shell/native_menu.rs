@@ -10,6 +10,7 @@ use egui::Context;
 use crate::app::LunarSchemUi;
 use crate::app::tab_close::TabCloseScope;
 use crate::app::types::{AppView, HostRuntimeKind, ToolMenu};
+use crate::shell::command_palette::DOWNLOAD_COPY_ID;
 use crate::shell::tool_actions::{enabled, label, run, selected, toggles};
 use crate::shell::tools::{menu_tools, tool};
 
@@ -98,6 +99,11 @@ pub(crate) fn file_items(ui: &LunarSchemUi) -> Vec<NativeItem> {
         gap(),
         command("file.save", "Save", "Cmd+S", has_doc),
         command("file.save_as", "Save As...", "Shift+Cmd+S", has_doc),
+    ]);
+    if ui.offers_download() {
+        items.push(command(DOWNLOAD_COPY_ID, "Download a Copy", "", has_doc));
+    }
+    items.extend([
         gap(),
         if module {
             command(MAKE_SYMBOL_ID, "Make Symbol from Module", "", true)
@@ -251,6 +257,7 @@ impl LunarSchemUi {
             "file.save_as" => {
                 self.request_save_as();
             }
+            DOWNLOAD_COPY_ID => self.download_copy(),
             "file.close_tab" => {
                 self.close_active_tab();
             }

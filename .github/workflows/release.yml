@@ -283,9 +283,6 @@ jobs:
         if: matrix.formats != ''
         run: |
           extra='{ src = "../../dist/ngspice", target = "ngspice" }, { src = "../../dist/web", target = "web" },'
-          if [ "${{ runner.os }}" = "macOS" ] && [ -f target/icons/Assets.car ]; then
-            extra="$extra"' { src = "../../target/icons/Assets.car", target = "Assets.car" },'
-          fi
           EXTRA="$extra" perl -0pi -e 's/^resources = \[/resources = [\n  $ENV{EXTRA}/m' apps/lunarschem-desktop/Cargo.toml
           grep -q 'dist/ngspice' apps/lunarschem-desktop/Cargo.toml
           cargo packager --release --target ${{ matrix.target }} \

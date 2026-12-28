@@ -36,7 +36,9 @@ mod wasm_entry {
     use std::sync::OnceLock;
     use std::time::Duration;
 
-    use lunarschem_ui_egui::LunarSchemUi;
+    use egui::os::OperatingSystem;
+    use lunarschem_ui_egui::host_keys::{KeyHost, app_takes_key, set_key_host};
+    use lunarschem_ui_egui::{FileHost, LunarSchemUi};
     use serde_json::json;
     use wasm_bindgen::JsCast;
     use wasm_bindgen::prelude::*;
@@ -92,6 +94,17 @@ mod wasm_entry {
                         .to_owned(),
                 ));
             }
+            set_key_host(match ctx.os() {
+                OperatingSystem::Mac | OperatingSystem::IOS => KeyHost::AppleBrowser,
+                _ => KeyHost::Browser,
+            });
+            ui.file_host = if hosts.served.is_some() {
+                FileHost::Disk
+            } else if crate::file_io_wasm::can_write_files() {
+                FileHost::Browser
+            } else {
+                FileHost::BrowserStorage
+            };
             hosts.storage.request_bootstrap(&ui);
             hosts.runtime_probe.trigger_probe();
             let online = is_browser_online();
@@ -282,6 +295,19 @@ mod wasm_entry {
                 Box::new(move |cc| Ok(Box::new(WebApp::new(&cc.egui_ctx, bridge)))),
             )
             .await
+    }
+
+    /// Whether the page keeps a key press from the browser, because the app uses it.
+    #[wasm_bindgen]
+    pub fn lunarschem_takes_key(key: &str, ctrl: bool, meta: bool, alt: bool, shift: bool) -> bool {
+        let modifiers = egui::Modifiers {
+            alt,
+            ctrl,
+            shift,
+            mac_cmd: meta,
+            command: ctrl || meta,
+        };
+        app_takes_key(key, modifiers)
     }
 
     /// Return the latest [`crate::bridge::WebStatusSnapshot`] as JSON.

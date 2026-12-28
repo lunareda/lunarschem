@@ -16,7 +16,7 @@ use crate::{
 /// Command file holding the default time unit: `iverilog` takes `+timescale+` only there.
 const COMMAND_FILE: &str = "lunarschem_iverilog.cmd";
 const COMPILED: &str = "lunarschem_sim.vvp";
-/// Icarus's library, which the system finds by this name.
+/// Icarus's library, which the system may find by this name when it is not beside the program.
 const LIBVVP: &str = "libvvp";
 
 /// Icarus Verilog, found as `iverilog` and `vvp`.
@@ -207,7 +207,7 @@ fn check_answer(log: &str) -> Result<(), String> {
     let why = match cosim::measured(log, "lunar_check_out") {
         Some(v) if v > 0.5 => return Ok(()),
         _ if log.contains("libvvp") => {
-            "ngspice cannot load Icarus's `libvvp` library, which this Icarus Verilog may have been built without"
+            "ngspice cannot load Icarus's `libvvp` library, which this Icarus Verilog may have been built without. Install Verilator, or an Icarus built with `--enable-libvvp`"
         }
         _ => "a small check block gave no output, so ngspice's `ivlng` library does not work here",
     };
@@ -309,8 +309,17 @@ impl IcarusBackend {
                 // Icarus takes a name without `/` for one it has to look for.
                 vpi_text = vpi_text.replace('\\', "/");
             }
-            model_params.push_str(&format!(" lib_args=[\"{LIBVVP}\" \"{vpi_text}\"]"));
-            files.extend([LIBVVP.to_owned(), vpi_text]);
+            // On Windows it is a `.dll` in the program's own folder, which is found by name.
+            let mut programs = [&self.iverilog, &self.vvp]
+                .into_iter()
+                .filter(|_| cfg!(unix));
+            let beside = programs.find_map(|program| cosim::library_beside(program, LIBVVP));
+            let vvp = match beside {
+                Some(path) => cosim::model_path(&path)?,
+                None => LIBVVP.to_owned(),
+            };
+            model_params.push_str(&format!(" lib_args=[\"{vvp}\" \"{vpi_text}\"]"));
+            files.extend([vvp, vpi_text]);
         }
         Ok(CosimLibrary {
             module,

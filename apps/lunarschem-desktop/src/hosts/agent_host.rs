@@ -15,6 +15,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 
 use lunarschem_assistant::acp::{AcpClient, AcpEvent, AgentMcpServer, FormReply};
 use lunarschem_assistant::local::LocalCatalog;
@@ -27,6 +28,8 @@ use crate::hosts::local_tools_host::find_assistant_program;
 const MAX_AGENT_LINE_BYTES: usize = 4 * 1024 * 1024;
 /// How much of the assistant's error output is kept to explain a failed start.
 const MAX_STDERR_TAIL: usize = 2048;
+/// How long to wait for the rest of the error output once the assistant's answers ended.
+const LAST_WORDS_WAIT: Duration = Duration::from_millis(500);
 
 enum FromAgent {
     Line(String),
@@ -105,9 +108,9 @@ impl AgentProcess {
 
         let to_agent = spawn_writer(stdin);
         let (from_tx, from_agent) = mpsc::channel();
-        spawn_reader(stdout, from_tx, wake);
         let stderr_tail = Arc::new(Mutex::new(String::new()));
-        spawn_stderr_tail(stderr, Arc::clone(&stderr_tail));
+        let last_words = spawn_stderr_tail(stderr, Arc::clone(&stderr_tail));
+        spawn_reader(stdout, from_tx, last_words, wake);
 
         let mut client = AcpClient::new(cwd.display().to_string(), vec![tool_server]);
         let first = client.start(env!("CARGO_PKG_VERSION"));
@@ -234,6 +237,7 @@ fn spawn_writer(mut stdin: ChildStdin) -> Sender<String> {
 fn spawn_reader(
     stdout: impl Read + Send + 'static,
     tx: Sender<FromAgent>,
+    last_words: Receiver<()>,
     wake: Arc<dyn Fn() + Send + Sync>,
 ) {
     let _ = thread::Builder::new()
@@ -252,15 +256,20 @@ fn spawn_reader(
                     Ok(LineRead::Eof) | Err(_) => break,
                 }
             }
+            // Why it stopped is often its last line on the other stream.
+            let _ = last_words.recv_timeout(LAST_WORDS_WAIT);
             let _ = tx.send(FromAgent::Closed);
             wake();
         });
 }
 
-fn spawn_stderr_tail(stderr: impl Read + Send + 'static, tail: Arc<Mutex<String>>) {
+/// Keep the end of `stderr` in `tail`. The channel closes when `stderr` does.
+fn spawn_stderr_tail(stderr: impl Read + Send + 'static, tail: Arc<Mutex<String>>) -> Receiver<()> {
+    let (open, closed) = mpsc::channel();
     let _ = thread::Builder::new()
         .name("lunarschem-agent-err".into())
         .spawn(move || {
+            let _open: Sender<()> = open;
             let mut reader = BufReader::new(stderr);
             let mut buf = [0_u8; 1024];
             while let Ok(n) = reader.read(&mut buf) {
@@ -279,6 +288,7 @@ fn spawn_stderr_tail(stderr: impl Read + Send + 'static, tail: Arc<Mutex<String>
                 }
             }
         });
+    closed
 }
 
 #[cfg(all(test, unix))]

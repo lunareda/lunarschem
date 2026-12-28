@@ -53,8 +53,29 @@
   - Stop keeps the part of a waveform that was computed, marked **Stopped**. It cleared the plot.
   - A Verilog block that does not build shows the mistake in its source, not the command that built it.
   - The entries of the side menus on Home and in Preferences have names for screen readers.
-  - *Known, not changed:* going up out of a subcircuit and down again empties its undo; the first undo in the Verilog editor after moving
-    the cursor moves it back; an LVS difference by KLayout can also list a capacitor whose size is right.
+  - A Verilog block in a schematic builds with the Verilator that the app found. ngspice's `vlnggen` calls it by its bare name, and an app
+    opened from the Finder has a `PATH` without Homebrew's folder. Its folder now goes in front (`ToolAlias` in `crates/hdl`), as it did on
+    Windows. Icarus's `libvvp` is found beside the `iverilog` in use, and when a build fails and another simulator takes over, the
+    run says why. Tried with Verilator and with an Icarus 13 built with the library.
+  - F5 or **Run** on a Verilog testbench opens the Digital panel and shows a reason when it cannot run; it did nothing visible.
+  - A run says when a part that it uses is open in another tab with unsaved changes: ngspice gets the part as it was last saved.
+  - A test of another project that is still open in a tab is not run with this project's sources, which failed with a wrong reason.
+  - A sheet keeps its name when the changes before **Save As** are undone; it went back to `Untitled`.
+  - The first undo in the Verilog editor takes back a change, not the last move of the cursor.
+  - An agent working in the open app gets the Verilog sources of the project in `hdl.sources`, `hdl.lint` and `hdl.sim` without naming them.
+  - The reason of a failed simulation comes first in its message, then where ngspice stopped.
+  - **New File** and **Move** let one choose the folder from a list, and the example of a path on Windows is one of Windows.
+  - The macOS icon has the dark tile in every appearance (issue 37). In Dark Mode the light one was darkened until the mark could
+    hardly be seen. The icon that switched never was in a release: it needs a newer Xcode than the build machine has. Its code is gone.
+    *Not proven yet:* the real Dock, with the 0.0.2 build.
+  - **Web app, Save in a browser that lets no page write a file** keeps the design in the browser's storage with all its sheets, instead of a download each time;
+    **Download a Copy** is its own command (ADR 0008, section 5). Tested with the storage in memory. *Not tried:* a real browser.
+  - **Web app, shortcuts:** the browser no longer acts on the app's shortcuts, menus show the keys that work there, and Run is also
+    Ctrl/Cmd+Enter (ADR 0008, section 6). The old listener never got a key. *Not tried:* a real browser.
+  - **Web app, icon:** the browser on an iPad showed a grey letter in the tab. The files, their types and links are right in the 0.0.1 build, so the cause is
+    not known. The page now has a `favicon.ico` and a 32 pixel PNG beside the SVG, under new names. *Not proven:* that browser.
+  - *Known, not changed:* going up out of a subcircuit and down again empties its undo; an LVS difference by KLayout can also list a
+    capacitor whose size is right (fixed in LunarLayout 0.5.4).
 - **The web build works again (2026-12-27):** with the move to LunarWave `v0.6.3`, two lines of `Cargo.lock` changed as well: `ahash` and
   `tempfile` took `getrandom 0.3.4`, which does not compile for the browser without extra settings. They use `getrandom 0.4.3` as before.
   A later `cargo update` must keep that; `cargo check --target wasm32-unknown-unknown -p lunarschem-web` shows at once when it does not.
@@ -338,10 +359,10 @@
     action and `"Save & Run"` is secondary in the Simulation Command / SPICE Directive dialog;
     showed the resolved step in the Print Step placeholder (`auto (20p)` for a `20n` stop time);
     fixed `Cmd/Ctrl+Enter` on multiline directive and component fields.
-  - *37:* generated an Icon Composer `AppIcon.icon` bundle with explicit Light and Dark layers in
-    `xtask/src/icons.rs` compiled into `Assets.car` via `xcrun actool` (`Info.plist`
-    `CFBundleIconName = AppIcon`), and passed `IconData::default()` inside macOS `.app` bundles so
-    `eframe` preserves the native adaptive bundle icon instead of overwriting it at launch.
+  - *37:* passed `IconData::default()` inside macOS `.app` bundles, so that `eframe` keeps the bundle's
+    icon instead of replacing it at launch. The icon that switched between light and dark needed a newer
+    Xcode than the release builds have, so 0.0.1 came without it; since 0.0.2 the macOS icon has the dark
+    tile in every appearance.
   - *Additional UX fixes:* enabled `Space + drag` panning in every tool (`Alt + drag` in Probe)
     with `Grab` cursor feedback and dominant-axis horizontal trackpad pan; made `ClassicCad` the
     default canvas navigation preset; painted custom probe cursor icons (voltage stylus, current

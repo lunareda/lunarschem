@@ -8,6 +8,7 @@ use egui::{Align, CornerRadius, CursorIcon, Layout, RichText, Stroke, Ui, Vec2};
 use lunarschem_engine::EntryId;
 
 use crate::app::LunarSchemUi;
+use crate::app::host_keys::with_keys;
 use crate::app::types::{ShellLayoutSnapshot, primary_mod_label, shift_mod_label};
 use crate::components::panel::PanelId;
 use crate::components::status::{Tone, badge};
@@ -122,7 +123,7 @@ pub fn show_history_scrubber(
                     panel_open,
                     theme.text_primary,
                 )
-                .on_hover_text("Toggle History timeline panel [Shift+Ctrl/Cmd+H]");
+                .on_hover_text(with_keys("Toggle History timeline panel", "Shift+Ctrl/Cmd+H"));
                 if toggle_resp.clicked() {
                     toggle_panel = true;
                 }

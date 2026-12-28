@@ -30,5 +30,5 @@ saved mark compared one entry with the history of whatever level was shown.
 - Unlike xschem, going up never asks to save the child: `hier.ascend` is a command and opens no dialog. The
   child's edits stay listed until a save, and the close question covers them.
 - Editing a sheet that came from a library folder writes it back there, as xschem does.
-- Web auto-save restores the top sheet only; child edits not yet saved are lost on a browser reload (the
-  restored tab reads as changed). The CLI still writes the sheet shown with `--output`.
+- Web auto-save keeps the edited child sheets too, and every other sheet of the design since
+  2026-12-28 (ADR 0008, section 5). The CLI still writes the sheet shown with `--output`.

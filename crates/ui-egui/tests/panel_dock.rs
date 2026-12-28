@@ -358,6 +358,7 @@ fn restoring_the_workspace_returns_to_the_documents() {
             source_path: None,
             dirty: false,
             unsaved_sheets: Vec::new(),
+            sheets: Vec::new(),
             history: None,
         }],
         0,

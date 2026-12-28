@@ -130,8 +130,14 @@ impl Session {
     /// the sheet shown keeps its own name.
     pub fn set_top_document_name(&mut self, name: Option<String>) {
         match self.hierarchy_stack.first_mut() {
-            Some(root) => root.document_name = name,
-            None => self.document_name = name,
+            Some(root) => {
+                root.history.rename_document(name.as_deref());
+                root.document_name = name;
+            }
+            None => {
+                self.history.rename_document(name.as_deref());
+                self.document_name = name;
+            }
         }
     }
 

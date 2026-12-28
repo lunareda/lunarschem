@@ -421,6 +421,10 @@ impl Session {
             None if dir.is_none() && !self.lent_sources().is_empty() => {
                 Some(self.lent_sources().to_vec())
             }
+            // With none of them open in the app, the open workspace's own from disk.
+            None if dir.is_none() && !parse_bool_param(params, "schematic", false)? => {
+                self.workspace_sources()?
+            }
             None => None,
         };
         let (files, sources) = if let Some(files) = given {
@@ -466,6 +470,20 @@ impl Session {
             sources,
             include_dirs,
         })
+    }
+
+    /// The files the open workspace's `[digital]` settings list, read from disk. None without a
+    /// workspace, without such settings or in a browser.
+    fn workspace_sources(&self) -> Result<Option<Vec<HdlFile>>, EngineError> {
+        let digital = &self.project_config().digital;
+        let dir = self.workspace().and_then(|_| self.digital_folder());
+        match dir {
+            Some(dir) if !digital.sources.is_empty() && cfg!(not(target_arch = "wasm32")) => {
+                read_project_dir(&dir, &digital.sources, &digital.include_dirs, &[])
+                    .map(|(files, _)| Some(files))
+            }
+            _ => Ok(None),
+        }
     }
 
     /// `[digital]` defines with the `defines` parameter on top.

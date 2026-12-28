@@ -115,7 +115,9 @@ pub(crate) fn render_recent_card_grid(
             let kind = RecentKind::of(&entry.name);
             let ext = file_ext_badge(&entry.name);
             let is_open = open_titles.iter().any(|t| t == &entry.name);
-            let subtitle = if !folder.is_empty() {
+            let subtitle = if entry.in_browser {
+                "Saved in this browser"
+            } else if !folder.is_empty() {
                 folder.as_str()
             } else {
                 match kind {
@@ -149,6 +151,7 @@ pub(crate) fn render_recent_card_grid(
                 recent: Some(RecentFlags {
                     pinned: entry.pinned,
                     missing: entry.missing,
+                    in_browser: entry.in_browser,
                 }),
             }
         })
@@ -164,7 +167,7 @@ pub(crate) fn render_recent_card_grid(
     match action {
         CardAction::Open => ui_state.request_open_recent(entry.id.clone()),
         CardAction::TogglePin => ui_state.pin_recent(&entry.id, !entry.pinned),
-        CardAction::Remove => ui_state.remove_recent(&entry.id),
+        CardAction::Remove => ui_state.remove_recent_or_ask(&entry.id),
     }
 }
 

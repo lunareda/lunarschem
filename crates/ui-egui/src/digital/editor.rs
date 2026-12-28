@@ -7,6 +7,7 @@ use egui::{Event, Id, Key, Layout, Modifiers, RichText, TextEdit, Ui};
 use lunarschem_hdl::SymbolKind;
 
 use crate::app::LunarSchemUi;
+use crate::app::host_keys::with_keys;
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::code_view::CodeView;
 use crate::components::menu::mark_menu_open;
@@ -17,7 +18,6 @@ use crate::components::select_list::{ListRow, list_row};
 use crate::components::text_access::{AcceptSetValue, select_text};
 use crate::digital::assist::{char_index, comment_mark, complete, line_column};
 use crate::digital::highlight::highlight_hdl;
-use crate::digital::state::DigitalFile;
 use crate::digital::typing;
 use crate::layout_checks::editing::SaveTo;
 use crate::shell::phone::is_phone;
@@ -102,7 +102,10 @@ fn toolbar(
             let files = UiButton::new()
                 .icon(IconId::Folder)
                 .label("Find in Files")
-                .tooltip("Search all files of the workspace [Ctrl/Cmd+Shift+F]")
+                .tooltip(&with_keys(
+                    "Search all files of the workspace",
+                    "Ctrl/Cmd+Shift+F",
+                ))
                 .show(ui, theme);
             frame.layout.register_rect("source.find_files", files.rect);
             if files.clicked() {
@@ -174,13 +177,12 @@ fn toolbar(
             .icon(IconId::Play)
             .label("Run")
             .variant(ButtonVariant::Primary)
-            .tooltip("Run the testbench and show its waveform [F5]")
+            .tooltip(&with_keys("Run the testbench and show its waveform", "F5"))
             .enabled(runs)
             .show(ui, theme);
         frame.layout.register_rect("source.run", run.rect);
         if run.clicked() {
             ui_state.run_testbench_in_front();
-            ui_state.open_panel(PanelId::Digital);
         }
     });
 }
@@ -327,6 +329,22 @@ fn keep_undo_step(ctx: &egui::Context, id: Id, before: String) {
     state.store(ctx, id);
 }
 
+/// Whether undo or redo was pressed in the text, taken from the field, which has other steps
+/// ([`LunarSchemUi::undo_step`]). Not when typing came with it: the field keeps the order.
+fn undo_keys(ctx: &egui::Context) -> Option<bool> {
+    ctx.input_mut(|i| {
+        if i.events
+            .iter()
+            .any(|e| matches!(e, Event::Text(_) | Event::Paste(_)))
+        {
+            return None;
+        }
+        let redo = i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)
+            || i.consume_key(Modifiers::COMMAND, Key::Y);
+        (redo || i.consume_key(Modifiers::COMMAND, Key::Z)).then_some(redo)
+    })
+}
+
 /// Keep what was typed in its order when a slow frame brings several keys at once.
 /// [`editing_keys`] takes Enter and Tab before the field sees the text of the frame, so a frame ends
 /// before an Enter or Tab that follows other typing. The rest waits in `later` for the next frame.
@@ -438,6 +456,11 @@ fn text(
         .and_then(|file| file.undo_to.take())
     {
         keep_undo_step(ui.ctx(), id, before);
+    }
+    if ui.memory(|m| m.has_focus(id))
+        && let Some(redo) = undo_keys(ui.ctx())
+    {
+        ui_state.digital.step = Some(redo);
     }
     let mut edited = ui_state.undo_step(ui.ctx(), tab, id);
     if phone || !ui.memory(|m| m.has_focus(id)) {
@@ -707,16 +730,21 @@ impl LunarSchemUi {
             return false;
         };
         let cursor = state.cursor.char_range().unwrap_or_default();
-        let now = (cursor, file.text.clone());
+        let mut now = (cursor, file.text.clone());
         let mut undoer = state.undoer();
-        let step = if redo {
-            undoer.redo(&now)
-        } else {
-            undoer.undo(&now)
-        };
-        let Some((cursor, text)) = step.cloned() else {
-            return false;
-        };
+        // The field counts a moved cursor as a step too, which nobody would see happen.
+        while now.1 == file.text {
+            let step = if redo {
+                undoer.redo(&now)
+            } else {
+                undoer.undo(&now)
+            };
+            let Some(step) = step.cloned() else {
+                return false;
+            };
+            now = step;
+        }
+        let (cursor, text) = now;
         file.text = text;
         state.set_undoer(undoer);
         state.cursor.set_char_range(Some(cursor));
@@ -742,7 +770,7 @@ impl LunarSchemUi {
         }
         self.digital.typed_at = None;
         let source = self.front_source().and_then(|tab| self.source_file(tab));
-        if source.is_some_and(DigitalFile::is_source) {
+        if source.is_some_and(|file| file.is_source() && !file.elsewhere) {
             self.start_hdl(true, true);
         }
     }

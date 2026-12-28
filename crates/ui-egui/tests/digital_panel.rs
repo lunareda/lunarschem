@@ -228,6 +228,38 @@ fn a_run_without_signals_says_so_and_opens_no_waveform() -> Result<(), String> {
     Ok(())
 }
 
+/// The tab of another workspace's testbench stays open, but the new workspace neither lists nor runs it.
+#[test]
+fn a_test_of_another_workspace_is_not_run_in_this_one() {
+    let mut h = with_sources(true);
+    let bench = OpenedHdlFile {
+        path: "tb/tb_old.v".to_owned(),
+        text: "module tb_old; initial $finish; endmodule\n".to_owned(),
+        disk_path: Some("/old/tb/tb_old.v".to_owned()),
+    };
+    h.app.workspace_opened("/old", Vec::new());
+    h.app.deliver_hdl_project(vec![bench]);
+    let index = h.app.digital.files.len() - 1;
+    h.app.open_source(index);
+    h.idle(3);
+    let lists = |h: &Harness| h.app.hdl_tests().iter().any(|t| t == "tb_old");
+    let runs = |h: &mut Harness| {
+        h.app.drain_platform_requests();
+        h.app.run_or_stop();
+        let asked = h.app.drain_platform_requests();
+        h.app.stop_hdl();
+        let is_run = |r: &PlatformRequest| matches!(r, PlatformRequest::RunHdl { .. });
+        asked.iter().any(is_run)
+    };
+    assert!(lists(&h) && runs(&mut h));
+    for (root, own) in [("/new", false), ("/newer", false), ("/old", true)] {
+        h.app.workspace_opened(root, Vec::new());
+        h.app.open_source(index);
+        h.idle(3);
+        assert_eq!((lists(&h), runs(&mut h)), (own, own), "{root}");
+    }
+}
+
 #[test]
 fn a_message_click_shows_its_line() -> Result<(), String> {
     let mut h = with_sources(true);
@@ -327,9 +359,21 @@ fn a_source_tab_edits_saves_and_replaces() -> Result<(), String> {
     let text = changed.first().map(|s| s.text.as_str());
     assert_eq!(text, Some(format!("{COUNTER}// note ").as_str()));
 
+    // A moved cursor is no step of its own: the first undo takes the text back, and redo brings it.
+    for _ in 0..3 {
+        h.key(Key::ArrowUp, Modifiers::NONE);
+        h.idle(90);
+    }
     h.key(Key::Z, Modifiers::COMMAND);
     h.idle(2);
     assert!(h.app.unsaved_sources().is_empty(), "undo takes it back");
+    h.key(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
+    h.idle(2);
+    let changed = h.app.unsaved_sources();
+    let text = changed.first().map(|s| s.text.as_str());
+    assert_eq!(text, Some(format!("{COUNTER}// note ").as_str()));
+    h.key(Key::Z, Modifiers::COMMAND);
+    h.idle(2);
 
     // Typed faster than the frames come: every key keeps its place.
     let enter = || Event::Key {

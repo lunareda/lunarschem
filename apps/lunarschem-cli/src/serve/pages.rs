@@ -178,6 +178,7 @@ fn content_type(path: &Path) -> &'static str {
         "webmanifest" => "application/manifest+json",
         "svg" => "image/svg+xml",
         "png" => "image/png",
+        "ico" => "image/x-icon",
         "zip" => "application/zip",
         _ => "application/octet-stream",
     }

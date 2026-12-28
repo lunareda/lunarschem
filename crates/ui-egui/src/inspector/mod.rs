@@ -13,6 +13,7 @@ use egui::{Align, Layout};
 use lunarschem_core::{Document, SymbolResolver};
 use serde_json::{Value, json};
 
+use crate::app::host_keys::with_keys;
 use crate::app::{LunarSchemUi, ShellLayoutSnapshot};
 use crate::components::panel::PanelView;
 use crate::components::prop_rows::{NewProp, PropRow, PropRows};
@@ -199,7 +200,7 @@ fn show_inspector_body(
                     if icon_button(
                         ui,
                         IconId::RotateCw,
-                        "Rotate 90° [Ctrl/Cmd+R]",
+                        &with_keys("Rotate 90°", "Ctrl/Cmd+R"),
                         theme.text_primary,
                         true,
                     )
@@ -342,7 +343,7 @@ fn show_inspector_body(
                         if edit_btn.clicked() {
                             ui_state.open_directive_dialog(Some(idx));
                         }
-                        let run_btn = ui.small_button("Run [F5]");
+                        let run_btn = ui.small_button(with_keys("Run", "F5"));
                         layout.register_rect("inspector.action.run_sim", run_btn.rect);
                         if run_btn.clicked() {
                             ui_state.trigger_run_sim_interactive();
@@ -483,7 +484,7 @@ fn show_multi_selection(
             if icon_button(
                 ui,
                 IconId::RotateCw,
-                "Rotate Selected [Ctrl/Cmd+R]",
+                &with_keys("Rotate Selected", "Ctrl/Cmd+R"),
                 theme.text_primary,
                 true,
             )

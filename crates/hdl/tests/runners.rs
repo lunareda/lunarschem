@@ -434,5 +434,32 @@ fn a_verilog_block_builds_for_cosimulation_and_is_cached() -> Result<(), HdlErro
     assert!(second.cache_hit);
     assert_eq!(second.model_params, first.model_params);
     let _ = std::fs::remove_dir_all(&cache);
+
+    // ngspice's script runs the Verilator that was found or set, not the one that `PATH` has, if any: an
+    // app opened from a file manager has a short `PATH`.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let folder = scratch("cosim-own-verilator");
+        std::fs::create_dir_all(&folder).map_err(|e| HdlError::Run(e.to_string()))?;
+        let (own, calls) = (folder.join("my-verilator"), folder.join("calls"));
+        let real = lunarschem_toolpaths::program(lunarschem_toolpaths::Tool::Verilator);
+        let text = format!(
+            "#!/bin/sh\necho \"$1\" >> '{}'\nexec '{}' \"$@\"\n",
+            calls.display(),
+            real.display()
+        );
+        std::fs::write(&own, text)
+            .and_then(|()| std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o755)))
+            .map_err(|e| HdlError::Run(e.to_string()))?;
+        let backend = VerilatorBackend {
+            verilator: own,
+            cache: Some(folder.join("cache")),
+        };
+        backend.build_cosim(&request, &never)?;
+        let calls = std::fs::read_to_string(&calls).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&folder);
+        assert!(calls.contains("--Mdir"), "{calls}");
+    }
     Ok(())
 }

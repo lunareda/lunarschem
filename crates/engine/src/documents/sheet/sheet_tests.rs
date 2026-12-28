@@ -255,3 +255,32 @@ fn a_file_with_the_same_name_does_not_replace_a_built_in_symbol() -> TestResult 
     assert_eq!(pins(&s), Some(before));
     Ok(())
 }
+
+#[test]
+fn the_sheets_of_a_design_are_its_own_ones_down_the_hierarchy_as_they_are_now() -> TestResult {
+    let mut s = hierarchy()?;
+    s.execute(
+        "lib.register_schematic",
+        &json!({ "name": "subcell.sch", "text": "v {xschem version=3.4.8}\nC {deep.sym} 0 0 0 0 {name=x1}\nC {devices/res.sym} 0 90 0 0 {name=R1}\n" }),
+    )?;
+    for name in ["deep.sch", "unused.sch"] {
+        s.execute(
+            "lib.register_schematic",
+            &json!({ "name": name, "text": "v {xschem version=3.4.8}\nN 0 0 40 0 {lab=SUB}\n" }),
+        )?;
+    }
+    let names = |s: &Session| -> Vec<String> {
+        let sheets = s.sheets_of_design().into_iter();
+        sheets.map(|(name, _, _)| name).collect()
+    };
+    let all = ["deep.sch", "subcell.sch"];
+    assert_eq!(names(&s), all);
+    // From inside, with an edit that is in no file yet.
+    s.execute("hier.descend", &json!({ "instance": "x1" }))?;
+    add_wire(&mut s, "Add wire");
+    assert_eq!(names(&s), all);
+    let sheets = s.sheets_of_design();
+    let shown = sheets.iter().find(|(name, _, _)| name == "subcell.sch");
+    assert!(shown.is_some_and(|(_, _, text)| text.contains("\nN 0 20 40 20")));
+    Ok(())
+}

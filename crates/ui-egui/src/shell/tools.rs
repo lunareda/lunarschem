@@ -4,6 +4,7 @@
 //! defined once. What a tool does, and when it is on or chosen, is in
 //! [`super::tool_actions`].
 
+use crate::app::host_keys::with_keys;
 use crate::app::types::ToolMenu;
 use crate::style::icons::IconId;
 
@@ -77,11 +78,7 @@ impl Tool {
     /// `Name [Shortcut]`, for tooltips.
     #[must_use]
     pub fn tooltip(&self, label: &str) -> String {
-        if self.shortcut.is_empty() {
-            label.to_owned()
-        } else {
-            format!("{label} [{}]", self.shortcut)
-        }
+        with_keys(label, self.shortcut)
     }
 
     /// Whether it can sit on the quick bar.

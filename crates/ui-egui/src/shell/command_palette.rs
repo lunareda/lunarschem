@@ -5,6 +5,8 @@ use egui::{Align, Id, Layout, Rect};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::app::host_keys::shown;
+use crate::app::types::AppView;
 use crate::app::{LunarSchemUi, ShellLayoutSnapshot};
 use crate::components::overlay::Overlay;
 use crate::components::search_box::SearchBox;
@@ -143,12 +145,17 @@ pub fn show_command_palette(
                         empty_state(ui, "No matching commands", "Try another word.", theme);
                         return;
                     }
+                    let tools: Vec<(Option<IconId>, String)> = filtered
+                        .iter()
+                        .map(|(e, _)| icon_and_shortcut(&e.id))
+                        .map(|(icon, keys)| (icon, shown(keys)))
+                        .collect();
                     let rows: Vec<ListRow<'_>> = filtered
                         .iter()
-                        .map(|(e, section)| {
-                            let (icon, shortcut) = icon_and_shortcut(&e.id);
+                        .zip(&tools)
+                        .map(|((e, section), (icon, shortcut))| {
                             let mut row = ListRow::new(&e.label)
-                                .icon(icon)
+                                .icon(*icon)
                                 .section(section)
                                 .enabled(e.enabled);
                             if !shortcut.is_empty() {
@@ -218,6 +225,8 @@ pub(crate) const NEW_LAYOUT_ID: &str = "file.new_layout";
 pub(crate) const NEW_VERILOG_ID: &str = "file.new_verilog";
 pub(crate) const OPEN_LAYOUT_ID: &str = "file.open_layout";
 pub(crate) const OPEN_WAVEFORMS_ID: &str = "file.open_waveforms";
+/// In a browser only: a file of the document in front.
+pub(crate) const DOWNLOAD_COPY_ID: &str = "file.download_copy";
 /// Opens Preferences. The app's own command, not the engine's.
 pub(crate) const PREFERENCES_ID: &str = "ui.preferences";
 /// Opens the Keyboard Shortcuts overlay.
@@ -305,6 +314,12 @@ fn query_commands(ui_state: &mut LunarSchemUi) -> Vec<PaletteEntry> {
         ("workspace.close", "Close Workspace", "workspace", ws_open),
     ]
     .into_iter()
+    .chain(ui_state.offers_download().then_some((
+        DOWNLOAD_COPY_ID,
+        "Download a Copy",
+        "file",
+        ui_state.view == AppView::Workspace,
+    )))
     .map(|(id, label, category, enabled)| PaletteEntry {
         id: id.to_owned(),
         label: label.to_owned(),
@@ -383,6 +398,7 @@ fn icon_and_shortcut(id: &str) -> (Option<IconId>, &'static str) {
         }
         "workspace.search_files" => Some((Some(IconId::Search), "Ctrl/Cmd+Shift+F")),
         "doc.new" => Some((Some(IconId::FileText), "")),
+        DOWNLOAD_COPY_ID => Some((Some(IconId::Download), "")),
         _ => None,
     };
     if let Some(found) = extra {

@@ -2,7 +2,7 @@
 //! Quick-Sim configuration & log drawer, async simulation request/delivery
 //! helpers, click-net probing, and DC operating-point canvas badge synthesis.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use egui::{RichText, Ui};
 use lunarschem_core::Point;
@@ -12,6 +12,7 @@ use lunarwave::format_si;
 use serde_json::{Value, json};
 
 use crate::app::LunarSchemUi;
+use crate::app::host_keys::with_keys;
 use crate::app::tabs::{PlatformRequest, suggested_netlist_name};
 use crate::app::types::{
     CosimPlan, NetlistExportFormat, OpBadge, ShellLayoutSnapshot, SimRunStatus,
@@ -31,6 +32,7 @@ use crate::style::icons::{IconId, icon_label_button};
 use crate::style::theme::UiTheme;
 use crate::style::typography::code_font_id;
 use crate::waveform::state::WaveformUiState;
+use crate::workspace::normalize_path;
 
 /// Part of a running simulation's results.
 #[derive(Debug, Clone)]
@@ -458,6 +460,7 @@ impl LunarSchemUi {
         self.sim_ui.last_prepared_deck = Some(deck.clone());
         self.clear_error();
         self.warn_of_shorts();
+        self.warn_of_unsaved_parts();
         self.sim_ui.status = SimRunStatus::Running {
             run_id,
             summary: summary.clone(),
@@ -506,6 +509,35 @@ impl LunarSchemUi {
             let text = format!("The schematic has a {first}{more}.");
             self.toasts.push(Severity::Warning, text);
         }
+    }
+
+    /// Say that a subcircuit of the design is open in another tab with changes that are not saved: the
+    /// run has the sheet as its file is, which is not what the user sees there.
+    pub(crate) fn warn_of_unsaved_parts(&mut self) {
+        let sources = self.session.sheet_sources.values();
+        let used: BTreeSet<String> = sources.map(|path| normalize_path(path)).collect();
+        let names: Vec<String> = self
+            .tab_summaries()
+            .into_iter()
+            .filter(|tab| tab.dirty && !tab.active)
+            .filter(|tab| {
+                let path = tab.source_path.as_deref();
+                path.is_some_and(|path| used.contains(&normalize_path(path)))
+            })
+            .map(|tab| tab.file_title)
+            .collect();
+        if names.is_empty() {
+            return;
+        }
+        let (has, its) = match names.len() {
+            1 => ("has", "its saved file"),
+            _ => ("have", "their saved files"),
+        };
+        let text = format!(
+            "{} {has} changes that aren't saved. This run uses {its}: save, then run again.",
+            names.join(", ")
+        );
+        self.toasts.push(Severity::Warning, text);
     }
 
     /// Run ids are never reused, so hosts can cancel and deliver by id alone.
@@ -1138,7 +1170,7 @@ fn show_settings_and_status(
 
     ui.checkbox(
         &mut ui_state.auto_fit_on_sim,
-        "Auto-fit schematic on Run [F5]",
+        with_keys("Auto-fit schematic on Run", "F5"),
     );
     layout.register("sim.auto_fit_on_sim");
 
@@ -1162,7 +1194,13 @@ fn show_settings_and_status(
             }
             layout.register("sim.stop");
         } else {
-            let run = icon_label_button(ui, IconId::Play, "Run [F5]", false, theme.accent);
+            let run = icon_label_button(
+                ui,
+                IconId::Play,
+                &with_keys("Run", "F5"),
+                false,
+                theme.accent,
+            );
             if run.clicked() {
                 ui_state.trigger_run_sim();
             }
@@ -1308,7 +1346,7 @@ fn show_log_or_deck(
         (
             ui_state.session.sim_last_log(),
             "sim_drawer_log_text",
-            "No ngspice log yet — run simulation [F5].",
+            with_keys("No ngspice log yet — run simulation", "F5") + ".",
         )
     } else if ui_state.sim_ui.show_deck_preview {
         (
@@ -1318,7 +1356,7 @@ fn show_log_or_deck(
                 .as_deref()
                 .or_else(|| ui_state.session.sim_last_deck()),
             "sim_drawer_deck_text",
-            "No prepared SPICE deck yet — run simulation [F5].",
+            with_keys("No prepared SPICE deck yet — run simulation", "F5") + ".",
         )
     } else {
         return;

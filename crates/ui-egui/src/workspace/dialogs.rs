@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Modal dialogs for creating workspaces, files, folders, renaming, and deleting.
 
-use egui::{Context, Id, RichText};
+use egui::{Context, Id, Response, RichText};
 
 use lunarschem_script::WorkspaceFormat;
 use lunarschem_script::starter::{Starter, WorkspaceKind};
@@ -84,7 +84,11 @@ pub(crate) fn show_workspace_dialog(
                             .add(
                                 egui::TextEdit::singleline(parent_dir)
                                     .margin(crate::style::INPUT_MARGIN)
-                                    .hint_text("/path/to/projects")
+                                    .hint_text(if cfg!(windows) {
+                                        "C:\\Users\\me\\projects"
+                                    } else {
+                                        "/path/to/projects"
+                                    })
                                     .desired_width(w),
                             )
                             .accept_set_value(ui, parent_dir);
@@ -215,6 +219,11 @@ pub(crate) fn show_workspace_dialog(
             kind,
         } => {
             let (title, ext) = (kind.title(), kind.extension());
+            let mut folders =
+                move_target_options(ui_state.workspace_ui.dirs_for_root(root), "", false);
+            if !folders.contains(dir) {
+                folders.push(dir.clone());
+            }
             let validation = validate_entry_name(name);
             let error_msg = validation.as_ref().err().copied();
             let tried_id = Id::new("workspace_new_file_tried");
@@ -237,16 +246,14 @@ pub(crate) fn show_workspace_dialog(
                 |ui| {
                     ui.label(panel_title(title, theme));
                     ui.separator();
-                    let folder_label = if dir.is_empty() {
-                        "(workspace root)".to_owned()
-                    } else {
-                        format!("{dir}/")
-                    };
-                    ui.label(muted_caption(format!("In {folder_label}"), theme));
-                    ui.add_space(4.0);
                     Form::new("workspace_new_file_form").show(ui, |form| {
                         let resp = form.name("File name", name);
                         rects.push(("modal.workspace_dialog.name", resp.rect));
+                        form.row("Folder", |ui| {
+                            let resp =
+                                folder_select(ui, "workspace_new_file_folder", dir, &folders);
+                            rects.push(("modal.workspace_dialog.folder", resp.rect));
+                        });
                     });
                     ui.label(muted_caption(
                         format!("If no extension is typed, `{ext}` is added automatically."),
@@ -426,18 +433,8 @@ pub(crate) fn show_workspace_dialog(
                 ui.add_space(4.0);
                 Form::new("workspace_move_form").show(ui, |form| {
                     form.row("Destination", |ui| {
-                        let select_w = ui.available_width().clamp(120.0, 220.0);
-                        let mut select = Select::new("workspace_move_target", target_dir);
-                        for dir in &options {
-                            let label = if dir.is_empty() {
-                                "(workspace root)".to_owned()
-                            } else {
-                                dir.clone()
-                            };
-                            select = select.option(dir.clone(), label);
-                        }
-                        let resp = select.width(select_w).show(ui);
-                        rects.push(("modal.workspace_dialog.move_target", resp.response.rect));
+                        let resp = folder_select(ui, "workspace_move_target", target_dir, &options);
+                        rects.push(("modal.workspace_dialog.move_target", resp.rect));
                     });
                 });
             });
@@ -508,6 +505,32 @@ pub(crate) fn show_workspace_dialog(
                 None => Outcome::Keep(dialog),
             }
         }
+        WorkspaceDialogState::DeleteStored { id, name } => {
+            let outcome = Dialog::without_primary(DialogButton::id(
+                "Cancel",
+                "modal.workspace_dialog.cancel",
+            ))
+            .danger(DialogButton::id(
+                "Delete Design",
+                "modal.workspace_dialog.confirm",
+            ))
+            .enter(false)
+            .show_modal(ctx, theme, Id::new("stored_delete_modal"), layout, |ui| {
+                ui.label(panel_title("Delete Design?", theme));
+                ui.separator();
+                let what = format!("\u{201c}{name}\u{201d} will be deleted from this browser.");
+                ui.label(RichText::new(what).color(theme.text_primary));
+                ui.label(muted_caption("Copies that you downloaded stay.", theme));
+            });
+            match outcome {
+                Some(DialogOutcome::Extra) => {
+                    let id = id.clone();
+                    Outcome::Submit(vec![PlatformRequest::DeleteStoredDesign { id }])
+                }
+                Some(DialogOutcome::Cancel | DialogOutcome::Primary) => Outcome::Cancel,
+                None => Outcome::Keep(dialog),
+            }
+        }
         WorkspaceDialogState::SaveAs {
             root,
             tab_id,
@@ -515,6 +538,8 @@ pub(crate) fn show_workspace_dialog(
             dir,
             name,
         } => {
+            // Without a folder it is the browser's storage.
+            let stored = root.is_empty();
             let folders = move_target_options(ui_state.workspace_ui.dirs_for_root(root), "", false);
             let validation = validate_entry_name(name);
             let outcome = Dialog::new(
@@ -531,11 +556,19 @@ pub(crate) fn show_workspace_dialog(
                 |ui| {
                     ui.label(panel_title("Save As", theme));
                     ui.separator();
-                    ui.label(muted_caption(format!("In {root}"), theme));
+                    let place = if stored {
+                        "In this browser".to_owned()
+                    } else {
+                        format!("In {root}")
+                    };
+                    ui.label(muted_caption(place, theme));
                     ui.add_space(4.0);
                     Form::new("workspace_save_as_form").show(ui, |form| {
                         let resp = form.name("File name", name);
                         rects.push(("modal.workspace_dialog.name", resp.rect));
+                        if stored {
+                            return;
+                        }
                         form.row("Folder", |ui| {
                             let width = ui.available_width().clamp(120.0, 220.0);
                             let mut select = Select::new("workspace_save_as_folder", dir);
@@ -555,7 +588,12 @@ pub(crate) fn show_workspace_dialog(
             );
             match (outcome, validation) {
                 (Some(DialogOutcome::Primary), Ok(clean)) => {
-                    Outcome::Save(*tab_id, *close, format!("{root}/{}", join_rel(dir, &clean)))
+                    let path = if stored {
+                        clean
+                    } else {
+                        format!("{root}/{}", join_rel(dir, &clean))
+                    };
+                    Outcome::Save(*tab_id, *close, path)
                 }
                 (Some(DialogOutcome::Cancel), _) => Outcome::Cancel,
                 _ => Outcome::Keep(dialog),
@@ -592,6 +630,21 @@ pub(crate) fn show_workspace_dialog(
         }
     }
     ctx.request_repaint();
+}
+
+/// A choice of one of the workspace's folders; the empty one is the workspace itself.
+fn folder_select(ui: &mut egui::Ui, id: &str, chosen: &mut String, folders: &[String]) -> Response {
+    let width = ui.available_width().clamp(120.0, 220.0);
+    let mut select = Select::new(id, chosen);
+    for dir in folders {
+        let label = if dir.is_empty() {
+            "(workspace root)".to_owned()
+        } else {
+            dir.clone()
+        };
+        select = select.option(dir.clone(), label);
+    }
+    select.width(width).show(ui).response
 }
 
 /// Destination folders selectable in the Move dialog, excluding self/descendants.

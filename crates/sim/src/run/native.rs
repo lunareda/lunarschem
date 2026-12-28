@@ -509,19 +509,17 @@ impl NativeNgspiceBackend {
         let raw_bytes = match raw {
             // Without one finished analysis, ngspice writes its table of constants.
             Ok(bytes) if raw_columns::only_constants(&bytes) => {
-                let excerpt = format_ngspice_failure_log(&stdout_text, &stderr_text, 30);
-                return Err(SimError::ExecutionFailed(format!(
-                    "ngspice exited with code {exit_code} and gave no results\n{excerpt}"
-                )));
+                return Err(no_results(exit_code, &stdout_text, &stderr_text));
             }
             Ok(bytes) if !bytes.is_empty() => bytes,
             Ok(_) => {
-                let excerpt = format_ngspice_failure_log(&stdout_text, &stderr_text, 30);
-                return Err(SimError::ExecutionFailed(format!(
-                    "ngspice exited with code {exit_code} and produced an empty .raw file\n{excerpt}"
-                )));
+                return Err(no_results(exit_code, &stdout_text, &stderr_text));
             }
             Err(SimError::LimitExceeded(msg)) => return Err(SimError::LimitExceeded(msg)),
+            // A netlist it cannot read: no file at all.
+            Err(_) if !raw_path.exists() => {
+                return Err(no_results(exit_code, &stdout_text, &stderr_text));
+            }
             Err(err) => {
                 let excerpt = format_ngspice_failure_log(&stdout_text, &stderr_text, 30);
                 return Err(SimError::ExecutionFailed(format!(
@@ -1025,6 +1023,17 @@ fn is_diagnostic_error_line(line: &str) -> bool {
     ]
     .iter()
     .any(|kw| lower.contains(kw))
+}
+
+/// A run that ended without results: what ngspice says is wrong comes first, how it ended last.
+fn no_results(exit_code: i32, stdout: &str, stderr: &str) -> SimError {
+    let excerpt = format_ngspice_failure_log(stdout, stderr, 30);
+    let end = format!("ngspice exited with code {exit_code} and gave no results");
+    SimError::ExecutionFailed(if excerpt.is_empty() {
+        end
+    } else {
+        format!("{excerpt}\n{end}")
+    })
 }
 
 fn format_ngspice_failure_log(stdout: &str, stderr: &str, max_lines: usize) -> String {

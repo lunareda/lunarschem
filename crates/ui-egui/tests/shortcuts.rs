@@ -148,6 +148,7 @@ fn shortcuts() -> Vec<Case> {
         case(ArrowRight, NONE, selected),
         case(ArrowRight, SHIFT, plain),
         case(F5, NONE, plain),
+        case(Enter, CMD, plain),
         case(Space, NONE, wiring),
         case(X, NONE, selected),
         case(Y, NONE, selected),

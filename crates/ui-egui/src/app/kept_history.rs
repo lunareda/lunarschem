@@ -14,7 +14,7 @@ use lunarschem_engine::text_fingerprint;
 use serde_json::{Value, json};
 
 use crate::app::LunarSchemUi;
-use crate::app::saving::{SheetFile, restore_sheet};
+use crate::app::saving::{SheetFile, register_sheet};
 use crate::app::tabs::{PlatformRequest, infer_export_format};
 use crate::components::toast::Severity;
 
@@ -150,7 +150,7 @@ impl LunarSchemUi {
     ) {
         let tab_id = self.active_tab_id;
         for sheet in unsaved_sheets {
-            restore_sheet(&mut self.session, sheet);
+            register_sheet(&mut self.session, sheet, true);
         }
         if self.keep_history
             && let Some(history) = history

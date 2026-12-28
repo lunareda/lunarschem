@@ -6,12 +6,14 @@ pub mod actions;
 pub mod appearance;
 mod auto_fit;
 pub(crate) mod beside;
+pub mod browser_saves;
 pub(crate) mod canvas_windows;
 pub mod docs;
 pub(crate) mod document_panels;
 pub(crate) mod escape;
 pub mod file_tabs;
 mod frame;
+pub mod host_keys;
 mod host_status;
 pub mod kept_history;
 mod layout;
@@ -157,6 +159,8 @@ pub struct LunarSchemUi {
     pub command_palette_recent: Vec<String>,
     /// The host draws the menus in the system menu bar.
     pub(crate) native_menu_bar: bool,
+    /// Where the host saves a design.
+    pub file_host: browser_saves::FileHost,
     /// The app's update state, shared with every tab's session (ADR 0036).
     pub(crate) updates: lunarschem_engine::app_update::AppUpdates,
     pub(crate) update_notice: updates::UpdateNoticeState,
@@ -425,6 +429,7 @@ impl LunarSchemUi {
             command_palette_selected: None,
             command_palette_recent: Vec::new(),
             native_menu_bar: false,
+            file_host: browser_saves::FileHost::Disk,
             updates: lunarschem_engine::app_update::AppUpdates::default(),
             update_notice: updates::UpdateNoticeState::default(),
             native_commands: Vec::new(),

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Categorized 2-pane `Preferences` subpage (`LOOK` / `WORK` / `RUNTIME`) for Home.
 
+use crate::app::host_keys::with_keys;
 use crate::style::typography::CANVAS_TEXT_STEP;
 use egui::{
     CornerRadius, CursorIcon, Frame, Margin, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2,
@@ -522,7 +523,13 @@ fn render_prefs_simulation(
     );
     layout.register("prefs.sim.auto_fit_on_sim");
     ui.label(muted_caption(
-        "Frames the schematic cleanly inside the unoccluded viewport when Run [F5] or SplitRight opens.",
+        format!(
+            "{} or SplitRight opens.",
+            with_keys(
+                "Frames the schematic cleanly inside the unoccluded viewport when Run",
+                "F5"
+            )
+        ),
         theme,
     ));
     ui.add_space(6.0);

@@ -6,6 +6,7 @@
 use egui::{Align2, Area, Context, Id, Key, Margin, Modifiers, Order, Pos2, Rect, RichText, Ui};
 
 use crate::app::LunarSchemUi;
+use crate::app::host_keys::with_keys;
 use crate::app::types::{ShellLayoutSnapshot, ToolMenu};
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::menu::{DROPDOWN_WIDTH, dropdown, dropdown_max_height};
@@ -291,7 +292,7 @@ fn show_menu_row(
     ui.separator();
     let search = UiButton::new()
         .icon(IconId::Search)
-        .tooltip("Search commands [Ctrl/Cmd+K]")
+        .tooltip(&with_keys("Search commands", "Ctrl/Cmd+K"))
         .selected(ui_state.command_palette_open)
         .show(ui, theme);
     if search.clicked() {

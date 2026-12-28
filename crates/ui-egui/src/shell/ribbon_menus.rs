@@ -6,6 +6,7 @@
 use egui::{Align, Layout, Rect, RichText, Sense, Ui, Vec2};
 
 use crate::app::LunarSchemUi;
+use crate::app::host_keys::shown;
 use crate::app::types::{ShellLayoutSnapshot, ToolMenu, WaveformViewMode, format_grid_spacing};
 use crate::components::panel::{PanelId, PlacementSwitcher, spec as panel_spec};
 use crate::shell::tool_actions::{enabled, label, run, selected, toggles};
@@ -76,7 +77,7 @@ pub(super) fn menu_row_sized(
             painter.text(
                 rect.right_center() - Vec2::new(8.0, 0.0),
                 egui::Align2::RIGHT_CENTER,
-                tool.shortcut,
+                shown(tool.shortcut),
                 font,
                 theme.text_muted,
             );

@@ -19,6 +19,7 @@ use lunarschem_engine::{FileStamp, Session};
 use serde_json::{Value, json};
 
 use crate::app::LunarSchemUi;
+use crate::app::browser_saves::{sheet_params, with_design_ending};
 use crate::app::tabs::{
     PlatformRequest, TabSlot, current_native_name, file_name_from_path, infer_export_format,
 };
@@ -65,10 +66,12 @@ pub(crate) struct PendingReplace {
     pub save_as: bool,
     /// The file already picked by Save As for the design itself.
     pub picked: Option<String>,
+    /// The file is a design kept in the browser that only has the same name.
+    pub stored: bool,
 }
 
-/// Put a sheet or symbol whose edits are in no file back into `session`.
-pub(crate) fn restore_sheet(session: &mut Session, sheet: &SheetFile) {
+/// Put a sheet or symbol into `session`; `unsaved` says that its edits are in no file.
+pub(crate) fn register_sheet(session: &mut Session, sheet: &SheetFile, unsaved: bool) {
     let lower = sheet.name.to_ascii_lowercase();
     let command = if [".sym", ".lsym", ".fsym"]
         .iter()
@@ -78,8 +81,7 @@ pub(crate) fn restore_sheet(session: &mut Session, sheet: &SheetFile) {
     } else {
         "lib.register_schematic"
     };
-    let params = json!({ "name": sheet.name, "text": sheet.text, "unsaved": true });
-    let _ = session.execute(command, &params);
+    let _ = session.execute(command, &sheet_params(sheet, unsaved));
 }
 
 impl LunarSchemUi {
@@ -439,12 +441,17 @@ impl LunarSchemUi {
             close,
             save_as,
             picked: picked.or(known),
+            stored: false,
         });
     }
 
     /// Take the record of `save_id` of a document, source or layout, if it is still the newest:
     /// whether it closes the tab, and the file picked for it.
-    fn take_any_save(&mut self, tab_id: u64, save_id: u64) -> Option<(bool, Option<String>)> {
+    pub(crate) fn take_any_save(
+        &mut self,
+        tab_id: u64,
+        save_id: u64,
+    ) -> Option<(bool, Option<String>)> {
         if let Some(save) = self.take_save(tab_id, save_id) {
             return Some((save.close, save.picked));
         }
@@ -501,6 +508,14 @@ impl LunarSchemUi {
         } else if self.file_tab(tab_id).is_some() {
             self.save_layout_at(tab_id, close, path);
         } else {
+            let path = if self.saves_in_browser() {
+                let symbol = self
+                    .tab_document(tab_id)
+                    .is_some_and(|(session, _)| matches!(session.document, Document::Symbol(_)));
+                with_design_ending(&path, symbol)
+            } else {
+                path
+            };
             self.write_tab(tab_id, close, Some(path), false);
         }
     }
@@ -599,7 +614,7 @@ impl LunarSchemUi {
     }
 
     /// No history entry matches the file, so the tab reads as changed.
-    fn mark_tab_changed(&mut self, tab_id: u64) {
+    pub(crate) fn mark_tab_changed(&mut self, tab_id: u64) {
         if self.active_tab_id == tab_id {
             self.saved_entry = None;
             return;

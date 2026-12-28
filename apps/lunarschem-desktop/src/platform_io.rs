@@ -838,6 +838,10 @@ pub(crate) fn process_platform_requests_with_env(
                     None => Ok(()),
                 }
             }
+            // Only browsers offer these.
+            PlatformRequest::DownloadCopy { .. } | PlatformRequest::DeleteStoredDesign { .. } => {
+                Ok(())
+            }
             PlatformRequest::ExportXschem(export) => {
                 match dialogs.pick_export_folder(workspace_default_dir(ui, true).as_deref()) {
                     Some(parent) => write_xschem_export(ui, &parent, &export),

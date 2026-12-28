@@ -579,8 +579,8 @@ impl Drop for DesktopApp {
 }
 
 /// True on macOS when launched from an installed `.app` bundle (`*.app/Contents/MacOS/...`).
-/// In that case macOS already supplies the adaptive Light/Dark bundle icon (`Assets.car` / `.icns`)
-/// and calling `with_icon` would overwrite it at runtime with a static light PNG (issue #37).
+/// In that case macOS already shows the bundle's `icon.icns`, which has every size, and calling
+/// `with_icon` would replace it with the one size built into the program (issue #37).
 #[cfg(target_os = "macos")]
 fn running_in_app_bundle() -> bool {
     env::current_exe().ok().is_some_and(|p| {
@@ -603,7 +603,7 @@ fn running_in_app_bundle() -> bool {
 /// `cargo xtask icons`; on macOS the Dock's version, with the room around the tile that
 /// macOS icons have. Inside a macOS `.app` bundle, returning an empty `IconData::default()`
 /// tells `eframe` neither to install its built-in `"e"` fallback icon nor to call
-/// `NSApp.setApplicationIconImage:`, preserving the adaptive Light/Dark bundle icon (issue #37).
+/// `NSApp.setApplicationIconImage:`, so the Dock keeps the bundle's icon (issue #37).
 fn window_icon() -> Option<egui::IconData> {
     if running_in_app_bundle() {
         return Some(egui::IconData::default());

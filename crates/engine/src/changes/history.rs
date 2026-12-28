@@ -117,6 +117,16 @@ impl History {
         self.archived_branch = None;
     }
 
+    /// The sheet is saved under another name. Every step has it then: undo changes the drawing, not the
+    /// file it belongs to.
+    pub(crate) fn rename_document(&mut self, name: Option<&str>) {
+        let replaced = self.archived_branch.iter_mut();
+        let replaced = replaced.flat_map(|branch| &mut branch.entries);
+        for entry in self.entries.iter_mut().chain(replaced) {
+            entry.document_name = name.map(str::to_owned);
+        }
+    }
+
     #[must_use]
     pub const fn cursor(&self) -> usize {
         self.cursor

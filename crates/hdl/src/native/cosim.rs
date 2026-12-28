@@ -112,18 +112,32 @@ pub(crate) fn find_library(stem: &str) -> Option<PathBuf> {
     }
 }
 
+/// The folders for libraries of each install in `prefixes`.
+fn library_dirs(prefixes: &[PathBuf]) -> impl Iterator<Item = PathBuf> + '_ {
+    prefixes.iter().flat_map(|p| {
+        [
+            p.join("lib"),
+            p.join("lib64"),
+            p.join("lib").join("x86_64-linux-gnu"),
+            p.join("lib").join("aarch64-linux-gnu"),
+        ]
+    })
+}
+
 fn library_in(prefixes: &[PathBuf], stem: &str) -> Option<PathBuf> {
-    let dirs: Vec<PathBuf> = prefixes
-        .iter()
-        .flat_map(|p| {
-            [
-                p.join("lib").join("ngspice"),
-                p.join("lib64").join("ngspice"),
-                p.join("lib").join("x86_64-linux-gnu").join("ngspice"),
-                p.join("lib").join("aarch64-linux-gnu").join("ngspice"),
-            ]
-        })
-        .collect();
+    let dirs: Vec<PathBuf> = library_dirs(prefixes).map(|d| d.join("ngspice")).collect();
+    library_in_dirs(&dirs, stem)
+}
+
+/// The library `stem` in the install that `program` belongs to. The system looks for libraries by their
+/// name only in its own folders, which leaves out those of a package manager.
+pub(crate) fn library_beside(program: &Path, stem: &str) -> Option<PathBuf> {
+    let program = if program.is_absolute() {
+        program.to_path_buf()
+    } else {
+        on_path(program.to_str()?)?
+    };
+    let dirs: Vec<PathBuf> = library_dirs(&install_prefixes(&program)).collect();
     library_in_dirs(&dirs, stem)
 }
 
@@ -214,7 +228,7 @@ fn own_folders(ngspice: &Path) -> Vec<(OsString, OsString)> {
 }
 
 /// The environment for a script step: ngspice's own folders, `POSIXLY_CORRECT`, and `PATH` with `tools` in front when
-/// an alias was made.
+/// an alias was made. The folders where programs were found stay last, for the compiler and `make`.
 fn script_env(tools: Option<&Path>) -> Vec<(OsString, OsString)> {
     let mut env: Vec<(OsString, OsString)> = SCRIPT_ENV
         .iter()
@@ -225,6 +239,13 @@ fn script_env(tools: Option<&Path>) -> Vec<(OsString, OsString)> {
         let mut dirs = vec![dir.to_path_buf()];
         if let Some(path) = std::env::var_os("PATH") {
             dirs.extend(std::env::split_paths(&path));
+        }
+        if cfg!(unix) {
+            for dir in lunarschem_toolpaths::extra_dirs() {
+                if !dirs.contains(&dir) {
+                    dirs.push(dir);
+                }
+            }
         }
         if let Ok(joined) = std::env::join_paths(dirs) {
             env.push(("PATH".into(), joined));
@@ -594,6 +615,7 @@ mod tests {
         std::fs::write(cellar.join("bin/ngspice"), "")?;
         std::fs::write(cellar.join("share/ngspice/scripts/ghnggen"), "")?;
         std::fs::write(cellar.join("lib/ngspice/ivlng.so"), "old")?;
+        std::fs::write(cellar.join("lib/libvvp.so"), "")?;
         std::fs::write(local.join("lib/ngspice/ivlng.so"), "rebuilt")?;
         // Two links, the second relative, as a package manager makes them.
         symlink("../Cellar/ngspice/45/bin/ngspice", brew.join("bin/ngspice"))?;
@@ -602,6 +624,7 @@ mod tests {
         let prefixes = install_prefixes(&local.join("bin/ngspice"));
         let script = script_in(&prefixes, "ghnggen");
         let library = library_in(&prefixes, "ivlng");
+        let beside = library_beside(&local.join("bin/ngspice"), "libvvp");
         // Resolved while the folder is there: macOS's temporary folder is itself a link.
         let real = std::fs::canonicalize(&cellar)?;
         let _ = std::fs::remove_dir_all(&root);
@@ -617,6 +640,7 @@ mod tests {
             Some(local.join("lib/ngspice/ivlng.so")),
             "the library beside the link wins"
         );
+        assert_eq!(beside, Some(real.join("lib/libvvp.so")));
         Ok(())
     }
 

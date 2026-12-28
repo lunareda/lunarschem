@@ -18,7 +18,7 @@ use lunarschem_render::Camera2d;
 use serde_json::{Value, json};
 
 use crate::app::LunarSchemUi;
-use crate::app::saving::{SheetFile, restore_sheet};
+use crate::app::saving::{SheetFile, register_sheet};
 use crate::app::types::{
     AppView, CosimPlan, NetlistExportFormat, NetlistPreviewState, UiConnectivityCache, UiNetDetails,
 };
@@ -164,6 +164,11 @@ pub enum PlatformRequest {
         suggested_name: String,
         bytes: Vec<u8>,
     },
+    /// Hand out a copy of a design, or of a design and its sheets as a zip. Only browsers are asked.
+    DownloadCopy { name: String, bytes: Vec<u8> },
+    /// Delete the design `id` from the browser's storage. The host answers with
+    /// [`LunarSchemUi::stored_design_deleted`]. Only browsers are asked.
+    DeleteStoredDesign { id: String },
     /// Save or download an exported SVG or PNG waveform plot image.
     ExportPlotImage {
         suggested_name: String,
@@ -476,6 +481,8 @@ pub struct RestoredTabInput {
     /// Subcircuit sheets with edits in no file, as [`LunarSchemUi::unsaved_sheets`]
     /// listed them when the tab was stored. They are loaded back as changed.
     pub unsaved_sheets: Vec<SheetFile>,
+    /// The design's other sheets, as their files hold them.
+    pub sheets: Vec<SheetFile>,
     /// The tab's history, exported against `text` with
     /// [`LunarSchemUi::tab_history_for_text`]; refused if it does not match.
     pub history: Option<Value>,
@@ -829,8 +836,11 @@ impl LunarSchemUi {
                 continue;
             }
             // After `doc.load`, which forgets the sheets of the document before.
+            for sheet in &item.sheets {
+                register_sheet(&mut session, sheet, false);
+            }
             for sheet in &item.unsaved_sheets {
-                restore_sheet(&mut session, sheet);
+                register_sheet(&mut session, sheet, true);
             }
             if self.keep_history
                 && let Some(history) = &item.history

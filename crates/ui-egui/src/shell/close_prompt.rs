@@ -173,9 +173,17 @@ pub(crate) fn show_replace_prompt(
         ))
         .enter(enter)
         .show_modal(ctx, theme, Id::new("pending_replace_modal"), layout, |ui| {
-            ui.label(panel_title("File Changed", theme));
+            let title = if pending.stored {
+                "Name in Use"
+            } else {
+                "File Changed"
+            };
+            ui.label(panel_title(title, theme));
             ui.separator();
             let changed = match pending.files.as_slice() {
+                [file] if pending.stored => {
+                    format!("Another design is saved in this browser as \"{file}\".")
+                }
                 [file] => format!("\"{file}\" was changed by another program since you opened it."),
                 _ => {
                     "These files were changed by another program since you opened them.".to_owned()
@@ -188,7 +196,11 @@ pub(crate) fn show_replace_prompt(
                 ui.add_space(4.0);
             }
             let what = if one { "the file" } else { "the files" };
-            let note = format!("Replacing {what} loses those changes.");
+            let note = if pending.stored {
+                "Replacing it deletes that design.".to_owned()
+            } else {
+                format!("Replacing {what} loses those changes.")
+            };
             ui.label(muted_caption(note, theme));
         });
     let to = match outcome {

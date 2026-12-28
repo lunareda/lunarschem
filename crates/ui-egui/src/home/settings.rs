@@ -3,6 +3,7 @@
 
 use egui::{CornerRadius, Frame, Margin, RichText, Stroke};
 
+use crate::app::host_keys::{KeyHost, key_host, shown};
 use crate::app::{LunarSchemUi, ShellLayoutSnapshot, ToolMenu};
 use crate::components::search_box::SearchBox;
 use crate::shell::tools::TOOLS;
@@ -14,6 +15,11 @@ use crate::style::typography::{muted_caption, page_heading, section_heading, sma
 pub(crate) fn shortcut_categories() -> Vec<(&'static str, Vec<(String, &'static str)>)> {
     let mod_key = crate::app::types::primary_mod_label();
     let shift_mod = crate::app::types::shift_mod_label();
+    let (zoom, run) = if key_host() == KeyHost::Desktop {
+        (format!("{mod_key} + / -"), format!("F5 / {mod_key}Enter"))
+    } else {
+        ("+ / -".to_owned(), shown("F5"))
+    };
     let mut categories: Vec<(&'static str, Vec<(String, &'static str)>)> = [
         (ToolMenu::Document, "Toolbar: Schematic and Symbol"),
         (ToolMenu::View, "Toolbar: View"),
@@ -26,7 +32,7 @@ pub(crate) fn shortcut_categories() -> Vec<(&'static str, Vec<(String, &'static 
         let rows = TOOLS
             .iter()
             .filter(|t| t.menu == menu && !t.shortcut.is_empty())
-            .map(|t| (t.shortcut.replace("Ctrl/Cmd+", mod_key), t.label))
+            .map(|t| (shown(&t.shortcut.replace("Ctrl/Cmd+", "Cmd+")), t.label))
             .collect();
         (title, rows)
     })
@@ -82,10 +88,7 @@ pub(crate) fn shortcut_categories() -> Vec<(&'static str, Vec<(String, &'static 
                     "[ / ]".to_owned(),
                     "Finer / coarser grid spacing (2.5 / 5 / 10 / 20 / 40)",
                 ),
-                (
-                    format!("{mod_key} + / -"),
-                    "Zoom in / out (or Pinch / Scroll / + / -)",
-                ),
+                (zoom, "Zoom in / out (or Pinch / Scroll / + / -)"),
                 (
                     "Left Drag".to_owned(),
                     "Pan canvas in Trackpad/Mouse presets (or move selected)",
@@ -107,7 +110,7 @@ pub(crate) fn shortcut_categories() -> Vec<(&'static str, Vec<(String, &'static 
                     "S / .".to_owned(),
                     "Add / Edit SPICE Directive or Simulation Command",
                 ),
-                ("F5".to_owned(), "Run what is in front"),
+                (run, "Run what is in front"),
                 (
                     format!("{mod_key}K / {shift_mod}P"),
                     "Open Search commands palette",
@@ -121,7 +124,7 @@ pub(crate) fn shortcut_categories() -> Vec<(&'static str, Vec<(String, &'static 
                     "Run active Script Console buffer (when focused)",
                 ),
                 (
-                    format!("{mod_key}H"),
+                    shown("Cmd+H"),
                     "Find & Replace across active sheet or hierarchy",
                 ),
             ],
@@ -129,16 +132,20 @@ pub(crate) fn shortcut_categories() -> Vec<(&'static str, Vec<(String, &'static 
         (
             "File & Tabs",
             vec![
-                (format!("{mod_key}N"), "New schematic tab"),
+                (shown("Cmd+N"), "New schematic tab"),
                 (format!("{mod_key}O"), "Open schematic or symbol file"),
                 (format!("{mod_key}S"), "Save active document"),
                 (format!("{shift_mod}S"), "Save active document as..."),
                 (format!("{mod_key}P"), "Quick Open file in workspace"),
                 (format!("{shift_mod}F"), "Focus Search in Workspace Files"),
-                (format!("{mod_key}W"), "Close active tab"),
+                (shown("Cmd+W"), "Close active tab"),
             ],
         ),
     ]);
+    // Those that the browser keeps for itself.
+    for (_, rows) in &mut categories {
+        rows.retain(|(keys, _)| !keys.is_empty());
+    }
     categories
 }
 
