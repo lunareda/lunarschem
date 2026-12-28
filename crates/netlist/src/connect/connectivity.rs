@@ -134,6 +134,13 @@ pub struct Net {
     pub wire_indices: Vec<usize>,
     pub device_pins: Vec<PinRef>,
     pub label_instances: Vec<usize>,
+    /// Its other names that reach beyond the sheet: pins of the cell, global nets and ground. The sheet
+    /// uses `name` for all of them, so whoever writes a circuit has to join these to it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub joined_names: Vec<String>,
+    /// The names that global labels such as `vdd` and `gnd` gave it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub global_names: Vec<String>,
 }
 
 /// Non-fatal diagnostic emitted while extracting schematic connectivity.
@@ -278,6 +285,7 @@ struct ComponentGroup {
     device_pins: Vec<PinRef>,
     label_instances: Vec<usize>,
     explicit_labels: BTreeMap<String, LabelPriority>,
+    global_labels: BTreeSet<String>,
     global_kind: Option<GlobalKind>,
     is_port: bool,
     is_noconn: bool,
@@ -291,6 +299,7 @@ impl Default for ComponentGroup {
             device_pins: Vec::new(),
             label_instances: Vec::new(),
             explicit_labels: BTreeMap::new(),
+            global_labels: BTreeSet::new(),
             global_kind: None,
             is_port: false,
             is_noconn: false,
@@ -544,6 +553,7 @@ pub fn extract_connectivity_with_options(
         }
         if let Some(gk) = pin.global_kind {
             group.global_kind = merge_global_kind(group.global_kind, gk);
+            group.global_labels.extend(pin.explicit_label.clone());
         }
         match pin.role {
             SymbolRole::Device => group.device_pins.push(PinRef {
@@ -663,6 +673,12 @@ pub fn extract_connectivity_with_options(
             }
         };
 
+        let joined_names = group
+            .explicit_labels
+            .iter()
+            .filter(|(label, prio)| **label != name && reaches_out(label, **prio))
+            .map(|(label, _)| label.clone())
+            .collect();
         let net = Net {
             name: name.clone(),
             bus_width,
@@ -674,6 +690,8 @@ pub fn extract_connectivity_with_options(
             wire_indices: group.wire_indices,
             device_pins: group.device_pins,
             label_instances: group.label_instances,
+            joined_names,
+            global_names: group.global_labels.into_iter().collect(),
         };
         root_to_name.insert(root, name.clone());
         nets.insert(name, net);
@@ -950,6 +968,11 @@ fn record_label(group: &mut ComponentGroup, label: &str, prio: LabelPriority) {
             group.explicit_labels.insert(label.to_owned(), prio);
         }
     }
+}
+
+/// Whether a net's label means something outside its sheet. ngspice knows ground as `0` and `gnd`.
+fn reaches_out(label: &str, prio: LabelPriority) -> bool {
+    prio <= LabelPriority::Global || label == "0" || label.eq_ignore_ascii_case("gnd")
 }
 
 fn merge_global_kind(existing: Option<GlobalKind>, next: GlobalKind) -> Option<GlobalKind> {

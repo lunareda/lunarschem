@@ -53,6 +53,7 @@ jobs:
       - id: pick
         env:
           CHOICE: ${{ inputs.platforms || 'all' }}
+          MACOS_RUNNER: ${{ vars.MACOS_RUNNER }}
         # `opt_in` builds are not part of `all` or of a release: Intel Macs, Windows on ARM and
         # arm64 Linux are not tested yet. Choose one by its name to build it; take the mark away
         # to release it.
@@ -63,7 +64,17 @@ jobs:
         # the binaries run on older glibc too (22.04: glibc 2.35, which Raspberry Pi OS 12 has).
         # Windows on ARM ships the portable zip only: WiX 3, which cargo-packager uses, cannot
         # build an ARM64 .msi (found in the update lab, ADR 0036).
+        # The repository variable MACOS_RUNNER can name a Mac of ours for the Apple silicon build, by
+        # the label of its self-hosted runner; without the variable it is GitHub's. This workflow
+        # starts only for tags and by hand, never for a pull request, and the other workflows do not
+        # read the variable. The update key belongs to the environment of the release job, which
+        # stays on GitHub's machines, so it never reaches that Mac.
         run: |
+          mac="${MACOS_RUNNER:-macos-15}"
+          if ! [[ "$mac" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::The variable MACOS_RUNNER is not the label of one runner"
+            exit 1
+          fi
           all='[
             {"name":"macos-arm64","os":"macos-15","target":"aarch64-apple-darwin","formats":"app,dmg"},
             {"name":"macos-x64","os":"macos-26-intel","target":"x86_64-apple-darwin","formats":"app,dmg","opt_in":true},
@@ -72,7 +83,8 @@ jobs:
             {"name":"linux-x64","os":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu","formats":"deb,appimage"},
             {"name":"linux-arm64","os":"ubuntu-22.04-arm","target":"aarch64-unknown-linux-gnu","formats":"deb,appimage","opt_in":true}
           ]'
-          desktop=$(jq -c --arg c "$CHOICE" 'map(select(($c == "all" and (.opt_in // false | not)) or .name == $c))' <<<"$all")
+          desktop=$(jq -c --arg c "$CHOICE" --arg mac "$mac" 'map(if .name == "macos-arm64" then .os = $mac else . end)
+            | map(select(($c == "all" and (.opt_in // false | not)) or .name == $c))' <<<"$all")
           echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
           echo "desktop_any=$([ "$desktop" != "[]" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
@@ -124,7 +136,7 @@ jobs:
       - name: Archive
         run: |
           mkdir -p upload
-          tar -C apps/lunarschem-web -czf upload/LunarSchem_web.tar.gz dist
+          tar -czf upload/LunarSchem_web.tar.gz LICENSE NOTICE ATTRIBUTION.md -C apps/lunarschem-web dist
           cp dist/pdks/sky130-core-v1.zip dist/pdks/sky130-core-v1.json upload/
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -171,6 +183,10 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      - name: Ready a Mac of ours
+        if: runner.environment == 'self-hosted'
+        run: bash .github/scripts/own-mac.sh
+
       - name: Install Rust
         run: |
           # The version in rust-toolchain.toml.
@@ -179,7 +195,7 @@ jobs:
       # LunarWave and LunarLayout are public; the token is used only while one is still private.
       - name: Access to LunarWave and LunarLayout
         env:
-          TOKEN: ${{ secrets.LUNARWAVE_READ_TOKEN }}
+          TOKEN: ${{ runner.environment == 'github-hosted' && secrets.LUNARWAVE_READ_TOKEN || '' }}
         run: bash .github/scripts/git-dependency-access.sh
 
       - name: Linux build and AppImage tools
@@ -211,7 +227,9 @@ jobs:
             exit 1
           fi
 
+      # A Mac of ours keeps its own, and its files are nobody else's business.
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: runner.environment == 'github-hosted'
         with:
           path: |
             ~/.cargo/registry
@@ -282,10 +300,9 @@ jobs:
       - name: Installers
         if: matrix.formats != ''
         run: |
+          # cargo-packager keeps its tools in the cache folder of the user, which is a person's on our Mac.
+          if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then export HOME="$RUNNER_TEMP/home"; fi
           extra='{ src = "../../dist/ngspice", target = "ngspice" }, { src = "../../dist/web", target = "web" },'
-          if [ "${{ runner.os }}" = "macOS" ] && [ -f target/icons/Assets.car ]; then
-            extra="$extra"' { src = "../../target/icons/Assets.car", target = "Assets.car" },'
-          fi
           EXTRA="$extra" perl -0pi -e 's/^resources = \[/resources = [\n  $ENV{EXTRA}/m' apps/lunarschem-desktop/Cargo.toml
           grep -q 'dist/ngspice' apps/lunarschem-desktop/Cargo.toml
           cargo packager --release --target ${{ matrix.target }} \
@@ -296,10 +313,37 @@ jobs:
       - name: The ngspice in the app loads its code models
         if: runner.os == 'macOS'
         run: |
+          # Without the settings of whoever uses this Mac.
+          HOME=$(mktemp -d "$RUNNER_TEMP/home.XXXXXX")
+          export HOME
           # An absolute path: ngspice runs in the design's folder, where a relative one is not found.
           app="$PWD/$(find dist/packages -maxdepth 2 -name "LunarSchem.app" | head -1)"
           "$app/Contents/MacOS/lunarschem-cli" sim crates/ui-egui/assets/examples/xspice_ripple_counter.lsch \
             --tool "ngspice=$app/Contents/Resources/ngspice/bin/ngspice"
+
+      # A program or library built for a newer macOS does not start on an older one, and only the
+      # app's own two follow Rust's setting.
+      - name: Everything in the app runs on the macOS it promises
+        if: runner.os == 'macOS'
+        run: |
+          app="$PWD/$(find dist/packages -maxdepth 2 -name "LunarSchem.app" | head -1)"
+          promised=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$app/Contents/Info.plist")
+          checked=0
+          bad=0
+          while IFS= read -r f; do
+            file -b "$f" | grep -q "Mach-O" || continue
+            checked=$((checked + 1))
+            needs=$(otool -l "$f" | awk '$1 == "minos" { print $2; exit }
+              $2 == "LC_VERSION_MIN_MACOSX" { old = 1 } old && $1 == "version" { print $2; exit }')
+            echo "${needs:-unknown}  ${f#"$app/"}"
+            if [ "$(printf '%s\n' "${needs:-999}" "$promised" | sort -V | tail -1)" != "$promised" ]; then
+              echo "::error::${f#"$app/"} needs macOS ${needs:-unknown}, and the app promises $promised"
+              bad=1
+            fi
+          done < <(find "$app/Contents" -type f)
+          # The app, the command line tool, ngspice and its code models.
+          [ "$checked" -gt 3 ] || { echo "::error::Only $checked programs were found"; exit 1; }
+          exit "$bad"
 
       - name: Portable archive
         run: |
@@ -307,7 +351,7 @@ jobs:
           name="LunarSchem_${version}_${{ matrix.name }}"
           bin=target/${{ matrix.target }}/release
           mkdir -p "dist/$name" dist/upload
-          cp LICENSE NOTICE README.md "dist/$name/"
+          cp LICENSE NOTICE ATTRIBUTION.md README.md "dist/$name/"
           mkdir -p "dist/$name/ngspice"
           cp -R dist/ngspice/* "dist/$name/ngspice/"
           cp -R dist/web "dist/$name/web"

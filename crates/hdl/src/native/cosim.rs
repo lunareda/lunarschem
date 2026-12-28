@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
+use lunarschem_files::plain_names;
+
 use super::{Job, Limits, RunDir, probe_version, program, run_step, stage};
 use crate::{CosimLibrary, CosimPort, CosimPorts, HdlError, HdlRequest};
 
@@ -110,18 +112,32 @@ pub(crate) fn find_library(stem: &str) -> Option<PathBuf> {
     }
 }
 
+/// The folders for libraries of each install in `prefixes`.
+fn library_dirs(prefixes: &[PathBuf]) -> impl Iterator<Item = PathBuf> + '_ {
+    prefixes.iter().flat_map(|p| {
+        [
+            p.join("lib"),
+            p.join("lib64"),
+            p.join("lib").join("x86_64-linux-gnu"),
+            p.join("lib").join("aarch64-linux-gnu"),
+        ]
+    })
+}
+
 fn library_in(prefixes: &[PathBuf], stem: &str) -> Option<PathBuf> {
-    let dirs: Vec<PathBuf> = prefixes
-        .iter()
-        .flat_map(|p| {
-            [
-                p.join("lib").join("ngspice"),
-                p.join("lib64").join("ngspice"),
-                p.join("lib").join("x86_64-linux-gnu").join("ngspice"),
-                p.join("lib").join("aarch64-linux-gnu").join("ngspice"),
-            ]
-        })
-        .collect();
+    let dirs: Vec<PathBuf> = library_dirs(prefixes).map(|d| d.join("ngspice")).collect();
+    library_in_dirs(&dirs, stem)
+}
+
+/// The library `stem` in the install that `program` belongs to. The system looks for libraries by their
+/// name only in its own folders, which leaves out those of a package manager.
+pub(crate) fn library_beside(program: &Path, stem: &str) -> Option<PathBuf> {
+    let program = if program.is_absolute() {
+        program.to_path_buf()
+    } else {
+        on_path(program.to_str()?)?
+    };
+    let dirs: Vec<PathBuf> = library_dirs(&install_prefixes(&program)).collect();
     library_in_dirs(&dirs, stem)
 }
 
@@ -212,7 +228,7 @@ fn own_folders(ngspice: &Path) -> Vec<(OsString, OsString)> {
 }
 
 /// The environment for a script step: ngspice's own folders, `POSIXLY_CORRECT`, and `PATH` with `tools` in front when
-/// an alias was made.
+/// an alias was made. The folders where programs were found stay last, for the compiler and `make`.
 fn script_env(tools: Option<&Path>) -> Vec<(OsString, OsString)> {
     let mut env: Vec<(OsString, OsString)> = SCRIPT_ENV
         .iter()
@@ -223,6 +239,13 @@ fn script_env(tools: Option<&Path>) -> Vec<(OsString, OsString)> {
         let mut dirs = vec![dir.to_path_buf()];
         if let Some(path) = std::env::var_os("PATH") {
             dirs.extend(std::env::split_paths(&path));
+        }
+        if cfg!(unix) {
+            for dir in lunarschem_toolpaths::extra_dirs() {
+                if !dirs.contains(&dir) {
+                    dirs.push(dir);
+                }
+            }
         }
         if let Ok(joined) = std::env::join_paths(dirs) {
             env.push(("PATH".into(), joined));
@@ -279,12 +302,17 @@ fn write_alias(dir: &Path, alias: ToolAlias<'_>) -> Result<(), HdlError> {
         .map_err(|e| HdlError::Run(format!("cannot copy {}: {e}", alias.program.display())))
 }
 
-/// Run a small check circuit in ngspice and give back its log in lower case.
-pub(crate) fn run_check(deck: &str) -> Result<String, HdlError> {
+/// Run a small check circuit, which loads `files`, in ngspice and give back its log in lower case.
+pub(crate) fn run_check(deck: &str, files: &[String]) -> Result<String, HdlError> {
     const FILE: &str = "lunar_check.cir";
     let dir = RunDir::create()?;
-    std::fs::write(dir.path().join(FILE), deck)
-        .map_err(|e| HdlError::Run(format!("cannot write a check circuit: {e}")))?;
+    let copies = plain_names::copy_plain(files, dir.path())
+        .map_err(|e| HdlError::Run(format!("cannot copy a block for its check: {e}")))?;
+    std::fs::write(
+        dir.path().join(FILE),
+        plain_names::name_copies(deck, &copies),
+    )
+    .map_err(|e| HdlError::Run(format!("cannot write a check circuit: {e}")))?;
     let cancel = AtomicBool::new(false);
     let program = ngspice();
     let limits = Limits {
@@ -373,6 +401,47 @@ fn is_plain_word(word: &str) -> bool {
     !word.is_empty() && word.chars().all(plain)
 }
 
+/// Put the C sources that belong to `script` into `run`, where the script looks first, when the way
+/// to them has a space or another character that the script would split its commands at.
+fn copy_script_sources(script: &Path, run: &Path) -> Result<(), HdlError> {
+    // A script that was mended for this run lies in `run`, so its name says which one it was.
+    let original = match script.parent() {
+        Some(folder) if !folder.as_os_str().is_empty() => Some(script.to_path_buf()),
+        _ => script.to_str().and_then(find_script),
+    };
+    let Some(scripts) = original.as_deref().and_then(Path::parent) else {
+        return Ok(());
+    };
+    if is_plain_word(&scripts.to_string_lossy().replace('\\', "/")) {
+        return Ok(());
+    }
+    let mut folders = vec![("src", "src"), ("src/ngspice", "src/ngspice")];
+    if cfg!(windows) {
+        // There Verilator's sources lie beside the script, and the headers belong with them.
+        folders.push(("src/ngspice", "ngspice"));
+    }
+    for (from, to) in folders {
+        copy_files(&scripts.join(from), &run.join(to))
+            .map_err(|e| HdlError::Run(format!("cannot copy ngspice's sources: {e}")))?;
+    }
+    Ok(())
+}
+
+/// Copy the files of a folder, not its subfolders. A folder that is not there has none.
+fn copy_files(from: &Path, to: &Path) -> std::io::Result<()> {
+    let Ok(files) = std::fs::read_dir(from) else {
+        return Ok(());
+    };
+    std::fs::create_dir_all(to)?;
+    for file in files {
+        let file = file?.path();
+        if let Some(name) = file.file_name().filter(|_| file.is_file()) {
+            std::fs::copy(&file, to.join(name))?;
+        }
+    }
+    Ok(())
+}
+
 /// Build `request.top` with an ngspice script (`vlnggen`, `ghnggen`) and keep the library and
 /// its helpers.
 pub(crate) fn script_build(
@@ -442,6 +511,7 @@ pub(crate) fn script_build(
     let mut job = Job::start(request, cancel, false)?;
     let tools = build.alias.map(|a| make_alias(job.path(), a)).transpose()?;
     job.set_env(script_env(tools.as_deref()));
+    copy_script_sources(build.script, job.path())?;
     let mut full: Vec<OsString> = vec!["-b".into(), build.script.as_os_str().to_owned()];
     full.extend(build.args.iter().cloned());
     job.step(tool, &ngspice(), full)?;
@@ -545,6 +615,7 @@ mod tests {
         std::fs::write(cellar.join("bin/ngspice"), "")?;
         std::fs::write(cellar.join("share/ngspice/scripts/ghnggen"), "")?;
         std::fs::write(cellar.join("lib/ngspice/ivlng.so"), "old")?;
+        std::fs::write(cellar.join("lib/libvvp.so"), "")?;
         std::fs::write(local.join("lib/ngspice/ivlng.so"), "rebuilt")?;
         // Two links, the second relative, as a package manager makes them.
         symlink("../Cellar/ngspice/45/bin/ngspice", brew.join("bin/ngspice"))?;
@@ -553,6 +624,7 @@ mod tests {
         let prefixes = install_prefixes(&local.join("bin/ngspice"));
         let script = script_in(&prefixes, "ghnggen");
         let library = library_in(&prefixes, "ivlng");
+        let beside = library_beside(&local.join("bin/ngspice"), "libvvp");
         // Resolved while the folder is there: macOS's temporary folder is itself a link.
         let real = std::fs::canonicalize(&cellar)?;
         let _ = std::fs::remove_dir_all(&root);
@@ -568,6 +640,7 @@ mod tests {
             Some(local.join("lib/ngspice/ivlng.so")),
             "the library beside the link wins"
         );
+        assert_eq!(beside, Some(real.join("lib/libvvp.so")));
         Ok(())
     }
 

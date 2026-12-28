@@ -184,6 +184,10 @@ impl ToolPaths {
                 find(raw).unwrap_or_else(|| PathBuf::from(raw))
             } else {
                 crate::search::expand_path(raw, None, &env_or_login)
+                    .map(|path| match tool.kind() {
+                        ToolKind::Program => from_any_folder(path),
+                        ToolKind::Folder => from_any_folder(Path::new(".").join(path)),
+                    })
                     .unwrap_or_else(|_| PathBuf::from(raw))
             };
             let path = if tool.kind() == ToolKind::Program && path.is_dir() {
@@ -243,6 +247,16 @@ impl ToolPaths {
         let find = |name: &str| find_program(name, &self.extra_dirs);
         self.resolve_with(tool, &env, &find)
     }
+}
+
+/// `path` as it is found from any folder, because a tool runs in the design's: one that is relative to
+/// the current folder gets that in front. A name alone stays, to be looked up.
+#[must_use]
+pub fn from_any_folder(path: PathBuf) -> PathBuf {
+    if path.has_root() || path.components().count() <= 1 {
+        return path;
+    }
+    std::path::absolute(&path).unwrap_or(path)
 }
 
 fn is_bare_name(raw: &str) -> bool {

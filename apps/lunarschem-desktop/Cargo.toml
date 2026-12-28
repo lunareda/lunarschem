@@ -43,6 +43,10 @@ keyring = { version = "3", features = ["windows-native"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3", features = ["linux-native"] }
 
+# The icon and the version details inside the Windows program (build.rs).
+[build-dependencies]
+winresource = { version = "0.1", default-features = false }
+
 [lints]
 workspace = true
 
@@ -75,6 +79,8 @@ binaries = [
 resources = [
   { src = "../../LICENSE", target = "LICENSE" },
   { src = "../../NOTICE", target = "NOTICE" },
+  { src = "../../ATTRIBUTION.md", target = "ATTRIBUTION.md" },
+  { src = "../../README.md", target = "README.md" },
 ]
 
 [package.metadata.packager.macos]

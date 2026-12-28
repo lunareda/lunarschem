@@ -102,6 +102,10 @@ impl Choices {
     }
 }
 
+/// Stands above a result when the layout is no longer the one that was checked.
+const CHANGED_SINCE: &str =
+    "The layout was changed after this check, so this result is out of date. Run it again.";
+
 fn body(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let theme = frame.theme;
     let mut pressed = Pressed::default();
@@ -118,6 +122,7 @@ fn body(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         ShowOn::Schematic
     };
     let docs = ui_state.docs.link(DocsPage::LayoutTools);
+    let now = ui_state.layout_step(ui_state.open_layouts.owner);
     let state = &mut ui_state.layout_checks;
 
     let pages = Segmented::new(Some(state.page))
@@ -149,6 +154,17 @@ fn body(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         .id_salt(("layout_checks_results", page.id()))
         .auto_shrink([false, false])
         .show(ui, |ui| {
+            let checked = match page {
+                CheckPage::Drc => state.drc.as_ref().map(|r| r.checked),
+                CheckPage::Lvs => state.lvs.as_ref().map(|r| r.checked),
+                CheckPage::Extraction => state.pex.as_ref().map(|r| r.checked),
+            };
+            if checked.flatten().is_some_and(|step| Some(step) != now) {
+                let text = RichText::new(CHANGED_SINCE).color(theme.warning);
+                let line = ui.add(egui::Label::new(text).wrap());
+                let id = "layout_checks.changed_since".to_owned();
+                frame.layout.register_rect(id, line.rect);
+            }
             match page {
                 CheckPage::Drc => drc_results(state, ui, frame, &mut pressed, shown_marker),
                 CheckPage::Lvs => {

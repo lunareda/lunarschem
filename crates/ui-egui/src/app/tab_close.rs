@@ -145,6 +145,7 @@ mod tests {
             text: "(lunarschem_sch (version 1))\n".to_owned(),
             dirty,
             unsaved_sheets: Vec::new(),
+            sheets: Vec::new(),
             history: None,
         }
     }

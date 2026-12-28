@@ -103,6 +103,7 @@ impl LunarSchemUi {
                     }
                     if let Some(open) = self.digital.files.get_mut(index) {
                         open.in_project |= in_project;
+                        open.elsewhere &= !in_project;
                         // Newer text that waits for Reload is not what this text knows.
                         if open.disk_text.is_none() {
                             open.on_disk = on_disk;
@@ -253,6 +254,7 @@ impl LunarSchemUi {
                 close,
                 save_as: true,
                 picked: None,
+                stored: false,
             });
             return;
         }
@@ -394,7 +396,7 @@ impl LunarSchemUi {
         let Some(open) = self.digital.file_by_id_mut(file) else {
             return;
         };
-        if !open.in_project {
+        if !open.in_project || open.elsewhere {
             self.digital.remove_file(file);
             return;
         }

@@ -9,7 +9,7 @@ use lunarschem_hdl::{HdlOutput, Severity};
 use serde_json::{Value, json};
 
 use crate::app::LunarSchemUi;
-use crate::app::tabs::PlatformRequest;
+use crate::app::tabs::{PlatformRequest, file_name_from_path};
 use crate::components::panel::PanelId;
 use crate::digital::state::{DigitalRunStatus, ModuleEntry, RunWhenRead};
 
@@ -142,7 +142,16 @@ impl LunarSchemUi {
     /// and otherwise the one last chosen.
     pub(crate) fn run_testbench_in_front(&mut self) {
         self.refresh_hdl_modules();
+        self.open_panel(PanelId::Digital);
         let path = self.front_source().and_then(|tab| self.source_file(tab));
+        if let Some(file) = path.filter(|file| file.elsewhere) {
+            let text = format!(
+                "{} is from another workspace: open that one to run it",
+                file_name_from_path(&file.path)
+            );
+            self.digital.status = DigitalRunStatus::Failed(text);
+            return;
+        }
         if let Some(path) = path.map(|file| file.path.clone()) {
             let digital = &self.digital;
             let here = |name: &String| {

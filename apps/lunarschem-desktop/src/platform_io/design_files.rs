@@ -7,7 +7,7 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use lunarschem_engine::FileStamp;
+use lunarschem_engine::{FileStamp, text_to_write};
 use lunarschem_files::AssetSearch;
 use lunarschem_ui_egui::{LunarSchemUi, SheetFile, parse_generator_ref};
 use serde_json::Value;
@@ -384,6 +384,8 @@ fn write_design_file(
     text: &str,
 ) -> Result<(), String> {
     let before = FileStamp::of(path);
+    let now = std::fs::read_to_string(path).ok();
+    let text = text_to_write(&shown_name(path), now.as_deref(), text);
     write_output_file(path, text.as_bytes())?;
     let real = lunarschem_files::real_path(path).ok();
     let is_path = |name: &str| {

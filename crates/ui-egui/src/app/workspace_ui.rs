@@ -118,7 +118,10 @@ pub enum WorkspaceDialogState {
         rel: String,
         is_dir: bool,
     },
-    /// Where to save tab `tab_id` in the workspace, for a host with no file dialog of its own.
+    /// Whether to delete a design that is kept in the browser.
+    DeleteStored { id: String, name: String },
+    /// Where to save tab `tab_id` in the workspace, for a host with no file dialog of its own. Without a
+    /// `root` it is the browser's storage, which has no folders.
     SaveAs {
         root: String,
         tab_id: u64,
@@ -253,6 +256,11 @@ impl LunarSchemUi {
             && prev != root
         {
             self.prune_closed_workspace_sources(&prev);
+        }
+        for file in &mut self.digital.files {
+            let path = file.disk_path.as_deref();
+            let outside = path.is_some_and(|p| Path::new(p).strip_prefix(&root).is_err());
+            file.elsewhere = outside && (file.in_project || file.elsewhere);
         }
         self.workspace_ui.root = Some(root);
         self.workspace_ui.files = files;

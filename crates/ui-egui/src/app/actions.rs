@@ -9,7 +9,8 @@ use crate::app::LunarSchemUi;
 use crate::app::types::{ActiveTool, GRID_PRESETS, WireElbowMode};
 use crate::canvas::HitTarget;
 use crate::shell::command_palette::{
-    DOCS_ID, NEW_LAYOUT_ID, NEW_VERILOG_ID, OPEN_LAYOUT_ID, OPEN_WAVEFORMS_ID, RESET_LAYOUT_ID,
+    DOCS_ID, DOWNLOAD_COPY_ID, NEW_LAYOUT_ID, NEW_VERILOG_ID, OPEN_LAYOUT_ID, OPEN_WAVEFORMS_ID,
+    RESET_LAYOUT_ID,
 };
 use crate::shell::native_menu::MAKE_SYMBOL_ID;
 use lunarschem_engine::Obstacles;
@@ -682,6 +683,7 @@ impl LunarSchemUi {
             return;
         }
         match id {
+            DOWNLOAD_COPY_ID => return self.download_copy(),
             NEW_LAYOUT_ID => return self.new_layout(),
             NEW_VERILOG_ID => return self.new_verilog_file(),
             MAKE_SYMBOL_ID => {

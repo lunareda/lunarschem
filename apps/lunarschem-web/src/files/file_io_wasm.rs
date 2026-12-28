@@ -337,6 +337,11 @@ export async function lunarschem_fs_save_as(suggestedName, isSymbol, nativeText,
   return { cancelled: false, name: suggestedName, handle_id: null };
 }
 
+// Whether this browser lets a page write files. Not all do.
+export function lunarschem_fs_can_write() {
+  return typeof window.showSaveFilePicker === "function";
+}
+
 export function lunarschem_fs_forget_handle(handleId) {
   fileHandles.delete(handleId);
 }
@@ -533,6 +538,12 @@ extern "C" {
         xschem_text: &str,
     ) -> js_sys::Promise;
     fn lunarschem_fs_forget_handle(handle_id: u32);
+    fn lunarschem_fs_can_write() -> bool;
+}
+
+/// Whether this browser lets a page write files.
+pub(crate) fn can_write_files() -> bool {
+    lunarschem_fs_can_write()
 }
 
 pub(crate) fn forget_handle(handle_id: u32) {

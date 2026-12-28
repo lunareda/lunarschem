@@ -287,7 +287,13 @@ fn card_body(
             });
         }
         UpdateStatus::Failed { message, offer, .. } => {
-            heading(ui, theme, "The update did not finish");
+            // Only a check has no release yet that it is about.
+            let title = if offer.is_some() {
+                "The update did not finish"
+            } else {
+                "Could not check for updates"
+            };
+            heading(ui, theme, title);
             ui.add(egui::Label::new(message.as_str()).wrap());
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {

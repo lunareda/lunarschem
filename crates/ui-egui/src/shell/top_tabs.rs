@@ -12,9 +12,10 @@ use egui::{Align, Layout, Ui, Vec2};
 
 use crate::app::document_panels::document_bound;
 use crate::app::file_tabs::FileTab;
+use crate::app::host_keys::with_keys;
 use crate::app::tab_close::TabCloseScope;
 use crate::app::tabs::TabSummary;
-use crate::app::types::{HostRuntimeKind, ShellLayoutSnapshot, primary_mod_label};
+use crate::app::types::{HostRuntimeKind, ShellLayoutSnapshot};
 use crate::app::{AppView, LunarSchemUi};
 use crate::components::menu::{dropdown_max_height, mark_menu_open};
 use crate::components::panel::{PanelId, PanelLayout, PanelPlacement, spec as panel_spec};
@@ -271,11 +272,10 @@ fn show_new_tab_button(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
-    let mod_key = primary_mod_label();
     let plus = icon_button(
         ui,
         IconId::Plus,
-        &format!("New Tab [{mod_key}N]"),
+        &with_keys("New Tab", "Cmd+N"),
         theme.text_primary,
         true,
     );
@@ -380,7 +380,6 @@ fn show_document_tabs(
     tabs: &[TabSummary],
     mode: Mode,
 ) {
-    let mod_key = primary_mod_label();
     let covered = ui_state.document_covered();
     // A lone blank tab has nothing to close; any other tab can be closed,
     // and closing the last one leaves a blank schematic.
@@ -474,7 +473,7 @@ fn show_document_tabs(
                 let close = icon_button(
                     ui,
                     IconId::Close,
-                    &format!("Close {} [{mod_key}W]", tab.title),
+                    &with_keys(&format!("Close {}", tab.title), "Cmd+W"),
                     ui.visuals().weak_text_color(),
                     true,
                 );
@@ -549,7 +548,6 @@ fn show_file_tabs(
     if ui_state.file_tabs().is_empty() {
         return;
     }
-    let mod_key = primary_mod_label();
     let on_home = ui_state.view == AppView::Home;
     let front = ui_state.active_file_tab().map(FileTab::id);
     let beside = ui_state.beside();
@@ -604,7 +602,7 @@ fn show_file_tabs(
             let x = icon_button(
                 ui,
                 IconId::Close,
-                &format!("Close {} [{mod_key}W]", tab.name()),
+                &with_keys(&format!("Close {}", tab.name()), "Cmd+W"),
                 theme.text_muted,
                 true,
             );
@@ -684,7 +682,6 @@ fn show_panel_tab_button(
     panel: &PanelTab,
     mode: Mode,
 ) {
-    let mod_key = primary_mod_label();
     let id = panel.id;
     let spec = panel_spec(id);
     let document = panel.document.as_ref();
@@ -726,7 +723,7 @@ fn show_panel_tab_button(
         let close = icon_button(
             ui,
             IconId::Close,
-            &format!("Close {} [{mod_key}W]", spec.short_title),
+            &with_keys(&format!("Close {}", spec.short_title), "Cmd+W"),
             theme.text_muted,
             true,
         );

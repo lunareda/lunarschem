@@ -69,3 +69,9 @@ that is not the FerroSchem mark the FerroEDA site uses, and the desktop windows 
 - **2026-12-25 (owner):** 0.1.0 is released for macOS on Apple silicon, Windows x64 and Linux x64 only. Intel Macs, Windows on ARM and
   arm64 Linux could not be tested in time. Their builds stay in the workflow, marked `opt_in`: a run by hand can still make one, a
   release does not. The updater keeps their names. Taking the mark away brings one back, with its files on the docs' install pages.
+- **2026-12-28 (owner):** GitHub's Apple silicon machines were short, and the macOS job of 0.0.1 was cancelled without one. The repository
+  variable `MACOS_RUNNER` can name a Mac of ours by the label of its self-hosted runner; the Apple silicon build of `release.yml` then
+  runs there. Without the variable it runs on GitHub's `macos-15`, so connecting and disconnecting that Mac changes no code. The
+  update key belongs to the environment of the release job and never reaches it. The job keeps what it downloads in the runner's folder
+  (`.github/scripts/own-mac.sh`), and no other workflow reads the variable. The app still promises macOS 11: the job checks every
+  program in it. Meant until 0.1.0.

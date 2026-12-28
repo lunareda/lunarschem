@@ -174,6 +174,34 @@ fn without_the_desktop_app_the_panel_says_so_and_asks_for_nothing() {
     assert_eq!(h.app.layout_checks.verdict(CheckPage::Drc), None);
 }
 
+/// "Clean" and "matches" stayed as they were while the layout was changed.
+#[test]
+fn a_result_says_when_the_layout_was_changed_after_the_check() -> Result<(), String> {
+    const NOTE: &str = "layout_checks.changed_since";
+    let mut h = with_tools(false);
+    for page in [CheckPage::Drc, CheckPage::Extraction] {
+        run_on_host(&mut h, page)?;
+        assert!(!h.has(NOTE), "{page:?} was just run");
+        draw(&mut h)?;
+        assert!(h.has(NOTE), "{page:?} is of the layout before the change");
+        let undone = h
+            .app
+            .session
+            .execute("layout.undo", &serde_json::Value::Null);
+        undone.map_err(|e| e.to_string())?;
+        h.idle(2);
+        assert!(!h.has(NOTE), "{page:?} is of the layout shown again");
+    }
+
+    // A change made while the tool still runs is not part of what it checked.
+    let (run_id, tab_id, run) = start(&mut h, CheckPage::Drc)?;
+    draw(&mut h)?;
+    h.app.deliver_layout_check(run_id, tab_id, run.run());
+    h.idle(3);
+    assert!(h.has(NOTE));
+    Ok(())
+}
+
 #[test]
 fn a_drc_run_lists_its_violations_and_a_marker_opens_the_layout() -> Result<(), String> {
     let mut h = with_tools(false);

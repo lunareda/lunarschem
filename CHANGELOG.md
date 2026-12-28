@@ -2,6 +2,38 @@
 
 All notable changes to **LunarSchem** are documented in this file.
 
+## [0.0.2] - 2026-12-28
+
+A test release with the fixes for what the tests of 0.0.1 found on macOS, Windows and Linux.
+
+### Added
+- Layout Checks says above a DRC, LVS or extraction result that the layout was changed after the check.
+- **New File** and **Move** have a list of the project's folders.
+- **Web app:** in a browser that lets no page write a file, **Save** keeps the design with all its sheets in the browser and downloads nothing. **Download a Copy** in the File menu gives you a file. Layouts and Verilog sources still download there when they are saved.
+- **Run** is also Ctrl+Enter, Cmd+Enter on a Mac.
+- `ATTRIBUTION.md` comes with every download, and the installers have `README.md` too.
+
+### Changed
+- On macOS the app's icon has the dark tile in every appearance. In Dark Mode the light one could hardly be seen.
+- An agent working in the open app uses the project's Verilog and VHDL sources without naming them.
+- Agents see the pins of a PDK's parts right after they open a file.
+
+- **Web app:** menus and tooltips show the shortcuts that work in your browser, with ⌘ on a Mac or iPad. The browser's own zoom keys zoom only the page.
+
+### Fixed
+- **Web app:** the browser no longer acts on LunarSchem's shortcuts too, such as undo (Cmd+Z), find and duplicate.
+- **Web app:** the page brings its icon in the older formats too. Some browsers showed a grey letter in the tab.
+- **Verilog and VHDL in schematics:** a block builds with the Verilator that the app found, also when the app is opened from the Finder, and it runs when a folder has a space in its name, as after the Windows installer. A block that does not build shows the mistake in its source.
+- **Simulation:** a pin of a subcircuit that is wired to ground, to a supply or to another pin inside it is joined to it in the simulation too. A run no longer changes a project's `trtol`. **Stop** keeps the part of the waveform that was computed. The reason of a failed run comes first in its message.
+- A run says when a part that it uses has unsaved changes in another tab.
+- **Files:** a name typed without its ending in a Save dialog gets it. Saving a design that nobody changed leaves its file as it is. A sheet keeps its name when older changes are undone after **Save As**.
+- **Verilog editor and tests:** F5 on a testbench opens the Digital panel and says why when it cannot run. A test of another open project is not run with this project's sources. The first undo takes back a change, not a move of the cursor.
+- **Tools:** a tool given by a relative path is found, and a tool that starts slowly is no longer left out of the lock file.
+- **Installers:** the ngspice in the macOS app runs on macOS 11 and newer. The Windows program has its icon and version details.
+- A check for updates that fails says that it could not check.
+- When an assistant stops by itself, its reason is shown and not lost.
+- **LVS with KLayout:** the names of the pins are compared, so two swapped pins or a pin without its label are found. Filler cells and capacitors of the right size are no longer listed as differences (LunarLayout 0.5.4).
+
 ## [0.0.1] - 2026-12-28
 
 A test release, to try the installers, the SKY130 pack download and the update check on macOS,

@@ -9,7 +9,7 @@
 //! ngspice's `vlnggen` script; for VHDL, GHDL through ngspice's `ghnggen` script.
 
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -205,7 +205,18 @@ pub fn build_cosim(
                 if request.timeout_ms == 0 {
                     request.timeout_ms = BUILD_TIMEOUT_MS;
                 }
-                return backend.build_cosim(&request, cancel);
+                let built = backend.build_cosim(&request, cancel);
+                if missing.is_empty() || cancel.load(Ordering::Relaxed) {
+                    return built;
+                }
+                // Why this one is at work, which the user may not have asked for.
+                return built.map_err(|e| {
+                    HdlError::Run(format!(
+                        "{e}\n{} was used for this block, because another simulator cannot build it here: {}",
+                        simulator.id(),
+                        missing.join("; ")
+                    ))
+                });
             }
             Err(e) => missing.push(e.to_string()),
         }

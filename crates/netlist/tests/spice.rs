@@ -816,3 +816,81 @@ fn warns_on_dynamic_generator_lab_reference_without_failing() -> Result<(), Netl
     )));
     Ok(())
 }
+
+/// A pin of a cell that is wired to ground there was not grounded outside: the cell used the pin's name for
+/// ground, and nothing tied the two together. The pin's name also became global.
+#[test]
+fn a_pin_wired_to_ground_inside_its_cell_is_grounded_outside_too() -> Result<(), NetlistError> {
+    let mut lib = MemoryLibrary::new();
+    for (name, symbol) in [
+        (
+            "gnd",
+            pin_sym("label", PinDirection::InOut, Some("ground"), Some("0")),
+        ),
+        (
+            "vdd",
+            pin_sym("label", PinDirection::InOut, Some("true"), Some("VDD")),
+        ),
+        ("ipin", pin_sym("ipin", PinDirection::In, None, None)),
+        (
+            "res",
+            two_pin_sym("resistor", "@name @pinlist @value", "name=R1 value=1k"),
+        ),
+    ] {
+        lib.insert_symbol(format!("devices/{name}.sym"), symbol);
+    }
+    let mut cell = Symbol::default();
+    cell.props.set("type", "subcircuit");
+    cell.props.set("format", "@name @pinlist @symname");
+    cell.props.set("template", "name=x1");
+    for (i, pin) in ["bias", "in"].into_iter().enumerate() {
+        let at = Point::new(0.0, i as f64 * 40.0);
+        cell.pins.push(Pin::new(pin, PinDirection::In, at));
+    }
+    lib.insert_symbol("cell.sym", cell);
+
+    let ground = |at| make_inst("devices/gnd.sym", at, &[("name", "g"), ("lab", "0")]);
+    let pin = |at, name| make_inst("devices/ipin.sym", at, &[("name", "p"), ("lab", name)]);
+    let parts = vec![
+        make_inst("devices/res.sym", Point::new(0.0, 0.0), &[("name", "R1")]),
+        pin(Point::new(0.0, -30.0), "in"),
+        pin(Point::new(0.0, 30.0), "bias"),
+        ground(Point::new(0.0, 30.0)),
+        make_inst(
+            "devices/vdd.sym",
+            Point::new(0.0, 30.0),
+            &[("name", "s"), ("lab", "VDD")],
+        ),
+    ];
+    let inside = Schematic {
+        instances: parts,
+        ..Schematic::default()
+    };
+    lib.insert_schematic("cell.sch", inside);
+    let mut top = Schematic::default();
+    top.instances.push(make_inst(
+        "cell.sym",
+        Point::new(0.0, 0.0),
+        &[("name", "x1")],
+    ));
+
+    let mut options = SpiceOptions {
+        top_name: "top.sch".into(),
+        ..SpiceOptions::default()
+    };
+    let netlist = generate_spice(&top, &lib, &options)?;
+    let text = &netlist.text;
+    assert!(text.contains(".subckt cell bias in\n"), "{text}");
+    assert!(text.contains("Rlunar_join1 bias 0 1m\n"), "{text}");
+    assert!(text.contains("Rlunar_join2 bias VDD 1m\n"), "{text}");
+    assert_eq!(netlist.globals, ["VDD"]);
+    assert!(matches!(
+        netlist.diagnostics.as_slice(),
+        [ConnectivityDiagnostic::NetShort { .. }]
+    ));
+    // The layout has no such resistor.
+    options.lvs_netlist = true;
+    let netlist = generate_spice(&top, &lib, &options)?;
+    assert!(!netlist.text.contains("lunar_join"), "{}", netlist.text);
+    Ok(())
+}

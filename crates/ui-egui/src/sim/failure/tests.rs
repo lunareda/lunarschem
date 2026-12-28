@@ -61,3 +61,19 @@ fn compiled_models_of_another_system_are_named_as_the_reason() {
     assert!(summary.contains("built for another system"), "{summary}");
     assert!(!summary.contains("dlopen") && !summary.contains("starter library"));
 }
+
+/// The line with the command was shown in place of the mistake in the Verilog.
+#[test]
+fn a_block_that_does_not_build_shows_the_mistake_in_its_source() {
+    let summary = failure_summary(
+        "invalid parameters: digital block `div2` could not be built: Verilator (vlnggen) did not build `div2`:\n\
+         $ /opt/ngspice/bin/ngspice -b vlnggen --top-module div2 -Wno-fatal -Irtl rtl/div2.v\n\
+         ngspice-47 done\n\
+         %Error: rtl/div2.v:4:1: syntax error, unexpected endmodule\n",
+    );
+    assert!(
+        summary.contains("rtl/div2.v:4:1: syntax error"),
+        "{summary}"
+    );
+    assert!(!summary.contains("$ "), "{summary}");
+}

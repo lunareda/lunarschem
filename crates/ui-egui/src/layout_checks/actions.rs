@@ -217,6 +217,7 @@ impl LunarSchemUi {
                 return;
             }
         };
+        let started_on = self.layout_step(self.open_layouts.owner);
         let state = &mut self.layout_checks;
         state.next_run_id = state.next_run_id.wrapping_add(1);
         let run_id = state.next_run_id;
@@ -228,6 +229,7 @@ impl LunarSchemUi {
             what,
         };
         state.lvs_sheet = sheet;
+        state.started_on = started_on;
         self.open_layouts.running = Some(self.open_layouts.owner);
         self.platform_requests
             .push(PlatformRequest::RunLayoutCheck {
@@ -248,6 +250,12 @@ impl LunarSchemUi {
                 state.status = CheckStatus::Stopped { page };
             });
         }
+    }
+
+    /// The open layout of `owner` and the step of its history shown now.
+    pub(crate) fn layout_step(&self, owner: LayoutOwner) -> Option<(u64, u64)> {
+        let layout = self.layout_tab(owner)?.layout()?;
+        Some((layout.editor.id(), layout.editor.step()))
     }
 
     /// The layout the check under way started on.
@@ -285,7 +293,7 @@ impl LunarSchemUi {
         let sheet = std::mem::take(&mut self.layout_checks.lvs_sheet);
         let owner = self.checked_layout();
         let checked = self.layout_tab(owner).and_then(|tab| tab.layout().cloned());
-        let checked_state = checked.as_ref().map(|l| (l.editor.id(), l.editor.step()));
+        let checked_state = self.layout_checks.started_on.take();
         let Some(session) = self.tab_session_mut(tab_id) else {
             self.with_layout_checks_of(owner, |state| {
                 state.status = CheckStatus::Failed {
@@ -322,7 +330,9 @@ impl LunarSchemUi {
             state.status = CheckStatus::Idle;
             match page {
                 CheckPage::Drc => {
-                    state.drc = Some(read_drc(&value));
+                    let mut result = read_drc(&value);
+                    result.checked = checked_state;
+                    state.drc = Some(result);
                     state.view.active_marker = None;
                 }
                 CheckPage::Lvs => {
@@ -334,7 +344,9 @@ impl LunarSchemUi {
                     state.lvs = Some(result);
                 }
                 CheckPage::Extraction => {
-                    state.pex = Some(read_pex(&value, state.resistance));
+                    let mut result = read_pex(&value, state.resistance);
+                    result.checked = checked_state;
+                    state.pex = Some(result);
                     state.pex_report = extraction;
                 }
             }

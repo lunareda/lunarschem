@@ -2,7 +2,7 @@
 //! Quick-Sim configuration & log drawer, async simulation request/delivery
 //! helpers, click-net probing, and DC operating-point canvas badge synthesis.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use egui::{RichText, Ui};
 use lunarschem_core::Point;
@@ -12,6 +12,7 @@ use lunarwave::format_si;
 use serde_json::{Value, json};
 
 use crate::app::LunarSchemUi;
+use crate::app::host_keys::with_keys;
 use crate::app::tabs::{PlatformRequest, suggested_netlist_name};
 use crate::app::types::{
     CosimPlan, NetlistExportFormat, OpBadge, ShellLayoutSnapshot, SimRunStatus,
@@ -31,6 +32,7 @@ use crate::style::icons::{IconId, icon_label_button};
 use crate::style::theme::UiTheme;
 use crate::style::typography::code_font_id;
 use crate::waveform::state::WaveformUiState;
+use crate::workspace::normalize_path;
 
 /// Part of a running simulation's results.
 #[derive(Debug, Clone)]
@@ -76,6 +78,8 @@ pub struct SimUiState {
     pub one_way: bool,
     pub timeout_ms: String,
     pub trtol: String,
+    /// What the `trtol` field was last filled with. Only another text is one that was typed in.
+    pub(crate) trtol_shown: String,
     pub synced_config_rev: Option<u64>,
     pub last_diagnostics: Vec<PrepareDiagnostic>,
     /// Probes for the next results, each with the sheet it was asked on.
@@ -130,6 +134,7 @@ impl Default for SimUiState {
             one_way: false,
             timeout_ms: lunarschem_sim::DEFAULT_TIMEOUT_MS.to_string(),
             trtol: lunarschem_sim::DEFAULT_TRTOL.to_owned(),
+            trtol_shown: lunarschem_sim::DEFAULT_TRTOL.to_owned(),
             synced_config_rev: None,
             last_diagnostics: Vec::new(),
             pending_probes: Vec::new(),
@@ -211,7 +216,7 @@ impl LunarSchemUi {
         if let Some(t) = cfg.timeout_ms {
             self.sim_ui.timeout_ms = t.to_string();
         }
-        self.sim_ui.trtol = self.session.solver_in_effect().1;
+        self.show_trtol(self.session.solver_in_effect().1);
         if !self.session.sim_corners().is_empty() {
             self.sim_ui.corners = self.session.sim_corners().to_vec();
         }
@@ -241,8 +246,18 @@ impl LunarSchemUi {
         Ok(())
     }
 
+    fn show_trtol(&mut self, value: String) {
+        self.sim_ui.trtol.clone_from(&value);
+        self.sim_ui.trtol_shown = value;
+    }
+
     /// Take over the `trtol` typed in, when it is another one. An empty field means ngspice's default.
+    /// A field nobody typed in can still show the value of the sheet or workspace open before, which
+    /// must not get into this one's file.
     fn apply_trtol_draft(&mut self) -> Result<(), String> {
+        if self.sim_ui.trtol == self.sim_ui.trtol_shown {
+            return Ok(());
+        }
         let draft = match self.sim_ui.trtol.trim() {
             "" => lunarschem_sim::DEFAULT_TRTOL.to_owned(),
             text => text.to_owned(),
@@ -250,7 +265,9 @@ impl LunarSchemUi {
         if draft == self.session.solver_in_effect().1 {
             return Ok(());
         }
-        self.set_solver_option("trtol", &draft)
+        self.set_solver_option("trtol", &draft)?;
+        self.show_trtol(draft);
+        Ok(())
     }
 
     /// Push the Quick-Sim draft parameters into `Session::execute("sim.config.set", ...)`.
@@ -442,6 +459,8 @@ impl LunarSchemUi {
         self.sim_ui.run_of = Some(self.session.simulated_now());
         self.sim_ui.last_prepared_deck = Some(deck.clone());
         self.clear_error();
+        self.warn_of_shorts();
+        self.warn_of_unsaved_parts();
         self.sim_ui.status = SimRunStatus::Running {
             run_id,
             summary: summary.clone(),
@@ -472,6 +491,55 @@ impl LunarSchemUi {
         }
     }
 
+    /// Say at once that nets with names of their own are wired together: the circuit runs that way, and
+    /// its results can look right all the same.
+    pub(crate) fn warn_of_shorts(&mut self) {
+        let shorts: Vec<&str> = self
+            .sim_ui
+            .last_diagnostics
+            .iter()
+            .map(|d| d.message.as_str())
+            .filter(|m| m.starts_with(lunarschem_engine::NET_SHORT))
+            .collect();
+        if let Some(first) = shorts.first() {
+            let more = match shorts.len() {
+                1 => String::new(),
+                n => format!(", and {} more in Setup & Log", n.saturating_sub(1)),
+            };
+            let text = format!("The schematic has a {first}{more}.");
+            self.toasts.push(Severity::Warning, text);
+        }
+    }
+
+    /// Say that a subcircuit of the design is open in another tab with changes that are not saved: the
+    /// run has the sheet as its file is, which is not what the user sees there.
+    pub(crate) fn warn_of_unsaved_parts(&mut self) {
+        let sources = self.session.sheet_sources.values();
+        let used: BTreeSet<String> = sources.map(|path| normalize_path(path)).collect();
+        let names: Vec<String> = self
+            .tab_summaries()
+            .into_iter()
+            .filter(|tab| tab.dirty && !tab.active)
+            .filter(|tab| {
+                let path = tab.source_path.as_deref();
+                path.is_some_and(|path| used.contains(&normalize_path(path)))
+            })
+            .map(|tab| tab.file_title)
+            .collect();
+        if names.is_empty() {
+            return;
+        }
+        let (has, its) = match names.len() {
+            1 => ("has", "its saved file"),
+            _ => ("have", "their saved files"),
+        };
+        let text = format!(
+            "{} {has} changes that aren't saved. This run uses {its}: save, then run again.",
+            names.join(", ")
+        );
+        self.toasts.push(Severity::Warning, text);
+    }
+
     /// Run ids are never reused, so hosts can cancel and deliver by id alone.
     pub(crate) fn take_sim_run_id(&mut self) -> u64 {
         let id = self.next_sim_run_id;
@@ -497,18 +565,58 @@ impl LunarSchemUi {
         self.waveform_ui.apply_sidebar_default(self.waveform_mode());
     }
 
-    /// Cancel an in-flight simulation for the active tab.
+    /// Stop the simulation under way in the active tab. What it had computed stays, as its results.
     pub fn cancel_running_sim(&mut self) {
-        self.sim_ui.active_corner = None;
+        let corner = self.sim_ui.active_corner.take();
+        let so_far = self.sim_ui.preview.take();
         let ends = self.sim_ui.take_running();
-        if !ends.is_empty() {
-            self.platform_requests.extend(ends);
-            self.sim_ui.status = SimRunStatus::Idle;
-            self.toasts.push(
-                crate::components::toast::Severity::Info,
-                "Simulation stopped. Nothing new was loaded.",
-            );
+        if ends.is_empty() {
+            return;
         }
+        self.platform_requests.extend(ends);
+        self.sim_ui.status = SimRunStatus::Idle;
+        let with_layouts = corner.is_some_and(|c| c.with_layouts);
+        let kept = so_far.and_then(|results| self.keep_stopped_run(results, with_layouts));
+        self.toasts.push(
+            Severity::Info,
+            kept.unwrap_or_else(|| "Simulation stopped. Nothing new was loaded.".to_owned()),
+        );
+    }
+
+    /// Make what a stopped run had computed the results. Returns what to tell the user, or `None`
+    /// when nothing was kept.
+    fn keep_stopped_run(&mut self, so_far: LiveResults, with_layouts: bool) -> Option<String> {
+        // The run was of a document that has been replaced.
+        if self.sim_ui.document_generation != self.session.document_generation() {
+            return None;
+        }
+        let LiveResults {
+            dataset,
+            points,
+            every,
+        } = so_far;
+        let dataset = std::sync::Arc::unwrap_or_clone(dataset);
+        if dataset.plots.is_empty() {
+            return None;
+        }
+        let run_of = self.sim_ui.run_of.clone();
+        self.session
+            .keep_stopped_results(dataset, run_of, with_layouts)
+            .ok()?;
+        self.sim_ui.cached_op_rev = None;
+        self.sim_ui.broken_off = None;
+        let drawn = if every > 1 {
+            format!(" One in {every} is drawn.")
+        } else {
+            String::new()
+        };
+        self.sim_ui.status = SimRunStatus::Stopped {
+            summary: format!("Stopped after {points} points, before the end.{drawn}"),
+        };
+        self.finish_loaded_dataset();
+        Some(format!(
+            "Simulation stopped after {points} points. They stay in the waveforms.{drawn}"
+        ))
     }
 
     pub(crate) fn finish_loaded_dataset(&mut self) {
@@ -793,6 +901,7 @@ fn status_word(status: &SimRunStatus) -> &'static str {
         SimRunStatus::Running { .. } => "Running",
         SimRunStatus::Completed { .. } => "Done",
         SimRunStatus::Failed { .. } => "Failed",
+        SimRunStatus::Stopped { .. } => "Stopped",
     }
 }
 
@@ -802,6 +911,7 @@ fn header_lead(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<
         let color = match ui_state.sim_ui.status {
             SimRunStatus::Failed { .. } => frame.theme.danger,
             SimRunStatus::Running { .. } => frame.theme.accent,
+            SimRunStatus::Stopped { .. } => frame.theme.warning,
             _ => frame.theme.text_muted,
         };
         ui.label(
@@ -815,6 +925,9 @@ fn header_lead(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<
 /// Analysis settings, run controls, status and the log or deck, in one scroll.
 fn body(ui_state: &mut LunarSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     ui_state.sync_sim_drafts_from_session();
+    if ui_state.sim_ui.trtol == ui_state.sim_ui.trtol_shown {
+        ui_state.show_trtol(ui_state.session.solver_in_effect().1);
+    }
     egui::ScrollArea::vertical()
         .id_salt("sim_drawer_scroll")
         .auto_shrink([false, false])
@@ -1057,7 +1170,7 @@ fn show_settings_and_status(
 
     ui.checkbox(
         &mut ui_state.auto_fit_on_sim,
-        "Auto-fit schematic on Run [F5]",
+        with_keys("Auto-fit schematic on Run", "F5"),
     );
     layout.register("sim.auto_fit_on_sim");
 
@@ -1081,7 +1194,13 @@ fn show_settings_and_status(
             }
             layout.register("sim.stop");
         } else {
-            let run = icon_label_button(ui, IconId::Play, "Run [F5]", false, theme.accent);
+            let run = icon_label_button(
+                ui,
+                IconId::Play,
+                &with_keys("Run", "F5"),
+                false,
+                theme.accent,
+            );
             if run.clicked() {
                 ui_state.trigger_run_sim();
             }
@@ -1152,6 +1271,13 @@ fn show_settings_and_status(
                     .color(theme.text_primary),
             );
         }
+        SimRunStatus::Stopped { summary } => {
+            ui.label(
+                RichText::new(format!("Status: {summary}"))
+                    .small()
+                    .color(theme.warning),
+            );
+        }
         SimRunStatus::Failed { message } => {
             ui.label(
                 RichText::new(format!("Error: {message}"))
@@ -1220,7 +1346,7 @@ fn show_log_or_deck(
         (
             ui_state.session.sim_last_log(),
             "sim_drawer_log_text",
-            "No ngspice log yet — run simulation [F5].",
+            with_keys("No ngspice log yet — run simulation", "F5") + ".",
         )
     } else if ui_state.sim_ui.show_deck_preview {
         (
@@ -1230,7 +1356,7 @@ fn show_log_or_deck(
                 .as_deref()
                 .or_else(|| ui_state.session.sim_last_deck()),
             "sim_drawer_deck_text",
-            "No prepared SPICE deck yet — run simulation [F5].",
+            with_keys("No prepared SPICE deck yet — run simulation", "F5") + ".",
         )
     } else {
         return;

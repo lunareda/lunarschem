@@ -243,6 +243,8 @@ pub fn generate_spice_with_evaluator<'e>(
         &mut out,
     )?;
 
+    join_names(&top_graph, &state, &mut out);
+
     // 6. Top-level body `netlist_commands` (not `header`/`end`) + `netlist_blocks["spice"]`.
     let mut body_arch = Vec::new();
     collect_netlist_commands_lines(
@@ -459,7 +461,12 @@ impl EmitState<'_, '_> {
                 net.global_kind,
                 Some(GlobalKind::Global | GlobalKind::Ground)
             ) {
-                for sig in expand_signal_list(&net.name) {
+                // On a net with several names only these are global: a pin tied to ground is not.
+                let mut names = net.global_names.as_slice();
+                if names.is_empty() {
+                    names = std::slice::from_ref(&net.name);
+                }
+                for sig in names.iter().flat_map(|name| expand_signal_list(name)) {
                     if sig != "0" {
                         self.globals.insert(sig);
                     }
@@ -737,6 +744,26 @@ fn collect_netlist_commands_lines(
         out.extend(lines);
     }
     Ok(())
+}
+
+/// Join the names of a net that has several, such as a pin of the cell that is wired to ground. The parts
+/// on the sheet all use one of them, so without this the others would hang in the air outside. A layout's
+/// netlist has no such resistor, so LVS goes without and reports the difference.
+fn join_names(graph: &ConnectivityGraph, state: &EmitState<'_, '_>, out: &mut String) {
+    if state.effective_lvs_netlist {
+        return;
+    }
+    let mut count = 0_usize;
+    for net in graph.nets.values() {
+        let own = expand_signal_list(&net.name);
+        for name in &net.joined_names {
+            let _ = writeln!(out, "* {name} and {} are one net on this sheet", net.name);
+            for (a, b) in own.iter().zip(expand_signal_list(name)) {
+                count = count.saturating_add(1);
+                let _ = writeln!(out, "Rlunar_join{count} {a} {b} 1m");
+            }
+        }
+    }
 }
 
 fn emit_ports(
@@ -1122,6 +1149,8 @@ fn emit_subcircuit_recursive(
         state,
         out,
     )?;
+
+    join_names(&sub_graph, state, out);
 
     let mut sub_arch = Vec::new();
     collect_netlist_commands_lines(

@@ -217,6 +217,7 @@ impl LunarSchemUi {
                 close,
                 save_as: true,
                 picked: None,
+                stored: false,
             });
             return;
         }

@@ -2,7 +2,7 @@
 //! Replacing a file so that a crash or a full disk leaves either the old
 //! content or the new one, finding the files a design names ([`search`]), and
 //! finding the files installed with a program reached through links
-//! ([`links`]). Used by the native hosts (desktop and CLI) for every design
+//! ([`links`]), and giving files names a circuit line can hold ([`plain_names`]). Used by the native hosts (desktop and CLI) for every design
 //! file they read or write, and by the native tool runners; the web build has
 //! no file system.
 #![deny(
@@ -19,6 +19,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 pub mod links;
+pub mod plain_names;
 pub mod search;
 pub use links::{link_chain, real_path, without_verbatim_prefix};
 pub use search::AssetSearch;

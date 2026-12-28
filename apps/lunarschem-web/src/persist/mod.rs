@@ -2,6 +2,7 @@
 //! Work kept in browser storage between visits.
 
 pub mod chats_web;
+pub(crate) mod designs;
 pub(crate) mod downloaded_models;
 pub(crate) mod layouts_web;
 #[cfg(target_arch = "wasm32")]

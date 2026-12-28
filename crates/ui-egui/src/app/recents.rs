@@ -54,7 +54,8 @@ impl LunarSchemUi {
                 .record_recent_document(&id, self.session.document.clone());
         }
         // A pin survives the file being opened again.
-        let pinned = self.recent_docs.iter().any(|e| e.id == id && e.pinned);
+        let before = self.recent_docs.iter().find(|e| e.id == id);
+        let (pinned, in_browser) = before.map_or((false, false), |e| (e.pinned, e.in_browser));
         // If we are upgrading a bare filename entry to a full path (same display name),
         // avoid keeping a duplicate bare entry underneath the full path.
         self.recent_docs
@@ -62,6 +63,7 @@ impl LunarSchemUi {
         let mut entry = RecentDocEntry::new(id, name);
         entry.opened_at = (self.clock)();
         entry.pinned = pinned;
+        entry.in_browser = in_browser;
         self.recent_docs.insert(0, entry);
         self.trim_recent();
     }
@@ -144,7 +146,8 @@ impl LunarSchemUi {
     fn trim_recent(&mut self) {
         let mut unpinned = 0;
         self.recent_docs.retain(|e| {
-            if e.pinned {
+            // The list is the only way to a design that is kept in the browser.
+            if e.pinned || e.in_browser {
                 return true;
             }
             unpinned += 1;

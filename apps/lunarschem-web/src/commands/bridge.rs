@@ -370,6 +370,7 @@ pub fn snapshot_ui(ui: &LunarSchemUi, hosts: &WebHosts, online: bool) -> WebStat
             SimRunStatus::Running { .. } => "running".to_owned(),
             SimRunStatus::Completed { summary, .. } => format!("completed:{summary}"),
             SimRunStatus::Failed { message } => format!("failed:{message}"),
+            SimRunStatus::Stopped { summary } => format!("stopped:{summary}"),
         },
         sim_save_currents: ui.sim_ui.save_currents,
         sim_show_op_badges: ui.sim_ui.show_op_badges,
@@ -500,6 +501,11 @@ pub fn handle_web_platform_requests(ui: &mut LunarSchemUi, hosts: &mut WebHosts)
                     .file
                     .dispatch_export_netlist(format, suggested_name, content);
             }
+            PlatformRequest::DownloadCopy { name, bytes } => {
+                let mime = "application/octet-stream".to_owned();
+                hosts.file.dispatch_download_bytes(name, mime, bytes);
+            }
+            PlatformRequest::DeleteStoredDesign { id } => hosts.storage.delete_design(ui, &id),
             PlatformRequest::ExportXschem(export) => match export.zip() {
                 Ok(bytes) => {
                     let name = format!("{}.zip", export.folder());
@@ -534,8 +540,15 @@ pub fn handle_web_platform_requests(ui: &mut LunarSchemUi, hosts: &mut WebHosts)
                 path,
                 text,
                 sheets,
+                replace,
                 ..
             } => {
+                // Every sheet of the design goes with it there.
+                if ui.saves_in_browser() && !hosts.file.has_file_handle(tab_id) {
+                    let (ids, file) = ((tab_id, save_id), (path, text));
+                    hosts.storage.save_design(ui, ids, file, replace);
+                    continue;
+                }
                 // As for Save As: the sheets follow once the design is written.
                 hosts.file.hold_sheets(save_id, sheets);
                 hosts.file.dispatch_save_file(tab_id, save_id, path, text);
@@ -547,6 +560,10 @@ pub fn handle_web_platform_requests(ui: &mut LunarSchemUi, hosts: &mut WebHosts)
                 is_symbol,
                 sheets,
             } => {
+                if ui.saves_in_browser() {
+                    ui.ask_browser_name(tab_id, save_id, &suggested_name);
+                    continue;
+                }
                 // Written only once the dialog is confirmed (see `pump_events`).
                 hosts.file.hold_sheets(save_id, sheets);
                 hosts

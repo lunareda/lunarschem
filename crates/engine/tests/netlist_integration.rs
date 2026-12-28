@@ -623,6 +623,14 @@ N 40 0 80 0 {lab=VOUT}
         &serde_json::json!({ "name": "top.sch", "text": top_sch }),
     )?;
 
+    // The first thing that an agent asks for: the library's part has its pins already.
+    let parts = session.execute("doc.instances", &serde_json::json!({}))?;
+    let block = parts
+        .as_array()
+        .and_then(|all| all.iter().find(|p| p["name"] == "X1"));
+    let pins = block.and_then(|p| p["pins"].as_array()).map(Vec::len);
+    assert_eq!(pins, Some(2));
+
     let net = session.execute("netlist.spice", &serde_json::json!({}))?;
     let spice = net["spice"].as_str().ok_or("missing spice")?;
     assert!(spice.contains(".subckt sub_block A Y"), "got:\n{spice}");

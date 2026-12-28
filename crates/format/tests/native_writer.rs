@@ -226,3 +226,28 @@ fn cross_codec_round_trips_local_xschem_library_files_if_present()
 
     Ok(())
 }
+
+/// Saving a design that nobody changed put its lines into the writer's order, and a symbol's first line
+/// behind its last pin.
+#[test]
+fn an_unchanged_design_keeps_the_text_of_its_file() -> Result<(), lunarschem_format::FormatError> {
+    use lunarschem_format::{parse_document, text_to_write};
+    let file = "(lunarschem_sym\n  (version 1)\n  (pin \"A\" (dir in) (at 0 0) (size 5 5))\n  \
+        (rect (layer symbol_body) (from 0 0) (to 9 9))\n  \
+        (line (layer symbol_body) (from 0 0) (to 5 0))\n)\n";
+    let written = write_document(&parse_document(file)?);
+    assert_eq!(written.lines().count(), file.lines().count(), "{written}");
+    assert!(written.lines().all(|line| file.lines().any(|l| l == line)));
+    assert_ne!(written, file);
+
+    assert_eq!(text_to_write("a.lsym", Some(file), &written), file);
+    assert_eq!(text_to_write("a.lsym", None, &written), written);
+    let changed = written.replace("(to 9 9)", "(to 9 8)");
+    assert_eq!(text_to_write("a.lsym", Some(file), &changed), changed);
+    // Another kind of file is written as it is asked for, whatever a design reader makes of it.
+    assert_eq!(
+        text_to_write("a.v", Some("module a;"), "module b;"),
+        "module b;"
+    );
+    Ok(())
+}

@@ -44,9 +44,8 @@ pub use status_bar::show_status_bar;
 use egui::{Align, CornerRadius, Frame, Layout, Margin, RichText, Stroke, Vec2};
 
 use crate::app::LunarSchemUi;
-use crate::app::types::{
-    AppView, PersistenceStatus, ShellLayoutSnapshot, primary_mod_label, shift_mod_label,
-};
+use crate::app::host_keys::shown;
+use crate::app::types::{AppView, PersistenceStatus, ShellLayoutSnapshot, primary_mod_label};
 use crate::components::button::UiButton;
 use crate::components::menu::menu_button;
 use crate::components::panel::PanelId;
@@ -64,7 +63,6 @@ pub fn show_top_app_bar(
     layout: &mut ShellLayoutSnapshot,
 ) {
     let mod_key = primary_mod_label();
-    let shift_mod = shift_mod_label();
     let metrics = ui_state.typography.metrics();
     // A phone held sideways is short, so its top bar gives up some height.
     let height = if SizeClass::sideways_ctx(ctx) {
@@ -131,10 +129,7 @@ pub fn show_top_app_bar(
                                 ui.separator();
                                 continue;
                             };
-                            let keys = command
-                                .shortcut
-                                .replace("Shift+Cmd+", shift_mod)
-                                .replace("Cmd+", mod_key);
+                            let keys = shown(&command.shortcut);
                             let label = if keys.is_empty() {
                                 command.label.clone()
                             } else {

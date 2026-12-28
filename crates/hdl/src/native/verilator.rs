@@ -204,8 +204,14 @@ impl HdlBackend for VerilatorBackend {
                 args,
                 versions: &versions,
                 cache: self.cache.as_deref(),
-                alias: cfg!(windows).then_some(cosim::ToolAlias {
-                    name: "verilator_bin",
+                // The script calls it by its plain name, which `PATH` need not have: an app opened from a
+                // file manager gets a short one, and the settings can name any place.
+                alias: Some(cosim::ToolAlias {
+                    name: if cfg!(windows) {
+                        "verilator_bin"
+                    } else {
+                        "verilator"
+                    },
                     program: &program,
                 }),
                 helpers: &[],

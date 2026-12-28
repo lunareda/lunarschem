@@ -7,13 +7,76 @@
 ## Active Focus
 - **"Check GDSII connections" switch (2026-12-27):** on the Extraction and LVS pages, `check_connections` on the
   commands, `--no-connection-check` on the command line; on by default, off in the extraction a simulation makes.
-  Pinned: LunarLayout `v0.5.3`, LunarWave `v0.6.3`. *Checked:* `cargo xtask verify` and the desktop app. *Not checked:*
+  Pinned: LunarLayout `v0.5.4`, LunarWave `v0.6.3`. *Checked:* `cargo xtask verify` and the desktop app. *Not checked:*
   a browser for the switch, Linux, Windows.
 - **Current milestone:** v0.1.0 release preparation (target 2026-12-29), tracked in
   [`plan/release-readiness.md`](./release-readiness.md).
 - **Public start (2026-12-28):** the order of the steps, from the freeze to `v0.1.0`, is in item H of that file.
 
 ## Last Completed Slice
+- **What the tests of the 0.0.1 installers found (2026-12-28), for 0.0.2:**
+  - A name typed without its ending in a Save dialog gets it: the one of the suggested name, else the first of its kind
+    (`platform_io/save_name.rs`). The dialogs of Linux hand a name back as it was typed, so `amp` was saved without `.lsch`, and
+    the lists that look for one passed it by. When a file with the whole name is there, the app asks before it replaces it.
+  - A check for updates that fails says that it could not check. It said that the update did not finish.
+  - A tool given by a path from the current folder, as in `--tool ngspice=build/ngspice`, is found. ngspice starts in the design's
+    folder, where that path led nowhere.
+  - The ngspice in the macOS app asked for macOS 15, that of the build machine, though the app promises macOS 11.
+    `scripts/build-ngspice-native.sh` now builds it and its code models for the `minimum-system-version` of the installer settings, and
+    the release build checks every program in the app for it. *Not proven yet:* it needs a macOS release build.
+  - `lunarschem-desktop.exe` held no icon, so the desktop shortcut showed a blank one. `build.rs` puts the icon and the version details in
+    (`assets/icon.ico`, drawn by `cargo xtask icons`). *Not proven yet:* tried with the MinGW tools, not with those of the release build.
+  - No installer or archive carried `ATTRIBUTION.md`, which `NOTICE` asks every copy to keep. All do now, and the web app's archive has all
+    three files. The installers have `README.md` as well.
+  - On Home > Libraries the buttons lay over the summary in a window 1050 points wide. They go under it when the row is too narrow.
+  - Verilog and VHDL blocks run inside an analog simulation when ngspice, the compile cache or the script's own sources lie in a folder
+    with a space in its name, as after the Windows installer (`C:\Program Files\LunarSchem`). ngspice drops the quotes of a `.model` line,
+    puts it into lower case and splits it at spaces, so the block's files are copied into the run's folder under short names
+    (`crates/files/src/plain_names.rs`), and the sources of `vlnggen` and `ghnggen` into the build's folder. Icarus blocks also name
+    `ivlng.vpi`, which ngspice looks for in the folder it was built in. *Not proven yet:* Icarus blocks on Windows itself.
+    *Known:* while the blocks are copied, a data file (`filesource`) named by a path relative to the project is not found, and the run says
+    so; an `.include` is. Before, such a run did not start at all.
+  - A run no longer writes `trtol = 7` into a workspace that sets another value: the field of the setup panel still showed the value from
+    before the workspace was opened. In the buck converter example that brought the wrong solutions back.
+  - A pin of a subcircuit that is wired to ground, to a supply or to another pin inside it is joined to it in the simulation too, by a
+    resistor of 1 mOhm (`join_names` in `spice_out/spice.rs`). The cell used one of the names for the whole net, so the others hung in the
+    air outside, and the results could look right: the op-amp example passed its test with its bias input grounded. The pin's name also
+    became global. `sim`, `test` and the app now warn of such a net; only `netlist` and `erc --hierarchy` did. LVS gets no resistor.
+  - Agents see the pins of a PDK's parts in `doc.instances`, and can wire to them, right after `open_file`; before, only once
+    something else had read the symbols.
+  - Saving a design that nobody changed leaves its file as it is (`text_to_write` in `crates/format`). A file from a script has its lines in
+    another order, and all of them moved. *Known:* the first real change still sorts them. A symbol's first line starts on its own line.
+  - `lock` gives a tool that is slow to start 30 seconds, not 3, and says when it got no version. Yosys was left out after a cold start.
+  - Layout Checks says above a DRC, LVS or extraction result that the layout was changed after the check. Undoing the change takes it away.
+  - LVS with KLayout compares the names of the pins, with LunarLayout `v0.5.4`: the PDKs' decks let two swapped pins or a missing label pass.
+    Filler cells, and capacitors whose size is right, are no differences any more. Tried with 20 layouts and 32 standard cells against Netgen.
+  - Stop keeps the part of a waveform that was computed, marked **Stopped**. It cleared the plot.
+  - A Verilog block that does not build shows the mistake in its source, not the command that built it.
+  - The entries of the side menus on Home and in Preferences have names for screen readers.
+  - A Verilog block in a schematic builds with the Verilator that the app found. ngspice's `vlnggen` calls it by its bare name, and an app
+    opened from the Finder has a `PATH` without Homebrew's folder. Its folder now goes in front (`ToolAlias` in `crates/hdl`), as it did on
+    Windows. Icarus's `libvvp` is found beside the `iverilog` in use, and when a build fails and another simulator takes over, the
+    run says why. Tried with Verilator and with an Icarus 13 built with the library.
+  - F5 or **Run** on a Verilog testbench opens the Digital panel and shows a reason when it cannot run; it did nothing visible.
+  - A run says when a part that it uses is open in another tab with unsaved changes: ngspice gets the part as it was last saved.
+  - A test of another project that is still open in a tab is not run with this project's sources, which failed with a wrong reason.
+  - A sheet keeps its name when the changes before **Save As** are undone; it went back to `Untitled`.
+  - The first undo in the Verilog editor takes back a change, not the last move of the cursor.
+  - An agent working in the open app gets the Verilog sources of the project in `hdl.sources`, `hdl.lint` and `hdl.sim` without naming them.
+  - The reason of a failed simulation comes first in its message, then where ngspice stopped.
+  - **New File** and **Move** let one choose the folder from a list, and the example of a path on Windows is one of Windows.
+  - The macOS icon has the dark tile in every appearance (issue 37). In Dark Mode the light one was darkened until the mark could
+    hardly be seen. The icon that switched never was in a release: it needs a newer Xcode than the build machine has. Its code is gone.
+    *Not proven yet:* the real Dock, with the 0.0.2 build.
+  - **Web app, Save in a browser that lets no page write a file** keeps the design in the browser's storage with all its sheets, instead of a download each time;
+    **Download a Copy** is its own command (ADR 0008, section 5). Tested with the storage in memory. *Not tried:* a real browser.
+  - **Web app, shortcuts:** the browser no longer acts on the app's shortcuts, menus show the keys that work there, and Run is also
+    Ctrl/Cmd+Enter (ADR 0008, section 6). The old listener never got a key. *Not tried:* a real browser.
+  - **Web app, icon:** the browser on an iPad showed a grey letter in the tab. The files, their types and links are right in the 0.0.1 build, so the cause is
+    not known. The page now has a `favicon.ico` and a 32 pixel PNG beside the SVG, under new names. *Not proven:* that browser.
+  - The macOS release build can run on a Mac of ours, named by the repository variable `MACOS_RUNNER` (ADR 0032). *Checked:* the choice
+    of machines, for every kind of run. *Not tried:* a build on such a Mac.
+  - *Known, not changed:* going up out of a subcircuit and down again empties its undo.
 - **The web build works again (2026-12-27):** with the move to LunarWave `v0.6.3`, two lines of `Cargo.lock` changed as well: `ahash` and
   `tempfile` took `getrandom 0.3.4`, which does not compile for the browser without extra settings. They use `getrandom 0.4.3` as before.
   A later `cargo update` must keep that; `cargo check --target wasm32-unknown-unknown -p lunarschem-web` shows at once when it does not.
@@ -297,10 +360,10 @@
     action and `"Save & Run"` is secondary in the Simulation Command / SPICE Directive dialog;
     showed the resolved step in the Print Step placeholder (`auto (20p)` for a `20n` stop time);
     fixed `Cmd/Ctrl+Enter` on multiline directive and component fields.
-  - *37:* generated an Icon Composer `AppIcon.icon` bundle with explicit Light and Dark layers in
-    `xtask/src/icons.rs` compiled into `Assets.car` via `xcrun actool` (`Info.plist`
-    `CFBundleIconName = AppIcon`), and passed `IconData::default()` inside macOS `.app` bundles so
-    `eframe` preserves the native adaptive bundle icon instead of overwriting it at launch.
+  - *37:* passed `IconData::default()` inside macOS `.app` bundles, so that `eframe` keeps the bundle's
+    icon instead of replacing it at launch. The icon that switched between light and dark needed a newer
+    Xcode than the release builds have, so 0.0.1 came without it; since 0.0.2 the macOS icon has the dark
+    tile in every appearance.
   - *Additional UX fixes:* enabled `Space + drag` panning in every tool (`Alt + drag` in Probe)
     with `Grab` cursor feedback and dominant-axis horizontal trackpad pan; made `ClassicCad` the
     default canvas navigation preset; painted custom probe cursor icons (voltage stylus, current
@@ -447,7 +510,7 @@
   - *Checked:* a chip of the `blinker` block (sky130A, 83 cells) and an inverter: symbol, simulation netlist, Place Missing
     Devices, wires, and LVS with Netgen (match). A wrong wire and a changed cell inside the block are both found. On screen in the
     macOS app up to placing the devices.
-  - *Known limits:* KLayout's LVS does not match such a chip: it leaves out cells without devices, such as fill and tap cells.
+  - *Known limits:* KLayout's LVS did not match such a chip, because of its fill and tap cells; LunarLayout `v0.5.4` allows for them, not tried on this chip.
     A symbol made before the layout has no supply pins; LVS says to make it again.
 - **A schematic drawn from Verilog (2026-12-24, [ADR 0042](./adr/0042-digital-design-in-ferroschem.md) point 12):** target 9 of [`digital-plan.md`](./digital-plan.md). Schematic in the editor's toolbar,
   `hdl.schematic.make` and `lunarschem-cli hdl draw` draw a module as Yosys reads it. Show in Source on a part goes to its line.

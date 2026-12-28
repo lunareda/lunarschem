@@ -12,6 +12,7 @@ use super::{
     PersistedTab, PersistedWorkspace, STORAGE_SCHEMA_VERSION, WebStorageHost, doc_storage_key,
 };
 use crate::file_io::MAX_WEB_FILE_BYTES;
+use crate::persist::designs::persisted;
 use crate::storage_schema::MAX_TEXTS_RECORD_BYTES;
 
 /// Most text in a record, as JSON. The rest is for names and the recent list.
@@ -57,6 +58,8 @@ struct Kept {
     summary: TabSummary,
     format: String,
     text: String,
+    /// Sheets with edits in no file.
+    unsaved: Vec<PersistedSheet>,
     sheets: Vec<PersistedSheet>,
 }
 
@@ -110,12 +113,15 @@ impl WebStorageHost {
                 format: tab.format,
                 text: tab.text,
                 dirty: summary.dirty,
-                unsaved_sheets: tab.sheets,
+                unsaved_sheets: tab.unsaved,
+                sheets: tab.sheets,
+                in_browser: self.designs.holds(summary.id),
                 history: history.map(|(history, _)| history),
             });
         }
         let open: Vec<u64> = ui.tab_summaries().iter().map(|t| t.id).collect();
         self.history_cache.retain(|id, _| open.contains(id));
+        self.designs.forget_closed(&open);
 
         let workspace = PersistedWorkspace {
             schema_version: STORAGE_SCHEMA_VERSION,
@@ -152,22 +158,30 @@ impl WebStorageHost {
             return None;
         }
         self.keep_document(&summary, &format, &text);
-        let mut sheets = Vec::new();
+        let mut unsaved = Vec::new();
         for sheet in ui.unsaved_sheets(summary.id).unwrap_or_default() {
             if room.take(&[&sheet.name, &sheet.text]) {
-                sheets.push(PersistedSheet {
-                    name: sheet.name,
-                    format: sheet.format,
-                    text: sheet.text,
-                });
+                unsaved.push(persisted(sheet));
             } else {
                 left_out.push(sheet.name);
             }
         }
+        // Those are in a file or in the browser's storage, so leaving one out loses nothing.
+        let sheets = ui.sheets_of_tab(summary.id).into_iter();
+        let sheets = sheets
+            .filter(|sheet| {
+                !unsaved
+                    .iter()
+                    .any(|u: &PersistedSheet| u.name == sheet.name)
+            })
+            .filter(|sheet| room.take(&[&sheet.name, &sheet.text]))
+            .map(persisted)
+            .collect();
         Some(Kept {
             summary,
             format,
             text,
+            unsaved,
             sheets,
         })
     }

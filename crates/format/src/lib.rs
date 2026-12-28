@@ -143,6 +143,32 @@ pub fn parse_document_file(name: &str, text: &str) -> Result<Document, FormatErr
     }
 }
 
+/// What to write into the design file `name`: the text it has now when `new` describes the same design in
+/// the same format. A script or a person may have put its lines into another order, and saving a design
+/// that nobody changed must not show up in version control. Of any other file, `new` is written.
+#[must_use]
+pub fn text_to_write<'a>(name: &str, now: Option<&'a str>, new: &'a str) -> &'a str {
+    let ending = name
+        .rsplit('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let same_format = |now: &&str| is_native_s_exp(now) == is_native_s_exp(new);
+    let Some(now) = now
+        .filter(|_| ["lsch", "lsym", "sch", "sym"].contains(&ending.as_str()))
+        .filter(same_format)
+    else {
+        return new;
+    };
+    match (
+        parse_document_file(name, now),
+        parse_document_file(name, new),
+    ) {
+        (Ok(a), Ok(b)) if a == b => now,
+        _ => new,
+    }
+}
+
 /// Serialize a [`Schematic`] into xschem `.sch` text.
 #[must_use]
 pub fn write_schematic(sch: &Schematic) -> String {

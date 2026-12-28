@@ -132,6 +132,11 @@ fn file_shortcuts_and_export_spice_emit_platform_requests_without_dialogs() -> R
         WireElbowMode::HorizontalFirst,
     );
     assert!(app.is_active_dirty());
+    // Undo changes the drawing, not the file it belongs to.
+    for step in ["edit.undo", "edit.undo", "edit.redo", "edit.redo"] {
+        let _ = app.session.execute(step, &serde_json::Value::Null);
+        assert_eq!(app.session.top_document_name(), Some("filter.sch"));
+    }
 
     press_shortcut(&mut app, &ctx, Key::S, Modifiers::COMMAND);
     let save_reqs = app.drain_platform_requests();
@@ -492,4 +497,31 @@ fn ctrl_w_closes_the_panel_tab_and_then_the_document() {
     assert_eq!(h.app.tab_count(), 2);
     h.key(Key::W, Modifiers::COMMAND);
     assert_eq!(h.app.tab_count(), 1);
+}
+
+/// A run has a subcircuit as its file is. Edits that wait in another tab are not in it.
+#[test]
+fn a_run_says_that_a_part_open_beside_it_is_not_saved() -> Result<(), String> {
+    let mut app = LunarSchemUi::new();
+    let path = "C:\\design\\amp.lsch".to_owned();
+    app.session
+        .sheet_sources
+        .insert("amp.lsch".to_owned(), "C:/design/amp.lsch".to_owned());
+    let warned = |app: &LunarSchemUi| app.toasts.texts().any(|t| t.starts_with("amp.lsch has"));
+    app.open_document_in_new_tab("amp.lsch", "(lunarschem_sch (version 1))\n", Some(path))?;
+    for edited in [false, true] {
+        if edited {
+            app.switch_tab(1);
+            app.commit_wire(
+                Point::new(0.0, 0.0),
+                Point::new(40.0, 0.0),
+                WireElbowMode::HorizontalFirst,
+            );
+        }
+        app.switch_tab(0);
+        app.trigger_run_sim_interactive();
+        assert_eq!(warned(&app), edited);
+        app.cancel_running_sim();
+    }
+    Ok(())
 }

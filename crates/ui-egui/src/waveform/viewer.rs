@@ -2,6 +2,7 @@
 //! Content of the LunarWave Waveforms panel, with auto-sized cursor HUD, collapsible `Signals | Stats`
 //! drawer, DC `.op` table, theme/export menus, and `.raw` / SVG / PNG export.
 
+use crate::app::host_keys::with_keys;
 use crate::sim::panel::LiveResults;
 use egui::{Align, Layout, RichText, Vec2};
 use lunarschem_engine::Circuit;
@@ -237,16 +238,23 @@ fn show_waveform_contents(
                     theme,
                 ));
                 ui.label(
-                    RichText::new(
-                        "Run ngspice on this schematic [F5] or import an existing SPICE .raw file.",
-                    )
+                    RichText::new(format!(
+                        "{} or import an existing SPICE .raw file.",
+                        with_keys("Run ngspice on this schematic", "F5")
+                    ))
                     .small()
                     .color(theme.text_muted),
                 );
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if icon_label_button(ui, IconId::Play, "Run Sim [F5]", false, theme.accent)
-                        .clicked()
+                    if icon_label_button(
+                        ui,
+                        IconId::Play,
+                        &with_keys("Run Sim", "F5"),
+                        false,
+                        theme.accent,
+                    )
+                    .clicked()
                     {
                         ui_state.trigger_run_sim();
                     }

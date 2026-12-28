@@ -5,6 +5,7 @@
 use egui::{RichText, Ui};
 
 use crate::app::LunarSchemUi;
+use crate::app::host_keys::shown;
 use crate::app::types::{ActiveTool, ShellLayoutSnapshot};
 use crate::canvas::draw::show_draw_tool_options;
 use crate::components::button::UiButton;
@@ -49,9 +50,10 @@ pub(super) fn show_context(
             layout.register_rect("ribbon.wire.elbow", response.rect);
         }
         ActiveTool::Paste | ActiveTool::Move => {
-            ui.label(muted(
-                "Ctrl/Cmd+R or Space rotate, X or Y mirror, Esc cancel".to_owned(),
-            ));
+            ui.label(muted(format!(
+                "{} or Space rotate, X or Y mirror, Esc cancel",
+                shown("Ctrl/Cmd+R")
+            )));
         }
         ActiveTool::DrawPin
         | ActiveTool::DrawLine

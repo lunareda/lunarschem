@@ -12,8 +12,10 @@
       content="LunarSchem — pure-Rust schematic capture, xschem-compatible editor, and SPICE netlister"
     />
     <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="icon" type="image/svg+xml" href="./icons/icon-favicon.svg" />
-    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+    <!-- A browser may keep what it once found, or missed, under a name: a changed icon needs a new one. -->
+    <link rel="icon" sizes="16x16 32x32 48x48" href="./favicon.ico" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
+    <link rel="icon" type="image/svg+xml" sizes="any" href="./icons/favicon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon-180.png" />
     <title>LunarSchem Web IDE</title>
     <style>
@@ -132,6 +134,7 @@
         lunarschem_state_json,
         lunarschem_dispatch,
         lunarschem_last_result_json,
+        lunarschem_takes_key,
       } from "./pkg/lunarschem_web.js";
 
       const splashEl = document.getElementById("lunarschem_splash");
@@ -195,6 +198,8 @@
         }
         await init({ module_or_path: engine });
         await start_lunarschem("lunarschem_canvas");
+        // Without the focus the app hears of no key until it is clicked.
+        document.getElementById("lunarschem_canvas").focus({ preventScroll: true });
         if (splashEl) {
           splashEl.remove();
         }
@@ -211,22 +216,22 @@
         console.error("LunarSchem startup error:", err);
       }
 
-      // Prevent browser native Save Webpage / Open File / Reload / Search / Command Palette
-      // browser shortcuts from hijacking LunarSchem shortcuts while letting egui receive them.
-      window.addEventListener("keydown", (event) => {
-        if ((event.ctrlKey || event.metaKey) && !event.altKey) {
-          const key = (event.key || "").toLowerCase();
-          if (
-            key === "s" ||
-            key === "o" ||
-            key === "k" ||
-            (key === "p" && event.shiftKey) ||
-            (key === "r" && !event.shiftKey)
-          ) {
+      // The browser must not also act on a key that the app uses, such as opening its own search or saving
+      // the page. While the app has the keyboard, which it has through the canvas or its
+      // hidden text field. In the capture phase, since the app lets no key bubble up to here.
+      window.addEventListener(
+        "keydown",
+        (event) => {
+          const at = document.activeElement;
+          if (window.lunarschemError || !at || !(at.id === "lunarschem_canvas" || at.tagName === "INPUT")) {
+            return;
+          }
+          if (lunarschem_takes_key(event.key, event.ctrlKey, event.metaKey, event.altKey, event.shiftKey)) {
             event.preventDefault();
           }
-        }
-      });
+        },
+        { capture: true }
+      );
 
       window.lunarschem = {
         ready: !window.lunarschemError,

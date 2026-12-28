@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use lunarschem_engine::{FileStamp, LoadedLayout, Session};
+use lunarschem_engine::{FileStamp, LoadedLayout, Session, text_to_write};
 use lunarschem_files::{AssetSearch, real_path};
 use lunarschem_hdl::{HdlFile, HdlLanguage};
 use lunarschem_mcp::CommandBackend;
@@ -299,6 +299,8 @@ impl CliMcpBackend {
 
         let mut saved = Vec::new();
         for (file, text) in files {
+            let now = fs::read_to_string(&file).ok();
+            let text = text_to_write(&file.to_string_lossy(), now.as_deref(), &text);
             write_file_with_dirs(&file, text.as_bytes())?;
             saved.push(file);
         }

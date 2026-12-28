@@ -5,7 +5,7 @@
 
 use lunarwave::{Plot, WaveformDataset, append_samples};
 
-use crate::{EngineError, Session};
+use crate::{EngineError, Session, SimulatedAt};
 
 impl Session {
     /// Replace the results with `plot`, which further rows will extend.
@@ -36,6 +36,28 @@ impl Session {
     /// The live run has finished; the results stay as they are.
     pub const fn end_live_results(&mut self) {
         self.sim_live = false;
+    }
+
+    /// Keep what a run had computed when the user stopped it, in place of the results before it.
+    /// `at` is the document the run was started for; `with_layouts` says that layouts took part.
+    ///
+    /// # Errors
+    /// The results cannot be loaded.
+    pub fn keep_stopped_results(
+        &mut self,
+        dataset: WaveformDataset,
+        at: Option<SimulatedAt>,
+        with_layouts: bool,
+    ) -> Result<(), EngineError> {
+        let log = "The simulation was stopped before its end.".to_owned();
+        self.install_loaded_dataset(dataset, false, None, Some(log))?;
+        if with_layouts {
+            self.sim_circuit = self.prepared_circuit.clone();
+        }
+        if let Some(at) = at {
+            self.results_are_of(at);
+        }
+        Ok(())
     }
 
     /// True while live results are still arriving.

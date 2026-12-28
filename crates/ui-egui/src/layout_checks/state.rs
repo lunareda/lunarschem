@@ -201,6 +201,8 @@ pub struct DrcResult {
     pub problems: Vec<String>,
     pub notes: Vec<String>,
     pub duration_ms: u64,
+    /// The open layout and the step of its history that was checked.
+    pub checked: Option<(u64, u64)>,
 }
 
 /// What kind of thing differs between layout and schematic.
@@ -318,6 +320,8 @@ pub struct PexResult {
     pub notes: Vec<String>,
     pub netlist: String,
     pub resistance: bool,
+    /// The open layout and the step of its history that was extracted.
+    pub checked: Option<(u64, u64)>,
 }
 
 /// The Layout Checks panel.
@@ -360,6 +364,8 @@ pub struct LayoutChecksState {
     pub next_run_id: u64,
     /// The sheet shown when the LVS under way started.
     pub lvs_sheet: String,
+    /// The open layout and the step of its history when the check under way started.
+    pub(crate) started_on: Option<(u64, u64)>,
     /// A box in the checked cell, in micrometres, for the Layout panel to zoom to, and the marker
     /// there for it to stand on.
     pub focus: Option<([f64; 4], Option<usize>)>,
@@ -400,6 +406,7 @@ impl Default for LayoutChecksState {
             show_log: false,
             next_run_id: 0,
             lvs_sheet: String::new(),
+            started_on: None,
             focus: None,
             view: lunarlayout_egui::LayoutViewState::new(),
             schematic: super::cross_probe::SchematicBeside::default(),
@@ -628,6 +635,7 @@ pub fn read_drc(v: &Value) -> DrcResult {
         problems: texts(v, "problems"),
         notes: texts(v, "notes"),
         duration_ms: v.get("duration_ms").and_then(Value::as_u64).unwrap_or(0),
+        checked: None,
     }
 }
 
@@ -709,5 +717,6 @@ pub fn read_pex(v: &Value, resistance: bool) -> PexResult {
         notes: texts(v, "notes"),
         netlist: text(v, "netlist"),
         resistance,
+        checked: None,
     }
 }

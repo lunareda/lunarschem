@@ -360,6 +360,18 @@ pub(crate) struct PreviewCardSpec<'a> {
 pub(crate) struct RecentFlags {
     pub(crate) pinned: bool,
     pub(crate) missing: bool,
+    /// Kept in the browser's storage, and nowhere else that is known.
+    pub(crate) in_browser: bool,
+}
+
+impl RecentFlags {
+    const fn remove_label(self) -> &'static str {
+        if self.in_browser {
+            "Delete from This Browser..."
+        } else {
+            "Remove from Recent"
+        }
+    }
 }
 
 /// What a click on a preview card asked for.
@@ -501,7 +513,7 @@ pub(crate) fn render_preview_card_grid(
                             action = Some(CardAction::TogglePin);
                             ui.close_menu();
                         }
-                        if ui.button("Remove from Recent").clicked() {
+                        if ui.button(flags.remove_label()).clicked() {
                             action = Some(CardAction::Remove);
                             ui.close_menu();
                         }
@@ -566,7 +578,7 @@ fn recent_card_controls(
         && button(
             remove_rect,
             IconId::Close,
-            "Remove from Recent",
+            flags.remove_label(),
             "remove",
             false,
         )

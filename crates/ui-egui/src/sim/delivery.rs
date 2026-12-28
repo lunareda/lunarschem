@@ -14,6 +14,7 @@ use lunarschem_sim::{RawLoadOptions, broken_off};
 use lunarwave::resolve_trace_signal;
 use serde_json::{Value, json};
 
+use crate::app::host_keys::with_keys;
 use crate::app::notices::{PROBE_SLOT, RESULTS_READY};
 use crate::app::tabs::{PlatformRequest, TabSlot};
 use crate::app::types::{ActiveTool, SimDelivery, SimRunStatus};
@@ -26,8 +27,10 @@ use crate::sim::sheet_names::in_results;
 use crate::waveform::state::WaveformUiState;
 
 /// Why nothing of a sheet above the simulated one can be plotted.
-const OTHER_SHEET: &str =
-    "The results are of a sheet inside this one. Run the simulation here [F5] to plot this sheet.";
+fn other_sheet() -> String {
+    let run = with_keys("Run the simulation here", "F5");
+    format!("The results are of a sheet inside this one. {run} to plot this sheet.")
+}
 
 /// The parts of one tab that simulating it changes.
 ///
@@ -718,16 +721,17 @@ impl SimTab<'_> {
             };
             self.queue(sheet, req);
             return Err(format!(
-                "Queued probe {label} — run simulation [F5] to display waveform."
+                "Queued probe {label} — {} to display waveform.",
+                with_keys("run simulation", "F5")
             ));
         }
         let last = self.sim_ui.sheet_signals.take();
         let names = self.session.sheet_signals(sheet, last);
         let names = &*self.sim_ui.sheet_signals.insert(names);
-        let named = |text: &str| in_results(text, names).ok_or(OTHER_SHEET);
+        let named = |text: &str| in_results(text, names).ok_or(other_sheet());
         match &req {
             ProbeRequest::Voltage { net, new_pane } => {
-                let net = names.net(net).ok_or(OTHER_SHEET)?;
+                let net = names.net(net).ok_or(other_sheet())?;
                 self.probe_voltage(&net, *new_pane, toggle)
             }
             ProbeRequest::Differential {
@@ -800,7 +804,8 @@ impl SimTab<'_> {
             return Err(
                 if requires_currents && !super::device_currents::has_device_currents(plot) {
                     format!(
-                        "Unable to plot {label} (`{expr}`): {err}. Enable \"Save device currents (.option savecurrents)\" in Setup & Log and re-run [F5]."
+                        "Unable to plot {label} (`{expr}`): {err}. Enable \"Save device currents (.option savecurrents)\" in Setup & Log and {}.",
+                        with_keys("re-run", "F5")
                     )
                 } else {
                     format!("Unable to plot {label} (`{expr}`): {err}.")

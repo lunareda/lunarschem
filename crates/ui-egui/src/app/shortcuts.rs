@@ -10,6 +10,7 @@ use egui::{Context, Event, Key, Modifiers};
 use crate::app::LunarSchemUi;
 use crate::app::escape::popup_drawn;
 use crate::app::file_tabs::FileTab;
+use crate::app::host_keys::{KeyHost, key_host};
 use crate::app::kept_history::RecoveryAnswer;
 use crate::app::types::{ActiveTool, AppView, WaveformViewMode};
 use crate::components::dialog::take_keys;
@@ -85,6 +86,11 @@ impl Presses {
     fn unshifted(&self, key: Key) -> bool {
         self.bare(key) == Some(false)
     }
+
+    /// Run: F5, or Ctrl or Cmd with Enter, since F5 loads the page again in a browser.
+    fn run(&self) -> bool {
+        self.plain(Key::F5) || self.command(Key::Enter) == Some(false)
+    }
 }
 
 fn consume_undo_redo(ctx: &Context, keys: &Presses) -> Option<bool> {
@@ -123,7 +129,7 @@ impl LunarSchemUi {
                 self.toggle_source_find();
             }
             self.digital.find_focus = true;
-        } else if keys.plain(Key::F5) {
+        } else if keys.run() {
             self.press_run_key();
         } else if !ctx.wants_keyboard_input()
             && let Some(redo) = consume_undo_redo(ctx, keys)
@@ -516,7 +522,7 @@ impl LunarSchemUi {
                     viewer.undo();
                 }
             }
-            if keys.plain(Key::F5) {
+            if keys.run() {
                 self.press_run_key();
             }
             return;
@@ -632,6 +638,9 @@ impl LunarSchemUi {
             self.select_all();
         } else if keys.command(Key::Num0).is_some() {
             self.fit_to_view();
+        } else if key_host() != KeyHost::Desktop {
+            // Those zoom the browser's page.
+            return false;
         } else if keys.command(Key::Plus).is_some() || keys.command(Key::Equals).is_some() {
             self.zoom_center(1.25);
         } else if keys.command(Key::Minus).is_some() {
@@ -670,7 +679,7 @@ impl LunarSchemUi {
         };
         let modal_rubberband_move = is_schematic && keys.shifted(Key::M);
         let cycle_rubberband = is_schematic && keys.unshifted(Key::U);
-        let run_sim = keys.plain(Key::F5);
+        let run_sim = keys.run();
         let space = keys.plain(Key::Space);
         let rot_shift = keys.shifted(Key::R);
         let flip_x = keys.plain(Key::X);

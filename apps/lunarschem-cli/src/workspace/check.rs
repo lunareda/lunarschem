@@ -341,9 +341,9 @@ fn ask(question: &str, yes: bool) -> bool {
     read && matches!(line.trim(), "y" | "Y" | "yes")
 }
 
-const BRIDGE_STEPS: &str = "Icarus blocks run inside ngspice through ngspice's ivlng library, which is built with \
-ngspice when Icarus Verilog's libvvp is installed. To build it:\n\
-  1. install Icarus Verilog 12 or later, built with its shared library (libvvp)\n\
-  2. build ngspice 43 or later from source with --enable-xspice --enable-cider --enable-osdi\n\
-  3. point LunarSchem at the libraries: `lunarschem-cli config set --local tools.ngspice_libs <dir with ivlng>`\n\
+const BRIDGE_STEPS: &str = "Icarus blocks run inside ngspice with two libraries: ngspice's ivlng, which comes with \
+LunarSchem, and Icarus's own libvvp, which most packages of Icarus leave out. Either of these is enough:\n\
+  - install Verilator: LunarSchem then builds the blocks with it by itself\n\
+  - build Icarus Verilog 13 or later from source, configured with --enable-libvvp\n\
+An ngspice of your own needs 43 or later, built with --enable-xspice and with libvvp installed.\n\
 Then run `lunarschem-cli doctor` again.";

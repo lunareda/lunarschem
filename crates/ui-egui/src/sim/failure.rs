@@ -96,16 +96,18 @@ pub(crate) fn failure_summary(raw: &str) -> String {
         return summary;
     }
     let lines: Vec<&str> = raw
+        .trim_start()
+        .trim_start_matches("simulation execution failed: ")
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty())
         .collect();
-    // The first line says how the simulator exited; a local bridge puts its own
+    // One line says how the simulator exited; a local bridge puts its own
     // words in front, and its file details in brackets after.
     let header_line = lines
-        .first()
+        .iter()
         .copied()
-        .filter(|l| l.to_ascii_lowercase().contains("ngspice exited"));
+        .find(|l| l.to_ascii_lowercase().contains("ngspice exited"));
     let header = header_line.map(|l| {
         let from = l.to_ascii_lowercase().find("ngspice exited").unwrap_or(0);
         let short = l.get(from..).unwrap_or(l);
@@ -116,6 +118,8 @@ pub(crate) fn failure_summary(raw: &str) -> String {
             .iter()
             .copied()
             .filter(move |l| Some(*l) != header_line)
+            // The command that built a digital block: `-Wno-fatal` in it is no reason.
+            .filter(|l| !l.starts_with("$ "))
             .filter(|l| {
                 let lower = l.to_ascii_lowercase();
                 !NOISE.iter().any(|n| lower.contains(n))

@@ -81,6 +81,7 @@ pub use lunarlayout_verify::FileStamp;
 pub use lunarschem_core::{
     expand_generator_ref, is_generator_ref, parse_generator_ref, static_symbol_ref,
 };
+pub use lunarschem_format::text_to_write;
 pub use lunarschem_netlist::{
     ConnectivityDiagnostic, ErcIssue, ErcReport, ErcSeverity, expand_label,
 };
@@ -92,7 +93,7 @@ pub use remote::{MAX_REMOTE_LAYOUT_BYTES, RemoteRun, answer_remote_check};
 pub use review::{BatchStep, MAX_STAGED_PROPOSALS, StagedProposal};
 pub use search::FindMatch;
 pub use selection::{SelectionMode, SelectionSet};
-pub use sim::{PDK_NOT_FOUND, describe_connectivity, outside_include_warnings};
+pub use sim::{NET_SHORT, PDK_NOT_FOUND, describe_connectivity, outside_include_warnings};
 pub use simulation::cosim::{
     build_cosim_deck, finish_cosim_deck, logic_family, merge_digital_waveform,
 };

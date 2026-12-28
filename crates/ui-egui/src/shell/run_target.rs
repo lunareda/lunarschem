@@ -5,6 +5,7 @@
 use crate::app::LunarSchemUi;
 use crate::app::types::{AppView, SimRunStatus};
 use crate::components::panel::PanelId;
+use crate::components::toast::Severity;
 
 /// What Run acts on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,6 +118,9 @@ impl LunarSchemUi {
     pub(crate) fn press_run_key(&mut self) {
         if self.run_target().simulates() {
             self.trigger_run_sim_interactive();
+        } else if let Err(reason) = self.run_target_ready() {
+            // The button says it in its tooltip.
+            self.toasts.push(Severity::Info, reason);
         } else if !self.run_target_running() {
             self.run_or_stop();
         }

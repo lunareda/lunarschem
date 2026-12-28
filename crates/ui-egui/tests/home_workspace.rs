@@ -545,6 +545,40 @@ fn the_integration_method_is_saved_in_the_workspace_or_kept_in_the_session() -> 
     Ok(())
 }
 
+/// A run used to write the `trtol` that a field had shown before the workspace was opened.
+#[test]
+fn a_run_leaves_the_trtol_of_the_workspace_alone() -> Result<(), String> {
+    let mut app = LunarSchemUi::new_on_home();
+    app.session
+        .execute(
+            "workspace.load",
+            &json!({
+                "root": "/amp",
+                "files": { "/amp/lunarschem.toml": "[workspace]\nschema = 1\n[sim]\ntrtol = 1\n" }
+            }),
+        )
+        .map_err(|e| e.to_string())?;
+    let saves = |app: &mut LunarSchemUi| {
+        let asked = app.drain_platform_requests();
+        asked
+            .into_iter()
+            .filter_map(|r| match r {
+                PlatformRequest::SaveWorkspaceSetting { value, .. } => value,
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    app.trigger_run_sim();
+    app.apply_sim_config_drafts()?;
+    assert!(saves(&mut app).is_empty());
+    assert_eq!(app.session.solver_in_effect().1, "1");
+
+    app.sim_ui.trtol = "3".to_owned();
+    app.apply_sim_config_drafts()?;
+    assert_eq!(saves(&mut app), ["3"]);
+    Ok(())
+}
+
 /// The command search opens on the Home page too, and what is chosen there shows the workspace.
 #[test]
 fn the_command_search_works_from_home() -> Result<(), String> {

@@ -213,6 +213,13 @@ impl Session {
         // Each endpoint is either coordinates or a pin reference such as `"R1:2"`.
         // A pin reference resolves to the pin's exact position and is never snapped,
         // so the wire really ends on the pin even when the pin is off the grid.
+        // The pins of a PDK's parts are known only once its symbols are read.
+        if ["a", "b"]
+            .iter()
+            .any(|end| matches!(endpoint_spec(params.get(*end)), EndpointSpec::Pin(_)))
+        {
+            self.ensure_all_sheet_symbols_loaded();
+        }
         let (raw_a, a_on_pin) = self.wire_endpoint(params, "a")?;
         let (raw_b, b_on_pin) = self.wire_endpoint(params, "b")?;
         let snap = parse_bool_param(params, "snap", self.snap_to_grid)?;

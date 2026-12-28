@@ -36,8 +36,8 @@ installable **Full Web IDE** with:
     `FileSystemFileHandle` in a JS `Map` referenced by `handle_id`, so subsequent `Save`
     (`Ctrl/Cmd+S`) writes directly back to the chosen file without re-prompting.
   - When unavailable (other browsers, or restricted origins), `Open` falls back to
-    `<input type="file" multiple accept=".fsch,.fsym,.sch,.sym">` and `Save`/`Export` fall back to
-    `Blob` + `<a download>`.
+    `<input type="file" multiple accept=".fsch,.fsym,.sch,.sym">` and `Export` falls back to
+    `Blob` + `<a download>`. `Save` did too, until section 5.
   - `AbortError` cancellations resolve silently without surfacing an error toast.
 - **Pre-exported Save-As & dual SPICE export:**
   - Because `SaveFileAsDialog` does not know the user's chosen extension (`.fsch` vs `.sch`) until
@@ -54,7 +54,7 @@ installable **Full Web IDE** with:
   - Dropping `.sym`/`.fsym` files onto an open schematic registers them directly into the active
     schematic's symbol library and refreshes rendering/connectivity.
 - **Keyboard shortcut interception:** `index.html` calls `event.preventDefault()` on
-  `Ctrl/Cmd+S` and `Ctrl/Cmd+O` so browser dialogs do not hijack editor shortcuts.
+  `Ctrl/Cmd+S` and `Ctrl/Cmd+O` so browser dialogs do not hijack editor shortcuts. Section 6 replaces it.
 
 ### 2. Offline Workspace Persistence via `IndexedDB` & Clickable Recents (Phase 2)
 - `apps/ferroschem-web/src/storage.rs` places persistence behind a host-testable
@@ -81,6 +81,31 @@ installable **Full Web IDE** with:
 - Extends `window.ferroschem` with storage/export verification hooks and validates the full
   edit → save/download → reload-from-IndexedDB → offline Service Worker → SPICE export loop in a
   live browser.
+
+### 5. Save where a page can write no file (2026-12-28)
+- Two of the big browsers have no `showSaveFilePicker`. `Save` downloaded a copy there: the browser asked for
+  permission, every save left one more file, and nothing brought the tab back to one of them.
+- There **Save keeps the design in the browser's storage** (`src/persist/designs.rs`): one record
+  `design:<name>` with the top sheet and every subcircuit sheet and symbol of the design's own. The tab reads as
+  saved once the write is confirmed. A failed write leaves it unsaved, with the reason and the way out.
+  Auto-save never touches these records, so closing a tab without saving gives up what was not saved.
+- A design of another tab or an earlier visit is replaced only after a question. `Recent` marks these designs,
+  opens them, and deletes one after a question.
+- **Download a Copy** in the File menu and the command palette hands out a file, or a zip when the design has
+  sheets of its own. The first save says that the browser can clear its storage. Browsers that let a page write
+  files keep writing the opened file, and have Download a Copy too.
+- Layouts, Verilog and VHDL sources and other text still download on Save, and say so. Unsaved ones survive a reload.
+
+### 6. Which shortcuts the page keeps from the browser (2026-12-28)
+- The listener of section 1 never heard a key: `eframe` stops key events at the canvas, and keeps only O, P and S
+  from the browser itself. So `Cmd+Z` could also reopen a closed browser tab. The page now listens in the capture
+  phase, while the canvas or the app's text field has the focus, and asks `app_takes_key` in
+  `crates/ui-egui/src/app/host_keys.rs`. A test reads the shortcuts out of the code, so a new one cannot be left out.
+- The browser keeps copy, cut and paste, since only it can hand over the clipboard, zooming its page, reloading with F5 and
+  its developer tools.
+- `Cmd+N` and `Cmd+W` (`Ctrl` on Windows and Linux) never reach a page, nor does `Cmd+H` on a Mac. Menus and tooltips show what works
+  instead: `Ctrl` in place of `Cmd` on a Mac, and nothing elsewhere, where the File menu has both. Run is `Ctrl/Cmd+Enter`, on the
+  desktop beside F5.
 
 ## Consequences
 

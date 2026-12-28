@@ -325,7 +325,9 @@ pub fn stage_web_assets(
     }
 
     stamp_engine_size(out_dir)?;
-    icons::stage_icons(&web_src_dir.join("icons/icon.svg"), &out_dir.join("icons"))?;
+    let mark = web_src_dir.join("icons/icon.svg");
+    icons::stage_icons(&mark, &out_dir.join("icons"))?;
+    icons::stage_favicon(&mark, out_dir)?;
     stage_sim_assets(web_src_dir, ngspice_dir, out_dir)?;
 
     remove_compressed_copies(out_dir)?;
@@ -654,6 +656,9 @@ mod tests {
 
         for expected in [
             "index.html",
+            "favicon.ico",
+            "icons/favicon.svg",
+            "icons/favicon-32.png",
             "manifest.webmanifest",
             "sw.js",
             "icons/icon.svg",
@@ -672,6 +677,20 @@ mod tests {
         let sw_text = fs::read_to_string(out_dir.join("sw.js")).map_err(|err| err.to_string())?;
         assert!(!sw_text.contains(CACHE_VERSION_PLACEHOLDER));
         assert!(sw_text.contains(&v1));
+
+        // Every icon that the page links is there, and kept for use without a network.
+        let page = fs::read_to_string(out_dir.join("index.html")).map_err(|err| err.to_string())?;
+        let links = page
+            .lines()
+            .filter(|line| line.contains("<link rel=\"icon\""));
+        let icons: Vec<&str> = links
+            .filter_map(|line| line.split("href=\"").nth(1)?.split('"').next())
+            .collect();
+        assert_eq!(icons.len(), 3, "{icons:?}");
+        for icon in icons {
+            assert!(out_dir.join(icon).is_file(), "{icon}");
+            assert!(sw_text.contains(&format!("\"{icon}\"")), "{icon}");
+        }
 
         // Re-running over the exact same staged directory yields the identical hash.
         let v1_repeat = stage_web_assets(&web_src, &missing_sim, &out_dir)?;

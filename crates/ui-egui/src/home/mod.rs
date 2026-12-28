@@ -19,7 +19,10 @@ pub(crate) mod workspace;
 pub(crate) mod workspace_files;
 pub(crate) mod workspace_settings;
 
-use egui::{CornerRadius, CursorIcon, Pos2, Rect, RichText, Stroke, StrokeKind, Vec2};
+use egui::{
+    CornerRadius, CursorIcon, Pos2, Rect, RichText, Stroke, StrokeKind, Vec2, WidgetInfo,
+    WidgetType,
+};
 use lunarschem_core::Document;
 
 use crate::app::docs::DocsPage;
@@ -416,7 +419,8 @@ fn show_menu_card(
     // Folded, the expand chevron is one more rail icon, so it sits on the
     // same vertical line as the back arrow and the section icons.
     let (fold_rect, fold_clicked) = if folded {
-        let resp = rail_icon(ui, IconId::ChevronRight, false, theme).on_hover_text("Expand menu");
+        let resp = rail_icon(ui, IconId::ChevronRight, "Expand menu", false, theme)
+            .on_hover_text("Expand menu");
         (resp.rect, resp.clicked())
     } else {
         let header = CardHeader::new("LunarSchem")
@@ -440,7 +444,8 @@ fn show_menu_card(
     };
     let width = ui.available_width();
     let back = if folded {
-        rail_icon(ui, IconId::ArrowLeft, false, theme).on_hover_text(format!("{back_title} [Esc]"))
+        rail_icon(ui, IconId::ArrowLeft, back_title, false, theme)
+            .on_hover_text(format!("{back_title} [Esc]"))
     } else {
         rail_back_row(ui, back_title, width, theme)
     };
@@ -460,7 +465,7 @@ fn show_menu_card(
         }
         let selected = ui_state.home_section == *section;
         let resp = if folded {
-            rail_icon(ui, *icon, selected, theme).on_hover_text(*label)
+            rail_icon(ui, *icon, label, selected, theme).on_hover_text(*label)
         } else {
             nav_rail_item(ui, *icon, label, selected, width, theme)
         };
@@ -483,10 +488,29 @@ fn show_menu_card(
     });
 }
 
+/// Name an entry of a side menu for screen readers, and say whether it is the one shown.
+fn name_entry(ui: &egui::Ui, response: &egui::Response, selected: bool, label: &str) {
+    response.widget_info(|| {
+        WidgetInfo::selected(
+            WidgetType::SelectableLabel,
+            ui.is_enabled(),
+            selected,
+            label,
+        )
+    });
+}
+
 /// An icon-only menu entry of the folded rail.
-fn rail_icon(ui: &mut egui::Ui, icon: IconId, selected: bool, theme: &UiTheme) -> egui::Response {
+fn rail_icon(
+    ui: &mut egui::Ui,
+    icon: IconId,
+    label: &str,
+    selected: bool,
+    theme: &UiTheme,
+) -> egui::Response {
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), egui::Sense::click());
+    name_entry(ui, &response, selected, label);
     if ui.is_rect_visible(rect) {
         let hovered = response.hovered();
         if selected || hovered {
@@ -760,6 +784,7 @@ fn flat_section_link(ui: &mut egui::Ui, label: &str, theme: &UiTheme) -> egui::R
     );
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(probe.size().x + 8.0, 22.0), egui::Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), label));
     if ui.is_rect_visible(rect) {
         let color = if response.hovered() {
             theme.text_primary
@@ -791,6 +816,7 @@ fn rail_back_row(ui: &mut egui::Ui, label: &str, width: f32, theme: &UiTheme) ->
             .layout_no_wrap("Esc".to_owned(), small_mono_font_id(ui), theme.text_muted);
     let height = (text_galley.size().y + 10.0).max(28.0);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), label));
     if ui.is_rect_visible(rect) {
         if response.hovered() {
             ui.painter().rect(
@@ -870,6 +896,7 @@ fn nav_rail_item(
     );
     let height = (galley.size().y + 12.0).max(30.0);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::click());
+    name_entry(ui, &response, selected, label);
     if ui.is_rect_visible(rect) {
         let fg = if selected || response.hovered() {
             theme.text_primary

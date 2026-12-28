@@ -76,6 +76,9 @@ pub struct DigitalFile {
     pub disk_text: Option<String>,
     /// One of the project's `[digital]` sources, which stays when its tab closes.
     pub(crate) in_project: bool,
+    /// A source of another workspace whose tab stayed open when this one was opened. It is shown and
+    /// edited, and no part of what is checked and run here.
+    pub(crate) elsewhere: bool,
     /// What the text declares, and the text it was read from.
     pub(crate) outline: Outline,
     outline_key: Option<u64>,
@@ -387,6 +390,7 @@ impl DigitalUiState {
             on_disk: None,
             disk_text: None,
             in_project: false,
+            elsewhere: false,
             outline: Outline::default(),
             outline_key: None,
         });
@@ -484,9 +488,10 @@ impl DigitalUiState {
         }
     }
 
-    /// The files that are sources, without the texts that are only shown.
+    /// The files that are sources, without the texts that are only shown and those of another workspace.
     pub(crate) fn sources(&self) -> impl Iterator<Item = &DigitalFile> {
-        self.files.iter().filter(|file| file.is_source())
+        let files = self.files.iter();
+        files.filter(|file| file.is_source() && !file.elsewhere)
     }
 
     #[must_use]

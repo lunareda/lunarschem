@@ -4,7 +4,7 @@ members = ["crates/*", "apps/*", "xtask"]
 exclude = ["reference"]
 
 [workspace.package]
-version = "0.0.1"
+version = "0.0.2"
 edition = "2024"
 license = "GPL-3.0-or-later"
 rust-version = "1.88"
@@ -35,10 +35,10 @@ lunarwave-fst = { git = "https://github.com/lunareda/lunarwave.git", tag = "v0.6
 lunarwave-egui = { git = "https://github.com/lunareda/lunarwave.git", tag = "v0.6.3" }
 
 # LunarLayout (its own repository), pinned to a release tag
-lunarlayout = { git = "https://github.com/lunareda/lunarlayout.git", tag = "v0.5.3" }
-lunarlayout-engine = { git = "https://github.com/lunareda/lunarlayout.git", tag = "v0.5.3" }
-lunarlayout-verify = { git = "https://github.com/lunareda/lunarlayout.git", tag = "v0.5.3" }
-lunarlayout-egui = { git = "https://github.com/lunareda/lunarlayout.git", tag = "v0.5.3" }
+lunarlayout = { git = "https://github.com/lunareda/lunarlayout.git", tag = "v0.5.4" }
+lunarlayout-engine = { git = "https://github.com/lunareda/lunarlayout.git", tag = "v0.5.4" }
+lunarlayout-verify = { git = "https://github.com/lunareda/lunarlayout.git", tag = "v0.5.4" }
+lunarlayout-egui = { git = "https://github.com/lunareda/lunarlayout.git", tag = "v0.5.4" }
 
 # foundation
 thiserror = "2"

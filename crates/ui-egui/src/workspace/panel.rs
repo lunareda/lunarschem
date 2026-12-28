@@ -5,6 +5,7 @@
 use egui::{CollapsingHeader, RichText};
 
 use crate::app::LunarSchemUi;
+use crate::app::host_keys::with_keys;
 use crate::app::tabs::{PlatformRequest, file_name_from_path};
 use crate::app::types::{AppView, HostRuntimeKind, ShellLayoutSnapshot};
 use crate::components::button::{ButtonVariant, UiButton};
@@ -453,7 +454,7 @@ fn show_action_bar(
         let quick_open = icon_button(
             ui,
             IconId::Search,
-            "Quick Open File... [Ctrl/Cmd+P]",
+            &with_keys("Quick Open File...", "Ctrl/Cmd+P"),
             theme.text_primary,
             true,
         );

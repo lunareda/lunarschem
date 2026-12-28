@@ -9,8 +9,7 @@
 use std::collections::BTreeMap;
 
 use lunarschem_ui_egui::{
-    AppView, LunarSchemUi, RecentDocEntry, RestoredTabInput, SavedModelImport, SheetFile,
-    builtin_samples,
+    AppView, LunarSchemUi, RecentDocEntry, RestoredTabInput, SavedModelImport, builtin_samples,
 };
 
 use serde_json::Value;
@@ -20,6 +19,7 @@ mod record;
 use crate::chats_web::WebChatHost;
 use crate::file_io::{MAX_CACHED_SYMBOLS, WebFileIoHost};
 use crate::library_web::WebLibraryHost;
+use crate::persist::designs::{BrowserDesigns, DESIGN_PREFIX, Delivered, design_key, sheet_file};
 use crate::persist::downloaded_models::{self, MODELS_DOC_ID};
 pub use crate::persist::layouts_web::MAX_KEPT_LAYOUT_BYTES;
 use crate::persist::layouts_web::{LAYOUT_PREFIX, WebLayoutStore};
@@ -89,6 +89,7 @@ pub struct WebStorageHost {
     left_out: Vec<String>,
     chats: WebChatHost,
     pub(crate) layouts: WebLayoutStore,
+    designs: BrowserDesigns,
     /// Each tab's exported history and its JSON size, by tab id, for the
     /// revision and text it was exported at; exporting again only on change.
     history_cache: BTreeMap<u64, CachedHistory>,
@@ -139,6 +140,7 @@ impl WebStorageHost {
             left_out: Vec::new(),
             chats: WebChatHost::default(),
             layouts: WebLayoutStore::new(new_page()),
+            designs: BrowserDesigns::default(),
         }
     }
 
@@ -209,7 +211,38 @@ impl WebStorageHost {
             ui.reveal_tab(index);
             return;
         }
-        self.backend.load_document(doc_id, self.channel.clone());
+        let mut recent = ui.recent_docs.iter();
+        if recent.any(|entry| entry.in_browser && entry.id == doc_id) {
+            // As it was saved, not as auto-save kept it since.
+            let key = design_key(&doc_id);
+            self.backend.load_key(key, self.channel.clone());
+        } else {
+            self.backend.load_document(doc_id, self.channel.clone());
+        }
+    }
+
+    /// Fulfill [`lunarschem_ui_egui::PlatformRequest::SaveFile`] where the browser lets no page write a
+    /// file: keep the design in the browser's storage. The tab is saved once the browser says so.
+    pub fn save_design(
+        &mut self,
+        ui: &mut LunarSchemUi,
+        ids: (u64, u64),
+        file: (String, String),
+        replace: bool,
+    ) {
+        self.designs
+            .save(ui, ids, file, replace, self.backend.as_ref(), &self.channel);
+    }
+
+    /// Fulfill [`lunarschem_ui_egui::PlatformRequest::DeleteStoredDesign`].
+    pub fn delete_design(&mut self, ui: &mut LunarSchemUi, name: &str) {
+        self.backend
+            .delete_key(design_key(name), self.channel.clone());
+        self.backend
+            .delete_key(doc_storage_key(name), self.channel.clone());
+        self.saved_doc_ids.retain(|id| id != name);
+        self.designs.deleted(name);
+        ui.stored_design_deleted(name);
     }
 
     /// Fulfill [`lunarschem_ui_egui::PlatformRequest::ChatStore`] from browser storage.
@@ -231,6 +264,7 @@ impl WebStorageHost {
     ) -> usize {
         let events = self.channel.drain_events();
         let count = events.len();
+        let mut saved = false;
         for event in events {
             match event {
                 WebStorageEvent::BootstrapLoaded {
@@ -262,6 +296,15 @@ impl WebStorageHost {
                 }
                 WebStorageEvent::DocumentLoaded { doc_id, json } => {
                     self.apply_loaded_recent_doc(ui, file_host, &doc_id, json);
+                }
+                WebStorageEvent::WriteComplete { key } if key.starts_with(DESIGN_PREFIX) => {
+                    saved |= self.designs.written(ui, &key, None);
+                }
+                WebStorageEvent::WriteFailed { key, message } if key.starts_with(DESIGN_PREFIX) => {
+                    self.designs.written(ui, &key, Some(message.as_str()));
+                }
+                WebStorageEvent::KeyLoaded { key, value } if key.starts_with(DESIGN_PREFIX) => {
+                    self.deliver_design(ui, file_host, &key, value.as_deref());
                 }
                 WebStorageEvent::WriteComplete { key } => {
                     self.last_storage_error = None;
@@ -297,11 +340,39 @@ impl WebStorageHost {
                 }
             }
         }
+        // At once, so that the list of open tabs does not still call a saved design changed.
+        if saved && self.bootstrap_complete {
+            self.flush_workspace(ui, file_host, library_host);
+        }
         // After the workspace, whose restore closes every other tab.
         if self.bootstrap_complete {
             self.layouts.read_next(self.backend.as_ref(), &self.channel);
         }
         count
+    }
+
+    /// A design was read that a save or `Recent` asked for.
+    fn deliver_design(
+        &mut self,
+        ui: &mut LunarSchemUi,
+        file_host: &WebFileIoHost,
+        key: &str,
+        value: Option<&str>,
+    ) {
+        let tab = ui.active_tab_id();
+        let backend = self.backend.as_ref();
+        match self.designs.deliver(ui, key, value, backend, &self.channel) {
+            Delivered::NotStored(id) => {
+                self.backend.load_document(id, self.channel.clone());
+            }
+            Delivered::Done if ui.active_tab_id() != tab => {
+                seed_symbols_into_active(ui, file_host);
+                ui.view = AppView::Workspace;
+                ui.fit_to_view();
+                ui.clear_error();
+            }
+            Delivered::Done => {}
+        }
     }
 
     /// Poll workspace changes and flush debounced auto-saves once `AUTO_SAVE_DEBOUNCE_SECS`
@@ -548,6 +619,10 @@ impl WebStorageHost {
                                 .iter()
                                 .map(|(k, v)| (k.clone(), v.clone()))
                                 .collect();
+                            let in_browser = ws.tabs.iter().filter(|tab| tab.in_browser);
+                            let in_browser: Vec<String> = in_browser
+                                .filter_map(|tab| tab.source_path.clone())
+                                .collect();
                             let inputs: Vec<RestoredTabInput> = ws
                                 .tabs
                                 .into_iter()
@@ -560,18 +635,22 @@ impl WebStorageHost {
                                     unsaved_sheets: t
                                         .unsaved_sheets
                                         .into_iter()
-                                        .map(|s| SheetFile {
-                                            name: s.name,
-                                            format: s.format,
-                                            text: s.text,
-                                        })
+                                        .map(sheet_file)
                                         .collect(),
+                                    sheets: t.sheets.into_iter().map(sheet_file).collect(),
                                     history: t.history,
                                 })
                                 .collect();
                             let expected = inputs.len();
                             let restored =
                                 ui.replace_workspace_tabs(inputs, ws.active_tab, &companion_vec);
+                            for tab in ui.tab_summaries() {
+                                if let Some(name) = tab.source_path
+                                    && in_browser.contains(&name)
+                                {
+                                    self.designs.opened(tab.id, &name);
+                                }
+                            }
                             if restored < expected {
                                 self.recovered_corrupt_records = self
                                     .recovered_corrupt_records

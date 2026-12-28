@@ -16,6 +16,8 @@ use crate::{
 /// Command file holding the default time unit: `iverilog` takes `+timescale+` only there.
 const COMMAND_FILE: &str = "lunarschem_iverilog.cmd";
 const COMPILED: &str = "lunarschem_sim.vvp";
+/// Icarus's library, which the system may find by this name when it is not beside the program.
+const LIBVVP: &str = "libvvp";
 
 /// Icarus Verilog, found as `iverilog` and `vvp`.
 #[derive(Debug, Clone)]
@@ -205,7 +207,7 @@ fn check_answer(log: &str) -> Result<(), String> {
     let why = match cosim::measured(log, "lunar_check_out") {
         Some(v) if v > 0.5 => return Ok(()),
         _ if log.contains("libvvp") => {
-            "ngspice cannot load Icarus's `libvvp` library, which this Icarus Verilog may have been built without"
+            "ngspice cannot load Icarus's `libvvp` library, which this Icarus Verilog may have been built without. Install Verilator, or an Icarus built with `--enable-libvvp`"
         }
         _ => "a small check block gave no output, so ngspice's `ivlng` library does not work here",
     };
@@ -236,7 +238,10 @@ impl IcarusBackend {
                 request.sources = vec!["lunar_check.v".into()];
                 request.top = Some("lunar_check".into());
                 let block = self.compile_block(&request, &AtomicBool::new(false))?;
-                let answer = check_answer(&cosim::run_check(&check_deck(&block.model_params))?);
+                let answer = check_answer(&cosim::run_check(
+                    &check_deck(&block.model_params),
+                    &block.files,
+                )?);
                 if let Ok(mut m) = seen.lock() {
                     m.insert(key, answer.clone());
                 }
@@ -294,11 +299,33 @@ impl IcarusBackend {
             )));
         }
         let vvp_text = cosim::model_path(&path)?;
+        let mut model_params = format!("simulation=\"{lib_text}\" sim_args=[\"{vvp_text}\"]");
+        let mut files = vec![lib_text, vvp_text];
+        // Without its path, `ivlng` looks for this file where ngspice was built.
+        let vpi = lib.with_extension("vpi");
+        if vpi.is_file() {
+            let mut vpi_text = cosim::model_path(&vpi)?;
+            if cfg!(windows) {
+                // Icarus takes a name without `/` for one it has to look for.
+                vpi_text = vpi_text.replace('\\', "/");
+            }
+            // On Windows it is a `.dll` in the program's own folder, which is found by name.
+            let mut programs = [&self.iverilog, &self.vvp]
+                .into_iter()
+                .filter(|_| cfg!(unix));
+            let beside = programs.find_map(|program| cosim::library_beside(program, LIBVVP));
+            let vvp = match beside {
+                Some(path) => cosim::model_path(&path)?,
+                None => LIBVVP.to_owned(),
+            };
+            model_params.push_str(&format!(" lib_args=[\"{vvp}\" \"{vpi_text}\"]"));
+            files.extend([vvp, vpi_text]);
+        }
         Ok(CosimLibrary {
             module,
             simulator: request.simulator,
-            model_params: format!("simulation=\"{lib_text}\" sim_args=[\"{vvp_text}\"]"),
-            files: vec![lib_text, vvp_text],
+            model_params,
+            files,
             cache_hit,
             log: job.log().to_owned(),
             ports: None,

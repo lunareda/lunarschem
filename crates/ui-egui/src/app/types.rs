@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+use crate::app::host_keys::{command_names, key_host};
 use crate::components::panel::PanelPlacement;
 use egui::Rect;
 use lunarschem_core::{LayerRole, PinDirection, Point, Rotation};
@@ -26,6 +27,9 @@ pub struct RecentDocEntry {
     /// Pinned entries come first and are never dropped for newer ones.
     #[serde(default)]
     pub pinned: bool,
+    /// The design is kept in the browser's storage, so it stays on the list until it is deleted.
+    #[serde(default)]
+    pub in_browser: bool,
     /// The host found no file at `id` when Home last checked. Not stored.
     #[serde(skip)]
     pub missing: bool,
@@ -40,6 +44,7 @@ impl RecentDocEntry {
             name: name.into(),
             opened_at: 0,
             pinned: false,
+            in_browser: false,
             missing: false,
         }
     }
@@ -182,6 +187,10 @@ pub enum SimRunStatus {
     },
     Failed {
         message: String,
+    },
+    /// Stopped by the user; the results are what it had computed until then.
+    Stopped {
+        summary: String,
     },
 }
 
@@ -355,28 +364,14 @@ impl NavigationConfig {
 
 /// Platform-appropriate primary command modifier label (`⌘` on macOS, `Ctrl+` elsewhere).
 #[must_use]
-pub const fn primary_mod_label() -> &'static str {
-    #[cfg(target_os = "macos")]
-    {
-        "⌘"
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        "Ctrl+"
-    }
+pub fn primary_mod_label() -> &'static str {
+    command_names(key_host()).0
 }
 
 /// Platform-appropriate Shift+Command modifier label (`⇧⌘` on macOS, `Ctrl+Shift+` elsewhere).
 #[must_use]
-pub const fn shift_mod_label() -> &'static str {
-    #[cfg(target_os = "macos")]
-    {
-        "⇧⌘"
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        "Ctrl+Shift+"
-    }
+pub fn shift_mod_label() -> &'static str {
+    command_names(key_host()).1
 }
 
 pub use lunarschem_engine::WireElbowMode;
