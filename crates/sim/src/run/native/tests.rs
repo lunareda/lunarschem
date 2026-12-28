@@ -335,3 +335,29 @@ fn measures_and_digital_waveforms_are_written_to_a_folder_with_spaces()
     assert_eq!(names, ["Out.raw"]);
     Ok(())
 }
+
+/// The start-up file of ngspice's Windows package asks for text, which a live preview cannot read.
+#[test]
+fn results_are_binary_when_the_start_up_file_asks_for_text()
+-> Result<(), Box<dyn std::error::Error>> {
+    if !ngspice_available() {
+        return Ok(());
+    }
+    let head = "* t\nV1 a 0 pulse(0 1 0 1n 1n 1u 2u)\nR1 a b 1k\nC1 b 0 1p\n";
+    let run = ".tran 1n 1u 0 1n\n";
+    let measure = ".meas tran m MAX v(b)\n";
+    for rest in [
+        run.to_owned(),
+        format!("{run}{measure}"),
+        ".control\ntran 1n 1u 0 1n\n.endc\n".to_owned(),
+    ] {
+        let mut request = SimRequest::new(format!("{head}{rest}.end\n"));
+        request.spiceinit = Some("set filetype=ascii\n".to_owned());
+        let raw = NativeNgspiceBackend::default().run(&request)?.raw_bytes;
+        let has = |mark: &[u8]| raw.windows(mark.len()).any(|w| w == mark);
+        assert!(has(b"Binary:\n") && !has(b"Values:"), "{rest}");
+        let results = crate::raw::parse_raw_bytes(&raw)?;
+        assert!(format!("{results:?}").contains("v(b)"), "{rest}");
+    }
+    Ok(())
+}

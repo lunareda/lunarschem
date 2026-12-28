@@ -356,8 +356,9 @@ impl LunarSchemUi {
     }
 
     /// Drop clean background `in_project` digital sources from a workspace that was just closed
-    /// or replaced, while keeping explicitly open tabs intact.
+    /// or replaced, while keeping explicitly open tabs intact, and what their last run said.
     fn prune_closed_workspace_sources(&mut self, root: &str) {
+        self.digital.forget_reports();
         let mut to_remove = Vec::new();
         for file in &self.digital.files {
             if !file.in_project || file.is_dirty() {

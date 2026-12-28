@@ -45,9 +45,15 @@
     path writes a changed layout too and names what is still unsaved; a value typed in the Inspector is kept when another part is
     clicked; a tool path entered while tools are being looked for is looked at afterwards; a new symbol is saved from the open project's
     folder; an LVS result stays with a layout that is saved under a new name.
+  - From the retest on Windows: a running simulation shows its live waveforms there. The start-up file of ngspice's Windows package asks
+    for text results, which the preview does not read (and which are larger), so every deck now asks for the binary form itself; a
+    control block that sets `filetype` still decides for its own files. The final results were right before, too. The test of Stop runs
+    a circuit that an ordinary PC has the memory for. The Digital panel no longer shows the last run of the project that was open before.
+  - *Known, not changed:* after a run, a double-click on a part does nothing until **Esc** ends the probing.
   - Last run before the freeze (2026-12-28, Linux, `de7d4a5` with LunarWave 0.6.3 and LunarLayout 0.5.3): 1,495 tests pass and 1 is skipped,
     clippy and the repository checks pass, the web app builds, every command of the example readmes runs except `hdl layout`
-    (LibreLane), and the MCP server draws, checks and simulates an inverter. The changes after `de7d4a5` are in `plan/` only.
+    (LibreLane), and the MCP server draws, checks and simulates an inverter. After the live
+    waveform fix, 1,497 pass, the web app builds, and the simulation tests also pass as a Windows build with ngspice's Windows package.
   - *Known, not changed:* where a project names no `[digital]` sources, the open source tabs of another project take part in its runs.
   - *Known:* in the examples' buck converter a switching edge can throw ngspice onto a wrong solution without a message. SKY130's poly
     resistor model (`res_xhigh_po`) loses resistance with the voltage and turns negative near 760 V at the length used, so an impossible

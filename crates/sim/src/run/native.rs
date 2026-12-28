@@ -18,7 +18,7 @@ use crate::backend::{
 };
 use crate::control::{
     RESULTS_FILE, analyses_as_cards, control_changes_circuit, control_runs_analyses,
-    with_result_writes,
+    with_binary_results, with_result_writes,
 };
 use crate::cosim::{
     DIGITAL_VCD_FILE, MAX_DIGITAL_VCD_BYTES, validate_cosim_models, with_digital_capture,
@@ -267,7 +267,7 @@ impl NativeNgspiceBackend {
             .then(|| trim_deck(deck_text, from, &search))
             .flatten();
         let deck_text = trimmed.as_deref().unwrap_or(deck_text);
-        fs::write(&deck_path, deck_text.as_bytes())
+        fs::write(&deck_path, with_binary_results(deck_text))
             .map_err(|e| SimError::ExecutionFailed(format!("failed to write temp deck: {e}")))?;
 
         let started = Instant::now();
@@ -865,7 +865,8 @@ impl Shadow {
             .is_none()
             .then(|| trim_deck(deck, from, search))
             .flatten();
-        fs::write(&path, trimmed.as_deref().unwrap_or(deck)).ok()?;
+        let deck = with_binary_results(trimmed.as_deref().unwrap_or(deck));
+        fs::write(&path, deck).ok()?;
         let mut cmd = Command::new(main.get_program());
         for (name, value) in main.get_envs() {
             if let Some(value) = value {

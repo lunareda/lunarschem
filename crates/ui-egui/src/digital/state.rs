@@ -322,6 +322,18 @@ impl DigitalUiState {
         matches!(self.status, DigitalRunStatus::Running { .. }) && !self.quiet_check
     }
 
+    /// Forget what the last check, run and tests said, as when another project is opened. One that is
+    /// under way still reports.
+    pub(crate) fn forget_reports(&mut self) {
+        if matches!(self.status, DigitalRunStatus::Running { .. }) {
+            return;
+        }
+        self.status = DigitalRunStatus::Idle;
+        self.diagnostics.clear();
+        self.log.clear();
+        self.tests.results.clear();
+    }
+
     pub(crate) fn file_by_id(&self, id: u64) -> Option<&DigitalFile> {
         self.files.iter().find(|f| f.id == id)
     }

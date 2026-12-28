@@ -5,6 +5,8 @@
 //! do. [`with_result_writes`] adds them to a block that has none, so that every analysis it runs,
 //! each pass of a loop too, ends up in the results.
 
+use super::cosim::insert_before_end;
+
 /// The raw file the added `write` commands fill.
 pub const RESULTS_FILE: &str = "lunarschem.raw";
 
@@ -103,6 +105,29 @@ pub fn with_result_writes(deck: &str) -> Option<String> {
     Some(out)
 }
 
+/// `deck` with a command that has ngspice write raw files in the binary form. Its start-up file may
+/// ask for text, as the one of its Windows package does, and a live preview reads only binary. A
+/// control block that sets the form itself still has the last word.
+#[must_use]
+pub fn with_binary_results(deck: &str) -> String {
+    const SET: &str = "set filetype=binary\n";
+    let mut asked = false;
+    let mut out = String::with_capacity(deck.len() + SET.len() + 16);
+    for line in deck.lines() {
+        out.push_str(line);
+        out.push('\n');
+        if !asked && first_word(line) == ".control" {
+            out.push_str(SET);
+            asked = true;
+        }
+    }
+    if asked {
+        out
+    } else {
+        insert_before_end(deck, &format!(".control\n{SET}.endc\n"))
+    }
+}
+
 /// The analyses of the control blocks as plain cards, without the blocks: what a live preview
 /// can follow while the block itself writes only at the end of each analysis.
 #[must_use]
@@ -158,5 +183,17 @@ mod tests {
             cards.contains(".save all\n.tran 1n 1u\n.op\n.end"),
             "{cards}"
         );
+    }
+
+    #[test]
+    fn every_deck_asks_for_binary_results_once_and_a_block_can_still_ask_for_text() {
+        assert_eq!(
+            with_binary_results("* t\n.op\n.end\n"),
+            "* t\n.op\n.control\nset filetype=binary\n.endc\n.end\n"
+        );
+        let own =
+            "* t\n.CONTROL\nset filetype=ascii\nop\n.endc\n.control\ntran 1n 1u\n.endc\n.end\n";
+        let expected = own.replacen(".CONTROL\n", ".CONTROL\nset filetype=binary\n", 1);
+        assert_eq!(with_binary_results(own), expected);
     }
 }

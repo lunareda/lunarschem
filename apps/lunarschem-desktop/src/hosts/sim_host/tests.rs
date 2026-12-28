@@ -190,7 +190,8 @@ fn stop_and_closing_the_app_end_ngspice() {
         eprintln!("skipped: ngspice is not installed");
         return;
     }
-    let long = "* long\nV1 in 0 SIN(0 1 1Meg)\nR1 in out 1k\nC1 out 0 1n\n.tran 1n 10 0 1n\n.save v(out)\n.end\n";
+    // Runs for most of a minute. A longer one is refused by ngspice where memory is short.
+    let long = "* long\nV1 in 0 SIN(0 1 1Meg)\nR1 in out 1k\nC1 out 0 1n\n.tran 1n 50m 0 1n\n.save v(out)\n.end\n";
     let host = DesktopSimHost::with_backend(Arc::new(ngspice), || {});
     host.dispatch_run(1, 1, SimRequest::new(long));
     host.dispatch_run(2, 1, SimRequest::new(long));

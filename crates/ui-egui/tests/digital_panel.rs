@@ -216,6 +216,15 @@ fn a_run_without_signals_says_so_and_opens_no_waveform() -> Result<(), String> {
         &h.app.digital.status,
         DigitalRunStatus::Finished { ok: true, summary } if summary.contains("no signals")
     ));
+    assert!(!h.app.digital.tests.results.is_empty());
+
+    // It stays with its project, and is not shown as the next one's.
+    h.app.workspace_opened("/a", Vec::new());
+    h.app.workspace_opened("/a", Vec::new());
+    assert_ne!(h.app.digital.status, DigitalRunStatus::Idle);
+    h.app.workspace_opened("/b", Vec::new());
+    assert_eq!(h.app.digital.status, DigitalRunStatus::Idle);
+    assert!(h.app.digital.tests.results.is_empty());
     Ok(())
 }
 
