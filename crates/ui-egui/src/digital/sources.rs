@@ -7,6 +7,8 @@
 //! a tab to ask about it. Saving goes through the host as for a layout
 //! ([`crate::layout_checks::editing`]): a request with a `save_id`, then the answer.
 
+use std::path::Path;
+
 use lunarschem_engine::{FileStamp, text_fingerprint};
 use serde::{Deserialize, Serialize};
 
@@ -40,17 +42,22 @@ pub struct UnsavedSource {
 /// with other changes: `rtl/top (recovered).v`.
 #[must_use]
 pub fn recovered_name(path: &str, n: usize) -> String {
-    let name = file_name_from_path(path);
-    let (stem, ending) = match name.rfind('.').filter(|&dot| dot > 0) {
-        Some(dot) => path.split_at(path.len() - name.len() + dot),
-        None => (path, ""),
-    };
     let n = if n > 1 {
         format!(" {n}")
     } else {
         String::new()
     };
-    format!("{stem} (recovered{n}){ending}")
+    with_stem_end(path, &format!(" (recovered{n})"))
+}
+
+/// `path` with `end` before its ending: `rtl/top` + `end` + `.v`.
+pub(crate) fn with_stem_end(path: &str, end: &str) -> String {
+    let name = file_name_from_path(path);
+    let (stem, ending) = match name.rfind('.').filter(|&dot| dot > 0) {
+        Some(dot) => path.split_at(path.len() - name.len() + dot),
+        None => (path, ""),
+    };
+    format!("{stem}{end}{ending}")
 }
 
 impl LunarSchemUi {
@@ -91,6 +98,9 @@ impl LunarSchemUi {
             let on_disk = self.stamp_of(file.disk_path.as_deref());
             match self.digital.add_file(&file.path, file.text, file.disk_path) {
                 Ok(index) => {
+                    if in_project {
+                        self.digital.give_path(index, &file.path);
+                    }
                     if let Some(open) = self.digital.files.get_mut(index) {
                         open.in_project |= in_project;
                         // Newer text that waits for Reload is not what this text knows.
@@ -296,12 +306,13 @@ impl LunarSchemUi {
         let Some(id) = self.file_tab(tab_id).and_then(FileTab::source) else {
             return;
         };
-        // The file it replaced, if that was among the sources too, is this one now.
+        // The file it replaced, if that was among the sources too, is this one now. One of another project
+        // can have the same path there, and is another file.
         let replaced: Vec<u64> = self
             .digital
             .files
             .iter()
-            .filter(|f| f.id != id && (f.disk_path.as_deref() == Some(disk_path) || f.path == path))
+            .filter(|f| f.id != id && f.disk_path.as_deref() == Some(disk_path))
             .map(|f| f.id)
             .collect();
         for other in replaced {
@@ -311,10 +322,23 @@ impl LunarSchemUi {
             }
             self.digital.remove_file(other);
         }
-        let Some(file) = self.digital.file_by_id_mut(id) else {
+        let root = self.workspace_ui.root.as_deref();
+        let in_use = root.is_none_or(|root| Path::new(disk_path).strip_prefix(root).is_ok());
+        let Some(index) = self.digital.files.iter().position(|f| f.id == id) else {
             return;
         };
-        path.clone_into(&mut file.path);
+        // One from outside the project does not take a name from it.
+        let longer = (!in_use)
+            .then(|| {
+                self.digital
+                    .name_with_folder(path, Some(disk_path), Some(id))
+            })
+            .flatten();
+        let path = longer.unwrap_or_else(|| path.to_owned());
+        self.digital.give_path(index, &path);
+        let Some(file) = self.digital.files.get_mut(index) else {
+            return;
+        };
         file.disk_path = Some(disk_path.to_owned());
         file.on_disk = on_disk;
         file.disk_text = None;

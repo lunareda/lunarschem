@@ -244,8 +244,10 @@ impl LunarSchemUi {
     /// How LVS stands for the layout of `cell`: match (`true`), mismatch, or not run on it as it is.
     pub(crate) fn lvs_of(&self, cell: &str, layout: &str) -> Option<bool> {
         let results = self.lvs_results();
-        let mut of_cell = results
-            .filter(|(_, lvs)| lvs.layout == layout && lvs.layout_cell.eq_ignore_ascii_case(cell));
+        let mut of_cell = results.filter(|(_, lvs)| {
+            Path::new(&lvs.layout) == Path::new(layout)
+                && lvs.layout_cell.eq_ignore_ascii_case(cell)
+        });
         let (tab, lvs) = of_cell.next()?;
         let now = tab.map(|l| (l.editor.id(), l.editor.step()));
         if lvs.checked != now {

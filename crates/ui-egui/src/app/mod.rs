@@ -276,7 +276,7 @@ pub struct LunarSchemUi {
     pub last_canvas_stats: CanvasPerfStats,
     pub(crate) cached_revision: Option<u64>,
     pub(crate) scene_cache: Option<(SceneCacheKey, Arc<IndexedScene>)>,
-    pub(crate) inspector_draft_key: Option<(u64, SelectionSet)>,
+    pub(crate) inspector_draft_key: Option<(u64, u64, SelectionSet)>,
     pub(crate) symbol_inspector_drafts: SymbolInspectorDrafts,
     pub(crate) edited_symbols: BTreeMap<String, Symbol>,
     /// The Import Model File dialog.
@@ -799,13 +799,59 @@ impl LunarSchemUi {
         Ok(())
     }
 
+    /// Apply the values typed in the Inspector for `selected`. A field applies its text when it loses the focus,
+    /// but a click on another part takes the field away before that.
+    fn apply_inspector_drafts(&mut self, selected: &SelectionSet) {
+        let Some(sch) = self.session.document.as_schematic() else {
+            return;
+        };
+        let instance = selected.instances.first().and_then(|&at| {
+            let props = &sch.instances.get(at)?.props;
+            Some(("instance", at, props))
+        });
+        let wire = || {
+            let at = *selected.wires.first()?;
+            Some(("wire", at, &sch.wires.get(at)?.props))
+        };
+        let Some((kind, index, props)) = instance.or_else(wire).filter(|_| selected.len() == 1)
+        else {
+            return;
+        };
+        let typed: Vec<(String, String)> = props
+            .iter()
+            .filter_map(|(key, value)| {
+                let draft = self.inspector_prop_drafts.get(key)?;
+                (draft != value).then(|| (key.to_owned(), draft.clone()))
+            })
+            .collect();
+        for (key, value) in typed {
+            let target = json!({ "kind": kind, "index": index });
+            let _ = self.set_property(target, &key, &value);
+        }
+    }
+
     /// Keep `inspector_prop_drafts` synchronized with the active single selection & revision.
     pub fn sync_inspector_drafts(&mut self) {
-        let key = (self.session.revision(), self.session.selection.clone());
-        if self.inspector_draft_key.as_ref() == Some(&key) {
-            return;
+        let key = |session: &Session| {
+            (
+                session.document_generation(),
+                session.revision(),
+                session.selection.clone(),
+            )
+        };
+        let now = key(&self.session);
+        match self.inspector_draft_key.take() {
+            Some(drafted) if drafted == now => {
+                self.inspector_draft_key = Some(drafted);
+                return;
+            }
+            // Only the selection changed: a value typed for the part selected before is still its own.
+            Some((generation, revision, before)) if (generation, revision) == (now.0, now.1) => {
+                self.apply_inspector_drafts(&before);
+            }
+            _ => {}
         }
-        self.inspector_draft_key = Some(key);
+        self.inspector_draft_key = Some(key(&self.session));
         self.inspector_prop_drafts.clear();
         sync_symbol_inspector_drafts(self);
 

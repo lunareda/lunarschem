@@ -420,16 +420,27 @@ fn a_netlist_opens_as_text_and_open_files_follow_a_rename() -> Result<(), String
     fs::create_dir_all(dir.join("rtl")).map_err(|e| e.to_string())?;
     fs::write(dir.join("rtl/inv.spice"), "* inverter\n.end\n").map_err(|e| e.to_string())?;
     let root = dir.to_string_lossy().into_owned();
+    // Tabs name a file as the system does, a workspace always with `/`.
+    let plain = |path: String| match cfg!(windows) {
+        true => path.replace('\\', "/"),
+        false => path,
+    };
     let mut ui = LunarSchemUi::new();
     open_workspace(&mut ui, &dir, &[])?;
     ops::open_workspace_file(&mut ui, &root, "rtl/inv.spice", &[])?;
-    assert_eq!(ui.front_path(), Some(format!("{root}/rtl/inv.spice")));
+    assert_eq!(
+        ui.front_path().map(plain),
+        Some(format!("{root}/rtl/inv.spice"))
+    );
     assert!(!ui.digital.has_sources());
 
     ops::create_workspace_file(&mut ui, &root, "rtl/pwm.v", NewFileKind::Verilog, &[])?;
     assert!(ui.digital.has_sources());
     ops::rename_workspace_entry(&mut ui, &root, "rtl/pwm.v", "rtl/timer.v")?;
-    assert_eq!(ui.front_path(), Some(format!("{root}/rtl/timer.v")));
+    assert_eq!(
+        ui.front_path().map(plain),
+        Some(format!("{root}/rtl/timer.v"))
+    );
     ops::rename_workspace_entry(&mut ui, &root, "rtl", "hdl")?;
 
     // So does a subcircuit sheet that is shown inside its design, which keeps its name.
@@ -441,14 +452,19 @@ fn a_netlist_opens_as_text_and_open_files_follow_a_rename() -> Result<(), String
     ops::rename_workspace_entry(&mut ui, &root, "cell.sch", "part.sch")?;
     ops::rename_workspace_entry(&mut ui, &root, "chip.sch", "soc.sch")?;
     let source = ui.sheet_source(ui.active_tab_id(), "cell.sch");
-    assert!(source.is_some_and(|path| path.ends_with("/part.sch")));
+    assert!(source.is_some_and(|path| plain(path.to_owned()).ends_with("/part.sch")));
     let shown = ui.session.document_name.clone();
     assert_ne!(shown.as_deref(), Some("soc.sch"), "the sheet is shown");
-    assert_eq!(ui.front_path(), Some(format!("{root}/soc.sch")));
+    assert_eq!(ui.front_path().map(plain), Some(format!("{root}/soc.sch")));
     let _ = fs::remove_dir_all(&dir);
     let files = ui.digital.files.iter();
     let files: Vec<_> = files
-        .map(|f| (f.path.clone(), f.disk_path.clone().unwrap_or_default()))
+        .map(|f| {
+            (
+                f.path.clone(),
+                plain(f.disk_path.clone().unwrap_or_default()),
+            )
+        })
         .collect();
     let at = |name: &str| (format!("hdl/{name}"), format!("{root}/hdl/{name}"));
     assert_eq!(files, [at("inv.spice"), at("timer.v")]);

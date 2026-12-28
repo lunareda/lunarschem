@@ -16,6 +16,7 @@ use serde_json::{Map, Value, json};
 
 use crate::digital::assist::{Completion, RenameDraft};
 use crate::digital::layout_flow::LayoutFlowState;
+use crate::digital::sources::with_stem_end;
 use crate::digital::tests::TestList;
 use crate::workspace::WorkspaceFileKind;
 
@@ -359,14 +360,9 @@ impl DigitalUiState {
             return Err(format!("at most {MAX_RUN_FILES} files can be open"));
         }
         // Another file of the same name, from another folder, is named with its folder.
-        let folders = disk_path.as_deref().unwrap_or_default().replace('\\', "/");
-        let mut folders = folders.rsplit('/').skip(1);
-        while self.files.iter().any(|f| f.path == path) {
-            match folders.next().filter(|folder| !folder.is_empty()) {
-                Some(folder) => path = format!("{folder}/{path}"),
-                None => return Err(format!("another file called {path} is open")),
-            }
-        }
+        path = self
+            .name_with_folder(&path, disk_path.as_deref(), None)
+            .ok_or_else(|| format!("another file called {path} is open"))?;
         let id = self.next_file_id;
         self.next_file_id = self.next_file_id.saturating_add(1);
         self.files.push(DigitalFile {
@@ -384,6 +380,61 @@ impl DigitalUiState {
         });
         self.active = self.files.len().saturating_sub(1);
         Ok(self.active)
+    }
+
+    /// `path`, or when a file is called that, `path` behind as many folders of `disk_path` as make it another
+    /// name. The file `id` itself may have it. `None` when there are not enough folders.
+    pub(crate) fn name_with_folder(
+        &self,
+        path: &str,
+        disk_path: Option<&str>,
+        id: Option<u64>,
+    ) -> Option<String> {
+        let place = disk_path.unwrap_or_default().replace('\\', "/");
+        // Those in `path` already are not added again: `other/rtl/top.v`, not `rtl/rtl/top.v`.
+        let own = place
+            .strip_suffix(path)
+            .filter(|before| before.ends_with('/'));
+        let mut folders = own
+            .map_or(place.as_str(), |before| before)
+            .rsplit('/')
+            .skip(1);
+        let mut path = path.to_owned();
+        while self
+            .files
+            .iter()
+            .any(|f| f.path == path && Some(f.id) != id)
+        {
+            let folder = folders.next().filter(|folder| !folder.is_empty())?;
+            path = format!("{folder}/{path}");
+        }
+        Some(path)
+    }
+
+    /// Call the file at `index` `path`, as the project in use does. Another file called that, of another project,
+    /// takes another name, or a run would take it for the project's own. It keeps its text and its tab.
+    pub(crate) fn give_path(&mut self, index: usize, path: &str) {
+        let Ok(path) = clean_path(path) else {
+            return;
+        };
+        if self.files.get(index).is_none_or(|f| f.path == path) {
+            return;
+        }
+        while let Some(other) = self.files.iter().position(|f| f.path == path) {
+            let disk_path = self.files.get(other).and_then(|f| f.disk_path.as_deref());
+            let name = self.name_with_folder(&path, disk_path, None);
+            let name = name.unwrap_or_else(|| {
+                let mut names = (2..).map(|n| with_stem_end(&path, &format!(" {n}")));
+                let unused = names.find(|name| self.files.iter().all(|f| f.path != *name));
+                unused.unwrap_or_default()
+            });
+            if let Some(file) = self.files.get_mut(other) {
+                file.path = name;
+            }
+        }
+        if let Some(file) = self.files.get_mut(index) {
+            file.path = path;
+        }
     }
 
     /// Start a new Verilog file with an empty testbench.

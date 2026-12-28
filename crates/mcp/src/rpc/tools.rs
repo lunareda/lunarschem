@@ -200,8 +200,8 @@ fn save_file_tool() -> Value {
         "inputSchema": {
             "type": "object",
             "properties": {
-                "path": { "type": "string", "description": "Where to; left out, the file it was opened from. .lsch, .lsym, .sch or .sym for the design, .gds or .gds.gz for the layout" },
-                "what": { "type": "string", "enum": ["design", "layout"], "description": "Without a `path`: which one; the design by default" },
+                "path": { "type": "string", "description": "Where to; left out, the files that the design and a changed layout were opened from. .lsch, .lsym, .sch or .sym for the design, .gds or .gds.gz for the layout" },
+                "what": { "type": "string", "enum": ["design", "layout"], "description": "Only this one, when there is no `path`" },
                 "overwrite": { "type": "boolean", "description": "Replace another file that is there, or one that was changed on disk since it was opened" }
             }
         },

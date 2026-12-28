@@ -243,3 +243,52 @@ fn a_refresh_keeps_a_source_that_the_file_list_leaves_out() -> Result<(), String
     let _ = fs::remove_dir_all(&dir);
     Ok(())
 }
+
+/// Two projects can each have an `rtl/pwm.v`. Saving the one closed the other's tab, with its unsaved edits.
+#[test]
+fn saving_a_source_keeps_the_edits_of_another_projects_file_of_that_name() -> Result<(), String> {
+    let dir = scratch_dir("source_two_projects")?;
+    for project in ["a", "b"] {
+        let rtl = dir.join(project).join("rtl");
+        fs::create_dir_all(&rtl).map_err(|e| e.to_string())?;
+        let settings = dir.join(project).join("lunarschem.toml");
+        fs::write(settings, "[digital]\nsources = [\"rtl/*.v\"]\n").map_err(|e| e.to_string())?;
+        fs::write(rtl.join("pwm.v"), "module pwm; endmodule\n").map_err(|e| e.to_string())?;
+    }
+    let source = |project: &str| dir.join(project).join("rtl").join("pwm.v");
+    let mut ui = app();
+    let open = |ui: &mut LunarSchemUi, project: &str| -> Result<(), String> {
+        super::super::workspace_files::open_workspace(ui, &dir.join(project), &[])?;
+        open_files(ui, &[source(project)], &[]);
+        pump_until(ui, None, |ui| !ui.digital.files.is_empty())?;
+        edit(ui, &format!("// {project}\n"))
+    };
+    open(&mut ui, "a")?;
+    open(&mut ui, "b")?;
+    // The project in use has the plain name: its `[digital]` patterns pick what a run takes.
+    let names: Vec<String> = ui.unsaved_sources().into_iter().map(|s| s.path).collect();
+    assert_eq!(names, ["a/rtl/pwm.v", "rtl/pwm.v"]);
+
+    ui.request_save();
+    pump_until(&mut ui, None, |ui| ui.unsaved_sources().len() < 2)?;
+    assert!(read(&source("b"))?.ends_with("// b\n"));
+    let kept = ui.unsaved_sources().pop().ok_or("the edit is lost")?;
+    assert!(kept.text.ends_with("// a\n"));
+    assert_eq!(kept.path, "a/rtl/pwm.v");
+    assert_eq!(ui.file_tabs().len(), 2);
+
+    // Saved too, it stays out of the project in use.
+    let tab = ui.file_tabs().first().map(|tab| tab.id()).ok_or("no tab")?;
+    ui.show_file_tab(tab);
+    for _ in 0..2 {
+        edit(&mut ui, "// a, saved\n")?;
+        ui.request_save();
+        pump_until(&mut ui, None, |ui| ui.unsaved_sources().is_empty())?;
+    }
+    assert!(read(&source("a"))?.ends_with("// a, saved\n"));
+    let mut names: Vec<&str> = ui.digital.files.iter().map(|f| f.path.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["pwm.v", "rtl/pwm.v"]);
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}

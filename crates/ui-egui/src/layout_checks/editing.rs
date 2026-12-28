@@ -348,9 +348,14 @@ impl LunarSchemUi {
         if let Some(path) = path {
             tab.path = Some(path.to_owned());
             file_name_from_path(path).clone_into(&mut tab.name);
-            if self.open_layouts.owner == LayoutOwner::File(tab_id) {
+            let owner = LayoutOwner::File(tab_id);
+            if self.open_layouts.owner == owner {
                 path.clone_into(&mut self.layout_checks.layout_path);
                 self.layout_checks.typed = false;
+            }
+            // An LVS result is found again by the file of its layout.
+            if let Some(lvs) = self.lvs_result_mut(owner) {
+                path.clone_into(&mut lvs.layout);
             }
         }
         self.forget_handed_layout();

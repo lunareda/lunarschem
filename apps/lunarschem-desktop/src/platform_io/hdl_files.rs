@@ -26,6 +26,14 @@ fn relative_to(root: &Path, path: &Path) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("/"))
 }
 
+/// The file that the project calls `rel`, written as this system writes paths: Windows takes a `/` too, but
+/// then one file would have two names, and be listed twice.
+fn inside(dir: &Path, rel: &str) -> PathBuf {
+    let mut path = dir.to_path_buf();
+    path.extend(rel.split('/'));
+    path
+}
+
 pub(crate) fn read_source(path: &Path) -> Result<String, String> {
     let bytes = read_bounded_bytes(path, MAX_SOURCE_BYTES)?;
     String::from_utf8(bytes).map_err(|_| format!("{} is not UTF-8 text", path.display()))
@@ -82,7 +90,7 @@ pub(super) fn load_project(
         .files
         .into_iter()
         .map(|f| OpenedHdlFile {
-            disk_path: Some(dir.join(&f.path).to_string_lossy().into_owned()),
+            disk_path: Some(inside(dir, &f.path).to_string_lossy().into_owned()),
             path: f.path,
             text: f.text,
         })

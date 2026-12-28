@@ -101,6 +101,12 @@ pub(crate) fn run_init(args: &[String]) -> Result<(), String> {
             );
         }
     };
+    if !dir.is_dir() {
+        return Err(format!(
+            "there is no folder {}; `lunarschem-cli new` makes one",
+            dir.display()
+        ));
+    }
     let format = if flags.has("yaml") {
         WorkspaceFormat::Yaml
     } else {

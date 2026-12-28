@@ -552,6 +552,15 @@ impl LunarSchemUi {
             })
     }
 
+    pub(super) fn lvs_result_mut(&mut self, owner: LayoutOwner) -> Option<&mut LvsResult> {
+        let live = self.open_layouts.owner == owner;
+        let part = self.open_layouts.parked.get_mut(&owner);
+        match part.filter(|_| !live) {
+            Some(part) => part.lvs.as_mut(),
+            None => self.layout_checks.lvs.as_mut().filter(|_| live),
+        }
+    }
+
     /// Do `act` with the view of each open layout.
     pub(crate) fn every_layout_view(
         &mut self,

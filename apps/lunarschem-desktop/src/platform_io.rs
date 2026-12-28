@@ -1077,7 +1077,10 @@ pub(crate) fn process_platform_requests_with_env(
                 let path = disk_path
                     .map(PathBuf::from)
                     .filter(|path| !path.exists())
-                    .or_else(|| dialogs.pick_save_file(&name, true));
+                    .or_else(|| {
+                        let dir = workspace_default_dir(ui, true);
+                        dialogs.pick_save_file_in(&name, true, dir.as_deref())
+                    });
                 path.map_or(Ok(()), |path| write_output_file(&path, text.as_bytes()))
             }
             PlatformRequest::TestSimBridge { .. } => Ok(()),

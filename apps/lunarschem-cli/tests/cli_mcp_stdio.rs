@@ -39,6 +39,15 @@ impl Drop for TempDirGuard {
     }
 }
 
+fn call(id: usize, name: &str, arguments: Value) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "method": "tools/call",
+        "params": { "name": name, "arguments": arguments }
+    })
+}
+
 fn cli_bin() -> &'static str {
     env!("CARGO_BIN_EXE_lunarschem-cli")
 }
@@ -77,8 +86,6 @@ fn mcp_stdio_builds_rc_circuit_netlists_and_renders_png() -> Result<(), Box<dyn 
     write_rc_symbol_lib(tmp.path())?;
 
     fs::write(tmp.path().join("devices/mine.sch"), "mine")?;
-    let call = |id: u32, name: &str, arguments: Value| json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": name, "arguments": arguments } });
-
     let messages = [
         json!({
             "jsonrpc": "2.0",
@@ -329,5 +336,55 @@ fn mcp_stdio_builds_rc_circuit_netlists_and_renders_png() -> Result<(), Box<dyn 
         .ok_or("missing base64 image data")?;
     let png_bytes = base64::decode(b64)?;
     assert!(png_bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]));
+    Ok(())
+}
+
+/// Without a path, `save_file` writes the design and the layout that were changed, not only the design.
+#[test]
+fn save_file_without_a_path_saves_a_changed_layout_too() -> Result<(), Box<dyn std::error::Error>> {
+    let tmp = TempDirGuard::new("save_all")?;
+    let (design, layout) = (tmp.path().join("amp.lsch"), tmp.path().join("amp.gds"));
+    let text = |id: &str| json!({ "id": id, "params": { "layer": "68/20", "rect": [0, 0, 1, 1] } });
+    let calls = [
+        (
+            "run_command",
+            json!({ "id": "doc.new", "params": { "name": "amp" } }),
+        ),
+        ("save_file", json!({ "path": design })),
+        (
+            "run_command",
+            json!({ "id": "layout.new", "params": { "cell": "amp", "pdk": "sky130A" } }),
+        ),
+        ("save_file", json!({ "path": layout })),
+        ("run_command", text("layout.shape.add")),
+        ("save_file", json!({ "what": "design" })),
+        ("save_file", json!({})),
+    ];
+    let mut payload = String::new();
+    for (id, (name, arguments)) in calls.into_iter().enumerate() {
+        payload.push_str(&serde_json::to_string(&call(id + 1, name, arguments))?);
+        payload.push('\n');
+    }
+    let mut child = Command::new(cli_bin())
+        .args(["mcp", "--lib", &tmp.path().to_string_lossy()])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(payload.as_bytes())?;
+    }
+    let output = String::from_utf8(child.wait_with_output()?.stdout)?;
+    let answers: Vec<&str> = output.lines().collect();
+    assert_eq!(answers.len(), 7);
+    assert!(!output.contains("\"isError\":true"), "{output}");
+    assert!(
+        answers[5].contains("not_saved") && answers[5].contains("the open layout"),
+        "{output}"
+    );
+    assert!(
+        answers[6].contains("amp.lsch") && answers[6].contains("amp.gds"),
+        "{output}"
+    );
+    assert!(!answers[6].contains("not_saved"), "{output}");
     Ok(())
 }

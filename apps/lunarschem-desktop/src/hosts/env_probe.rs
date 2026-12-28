@@ -7,7 +7,6 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Once, mpsc};
 use std::thread;
 
@@ -48,11 +47,19 @@ impl DesktopProbeConfig {
     }
 }
 
+/// The probe to run next. One asked for while another runs waits here: the running one may have
+/// looked for a tool before its path was changed.
+#[derive(Default)]
+struct Asked {
+    running: bool,
+    next: Option<DesktopProbeConfig>,
+}
+
 /// Asynchronous desktop environment & toolchain probe host.
 pub(crate) struct DesktopEnvProbeHost {
     tx: mpsc::Sender<HostEnvironmentStatus>,
     rx: mpsc::Receiver<HostEnvironmentStatus>,
-    in_flight: Arc<AtomicBool>,
+    asked: Arc<Mutex<Asked>>,
     wake: Arc<Mutex<Box<dyn Fn() + Send + Sync>>>,
 }
 
@@ -63,7 +70,7 @@ impl DesktopEnvProbeHost {
         Self {
             tx,
             rx,
-            in_flight: Arc::new(AtomicBool::new(false)),
+            asked: Arc::default(),
             wake: Arc::new(Mutex::new(Box::new(wake))),
         }
     }
@@ -74,24 +81,36 @@ impl DesktopEnvProbeHost {
         }
     }
 
-    /// Spawn a background probe if one is not already running.
+    /// Probe in the background, or once more after the probe that is running.
     pub(crate) fn trigger_probe(&self, cfg: DesktopProbeConfig) {
-        if self
-            .in_flight
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .is_err()
         {
-            return;
+            let Ok(mut asked) = self.asked.lock() else {
+                return;
+            };
+            asked.next = Some(cfg);
+            if std::mem::replace(&mut asked.running, true) {
+                return;
+            }
         }
         let tx = self.tx.clone();
-        let in_flight = Arc::clone(&self.in_flight);
+        let asked = Arc::clone(&self.asked);
         let wake = Arc::clone(&self.wake);
         thread::spawn(move || {
-            let status = collect_desktop_environment(&cfg);
-            in_flight.store(false, Ordering::SeqCst);
-            let _ = tx.send(status);
-            if let Ok(cb) = wake.lock() {
-                cb();
+            let next = || {
+                let mut asked = asked.lock().ok()?;
+                let next = asked.next.take();
+                asked.running = next.is_some();
+                next
+            };
+            while let Some(cfg) = next() {
+                let status = collect_desktop_environment(&cfg);
+                if asked.lock().is_ok_and(|asked| asked.next.is_some()) {
+                    continue;
+                }
+                let _ = tx.send(status);
+                if let Ok(cb) = wake.lock() {
+                    cb();
+                }
             }
         });
     }

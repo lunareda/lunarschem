@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use lunarschem_engine::{FileStamp, Session};
+use lunarschem_engine::{FileStamp, LoadedLayout, Session};
 use lunarschem_files::{AssetSearch, real_path};
 use lunarschem_hdl::{HdlFile, HdlLanguage};
 use lunarschem_mcp::CommandBackend;
@@ -372,6 +372,41 @@ impl CliMcpBackend {
         Ok(path)
     }
 
+    /// Save to the files that were opened: the design or the layout, or without `what` the design and a
+    /// changed layout. The answer names what is still in memory only.
+    fn save_what_is_open(&mut self, what: Option<&str>, overwrite: bool) -> Result<Value, String> {
+        let layout = self.session.loaded_layout();
+        let layout_changed = layout.is_some_and(LoadedLayout::is_modified);
+        let (design, layout) = match what {
+            Some("layout") => (false, true),
+            Some(_) => (true, false),
+            None => {
+                let changed = !self.unsaved()?.is_empty();
+                (
+                    changed || self.file.is_some() || !layout_changed,
+                    layout_changed,
+                )
+            }
+        };
+        let mut saved = Vec::new();
+        if design {
+            let file = self.file.as_ref().map(|(file, _)| file.clone());
+            let file = file.ok_or("the design has no file yet; give a `path`, such as amp.lsch")?;
+            saved = self.save_design(&file, overwrite)?;
+        }
+        if layout {
+            saved.push(self.save_layout(None, overwrite)?);
+        }
+        let mut unsaved = self.unsaved()?;
+        if layout_changed && !layout {
+            unsaved.push("the open layout".to_owned());
+        }
+        Ok(match unsaved.is_empty() {
+            true => json!({ "saved": saved }),
+            false => json!({ "saved": saved, "not_saved": unsaved }),
+        })
+    }
+
     fn save_source(&mut self, path: &str) -> Result<PathBuf, String> {
         let root = self.workspace_root().ok_or("no workspace is open")?;
         let relative = Path::new(path)
@@ -529,15 +564,10 @@ impl CommandBackend for CliMcpBackend {
         let overwrite = params.get("overwrite").and_then(Value::as_bool) == Some(true);
         let given = params.get("path").and_then(Value::as_str);
         let given = given.map(str::trim).filter(|path| !path.is_empty());
-        let layout = params.get("what").and_then(Value::as_str) == Some("layout");
+        let what = params.get("what").and_then(Value::as_str);
+        let layout = what == Some("layout");
         let Some(path) = given else {
-            if layout {
-                let saved = self.save_layout(None, overwrite)?;
-                return Ok(json!({ "saved": [saved] }));
-            }
-            let file = self.file.as_ref().map(|(file, _)| file.clone());
-            let file = file.ok_or("the design has no file yet; give a `path`, such as amp.lsch")?;
-            return Ok(json!({ "saved": self.save_design(&file, overwrite)? }));
+            return self.save_what_is_open(what, overwrite);
         };
         let name = path.to_ascii_lowercase();
         if HdlLanguage::from_path(path).is_some() {

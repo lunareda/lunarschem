@@ -39,10 +39,18 @@
   - `cargo clippy -D warnings` passes on Linux and Windows again: the dark macOS icon's code is only used on macOS.
   - From the same test on Windows: every installer now carries `LICENSE` and `NOTICE`, as the portable archives do. The packager settings
     list them, and the release workflow adds ngspice and the web app to that list.
-  - *Known, Windows:* ngspice 47's own Windows build can accept a wrong step of the Trapezoidal method at a switching edge without a
-    message. In the examples' buck converter the dead-time node then runs to 30 kV, because SKY130's poly resistor model turns
-    negative above about 700 V. The same source built for Linux, with or without OpenMP, never did it in 30 runs. Gear and
-    `trtol = 1` avoid it (16 of 16 runs), so the example uses Gear. After the release: build ngspice for Windows ourselves, and report it.
+  - From the full Windows test: saving `rtl/pwm.v` of one project no longer closes the tab of another project's `rtl/pwm.v` with its
+    unsaved edits, and a run no longer takes the other project's file where `[digital]` names the sources; a source opened by hand is
+    not listed a second time on Windows, where it was named with other slashes, so a run uses its edited text; `save_file` without a
+    path writes a changed layout too and names what is still unsaved; a value typed in the Inspector is kept when another part is
+    clicked; a tool path entered while tools are being looked for is looked at afterwards; a new symbol is saved from the open project's
+    folder; an LVS result stays with a layout that is saved under a new name.
+  - *Known, not changed:* where a project names no `[digital]` sources, the open source tabs of another project take part in its runs.
+  - *Known:* in the examples' buck converter a switching edge can throw ngspice onto a wrong solution without a message. SKY130's poly
+    resistor model (`res_xhigh_po`) loses resistance with the voltage and turns negative near 760 V at the length used, so an impossible
+    solution exists there; the dead-time node ran to 30 kV and the converter stopped. ngspice 47's own Windows build did it in 5 of 14
+    steady-state runs, the Linux build in one long start-up with Gear. `trtol = 1` avoided it in every run on both, so the example uses it.
+    After the release: warn when a node of a run goes far beyond the supplies.
   - *Known, not changed:* Shift and the mouse wheel do not zoom LunarWave's Y axis, because the wheel then arrives as a sideways
     scroll (over the axis it works; the fix is on LunarWave's `fix/end-to-end-linux`). A label on a metal's drawing layer is not a
     pin for LVS, and the message could name the pin layer. Without a desktop portal or `zenity` the file dialogs do not open

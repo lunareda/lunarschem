@@ -516,3 +516,44 @@ fn inspector_drafts_survive_docking() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// A click on another part takes the field away before it loses the focus.
+#[test]
+fn a_value_typed_in_the_inspector_is_kept_when_another_part_is_clicked() -> Result<(), String> {
+    const R1: usize = 1;
+    const C1: usize = 2;
+    let mut h = large();
+    let part = |h: &Harness, at: usize| {
+        let sch = h.app.session.document.as_schematic();
+        sch.and_then(|sch| sch.instances.get(at)).cloned()
+    };
+    let value = |h: &Harness, at: usize| {
+        let part = part(h, at);
+        part.and_then(|p| p.props.get("value").map(str::to_owned))
+    };
+    let click = |h: &mut Harness, at: usize| {
+        let at = part(h, at).ok_or("no such part")?.pos;
+        let at = h.app.camera.world_to_screen(at);
+        let at = Pos2::new(at.x as f32, at.y as f32);
+        h.frame(vec![Event::PointerMoved(at)]);
+        h.button(at, true);
+        h.button(at, false);
+        h.idle(3);
+        Ok::<_, String>(())
+    };
+    let next = value(&h, C1);
+    click(&mut h, R1)?;
+    h.click("inspector.prop.value")?;
+    h.frame(vec![Event::Text("7".to_owned())]);
+    let typed = h.app.inspector_prop_drafts.get("value").cloned();
+    assert_ne!(typed, value(&h, R1));
+    click(&mut h, C1)?;
+    assert!(h.app.session.selection.instances.contains(&C1));
+    assert_eq!(value(&h, R1), typed);
+    assert_eq!(value(&h, C1), next);
+
+    h.app.undo()?;
+    click(&mut h, R1)?;
+    assert_ne!(value(&h, R1), typed);
+    Ok(())
+}
