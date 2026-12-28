@@ -63,6 +63,7 @@ pub(crate) fn detect_with(catalog: &LocalCatalog, os: &str, keys: &RunnerKeys) -
 /// asks for a key is asked once more with the key saved for it, if any.
 fn probe_all(probes: &[RunnerProbe], keys: &RunnerKeys) -> BTreeMap<String, ProbeAnswer> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
+        .tls_config(lunarschem_https::tls_config())
         .http_status_as_error(false)
         .timeout_connect(Some(PROBE_CONNECT_TIMEOUT))
         .timeout_global(Some(PROBE_GLOBAL_TIMEOUT))

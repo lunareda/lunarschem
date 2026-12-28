@@ -155,7 +155,8 @@ overrides any brief that asks for more.
 
 ## Map of the code (layers enforced by `cargo xtask layers`)
 - L0 `crates/core`: data model (documents, symbols, geometry); `crates/files` (safe file
-  replacement for the native hosts); `crates/toolpaths` (one lookup for external tools).
+  replacement for the native hosts); `crates/toolpaths` (one lookup for external tools);
+  `crates/https` (the certificates that every request of the apps trusts).
 - L1 `crates/format` (xschem and native readers/writers), `crates/netlist`, `crates/render`,
   `crates/sim`, `crates/script`, `crates/hdl`
   (Verilog and VHDL headers and digital runs), `crates/update` (signed update manifests and

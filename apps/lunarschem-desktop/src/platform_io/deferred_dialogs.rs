@@ -50,6 +50,11 @@ impl<P: FileDialogProvider + Send + Sync + 'static> DeferredDialogs<P> {
         }
     }
 
+    /// The provider whose dialogs run on the worker thread.
+    pub(crate) fn inner(&self) -> &P {
+        &self.inner
+    }
+
     /// Wakes the app when a dialog answers.
     pub(crate) fn set_wake(&mut self, repaint: Arc<dyn Fn() + Send + Sync>) {
         self.repaint = Some(repaint);

@@ -23,6 +23,9 @@ a file comes from the project. The web app already updates itself through its se
    plain `http` only to this computer for tests). Only versions newer than the running one are
    offered, so an old signed list cannot downgrade anyone. `FERROSCHEM_UPDATE_URL` points the
    check at another list for testing; the keys stay the built-in ones.
+   Since 2026-12-28 every request of the desktop app and the command line trusts the system's own
+   certificates beside the public ones (`crates/https`), so that it works on a network that
+   inspects traffic. The list's signature does not depend on that.
 3. **Keys.** `cargo xtask update-keygen` makes the pair. The secret key is kept by the owner
    outside the repository (kept offline, never on a build machine) and in the
    `LUNARSCHEM_UPDATE_KEY` secret of the public repository; the release job stops without it.

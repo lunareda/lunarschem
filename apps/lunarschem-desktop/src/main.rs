@@ -267,7 +267,7 @@ impl DesktopApp {
             update_host,
             title: "LunarSchem".to_owned(),
             workspace_watch: platform_io::workspace_watch::WorkspaceWatch::default(),
-            dialogs: DeferredDialogs::new(NativeFileDialogs, None),
+            dialogs: DeferredDialogs::new(NativeFileDialogs::default(), None),
             #[cfg(target_os = "macos")]
             mac_menu: None,
         }
@@ -513,6 +513,7 @@ impl eframe::App for DesktopApp {
             .as_ref()
             .and_then(ControlServer::discovery_path)
             .is_some();
+        self.dialogs.inner().asker().pump(&mut self.ui);
         self.ui.ui(ctx);
         self.parts_loaded.load_new(&mut self.ui, &self.lib_dirs);
         let control_discovery = self
@@ -660,8 +661,9 @@ fn main() -> ExitCode {
             app.set_env_probe_wake(cc.egui_ctx.clone());
             app.set_update_wake(cc.egui_ctx.clone());
             let dialog_ctx = cc.egui_ctx.clone();
-            app.dialogs
-                .set_wake(std::sync::Arc::new(move || dialog_ctx.request_repaint()));
+            let wake = std::sync::Arc::new(move || dialog_ctx.request_repaint());
+            app.dialogs.inner().asker().set_wake(wake.clone());
+            app.dialogs.set_wake(wake);
             if enable_control {
                 app.start_control_server(cc.egui_ctx.clone(), control_session);
             }

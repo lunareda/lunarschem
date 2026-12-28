@@ -176,6 +176,8 @@ pub struct LunarSchemUi {
     /// Dedicated Simulation Command / SPICE Directive popup dialog state.
     /// The question for the name of a new subcircuit, while it is open.
     pub subcircuit_dialog: Option<crate::shell::subcircuit_dialog::SubcircuitDialog>,
+    /// The question for a path, on a system without a file dialog.
+    pub(crate) path_prompt: Option<crate::shell::path_question::PathPrompt>,
     pub directive_dialog: Option<crate::sim::analysis::DirectiveDialogState>,
     /// Dedicated generic Edit Component popup dialog state.
     pub component_dialog: Option<crate::inspector::component_dialog::ComponentDialogState>,
@@ -447,6 +449,7 @@ impl LunarSchemUi {
             source_editor_draft: None,
             source_dialog: None,
             subcircuit_dialog: None,
+            path_prompt: None,
             directive_dialog: None,
             component_dialog: None,
             double_click_popup_editor: true,

@@ -20,6 +20,7 @@ mod web;
 const LAYERS: &[(&str, u8)] = &[
     ("core", 0),
     ("files", 0),
+    ("https", 0),
     ("toolpaths", 0),
     ("format", 1),
     ("netlist", 1),

@@ -137,6 +137,7 @@ impl UreqTransport {
 
     pub(crate) fn with_max_response_bytes(max_response_bytes: u64) -> Self {
         let config = ureq::Agent::config_builder()
+            .tls_config(lunarschem_https::tls_config())
             .http_status_as_error(false)
             .timeout_connect(Some(Duration::from_secs(HTTP_CONNECT_TIMEOUT_SECS)))
             .timeout_global(Some(Duration::from_secs(HTTP_GLOBAL_TIMEOUT_SECS)))

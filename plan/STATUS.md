@@ -14,6 +14,11 @@
 - **Public start (2026-12-28):** the order of the steps, from the freeze to `v0.1.0`, is in item H of that file.
 
 ## Last Completed Slice
+- **After 0.0.2 (2026-12-28), two faults left from the Linux tests of 0.0.1:**
+  - Where Linux has neither a portal with file dialogs nor `zenity`, `rfd` answers as if the user had cancelled. The desktop app now looks
+    first and asks for the path in its own window (`platform_io/file_dialog.rs`, `shell/path_question.rs`), and asks there too whether to
+    replace a file when `zenity` is missing, which the portal cannot ask.
+  - `ureq` trusted only the web's public certificates. `crates/https` adds the system's for every request of the apps.
 - **What the tests of the 0.0.1 installers found (2026-12-28), for 0.0.2:**
   - A name typed without its ending in a Save dialog gets it: the one of the suggested name, else the first of its kind
     (`platform_io/save_name.rs`). The dialogs of Linux hand a name back as it was typed, so `amp` was saved without `.lsch`, and
@@ -126,7 +131,7 @@
   - *Known, not changed:* Shift and the mouse wheel do not zoom LunarWave's Y axis, because the wheel then arrives as a sideways
     scroll (over the axis it works; the fix is on LunarWave's `fix/end-to-end-linux`). A label on a metal's drawing layer is not a
     pin for LVS, and the message could name the pin layer. Without a desktop portal or `zenity` the file dialogs do not open
-    (the install page says so).
+    (the install page says so; since 2026-12-28 the app asks for the path itself).
 - **Workspace lifecycle, toolpaths, empty starter folders, recent workspaces, and LunarWave v0.6.3 (2026-12-27):**
   - **Workspace session TOML serialization:** prevented `null` values (`active: None`) from being written into `lunarschem.local.toml` when closing a workspace with no active workspace tab (`SessionState` skip-serializing + array null pruning).
   - **Digital source pruning & `default_testbench` fallback:** deleting or closing digital files now removes them from `ui.digital.files`, closes clean tabs, and refreshes HDL modules/test results; stale `[digital] default_testbench` falls back to a sole remaining testbench or explains the config setting clearly.

@@ -2,6 +2,12 @@
 
 All notable changes to **LunarSchem** are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Linux without a file dialog:** where neither the desktop's portal nor `zenity` offers one, **Open**, **Save As** and every export ask for the path in the app and say what to install. They did nothing before.
+- **Networks that inspect traffic:** the update check, the SKY130 pack, model downloads and the assistant trust the certificates that your system trusts, as the browser does. They stopped with "invalid peer certificate" before. Certificates, the update's signature and the checksums are checked as before.
+
 ## [0.0.2] - 2026-12-28
 
 A test release with the fixes for what the tests of 0.0.1 found on macOS, Windows and Linux.

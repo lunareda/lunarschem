@@ -236,6 +236,16 @@ impl LunarSchemUi {
 
     pub(crate) fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
         self.dialog_enter = false;
+        if self.path_question_open() {
+            // In place of a file dialog, which would have the keyboard for itself too.
+            let keys = Presses::of(ctx);
+            if keys.any(Key::Escape) {
+                self.cancel_path_question();
+            } else {
+                self.dialog_enter = keys.unshifted(Key::Enter);
+            }
+            return;
+        }
         if self
             .recovery_offer()
             .is_some_and(|offer| offer.answer.is_none())
