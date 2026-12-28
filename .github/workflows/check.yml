@@ -2,13 +2,13 @@
 # UI-component rules, the brand check (files and new commit messages) and the browser build.
 name: check
 
-# Pushes to other branches do not run it: while the repository is private, Actions minutes
-# are limited, and every commit already passes the same checks by hand. Start it on a
-# branch by hand (Actions > Run workflow) for a risky change.
+# It runs on pull requests into main, once more on main after each merge (so the readme badge
+# shows main), and by hand (Actions > Run workflow) on any branch. Other pushes start nothing.
 on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -27,7 +27,7 @@ env:
   CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
-  check:
+  linux:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -43,15 +43,15 @@ jobs:
           sudo docker image prune --all --force > /dev/null || true
           df -h /
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          # The commit-message brand check reads the pushed range.
+          # The commit-message brand check reads the pull request's commits or the pushed range.
           fetch-depth: 0
 
       - name: Install Rust
         run: |
-          rustup toolchain install stable --profile minimal -c clippy,rustfmt -t wasm32-unknown-unknown
-          rustup default stable
+          # The version in rust-toolchain.toml.
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal -c clippy,rustfmt -t wasm32-unknown-unknown
 
       # LunarWave and LunarLayout are public, so Cargo fetches them with no sign-in. While either
       # is still private, a read-only token for both in the LUNARWAVE_READ_TOKEN secret is used.
@@ -61,7 +61,7 @@ jobs:
           TOKEN: ${{ secrets.LUNARWAVE_READ_TOKEN }}
         run: bash .github/scripts/git-dependency-access.sh
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
@@ -109,7 +109,7 @@ jobs:
           elif [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
             range="$BEFORE..$HEAD"
           else
-            # A new branch: check what it adds on top of main.
+            # A new branch or a run by hand: check what it adds on top of main.
             range="origin/main..$HEAD"
           fi
           echo "checking $range"
@@ -127,19 +127,19 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install Rust
         run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
+          # The version in rust-toolchain.toml.
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
 
       - name: Access to LunarWave and LunarLayout
         env:
           TOKEN: ${{ secrets.LUNARWAVE_READ_TOKEN }}
         run: bash .github/scripts/git-dependency-access.sh
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry

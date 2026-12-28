@@ -3,13 +3,11 @@
 # all three PDKs is pdk-full.yml.
 name: pdk-smoke
 
-# Pushes to other branches do not run it: while the repository is private, Actions minutes
-# are limited, and every commit already passes the same checks by hand. Start it on a
-# branch by hand (Actions > Run workflow) for a risky change.
+# It runs on pull requests into main, and by hand (Actions > Run workflow) on any branch. Not on
+# main after a merge: the pull request has run it, and pdk-full runs on main every night.
 on:
-  push:
-    branches: [main]
   pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -24,7 +22,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - uses: ./.github/actions/pdk-setup
         with:
@@ -32,7 +30,7 @@ jobs:
           lunarwave-token: ${{ secrets.LUNARWAVE_READ_TOKEN }}
 
       - name: Designs
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: pdk-checks-work/designs
           key: pdk-designs-${{ hashFiles('scripts/pdk-checks/pdk_checks.py') }}
@@ -43,7 +41,7 @@ jobs:
 
       - name: Keep the logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: pdk-smoke-results
           path: pdk-checks-results

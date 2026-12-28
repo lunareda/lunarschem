@@ -186,8 +186,9 @@ overrides any brief that asks for more.
 | Before a release, or after a change to netlisting, simulation or layout checks | `cargo xtask verify` (the comparison with xschem runs only here) |
 | Before updating the docs page `reference/pdk-compatibility` | also `python3 scripts/pdk-checks/cells.py` |
 
-A push to `main` and a pull request run the code checks and a PDK smoke test on GitHub, and the full
-layout suite runs there every night. Do not run the full set after every small change.
+A pull request into `main` runs the code checks and a PDK smoke test on GitHub, a merge runs the code
+checks on `main` once more, and the full PDK suite runs on `main` every night. Do not run the full
+set after every small change.
 
 ## Commands
 ```sh
