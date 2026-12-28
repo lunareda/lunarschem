@@ -43,7 +43,8 @@ a file comes from the project. The web app already updates itself through its se
      program): unpacked with the system `tar` into `.update-staged`; at Restart each top-level
      entry is replaced and the old ones wait in `.update-old`; files the user added stay.
    - AppImage (`$APPIMAGE`): the new file is written beside it and renamed over it.
-   - Windows installer (`.msi`, program under Program Files): after the app quits, a hidden
+   - Windows installer (`.msi`, program under Program Files or beside the installer's
+     `Uninstall LunarSchem.lnk`; checked before the portable case, as both have the licence files): after the app quits, a hidden
      helper runs `msiexec /i ... /passive` (Windows asks for permission) and starts the app again.
    - Debian package: the system's package manager owns it, so the app downloads and checks the
      package and opens it in the software installer (`xdg-open`), and shows the

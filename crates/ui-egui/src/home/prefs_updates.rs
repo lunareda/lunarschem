@@ -8,6 +8,7 @@ use serde_json::json;
 use crate::app::LunarSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::home::pages::opened_ago;
+use crate::shell::update_notice::{PAGE_CHECK, update_on_page};
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, section_heading};
 
@@ -75,7 +76,7 @@ pub(crate) fn render_prefs_updates(
         let check = ui
             .add_enabled(!busy, egui::Button::new("Check Now"))
             .on_hover_cursor(CursorIcon::PointingHand);
-        layout.register_rect("prefs.updates.check", check.rect);
+        layout.register_rect(PAGE_CHECK, check.rect);
         if check.clicked() {
             ui_state.check_for_updates();
         }
@@ -96,6 +97,8 @@ pub(crate) fn render_prefs_updates(
             ui.label(muted_caption(text, theme));
         }
     });
+
+    update_on_page(ui_state, ui, theme, &status, layout);
 
     if let Some(skipped) = updates.skipped() {
         ui.add_space(6.0);
