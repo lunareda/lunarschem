@@ -14,6 +14,17 @@
 - **Public start (2026-12-28):** the order of the steps, from the freeze to `v0.1.0`, is in item H of that file.
 
 ## Last Completed Slice
+- **Parts of xschem's `devices` library (2026-12-28), for 0.0.4:** the smoke check of 0.0.3 ended with the new error about a missing part, for
+  `simulator_commands.sym`. LunarSchem lacked 82 of xschem's 119 parts, which stayed hidden where xschem is installed, because
+  its files are found then.
+  - `crates/engine/src/library/xschem_parts.rs` has 27 parts with their netlist line and 29 that add nothing to a SPICE netlist. They
+    are not in the parts browser. The other 26 keep the error. Two pins of one name join their nets in xschem (`short`, `conn_10x2`), which
+    the netlister does not do, so those are among the 26. A part is added only when its line is compared with xschem's.
+  - `SpiceOptions::simulator` leaves out the commands of a symbol whose template has a `simulator` when it is another one.
+  - `builtin_answers`: a cell of the user's that is missing, such as `mylib/connect.sym`, does not turn into xschem's `connect`.
+  - *Checked:* each part against xschem's own netlist; the PDKs' examples with xschem hidden (101 of 263 ended with the error, now 3), of
+    the 86 with such parts 79 have xschem's netlist; `tb_icell` gives the numbers of xschem with ngspice; a `.control` block that
+    writes outside of the run's folder does not. The parts were looked at in a rendered sheet. *Not checked:* the desktop app, Windows.
 - **Several Verilog and VHDL blocks in one circuit (2026-12-28), for 0.0.3** (ADR 0024, last point):
   - `separate_cosim_blocks` (`crates/netlist/src/spice_out/cosim_copies.rs`) writes a model line with its own number for every block, and
     a subcircuit with blocks once per call. The exported netlist has it too. `CosimLibrary::for_use` copies the library for each use

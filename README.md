@@ -24,7 +24,7 @@ On your desktop or in your browser, written in Rust.
 
 <img src=".github/readme/demo.gif" width="960" alt="LunarSchem, sped up, making one PWM LED driver: a new project, a Verilog block typed in and laid out, transistors placed and wired around it, one simulation of both, the chip layout wired together, DRC and LVS that pass, and the waveforms before and after layout plotted together">
 
-<sub>From an empty folder to one simulation of Verilog and SKY130 transistors, then the layout checks of a finished chip from the examples. Recorded in the app and sped up.</sub>
+<sub>From a new project to a checked chip layout on SKY130: Verilog and transistors in one simulation, then the layout, its checks, and a run with the layout's wires. Recorded in the app, sped up, with one wait cut.</sub>
 
 </div>
 
@@ -41,7 +41,7 @@ On your desktop or in your browser, written in Rust.
 - **Go from Verilog to a layout.** Write and test the code in the app, then make a standard-cell layout with LibreLane.
 - **Use open PDKs.** SKY130, GF180MCU and IHP SG13G2 are found when they are installed, with corners and temperatures.
 - **Automate it.** Everything the app does is a command, for Lua, Tcl and Python scripts, the command line and AI agents.
-  An agent's edits wait for your review, and one switch turns all AI features off.
+  The AI Assistant's edits wait for your review unless you choose otherwise, and one switch turns all AI features off.
 
 <table>
   <tr>

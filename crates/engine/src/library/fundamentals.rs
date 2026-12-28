@@ -466,6 +466,7 @@ fn build_builtin_fundamentals() -> BuiltinFundamentals {
         }
     }
 
+    parse_errors.extend(super::xschem_parts::add_xschem_parts(&mut memory));
     let (starter_entries, starter_info, starter_errors) =
         super::starter::add_starter_parts(&mut memory);
     parse_errors.extend(starter_errors);

@@ -250,3 +250,41 @@ fn executes_netlist_vhdl_command_with_split_files() -> Result<(), Box<dyn std::e
     assert!(files.contains_key("inv.vhdl"));
     Ok(())
 }
+
+/// xschem's `simulator_commands.sym` was unknown, so its commands never reached the netlist.
+#[test]
+fn commands_for_one_simulator_are_in_its_netlist_only() -> Result<(), EngineError> {
+    let mut s = Session::new();
+    s.execute(
+        "doc.load",
+        &json!({ "text": "v {xschem version=3.4.8}\n\
+            C {devices/simulator_commands.sym} 0 0 0 0 {name=C1 simulator=ngspice value=\".tran 1n 5n\"}\n\
+            C {simulator_commands_shown.sym} 0 100 0 0 {name=C2 value=\".op\"}\n\
+            C {devices/simulator_commands_shown.sym} 0 200 0 0 {name=C3 simulator=Xyce value=\".print tran v(a)\"}\n\
+            C {devices/netlist_not_shown_at_end.sym} 0 300 0 0 {name=C4 value=\".temp 30\"}\n" }),
+    )?;
+    let mut netlist = |params| -> Result<(String, bool), EngineError> {
+        let out = s.execute("netlist.spice", &params)?;
+        let text = out["spice"].as_str().unwrap_or_default().to_owned();
+        Ok((
+            text,
+            out["diagnostics"].as_array().is_some_and(Vec::is_empty),
+        ))
+    };
+    let (ngspice, clean) = netlist(json!({}))?;
+    assert!(
+        clean && ngspice.contains(".tran 1n 5n") && ngspice.contains(".op"),
+        "{ngspice}"
+    );
+    assert!(
+        !ngspice.contains(".print") && ngspice.contains(".temp 30"),
+        "{ngspice}"
+    );
+    let (xyce, clean) = netlist(json!({ "simulator": "xyce" }))?;
+    assert!(clean && xyce.contains(".print tran v(a)"), "{xyce}");
+    assert!(
+        !xyce.contains(".tran 1n") && !xyce.contains(".op"),
+        "{xyce}"
+    );
+    Ok(())
+}

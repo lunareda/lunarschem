@@ -10,6 +10,7 @@ mod expr_eval;
 pub mod parser;
 pub mod xschemrc;
 
+pub(crate) use builtins::active_spice_simulator;
 pub use eng::{
     ev, ev_with_vars, ev0, ev0_with_vars, ev7, ev7_with_vars, format_sig_figs, from_eng, to_eng,
     to_eng_with_vars,

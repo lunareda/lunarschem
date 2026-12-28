@@ -71,6 +71,21 @@ impl ScriptRuntime {
         }
     }
 
+    /// The simulator that netlists are for, by name or as its command: the override, else the one that
+    /// the project's scripts chose, else ngspice.
+    #[must_use]
+    pub fn active_spice_simulator(&self, vfs: &dyn ScriptVfs) -> String {
+        #[cfg(feature = "compat-xschem")]
+        {
+            crate::tcl::active_spice_simulator(&self.tcl, vfs)
+        }
+        #[cfg(not(feature = "compat-xschem"))]
+        {
+            let _ = vfs;
+            "ngspice".to_owned()
+        }
+    }
+
     /// Synchronize PDK environment variables into `config.pdk.vars` and active
     /// interpreter globals. When `overwrite` is `false`, existing values win.
     pub fn sync_pdk_vars(&mut self, vars: &BTreeMap<String, String>, overwrite: bool) {

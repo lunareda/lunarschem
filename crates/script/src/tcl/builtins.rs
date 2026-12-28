@@ -127,7 +127,8 @@ fn cmd_sim_is(
     Ok(if matches { "1" } else { "0" }.to_owned())
 }
 
-fn active_spice_simulator(interp: &TclInterp, vfs: &dyn ScriptVfs) -> String {
+/// The simulator that `sim_is_*` compares with, by name or as its command.
+pub(crate) fn active_spice_simulator(interp: &TclInterp, vfs: &dyn ScriptVfs) -> String {
     if let Some(explicit) = interp
         .get_global("lunarschem_spice_simulator")
         .map(str::trim)

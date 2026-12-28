@@ -58,6 +58,10 @@ pub struct SpiceOptions {
     /// Optional custom bus delimiter configured in `xschemrc` (`bus_replacement_char`).
     #[serde(default)]
     pub bus_replacement_char: Option<String>,
+    /// The simulator that the netlist is for, by name or as its command; empty is ngspice. Commands
+    /// that name another one stay out.
+    #[serde(default)]
+    pub simulator: String,
 }
 
 impl Default for SpiceOptions {
@@ -75,6 +79,7 @@ impl Default for SpiceOptions {
             logic_families: BTreeMap::new(),
             connect_rules: Vec::new(),
             bus_replacement_char: None,
+            simulator: String::new(),
         }
     }
 }
@@ -668,6 +673,22 @@ fn emit_netlist_commands(
     Ok(())
 }
 
+/// Whether the commands of `inst` name a simulator other than `active`. Only a symbol whose template has
+/// a `simulator` lets a sheet choose one, as `simulator_commands.sym` does.
+fn for_another_simulator(inst: &Instance, template: &Properties, active: &str) -> bool {
+    let Some(default) = template.get("simulator") else {
+        return false;
+    };
+    let wanted = inst.props.get("simulator").unwrap_or(default).trim();
+    let active = match active.trim() {
+        "" => "ngspice",
+        active => active,
+    };
+    !active
+        .to_ascii_lowercase()
+        .contains(&wanted.to_ascii_lowercase())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn collect_netlist_commands_lines(
     schematic: &Schematic,
@@ -703,6 +724,9 @@ fn collect_netlist_commands_lines(
             .get("template")
             .map(parse_template_props)
             .unwrap_or_default();
+        if for_another_simulator(inst, &template_props, &state.options.simulator) {
+            continue;
+        }
         if inside_subckt {
             let only_top = inst
                 .props

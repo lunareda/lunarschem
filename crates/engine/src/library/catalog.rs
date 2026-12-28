@@ -142,18 +142,31 @@ pub fn is_builtin_path(reference: &str) -> bool {
 }
 
 fn names_builtin(builtins: &MemoryLibrary, reference: &str) -> bool {
+    has_folder(reference) && builtins.contains_symbol_path(reference)
+}
+
+fn has_folder(reference: &str) -> bool {
     reference
         .trim()
         .trim_start_matches("./")
         .contains(['/', '\\'])
-        && builtins.contains_symbol_path(reference)
+}
+
+/// Whether a built-in part answers for `reference`. One of xschem's parts does so only under its own
+/// path or its bare name: a cell of the user's that is missing, such as `mylib/connect.sym`, must not
+/// turn into the part `devices/connect.sym`.
+pub(crate) fn builtin_answers(builtins: &MemoryLibrary, reference: &str) -> bool {
+    builtins.contains_symbol(reference)
+        && (!has_folder(reference)
+            || builtins.contains_symbol_path(reference)
+            || !super::xschem_parts::is_xschem_part(reference))
 }
 
 impl<'a> SessionResolver<'a> {
     /// The layer that answers for `symbol_ref`.
     fn symbol_layer(&self, symbol_ref: &str) -> Option<&'a MemoryLibrary> {
         let named = names_builtin(self.builtins, symbol_ref);
-        [self.project, self.external, self.builtins]
+        [self.project, self.external]
             .into_iter()
             .find(|layer| {
                 if named {
@@ -162,6 +175,7 @@ impl<'a> SessionResolver<'a> {
                     layer.contains_symbol(symbol_ref)
                 }
             })
+            .or_else(|| builtin_answers(self.builtins, symbol_ref).then_some(self.builtins))
     }
 
     /// The layer that holds the sheet `schematic_ref`. Built-ins have no sheets.
