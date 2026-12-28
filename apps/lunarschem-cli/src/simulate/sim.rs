@@ -7,7 +7,7 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
-use lunarschem_engine::{Circuit, PDK_NOT_FOUND, Session, base64};
+use lunarschem_engine::{Circuit, NET_SHORT, PDK_NOT_FOUND, Session, base64};
 use lunarschem_sim::measure::parse_meas_results;
 use lunarschem_sim::{
     AcConfig, AcSweepKind, AnalysisConfig, AnalysisMode, CornerSpec, DcConfig, MAX_DECK_BYTES,
@@ -350,7 +350,8 @@ fn is_spice_deck_path(path: &Path) -> bool {
 
 /// Includes that read files outside the project work here, but do not go with
 /// the project when it is shared or opened in the web app: say so. The same for a PDK that the
-/// workspace names and that is not here, since another one's models would stand in for it.
+/// workspace names and that is not here, since another one's models would stand in for it, and for
+/// nets that are wired together though they have names of their own.
 fn print_warnings(prepared: &Value) {
     let Some(list) = prepared.get("diagnostics").and_then(Value::as_array) else {
         return;
@@ -358,7 +359,11 @@ fn print_warnings(prepared: &Value) {
     for message in list
         .iter()
         .filter_map(|d| d.get("message").and_then(Value::as_str))
-        .filter(|m| m.contains("is outside the project folder") || m.contains(PDK_NOT_FOUND))
+        .filter(|m| {
+            m.contains("is outside the project folder")
+                || m.contains(PDK_NOT_FOUND)
+                || m.starts_with(NET_SHORT)
+        })
     {
         eprintln!("warning: {message}");
     }
@@ -972,7 +977,8 @@ fn run_corners_and_write_outputs(
         .ok_or_else(|| "missing `corners` in sim.corners.prepare result".to_owned())?;
     let corner_count = corners.len();
     if let Some(first) = corners.first() {
-        print_warnings(first);
+        let own = prepared.get("diagnostics").is_some();
+        print_warnings(if own { &prepared } else { first });
         let deck = first.get("deck").and_then(Value::as_str).unwrap_or("");
         let takes_section = deck
             .lines()

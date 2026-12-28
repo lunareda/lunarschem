@@ -46,7 +46,7 @@ pub use layers::{
     Layer, ResolvedTool, Source, ToolPaths, clear_layer, extra_dirs, from_any_folder, layer,
     program, resolve, set_bundled, set_extra_dirs, set_layer, set_login_env, snapshot,
 };
-pub use probe::{ToolStatus, status};
+pub use probe::{ToolStatus, probe_version, status};
 #[cfg(not(target_arch = "wasm32"))]
 pub use search::init_search_dirs;
 pub use search::{expand_path, find_program, find_program_in_dir, usual_install_dirs};

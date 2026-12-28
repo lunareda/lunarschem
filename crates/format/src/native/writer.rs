@@ -95,13 +95,12 @@ fn write_symbol_form(out: &mut String, sym: &Symbol, multiline: bool) {
         push_sep(out, multiline);
         write_pin(out, pin);
     }
+    if multiline {
+        out.push('\n');
+    }
     write_graphics_children(out, &sym.graphics, multiline);
 
-    if multiline {
-        out.push_str("\n)\n");
-    } else {
-        out.push(')');
-    }
+    out.push_str(if multiline { ")\n" } else { ")" });
 }
 
 fn write_metadata_children(

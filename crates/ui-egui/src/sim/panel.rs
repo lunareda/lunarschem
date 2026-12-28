@@ -457,6 +457,7 @@ impl LunarSchemUi {
         self.sim_ui.run_of = Some(self.session.simulated_now());
         self.sim_ui.last_prepared_deck = Some(deck.clone());
         self.clear_error();
+        self.warn_of_shorts();
         self.sim_ui.status = SimRunStatus::Running {
             run_id,
             summary: summary.clone(),
@@ -484,6 +485,26 @@ impl LunarSchemUi {
         if self.auto_fit_on_sim {
             self.pending_fit = true;
             self.refit_on_viewport_change = true;
+        }
+    }
+
+    /// Say at once that nets with names of their own are wired together: the circuit runs that way, and
+    /// its results can look right all the same.
+    pub(crate) fn warn_of_shorts(&mut self) {
+        let shorts: Vec<&str> = self
+            .sim_ui
+            .last_diagnostics
+            .iter()
+            .map(|d| d.message.as_str())
+            .filter(|m| m.starts_with(lunarschem_engine::NET_SHORT))
+            .collect();
+        if let Some(first) = shorts.first() {
+            let more = match shorts.len() {
+                1 => String::new(),
+                n => format!(", and {} more in Setup & Log", n.saturating_sub(1)),
+            };
+            let text = format!("The schematic has a {first}{more}.");
+            self.toasts.push(Severity::Warning, text);
         }
     }
 

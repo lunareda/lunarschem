@@ -179,6 +179,7 @@ impl LunarSchemUi {
 
         self.sim_ui.corner_queue = queue;
         self.clear_error();
+        self.warn_of_shorts();
         if let Some(mut tab) = self.sim_tab(self.active_tab_id) {
             tab.dispatch_corner(first, false, 1, total);
         }

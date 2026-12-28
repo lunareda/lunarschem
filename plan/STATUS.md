@@ -38,6 +38,15 @@
     so; an `.include` is. Before, such a run did not start at all.
   - A run no longer writes `trtol = 7` into a workspace that sets another value: the field of the setup panel still showed the value from
     before the workspace was opened. In the buck converter example that brought the wrong solutions back.
+  - A pin of a subcircuit that is wired to ground, to a supply or to another pin inside it is joined to it in the simulation too, by a
+    resistor of 1 mOhm (`join_names` in `spice_out/spice.rs`). The cell used one of the names for the whole net, so the others hung in the
+    air outside, and the results could look right: the op-amp example passed its test with its bias input grounded. The pin's name also
+    became global. `sim`, `test` and the app now warn of such a net; only `netlist` and `erc --hierarchy` did. LVS gets no resistor.
+  - Agents see the pins of a PDK's parts in `doc.instances`, and can wire to them, right after `open_file`; before, only once
+    something else had read the symbols.
+  - Saving a design that nobody changed leaves its file as it is (`text_to_write` in `crates/format`). A file from a script has its lines in
+    another order, and all of them moved. *Known:* the first real change still sorts them. A symbol's first line starts on its own line.
+  - `lock` gives a tool that is slow to start 30 seconds, not 3, and says when it got no version. Yosys was left out after a cold start.
   - Layout Checks says above a DRC, LVS or extraction result that the layout was changed after the check. Undoing the change takes it away.
   - An LVS match by KLayout says that the names of the pins were not compared: the PDKs' decks let two swapped pins or a missing label
     pass. Comparing them ourselves belongs into LunarLayout (`checks/lvs/klayout.rs`) and needs a new tag of it.

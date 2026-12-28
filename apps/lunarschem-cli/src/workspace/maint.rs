@@ -11,6 +11,8 @@ use lunarschem_engine::{Session, tools_status};
 use lunarschem_script::LoadedWorkspace;
 use lunarschem_script::folder::list_workspace_entries;
 use lunarschem_script::workspace::LOCK_FILE_NAME;
+use lunarschem_toolpaths::{Tool, probe_version};
+use serde_json::Value;
 
 use super::{COMMANDS, open};
 use crate::flags::Flags;
@@ -91,11 +93,34 @@ fn lock_text(pdk: &Option<String>, corner: &Option<String>) -> String {
         quote(corner.as_deref().unwrap_or(""))
     ));
     for row in status["tools"].as_array().into_iter().flatten() {
-        if let (Some(tool), Some(version)) = (row["tool"].as_str(), row["version"].as_str()) {
-            out.push_str(&format!("{tool} = {}\n", quote(version)));
+        let Some(tool) = row["tool"].as_str() else {
+            continue;
+        };
+        let version = match row["version"].as_str() {
+            Some(version) => Some(version.to_owned()),
+            None => patient_version(row),
+        };
+        if let Some(version) = version {
+            out.push_str(&format!("{tool} = {}\n", quote(&version)));
         }
     }
     out
+}
+
+/// The version of a tool that is there but did not answer in the short time other commands give it, such
+/// as a Yosys started for the first time. Without a line in the lock file it would count as missing.
+fn patient_version(row: &Value) -> Option<String> {
+    const LIMIT: Duration = Duration::from_secs(30);
+    if row["found"].as_bool() != Some(true) {
+        return None;
+    }
+    let label = row["label"].as_str().unwrap_or_default();
+    let args = Tool::from_key(row["tool"].as_str()?)?.version_args()?;
+    let version = probe_version(Path::new(row["path"].as_str()?), args, LIMIT);
+    if version.is_none() {
+        eprintln!("warning: {label} did not say its version, so it is not in {LOCK_FILE_NAME}");
+    }
+    version
 }
 
 fn quote(text: &str) -> String {

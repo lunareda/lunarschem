@@ -7,7 +7,7 @@ use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
-use lunarschem_engine::base64;
+use lunarschem_engine::{base64, text_to_write};
 use lunarschem_files::write_file;
 use lunarschem_script::folder::{self, resolve_inside_root};
 use lunarschem_script::{LoadedWorkspace, NativeVfs, load_workspace, normalize_dir};
@@ -322,7 +322,12 @@ fn write(state: &ServeState, asked: Write) -> Result<Value, String> {
     for file in asked.files {
         let path = inside(root, &file.path)?;
         let bytes = match (file.text, file.data_base64) {
-            (Some(text), None) => text.into_bytes(),
+            (Some(text), None) => {
+                let now = std::fs::read_to_string(&path).ok();
+                text_to_write(&file.path, now.as_deref(), &text)
+                    .as_bytes()
+                    .to_vec()
+            }
             (None, Some(data)) => base64::decode(&data).map_err(|e| e.to_string())?,
             _ => return Err("a file needs `text` or `data_base64`".to_owned()),
         };

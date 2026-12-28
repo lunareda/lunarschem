@@ -634,6 +634,8 @@ impl Session {
     }
 }
 
+/// How the warning begins that a net has several names, such as a pin that is wired to ground.
+pub const NET_SHORT: &str = "net short on";
 /// Part of the warning that the PDK a project names was not found.
 pub const PDK_NOT_FOUND: &str = "was not found on this computer";
 
@@ -701,7 +703,7 @@ pub fn describe_connectivity(diag: &ConnectivityDiagnostic) -> String {
             canonical_net,
             shorted_labels,
         } => format!(
-            "net short on `{canonical_net}` across labels [{}]",
+            "{NET_SHORT} `{canonical_net}` across labels [{}]",
             shorted_labels.join(", ")
         ),
         ConnectivityDiagnostic::NonFiniteGeometry { kind, index } => {

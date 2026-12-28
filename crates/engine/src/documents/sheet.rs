@@ -372,7 +372,9 @@ impl Session {
         Value::Array(refs)
     }
 
-    pub(crate) fn cmd_doc_instances(&self) -> Value {
+    pub(crate) fn cmd_doc_instances(&mut self) -> Value {
+        // Right after a file is opened, a PDK's parts are not read yet, and would have no pins.
+        self.ensure_all_sheet_symbols_loaded();
         let Some(sch) = self.document.as_schematic() else {
             return Value::Array(Vec::new());
         };
