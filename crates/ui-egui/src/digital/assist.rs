@@ -409,6 +409,13 @@ impl LunarSchemUi {
         );
     }
 
+    /// Whether [`Self::escape_source`] would close something.
+    pub(crate) fn source_has_escape_work(&self) -> bool {
+        let digital = &self.digital;
+        self.front_source().is_some()
+            && (digital.completion.is_some() || digital.rename.is_some() || digital.find_open)
+    }
+
     /// Close what is open over the source in front: the names offered, the new name, or find.
     /// Whether there was one.
     pub(crate) fn escape_source(&mut self) -> bool {

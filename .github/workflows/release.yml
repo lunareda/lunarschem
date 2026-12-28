@@ -360,7 +360,14 @@ jobs:
             (cd dist && 7z a -tzip "upload/$name.zip" "$name" > /dev/null)
           else
             cp "$bin/lunarschem-desktop" "$bin/lunarschem-cli" "dist/$name/"
-            tar -C dist -czf "dist/upload/$name.tar.gz" "$name"
+            # A Mac's tar would add a hidden "._" file for each file with extended attributes.
+            COPYFILE_DISABLE=1 tar -C dist -czf "dist/upload/$name.tar.gz" "$name"
+            # Read from the archive's own headers: a Mac's tar does not list them.
+            hidden=$(gzip -dc "dist/upload/$name.tar.gz" | LC_ALL=C grep -acE "$name/([^[:cntrl:]]*/)?\._" || true)
+            if [ "$hidden" != 0 ]; then
+              echo "::error::The archive holds hidden \"._\" files"
+              exit 1
+            fi
           fi
 
       - name: Collect installers

@@ -27,6 +27,14 @@
     written. The sheet of a subcircuit that is missing stays a warning, because a model file can define the subcircuit.
   - SKY130 keeps its models behind a part of its own (`corner.sym`). `Session::missing_corner_part` finds it for a deck that uses
     SKY130's parts and loads no library. GF180 and IHP have no such part, so there the message stays as ngspice words it.
+- **Reported while 0.0.2 was built (2026-12-28):**
+  - On a phone the Signals sheet did not scroll: each name sensed drags, and egui gives a drag to the widget under it before the list
+    around it. `InputMode::drags_items` decides it now for this list and the file tree: not by touch, and not on a phone-sized window.
+    The tables of Cursors, Measure, Stats and Notes come from LunarWave and are as wide as their text, so the sheet scrolls them.
+    LunarWave's own signal list has the same row; it needs the change only when LunarWave itself runs on a touch screen.
+  - `usual_install_dirs` knows the folders of the Windows guide (`guide_dirs`), last, and Windows finds `.cmd` files too.
+  - "Did not report a version" names the exit code, what Windows means by it and what the program printed. *Not known yet:* why the
+    Verilator in one `C:\Tools\verilator` gives none.
 - **What the tests of the 0.0.1 installers found (2026-12-28), for 0.0.2:**
   - A name typed without its ending in a Save dialog gets it: the one of the suggested name, else the first of its kind
     (`platform_io/save_name.rs`). The dialogs of Linux hand a name back as it was typed, so `amp` was saved without `.lsch`, and

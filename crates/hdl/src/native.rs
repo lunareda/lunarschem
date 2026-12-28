@@ -42,7 +42,7 @@ pub use rtl::read_design;
 pub use stage::default_cache_dir;
 pub use verilator::VerilatorBackend;
 
-use process::{Limits, run_step};
+use process::{Limits, StepResult, run_step};
 use stage::RunDir;
 
 /// One backend per simulator, all sharing the default compile cache. Each looks its programs up when it is
@@ -150,7 +150,7 @@ pub(crate) fn probe_version(
     };
     let args: Vec<OsString> = args.iter().map(OsString::from).collect();
     let mut log = String::new();
-    run_step(
+    let ended = run_step(
         tool,
         program,
         &args,
@@ -162,7 +162,44 @@ pub(crate) fn probe_version(
     log.lines()
         .skip(1)
         .find_map(pick)
-        .ok_or_else(|| HdlError::Run(format!("{tool} did not report a version")))
+        .ok_or_else(|| HdlError::Run(no_version(tool, program, &ended, &log)))
+}
+
+/// Why `program` did not say its version, from how it `ended` and what it wrote to `log`.
+fn no_version(tool: &str, program: &Path, ended: &StepResult, log: &str) -> String {
+    // The first line is the command, the last one of a stopped program the reason.
+    let printed = log.lines().skip(1).map(str::trim).filter(|l| !l.is_empty());
+    let printed: Vec<&str> = printed.filter(|l| !l.starts_with("LunarSchem: ")).collect();
+    let why = match (&ended.stop, ended.code) {
+        (Some(reason), _) => reason.clone(),
+        (None, Some(code)) => exit_text(code),
+        (None, None) => "it was stopped from outside".to_owned(),
+    };
+    let mut text = format!(
+        "{tool} did not report a version. `{}`: {why}",
+        program.display()
+    );
+    let said: String = printed.join(" ").chars().take(MAX_SAID).collect();
+    if !said.is_empty() {
+        text.push_str(&format!(". It printed: {said}"));
+    }
+    text
+}
+
+/// Most characters of what such a program printed.
+const MAX_SAID: usize = 300;
+
+/// How a program ended, with the words for the ends that Windows gives to one that cannot start.
+fn exit_text(code: i32) -> String {
+    let meaning = match code.cast_unsigned() {
+        0xC000_0135 => "Windows did not find a library (DLL) that it needs",
+        0xC000_0139 => "it found a library (DLL) of another version than it was built with",
+        0xC000_007B => "it, or a library (DLL) that it needs, is not for 64-bit Windows",
+        0xC000_0005 => "it crashed",
+        other if other > 0x8000_0000 => return format!("it ended with exit code {other:#010X}"),
+        _ => return format!("it ended with exit code {code}"),
+    };
+    format!("{meaning} (exit code {:#010X})", code.cast_unsigned())
 }
 
 /// One lint or run in progress: its folder, its limits and the log so far.
@@ -331,4 +368,37 @@ pub(crate) fn runner_module(
     }
     text.push_str("endmodule\n");
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_program_without_a_version_says_how_it_ended() {
+        let program = Path::new("verilator_bin.exe");
+        let said = |code: Option<i32>, stop: Option<&str>, log: &str| {
+            let stop = stop.map(ToOwned::to_owned);
+            no_version("Verilator", program, &StepResult { code, stop }, log)
+        };
+        // The two ends that a build has when Windows cannot give it its compiler's libraries.
+        let missing = said(Some(0xC000_0135_u32.cast_signed()), None, "$ x --version\n");
+        assert!(missing.contains("did not find a library"), "{missing}");
+        assert!(missing.contains("0xC0000135"), "{missing}");
+        assert!(!missing.contains("printed"), "{missing}");
+        let other = said(Some(0xC000_0139_u32.cast_signed()), None, "$ x --version\n");
+        assert!(other.contains("another version"), "{other}");
+
+        let log = "$ x --version\ncannot open shared object file\n";
+        let printed = said(Some(127), None, log);
+        assert!(printed.contains("exit code 127"), "{printed}");
+        assert!(
+            printed.ends_with("It printed: cannot open shared object file"),
+            "{printed}"
+        );
+
+        let log = "$ x --version\nLunarSchem: over the time limit\n";
+        let slow = said(None, Some("over the time limit"), log);
+        assert!(slow.ends_with("over the time limit"), "{slow}");
+    }
 }

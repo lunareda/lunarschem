@@ -80,6 +80,7 @@ pub(super) fn show_scrolled_body<C>(
     ui.separator();
     let output = ScrollArea::vertical()
         .id_salt(format!("{}_scroll", spec.id_prefix))
+        .auto_shrink([false, true])
         .show(ui, |ui| (view.body)(cx, ui, frame));
     output.content_size
 }

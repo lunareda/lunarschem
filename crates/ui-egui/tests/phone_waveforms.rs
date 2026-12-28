@@ -11,6 +11,7 @@ use egui::{Event, Modifiers, PointerButton, Pos2, Rect, TouchDeviceId, TouchId, 
 use lunarschem_ui_egui::PanelId;
 use lunarschem_ui_egui::waveform::paint::build_active_plot_spec;
 use lunarschem_ui_egui::waveform::phone::PhoneWaveSheet;
+use lunarschem_ui_egui::waveform::state::WaveformSideTab;
 use lunarwave::PlotTheme;
 
 const W: f32 = 390.0;
@@ -26,6 +27,24 @@ fn raw() -> Vec<u8> {
         let vin = f64::from(i) * 0.5;
         let out = f64::from(i) * 0.25;
         text.push_str(&format!("{i}\t{t:e}\n\t{vin:e}\n\t{out:e}\n"));
+    }
+    text.into_bytes()
+}
+
+/// Thirty signals, `v(n0)` to `v(n29)`: more than a sheet shows at once.
+fn many_signals() -> Vec<u8> {
+    let mut text = String::from(
+        "Title: test\nDate: today\nPlotname: Transient Analysis\nFlags: real\nNo. Variables: 31\nNo. Points: 2\nVariables:\n\t0\ttime\ttime\n",
+    );
+    for i in 0..30 {
+        text.push_str(&format!("\t{}\tv(n{i})\tvoltage\n", i + 1));
+    }
+    text.push_str("Values:\n");
+    for point in 0..2 {
+        text.push_str(&format!("{point}\t{point}\n"));
+        for i in 0..30 {
+            text.push_str(&format!("\t{}\n", i * point));
+        }
     }
     text.into_bytes()
 }
@@ -340,5 +359,132 @@ fn an_operating_point_puts_its_filter_on_its_own_row() -> Result<(), String> {
         filter.top() >= plot_lines.bottom() - 0.5,
         "not on its own row"
     );
+    Ok(())
+}
+
+/// The texts drawn below `top`, each with its place. Those of a sheet come after those behind it.
+fn texts_below(h: &mut Harness, top: f32) -> Vec<(String, f32)> {
+    let input = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, h.size)),
+        ..egui::RawInput::default()
+    };
+    let app = &mut h.app;
+    let output = h.ctx.run(input, |ctx| app.ui(ctx));
+    let texts = output.shapes.iter().filter_map(|s| match &s.shape {
+        egui::Shape::Text(t) => Some((t.galley.text().to_owned(), t.pos.y)),
+        _ => None,
+    });
+    texts.filter(|(_, y)| *y > top).collect()
+}
+
+/// A finger that goes down on `from`, moves up by `distance` and lifts, as a browser reports it.
+fn swipe_up(h: &mut Harness, from: Pos2, distance: f32) {
+    let button = |pos: Pos2, pressed: bool| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    h.frame(vec![
+        touch(0, TouchPhase::Start, from),
+        Event::PointerMoved(from),
+        button(from, true),
+    ]);
+    let mut pos = from;
+    for step in 1..=10 {
+        pos = from - Vec2::new(0.0, distance * step as f32 / 10.0);
+        h.frame(vec![
+            touch(0, TouchPhase::Move, pos),
+            Event::PointerMoved(pos),
+        ]);
+        assert!(h.app.waveform_ui.extras.dragging_trace.is_none());
+    }
+    h.frame(vec![
+        touch(0, TouchPhase::End, pos),
+        button(pos, false),
+        Event::PointerGone,
+    ]);
+}
+
+/// A finger on a signal's name used to pick the signal up, and right of the names nothing scrolled.
+#[test]
+fn a_finger_scrolls_the_sheets_wherever_it_starts() -> Result<(), String> {
+    let mut h = phone()?;
+    h.app.deliver_raw_import("many.raw", &many_signals());
+    h.idle(3);
+    // What the finger did to get here.
+    h.app.input_mode = lunarschem_ui_egui::InputMode::Touch;
+    h.app.waveform_ui.phone.sheet = Some(PhoneWaveSheet::Signals);
+    h.idle(4);
+    let shown = h.app.waveform_ui.panes.clone();
+    let name = h.control("waveform.sig.v(n4)")?;
+    let from_name = name.center();
+    let right_of_it = Pos2::new(W - 40.0, from_name.y);
+    for from in [from_name, right_of_it] {
+        let before = h.control("waveform.sig.v(n8)")?.top();
+        swipe_up(&mut h, from, 120.0);
+        let after = h.control("waveform.sig.v(n8)")?.top();
+        assert!(before - after > 80.0, "from {from:?}: {before} -> {after}");
+        h.idle(120);
+    }
+    assert_eq!(h.app.waveform_ui.panes.len(), shown.len());
+    assert!(!h.app.waveform_ui.contains_trace("v(n4)"));
+    // A tap still shows or hides the signal.
+    let row = (0..30)
+        .filter_map(|i| Some((i, h.control(&format!("waveform.sig.v(n{i})")).ok()?)))
+        .find(|(_, r)| r.top() > from_name.y - 100.0);
+    let (index, rect) = row.ok_or("no signal in view")?;
+    let tapped = format!("v(n{index})");
+    let shown = h.app.waveform_ui.contains_trace(&tapped);
+    tap(&mut h, rect.center());
+    let now = h.app.waveform_ui.contains_trace(&tapped);
+    assert_ne!(now, shown, "{tapped} at {rect:?}");
+
+    // The tables are as wide as their text, and scroll beside it too.
+    for i in 0..30 {
+        let name = format!("v(n{i})");
+        if !h.app.waveform_ui.contains_trace(&name) {
+            h.app.waveform_ui.toggle_trace(&name, false);
+        }
+    }
+    h.app.waveform_ui.cursors_enabled = true;
+    for sheet in [PhoneWaveSheet::Stats, PhoneWaveSheet::Cursors] {
+        h.app.waveform_ui.phone.sheet = Some(sheet);
+        h.idle(4);
+        let from = Pos2::new(W - 30.0, H - 120.0);
+        let sheet_top = H * 0.6;
+        let table = texts_below(&mut h, sheet_top);
+        let name = table
+            .iter()
+            .find(|(t, y)| t.contains("v(n") && *y > H - 150.0);
+        let (name, before) = name.cloned().ok_or(format!("no table: {table:?}"))?;
+        swipe_up(&mut h, from, 100.0);
+        let table = texts_below(&mut h, sheet_top);
+        let after = table.iter().rfind(|(t, _)| *t == name).map(|(_, y)| *y);
+        let after = after.ok_or(format!("{name} is gone: {table:?}"))?;
+        assert!(
+            before - after > 60.0,
+            "{sheet:?}: {name} {before} -> {after}"
+        );
+    }
+    Ok(())
+}
+
+/// With a mouse in a big window, a drag on a name still picks the signal up.
+#[test]
+fn a_mouse_drags_a_signal_to_a_pane() -> Result<(), String> {
+    let mut h = phone()?;
+    h.size = Vec2::new(1280.0, 800.0);
+    h.app.waveform_ui.show_sidebar = true;
+    h.app.waveform_ui.sidebar_tab = WaveformSideTab::Signals;
+    h.idle(4);
+    let from = h.control("waveform.sig.v(out)")?.center();
+    h.frame(vec![Event::PointerMoved(from)]);
+    h.button(from, true);
+    for step in 1..=5 {
+        let pos = from - Vec2::new(20.0 * step as f32, 0.0);
+        h.frame(vec![Event::PointerMoved(pos)]);
+    }
+    assert!(h.app.waveform_ui.extras.dragging_trace.is_some());
     Ok(())
 }

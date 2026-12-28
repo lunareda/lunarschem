@@ -70,7 +70,7 @@ pub(crate) fn run_step(
     let mut child = command.spawn().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             HdlError::Run(format!(
-                "{tool}{}{}`); install it or set its path in Preferences",
+                "{tool}{}{}`); install it or set its path in Preferences > Tools",
                 missing::NOT_FOUND,
                 program.display()
             ))

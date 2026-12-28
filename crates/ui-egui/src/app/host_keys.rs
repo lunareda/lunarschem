@@ -5,7 +5,7 @@
 //! ([`app_takes_key`]). Some the browser never gives away, such as closing its tab: those are shown by
 //! the way that works there, or not at all ([`shown`]).
 
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use egui::{Key, Modifiers};
 
@@ -60,7 +60,49 @@ const TAKEN: &[(Key, bool)] = &[
     (Key::Backtick, false),
 ];
 
+/// Which presses of Esc the app keeps from a browser. In a full screen window the browser leaves full
+/// screen on Esc, so it gets the key only when nothing is left to end in the app.
+///
+/// The page asks while it handles the press, between two frames: the app says after each one what the
+/// next press will find.
+pub struct EscapeKey {
+    has_work: AtomicBool,
+    kept: AtomicBool,
+}
+
+impl EscapeKey {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            has_work: AtomicBool::new(false),
+            kept: AtomicBool::new(false),
+        }
+    }
+
+    /// Say whether Esc would end something now. Called after every frame.
+    pub fn set_work(&self, has_work: bool) {
+        self.has_work.store(has_work, Ordering::Relaxed);
+    }
+
+    /// Whether the app keeps this press. While the key stays down the browser sends it again and again
+    /// (`repeat`): those go where the first one went, also after that one ended the last thing.
+    pub fn take(&self, repeat: bool) -> bool {
+        if !repeat {
+            let has_work = self.has_work.load(Ordering::Relaxed);
+            self.kept.store(has_work, Ordering::Relaxed);
+        }
+        self.kept.load(Ordering::Relaxed)
+    }
+}
+
+impl Default for EscapeKey {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Whether the browser must leave the key called `name` alone, because the app does something with it.
+/// For Esc see [`EscapeKey`].
 ///
 /// Not among them: copy, cut and paste, whose text only the browser hands over; and zooming the page,
 /// reloading it with F5 and the developer tools, which stay the browser's.
@@ -217,6 +259,23 @@ mod tests {
         assert!(!app_takes_key("z", Modifiers::NONE), "typed text");
         // AltGr types a character.
         assert!(!app_takes_key("s", Modifiers::CTRL | Modifiers::ALT));
+    }
+
+    #[test]
+    fn escape_goes_to_the_browser_once_nothing_is_left_to_end() {
+        let key = EscapeKey::new();
+        assert!(!key.take(false));
+        // A wire is being drawn. The press that ends it is the app's, held down or not.
+        key.set_work(true);
+        assert!(key.take(false));
+        key.set_work(false);
+        assert!(key.take(true));
+        assert!(key.take(true));
+        // The next press leaves full screen, and holding it down does nothing new to the app.
+        assert!(!key.take(false));
+        key.set_work(true);
+        assert!(!key.take(true));
+        assert!(!app_takes_key("Escape", Modifiers::NONE));
     }
 
     #[test]

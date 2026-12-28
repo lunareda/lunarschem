@@ -226,7 +226,8 @@
           if (window.lunarschemError || !at || !(at.id === "lunarschem_canvas" || at.tagName === "INPUT")) {
             return;
           }
-          if (lunarschem_takes_key(event.key, event.ctrlKey, event.metaKey, event.altKey, event.shiftKey)) {
+          const { key, ctrlKey, metaKey, altKey, shiftKey, repeat } = event;
+          if (lunarschem_takes_key(key, ctrlKey, metaKey, altKey, shiftKey, repeat)) {
             event.preventDefault();
           }
         },

@@ -70,7 +70,7 @@ pub fn find_layout_tools(container: Option<bool>) -> Result<LayoutTools, HdlErro
     let found = |tool| lunarschem_toolpaths::resolve(tool).map(|r| r.path);
     let librelane = found(Tool::Librelane).ok_or_else(|| {
         HdlError::Run(format!(
-            "{}; install it (librelane.readthedocs.io) or set its path in Preferences",
+            "{}; install it (librelane.readthedocs.io) or set its path in Preferences > Tools",
             missing::LIBRELANE
         ))
     })?;

@@ -66,7 +66,7 @@ pub fn read_design(design: &HdlRequest) -> Result<RtlModule, HdlError> {
     let _ = write!(script, "hierarchy -top {top}\n{READ}write_json {NETLIST}\n");
     if lunarschem_toolpaths::resolve(Tool::Yosys).is_none() {
         return Err(HdlError::Run(format!(
-            "{}. Get it from github.com/YosysHQ/oss-cad-suite-build/releases or a package manager, or set its path in Preferences",
+            "{}. Get it from github.com/YosysHQ/oss-cad-suite-build/releases or a package manager, or set its path in Preferences > Tools",
             missing::YOSYS
         )));
     }

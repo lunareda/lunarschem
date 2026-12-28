@@ -132,10 +132,8 @@ pub(crate) fn show_root_tree(
 
     let readonly = ui_state.files_readonly(root);
     let web = ui_state.env_status.runtime == crate::app::types::HostRuntimeKind::WebWasm;
-    // A finger that moves on the list scrolls it. Files are then moved from their menu.
-    let draggable = !readonly
-        && !crate::shell::phone::is_phone(ui.ctx())
-        && InputMode::of_ctx(ui.ctx()) != InputMode::Touch;
+    // By touch, files are moved from their menu.
+    let draggable = !readonly && InputMode::drags_items(ui.ctx());
     let ctx_info = TreeRenderContext {
         root,
         id_prefix,

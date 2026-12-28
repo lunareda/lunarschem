@@ -10,6 +10,10 @@ All notable changes to **LunarSchem** are documented in this file.
 - **Command line and agents:** `lunarschem-cli` and the MCP server find the SKY130 pack that the app downloaded. A PDK of your own still comes first.
 - **Missing parts:** a part whose symbol is not found is left out of the netlist. `sim`, `netlist` and `test` still write what they have, then end with an error that names the part. They ended as if all was well before. An agent's run stops with that error, and the app says it when a run starts.
 - **SKY130:** when a run fails because the design does not load the PDK's models, the message names the part to place, and **Add Corner Part and Run** in Setup & Log places it.
+- **Phones and tablets:** a finger that moves over the list in **Signals** scrolls it. It picked the signal up to drop it on a pane, which **+** does there. The sheets of the waveform viewer scroll on their whole width.
+- **Web app:** **Esc** that ends a wire, a placement or a selection, or closes a menu or dialog, no longer takes the browser out of full screen too. When nothing is left to end, it does.
+- **Windows:** the tools in `C:\Tools`, where the guide puts them, are found without setting their paths, the `.cmd` starters for Yosys, Magic and Netgen too.
+- A simulator that is there but does not start says why, such as a missing library with its exit code. **Preferences > Tools** marks a program that gives no version.
 - **Preferences > Updates** keeps the result of the last check, with its time.
 
 ## [0.0.2] - 2026-12-28
