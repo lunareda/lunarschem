@@ -14,6 +14,13 @@
 - **Public start (2026-12-28):** the order of the steps, from the freeze to `v0.1.0`, is in item H of that file.
 
 ## Last Completed Slice
+- **Version 0.1.0, the first announced version (2026-12-28):** the fixes from the Windows tests of 0.0.4, and a warning for a missing cell.
+  - `NotingResolver` (`crates/engine/src/library/catalog.rs`) notes when one of xschem's parts answers for a name without a folder, such
+    as `scope.sym`, and the netlist carries it as `ConnectivityDiagnostic::StandIn`. Nothing else changes: 358 example sheets have the
+    netlists of 0.0.4, byte for byte.
+  - *Known, for after 0.1.0:* a LunarSchem that starts clears an unpacked update that another window has ready (`cleanup` in
+    `crates/update/src/apply/`); the command line does not name `.control` commands that are left out; two command blocks of an xschem
+    design can overlap; the update card stands at 100 % while the download is checked.
 - **Parts of xschem's `devices` library (2026-12-28), for 0.0.4:** the smoke check of 0.0.3 ended with the new error about a missing part, for
   `simulator_commands.sym`. LunarSchem lacked 82 of xschem's 119 parts, which stayed hidden where xschem is installed, because
   its files are found then.

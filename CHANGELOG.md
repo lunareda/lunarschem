@@ -2,6 +2,25 @@
 
 All notable changes to **LunarSchem** are documented in this file.
 
+## [0.1.0] - 2026-12-28
+
+The first announced version of LunarSchem. LunarSchem is an open-source app for chip design: draw a circuit, simulate it with ngspice, read the waveforms, and draw and check the layout, all in one app, on macOS, Windows and Linux. You can draw and simulate in your browser too. The [docs](https://docs.lunareda.org) take you from your first schematic to a checked layout.
+
+### Fixed since 0.0.4
+- **Windows installer:** LunarSchem started with **Launch LunarSchem** on the installer's last page finds PDKs installed with `ciel`. In that first window they were missing until the next start.
+- **A Verilator that cannot be used:** `doctor` and **Preferences > Tools** no longer show it as fine, and `doctor` says why. It said "not found" under the digital simulators before.
+- **Recover Unsaved Work:** the message for one document reads correctly.
+- **A missing cell:** when a cell's file is missing and one of xschem's parts has the same name, such as `scope.sym`, LunarSchem says that it used the part. In 0.0.4 it did so without a word.
+
+### Known limits
+- **First start:** the installers are not signed with a paid certificate yet, so macOS and Windows warn before they open LunarSchem.
+- **Updates:** while an update waits for **Restart Now**, do not open another LunarSchem window. If the restart fails, press **Check Now** and update again.
+- **Updates on Windows:** if you refuse the administrator prompt, LunarSchem stays closed without a message. Your version is unchanged; start it again and update when you like.
+- **Verilog and VHDL in schematics:** several Verilog blocks in one simulation need Verilator, and only one VHDL block can run in a simulation.
+- **Designs from xschem:** 26 rarely used parts, such as `short`, `crystal` and `vcr`, are not known. A design with one ends with an error that names it. Two command blocks can overlap on the sheet.
+- **`.control` blocks:** the command line does not name the commands that it leaves out. The app lists them in Setup & Log.
+- **Layout checks:** some cells of the open PDKs do not pass LVS on their own. The [measured results](https://docs.lunareda.org/reference/pdk-compatibility/) list them.
+
 ## [0.0.4] - 2026-12-28
 
 A test release for designs drawn in xschem.
@@ -70,11 +89,7 @@ A test release with the fixes for what the tests of 0.0.1 found on macOS, Window
 ## [0.0.1] - 2026-12-28
 
 A test release, to try the installers, the SKY130 pack download and the update check on macOS,
-Windows and Linux before 0.1.0. It holds what the 0.1.0 entry of this changelog lists.
-
-## [0.1.0] - 2026-12-29
-
-First public release of LunarSchem across Desktop (`macOS`, `Windows`, `Linux`), Web/WASM, and Mobile PWA.
+Windows and Linux before 0.1.0.
 
 ### Added
 - **Core & File Formats:** Lossless `.sch` / `.sym` (`xschem` compatible) and native `.lsch` / `.lsym` S-expression codecs, hierarchical subcircuit sheets, bus/vector notation, and custom symbol generation (`Make Symbol from Schematic`). `Make Subcircuit` moves the selected parts into a sheet of their own, and `Dissolve Subcircuit` does the reverse.
