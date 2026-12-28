@@ -179,6 +179,11 @@ pub enum ConnectivityDiagnostic {
         feature: String,
         detail: String,
     },
+    /// No symbol of the design is named `symbol`, so the built-in `part` is in the netlist.
+    StandIn {
+        symbol: String,
+        part: String,
+    },
 }
 
 impl ConnectivityDiagnostic {

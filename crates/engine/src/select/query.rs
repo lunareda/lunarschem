@@ -11,7 +11,7 @@ use lunarschem_render::{
 };
 use serde_json::{Value, json};
 
-use crate::library::{SessionResolver, builtin_fundamentals};
+use crate::library::{NotingResolver, SessionResolver, builtin_fundamentals};
 use crate::project::SessionScriptHost;
 use crate::{EngineError, Session, base64, parse_bool_param, parse_f64_param, parse_u32_param};
 
@@ -207,11 +207,11 @@ impl Session {
         let sch = document.as_schematic().ok_or_else(|| {
             EngineError::InvalidParams("active document is not a schematic".into())
         })?;
-        let resolver = SessionResolver {
+        let resolver = NotingResolver::new(SessionResolver {
             project: open_sheets.as_ref().unwrap_or(&self.library),
             external: &self.external_symbols,
             builtins: &builtin_fundamentals().memory,
-        };
+        });
         let prev_simulator = self.script_runtime.spice_simulator();
         if let Some(sim) = simulator_override.as_deref() {
             self.script_runtime.set_spice_simulator(Some(sim));
@@ -242,7 +242,8 @@ impl Session {
             self.script_runtime
                 .set_spice_simulator(prev_simulator.as_deref());
         }
-        let result = result?;
+        let mut result = result?;
+        result.diagnostics.extend(resolver.into_notes());
         Ok(json!({
             "format": "spice",
             "top_name": top_name,

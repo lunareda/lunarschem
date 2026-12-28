@@ -22,7 +22,7 @@ use lunarschem_sim::{MAX_SPICEINIT_BYTES, discover_pdk_spiceinit_checked, model_
 use lunarwave::{MAX_PLOTS_PER_DATASET, Plot, WaveformDataset};
 use serde_json::{Value, json};
 
-use crate::library::{SessionResolver, builtin_fundamentals};
+use crate::library::{NotingResolver, SessionResolver, builtin_fundamentals};
 use crate::project::SessionScriptHost;
 use crate::simulation::with_layouts::SimulatedCircuit;
 use crate::{EngineError, Session, base64, parse_bool_param};
@@ -484,18 +484,18 @@ impl Session {
                             .into(),
                     )
                 })?;
-                let resolver = SessionResolver {
+                let resolver = NotingResolver::new(SessionResolver {
                     project: &self.library,
                     external: &self.external_symbols,
                     builtins: &builtin_fundamentals().memory,
-                };
+                });
                 let vfs = self.sheet_vfs();
                 let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_deref());
                 let bus_replacement_char =
                     self.project_config().netlist.bus_replacement_char.clone();
                 let simulator = self.script_runtime.active_spice_simulator(&vfs);
                 let mut evaluator = self.script_runtime.evaluator(&vfs, &mut host);
-                let netlist = generate_spice_with_evaluator(
+                let mut netlist = generate_spice_with_evaluator(
                     sch,
                     &resolver,
                     &SpiceOptions {
@@ -508,6 +508,7 @@ impl Session {
                     },
                     Some(&mut evaluator),
                 )?;
+                netlist.diagnostics.extend(resolver.into_notes());
                 (
                     netlist.text,
                     netlist.diagnostics,
@@ -652,6 +653,8 @@ impl Session {
 
 /// How the warning begins that a net has several names, such as a pin that is wired to ground.
 pub const NET_SHORT: &str = "net short on";
+/// Part of the warning that a built-in part was used for a symbol that the design does not have.
+pub const STAND_IN: &str = "was used in its place";
 /// Part of the error that some parts are not in the netlist.
 pub const LEFT_OUT: &str = "not in the netlist";
 /// How the symbols of the open-source PDKs begin.
@@ -780,6 +783,10 @@ pub fn describe_connectivity(diag: &ConnectivityDiagnostic) -> String {
         ConnectivityDiagnostic::UnsupportedFeature { feature, detail } => {
             format!("unsupported feature `{feature}`: {detail}")
         }
+        ConnectivityDiagnostic::StandIn { symbol, part } => format!(
+            "the design has no `{symbol}`, and the built-in part `{part}` {STAND_IN}; if `{symbol}` is \
+             a cell of yours, its file is missing"
+        ),
     }
 }
 

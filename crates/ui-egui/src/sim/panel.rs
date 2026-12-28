@@ -516,10 +516,13 @@ impl LunarSchemUi {
         }
     }
 
-    /// Say at once that parts of the drawing are not in the circuit: the run ends without an error.
+    /// Say at once that parts of the drawing are not in the circuit, or that a built-in part may be in the
+    /// place of a cell: the run ends without an error.
     pub(crate) fn warn_of_parts_left_out(&mut self) {
         let mut messages = self.sim_ui.last_diagnostics.iter().map(|d| &d.message);
-        if let Some(text) = messages.find(|m| m.contains(lunarschem_engine::LEFT_OUT)) {
+        if let Some(text) = messages.find(|m| {
+            m.contains(lunarschem_engine::LEFT_OUT) || m.contains(lunarschem_engine::STAND_IN)
+        }) {
             self.toasts.push(Severity::Warning, text.clone());
         }
     }

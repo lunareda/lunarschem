@@ -8,7 +8,7 @@ use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
 use lunarschem_engine::{
-    Circuit, LEFT_OUT, NET_SHORT, PDK_NOT_FOUND, Session, base64, place_corner_part,
+    Circuit, LEFT_OUT, NET_SHORT, PDK_NOT_FOUND, STAND_IN, Session, base64, place_corner_part,
 };
 use lunarschem_sim::measure::parse_meas_results;
 use lunarschem_sim::{
@@ -353,7 +353,8 @@ fn is_spice_deck_path(path: &Path) -> bool {
 /// Includes that read files outside the project work here, but do not go with
 /// the project when it is shared or opened in the web app: say so. The same for a PDK that the
 /// workspace names and that is not here, since another one's models would stand in for it, and for
-/// nets that are wired together though they have names of their own.
+/// nets that are wired together though they have names of their own, and a built-in part in the place of
+/// a cell.
 fn print_warnings(prepared: &Value) {
     let Some(list) = prepared.get("diagnostics").and_then(Value::as_array) else {
         return;
@@ -365,6 +366,7 @@ fn print_warnings(prepared: &Value) {
             m.contains("is outside the project folder")
                 || m.contains(PDK_NOT_FOUND)
                 || m.starts_with(NET_SHORT)
+                || m.contains(STAND_IN)
         })
     {
         eprintln!("warning: {message}");
