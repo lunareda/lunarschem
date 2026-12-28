@@ -3,13 +3,11 @@
 # all three PDKs is pdk-full.yml.
 name: pdk-smoke
 
-# Pushes to other branches do not run it: while the repository is private, Actions minutes
-# are limited, and every commit already passes the same checks by hand. Start it on a
-# branch by hand (Actions > Run workflow) for a risky change.
+# It runs on pull requests into main, and by hand (Actions > Run workflow) on any branch. Not on
+# main after a merge: the pull request has run it, and pdk-full runs on main every night.
 on:
-  push:
-    branches: [main]
   pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:

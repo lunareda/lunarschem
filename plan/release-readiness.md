@@ -96,7 +96,7 @@ brand files are held back in the website repository's `brand/` folder.
   the desktop or the Local Bridge), and a phone pass in both orientations.
 - The web build is live-tested with the local browser agent, not by the owner.
 - The release gate (M12): desktop, CLI, MCP and web QA, and the full PDK run green on the three PDKs
-  (`pdk-full`, now weekly and by hand).
+  (`pdk-full`, nightly and by hand).
 - Fixes from the checks, each merge into `main` on the owner's word.
 
 ### H. Going public
@@ -185,5 +185,5 @@ Settled on 15 December:
    repository for LunarSchem and LunarWave ([ADR 0032](./adr/0032-release-builds-installers-and-icons.md)).
 6. Keep `AGENTS.md` only; the second agent instruction file goes in the name cleanup.
 7. The handbook under `docs/` is not updated; it is dropped before the public repository.
-8. CI: `check` and `pdk-smoke` on pushes to `main`, pull requests and by hand; `pdk-full` weekly and
-   by hand; `release` by hand with a choice of platforms, and on tags.
+8. CI: `check` on pull requests into `main`, on `main` after each merge and by hand; `pdk-smoke` on
+   pull requests into `main` and by hand; `pdk-full` nightly on `main` and by hand; `release` by hand with a choice of platforms, and on tags.

@@ -5,8 +5,8 @@ uses only the Python standard library.
 
 | Workflow | When | What |
 |---|---|---|
-| `pdk-smoke.yml` | every push and pull request | Sky130 `icell`: netlist, simulation, DRC with Magic and LVS with Magic and Netgen, each with a planted fault |
-| `pdk-full.yml` | nightly at 02:00 India time, by hand, and on pull requests into `main` | 32 checks on Sky130, GF180MCU and IHP SG13G2 (below) |
+| `pdk-smoke.yml` | pull requests into `main`, and by hand | Sky130 `icell`: netlist, simulation, DRC with Magic and LVS with Magic and Netgen, each with a planted fault |
+| `pdk-full.yml` | nightly at 02:00 India time on `main`, and by hand | 32 checks on Sky130, GF180MCU and IHP SG13G2 (below) |
 
 The full suite covers:
 

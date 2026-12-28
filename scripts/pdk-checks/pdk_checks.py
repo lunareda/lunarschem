@@ -4,9 +4,9 @@
 examples, the way a user runs them, and says which results are as expected.
 
 Two suites:
-  smoke  one small Sky130 block through netlist, simulation, DRC and LVS (every push)
+  smoke  one small Sky130 block through netlist, simulation, DRC and LVS (pull requests into main)
   full   the three PDKs: every PDK example netlisted, real blocks through DRC, LVS, extraction and
-         simulation, and a planted fault in each kind of check (nightly and before merges into main)
+         simulation, and a planted fault in each kind of check (nightly and by hand)
 
 The tools and PDKs come from .github/actions/pdk-setup. The designs are open-source repositories at
 fixed commits, fetched into --work; none of their scripts or start-up files is run. A case marked
