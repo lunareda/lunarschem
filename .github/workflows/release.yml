@@ -296,7 +296,8 @@ jobs:
       - name: The ngspice in the app loads its code models
         if: runner.os == 'macOS'
         run: |
-          app=$(find dist/packages -maxdepth 2 -name "LunarSchem.app" | head -1)
+          # An absolute path: ngspice runs in the design's folder, where a relative one is not found.
+          app="$PWD/$(find dist/packages -maxdepth 2 -name "LunarSchem.app" | head -1)"
           "$app/Contents/MacOS/lunarschem-cli" sim crates/ui-egui/assets/examples/xspice_ripple_counter.lsch \
             --tool "ngspice=$app/Contents/Resources/ngspice/bin/ngspice"
 
