@@ -518,7 +518,14 @@ impl eframe::App for DesktopApp {
         self.dialogs.inner().asker().pump(&mut self.ui);
         self.ui.ui(ctx);
         self.parts_loaded.load_new(&mut self.ui, &self.lib_dirs);
-        if self.folder_symbols.update(&mut self.ui, &self.lib_dirs) {
+        let wake = {
+            let ctx = ctx.clone();
+            move || ctx.request_repaint()
+        };
+        if self
+            .folder_symbols
+            .update(&mut self.ui, &self.lib_dirs, wake)
+        {
             ctx.request_repaint();
         }
         let control_discovery = self
