@@ -93,9 +93,12 @@ pub fn find_layout_tools(container: Option<bool>) -> Result<LayoutTools, HdlErro
     )))
 }
 
-/// The folder of the run whose results go to `out_dir`.
+/// The folder of the run whose results go to `out_dir`. The command line names that from the current
+/// folder, and two projects can have a `layout/top` each.
 fn work_dir(out_dir: &str) -> PathBuf {
-    let key: String = sha256_hex(out_dir.as_bytes()).chars().take(16).collect();
+    let full = std::path::absolute(out_dir).unwrap_or_else(|_| PathBuf::from(out_dir));
+    let key = sha256_hex(full.to_string_lossy().as_bytes());
+    let key: String = key.chars().take(16).collect();
     lunarschem_toolpaths::folders::cache_dir("LUNARSCHEM_LAYOUT_CACHE", "layout").join(key)
 }
 

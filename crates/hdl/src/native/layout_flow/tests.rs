@@ -199,3 +199,13 @@ fn a_python_error_is_told_without_its_code() {
     // Other programs' last lines stay as they are.
     assert_eq!(last_words("one\n\n  two\n"), ["one", "two"]);
 }
+
+#[test]
+fn runs_of_two_projects_do_not_share_a_folder() -> Result<(), HdlError> {
+    let here = std::env::current_dir().map_err(failed("find the current folder"))?;
+    let full = here.join("layout/top");
+    assert_eq!(work_dir("./layout/top"), work_dir(&full.to_string_lossy()));
+    let other = here.join("other/layout/top");
+    assert_ne!(work_dir("./layout/top"), work_dir(&other.to_string_lossy()));
+    Ok(())
+}
