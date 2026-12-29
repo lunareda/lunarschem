@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- Puts the install folder on the PATH, so that lunarschem-cli runs from any terminal. Removing
+<!-- What the installer does beyond cargo-packager's own steps: the PATH entry and the start of the app.
+
+     Puts the install folder on the PATH, so that lunarschem-cli runs from any terminal. Removing
      LunarSchem takes only this entry off again. Part="last" adds to the PATH that is there; without
      Part the installer would replace the whole PATH. -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
@@ -10,5 +12,16 @@
         <Environment Id="CommandLinePathEntry" Name="PATH" Value="[INSTALLDIR]" Action="set" Part="last" System="yes" Permanent="no" />
       </Component>
     </DirectoryRef>
+
+    <!-- "Launch LunarSchem" on the last page. Windows Installer runs under a protection that refuses
+         the folder links of a normal user, and a program that it starts itself keeps it: LunarSchem then
+         did not see the PDKs of ciel, whose folders are such links. Explorer starts the app as the
+         user's own programs are started. cargo-packager's step (order 1, checkbox = 1) stays out
+         because the checkbox has another value by then. -->
+    <CustomAction Id="LaunchFromExplorer" Directory="INSTALLDIR" ExeCommand="&quot;[WindowsFolder]explorer.exe&quot; &quot;[INSTALLDIR]lunarschem-desktop.exe&quot;" Return="asyncNoWait" Impersonate="yes" />
+    <UI>
+      <Publish Dialog="ExitDialog" Control="Finish" Property="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="explorer" Order="0">WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed</Publish>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchFromExplorer" Order="2">WIXUI_EXITDIALOGOPTIONALCHECKBOX = "explorer"</Publish>
+    </UI>
   </Fragment>
 </Wix>

@@ -236,6 +236,8 @@ fn digital_report() -> Vec<Value> {
             json!({
                 "simulator": b.simulator().id(),
                 "found": version.is_ok(),
+                "problem": version.as_ref().err().map(ToString::to_string)
+                    .filter(|why| lunarschem_hdl::missing_tool(why).is_none()),
                 "version": version.ok(),
                 "mixed": mixed,
             })
@@ -243,14 +245,37 @@ fn digital_report() -> Vec<Value> {
         .collect()
 }
 
+/// The word before a tool: `check` when the program is there and the simulator cannot use it. The
+/// simulator decides that, so a tool that it accepts is always `ok`.
+fn tool_mark(row: &Value, digital: &Value) -> &'static str {
+    if row["found"] != true {
+        return "missing";
+    }
+    let refused = digital.as_array().into_iter().flatten().any(|d| {
+        let program = match d["simulator"].as_str() {
+            Some("icarus") => Some("iverilog"),
+            other => other,
+        };
+        program == row["tool"].as_str() && d["problem"].is_string()
+    });
+    if refused { "check  " } else { "ok     " }
+}
+
+/// What `doctor` says of one digital simulator.
+fn digital_line(d: &Value) -> String {
+    match (&d["found"], &d["problem"], &d["mixed"]) {
+        (Value::Bool(false), Value::String(why), _) => format!("found, but cannot be used: {why}"),
+        (Value::Bool(false), _, _) => "not found".to_owned(),
+        (_, _, Value::Bool(true)) => "found, runs inside analog simulations".to_owned(),
+        (_, _, Value::String(why)) => format!("found, but not inside analog simulations: {why}"),
+        _ => "found".to_owned(),
+    }
+}
+
 fn print_doctor(report: &Value) {
     println!("tools:");
     for row in report["tools"].as_array().into_iter().flatten() {
-        let mark = if row["found"] == true {
-            "ok     "
-        } else {
-            "missing"
-        };
+        let mark = tool_mark(row, &report["digital"]);
         let version = row["version"]
             .as_str()
             .map(|v| format!("  {v}"))
@@ -265,13 +290,7 @@ fn print_doctor(report: &Value) {
     println!("digital simulators:");
     for d in report["digital"].as_array().into_iter().flatten() {
         let name = d["simulator"].as_str().unwrap_or("");
-        let line = match (&d["found"], &d["mixed"]) {
-            (Value::Bool(false), _) => "not found".to_owned(),
-            (_, Value::Bool(true)) => "found, runs inside analog simulations".to_owned(),
-            (_, Value::String(why)) => format!("found, but not inside analog simulations: {why}"),
-            _ => "found".to_owned(),
-        };
-        println!("  {name:<10} {line}");
+        println!("  {name:<10} {}", digital_line(d));
     }
     match report["workspace"].as_str() {
         Some(root) => println!("workspace: {root}"),
@@ -347,3 +366,25 @@ LunarSchem, and Icarus's own libvvp, which most packages of Icarus leave out. Ei
   - build Icarus Verilog 13 or later from source, configured with --enable-libvvp\n\
 An ngspice of your own needs 43 or later, built with --enable-xspice and with libvvp installed.\n\
 Then run `lunarschem-cli doctor` again.";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn doctor_says_the_same_of_a_simulator_in_both_lists() {
+        let row = |tool: &str| json!({"tool": tool, "found": true, "version": "rev v5.054"});
+        let refused = json!({"simulator": "verilator", "found": false, "problem": "no version"});
+        let accepted =
+            json!({"simulator": "icarus", "found": true, "problem": null, "mixed": true});
+        let missing = json!({"simulator": "ghdl", "found": false, "problem": null});
+        assert!(digital_line(&refused).ends_with("cannot be used: no version"));
+        assert_eq!(digital_line(&missing), "not found");
+        let digital = json!([refused, accepted, missing]);
+        assert_eq!(tool_mark(&row("verilator"), &digital), "check  ");
+        // Whatever the simulator accepts, and every other tool that is there, stays "ok".
+        for tool in ["iverilog", "vvp", "ngspice", "openvaf", "yosys"] {
+            assert_eq!(tool_mark(&row(tool), &digital), "ok     ", "{tool}");
+        }
+    }
+}

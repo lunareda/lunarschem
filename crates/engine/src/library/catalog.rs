@@ -2,9 +2,11 @@
 //! Layered symbol resolution (`Project > User/PDK > Built-in Fundamentals`),
 //! provider traits, catalog entry metadata, and deterministic fuzzy search scoring.
 
-use std::collections::BTreeMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 
 use lunarschem_core::{MemoryLibrary, Schematic, Symbol, SymbolResolver};
+use lunarschem_netlist::ConnectivityDiagnostic;
 use serde::{Deserialize, Serialize};
 
 /// Origin tier of a symbol library, ordered from highest to lowest override precedence.
@@ -211,6 +213,56 @@ impl SymbolResolver for SessionResolver<'_> {
     fn subcircuit_key(&self, schematic_ref: &str) -> Option<&str> {
         self.sheet_layer(schematic_ref)?
             .subcircuit_key(schematic_ref)
+    }
+}
+
+/// A [`SessionResolver`] that notes where one of xschem's parts answered for a bare name, such as
+/// `connector.sym`: that can be a cell of the user's whose file is missing.
+#[derive(Debug)]
+pub(crate) struct NotingResolver<'a> {
+    inner: SessionResolver<'a>,
+    stand_ins: RefCell<BTreeSet<String>>,
+}
+
+impl<'a> NotingResolver<'a> {
+    pub(crate) const fn new(inner: SessionResolver<'a>) -> Self {
+        Self {
+            inner,
+            stand_ins: RefCell::new(BTreeSet::new()),
+        }
+    }
+
+    pub(crate) fn into_notes(self) -> impl Iterator<Item = ConnectivityDiagnostic> {
+        let names = self.stand_ins.into_inner().into_iter();
+        names.map(|symbol| ConnectivityDiagnostic::StandIn {
+            part: format!("devices/{}", symbol.trim().trim_start_matches("./")),
+            symbol,
+        })
+    }
+}
+
+impl SymbolResolver for NotingResolver<'_> {
+    fn resolve_symbol(&self, symbol_ref: &str) -> Option<&Symbol> {
+        let layer = self.inner.symbol_layer(symbol_ref)?;
+        if std::ptr::eq(layer, self.inner.builtins)
+            && !has_folder(symbol_ref)
+            && super::xschem_parts::may_be_a_cell(symbol_ref)
+        {
+            self.stand_ins.borrow_mut().insert(symbol_ref.to_owned());
+        }
+        layer.resolve_symbol(symbol_ref)
+    }
+
+    fn resolve_display_symbol(&self, symbol_ref: &str) -> Option<&Symbol> {
+        self.inner.resolve_display_symbol(symbol_ref)
+    }
+
+    fn resolve_subcircuit(&self, schematic_ref: &str) -> Option<&Schematic> {
+        self.inner.resolve_subcircuit(schematic_ref)
+    }
+
+    fn subcircuit_key(&self, schematic_ref: &str) -> Option<&str> {
+        self.inner.subcircuit_key(schematic_ref)
     }
 }
 

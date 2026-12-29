@@ -165,6 +165,13 @@ pub(super) fn is_xschem_part(reference: &str) -> bool {
     SILENT.iter().any(|(name, _)| *name == stem) || PARTS.iter().any(|part| part.name == stem)
 }
 
+/// Whether a cell of the user's may well have the name of the part `reference`. The others are names
+/// that only designs from xschem have.
+pub(super) fn may_be_a_cell(reference: &str) -> bool {
+    let only_xschem = ["simulator_commands", "ngspice_", "title-", "bindkeys_"];
+    is_xschem_part(reference) && !only_xschem.iter().any(|name| reference.contains(name))
+}
+
 /// The template and the line in a Verilog netlist of the two silent parts that have one.
 fn verilog_line(kind: &str) -> Option<(&'static str, &'static str)> {
     match kind {
@@ -285,6 +292,9 @@ mod tests {
                 C {devices/ngspice_probe.sym} 100 -30 0 0 {name=r1}\n\
                 C {lab_show.sym} -100 0 0 0 {name=l1}\n\
                 C {devices/param.sym} 0 300 0 0 {name=s1 value=\"vdd=1.8\"}\n\
+                C {connector.sym} 0 350 0 0 {name=x3}\n\
+                C {devices/scope.sym} 0 380 0 0 {name=l2}\n\
+                C {title-3.sym} 0 390 0 0 {name=l3}\n\
                 C {devices/short.sym} 0 400 0 0 {name=x1}\n\
                 C {mylib/connect.sym} 0 500 0 0 {name=x2}\n" }),
         )?;
@@ -299,6 +309,10 @@ mod tests {
         );
         let left_out = out["diagnostics"].to_string();
         assert_eq!(left_out.matches("instance_name").count(), 2, "{left_out}");
+        // A bare name may be that of a missing cell, which is said.
+        assert_eq!(left_out.matches("StandIn").count(), 2, "{left_out}");
+        assert!(left_out.contains(r#""part":"devices/connector.sym""#));
+        assert!(left_out.contains(r#""symbol":"lab_show.sym""#));
         assert!(left_out.contains("short.sym") && left_out.contains("mylib/connect.sym"));
         Ok(())
     }

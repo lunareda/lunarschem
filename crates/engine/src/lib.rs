@@ -94,7 +94,7 @@ pub use review::{BatchStep, MAX_STAGED_PROPOSALS, StagedProposal};
 pub use search::FindMatch;
 pub use selection::{SelectionMode, SelectionSet};
 pub use sim::{
-    LEFT_OUT, NET_SHORT, PDK_NOT_FOUND, describe_connectivity, outside_include_warnings,
+    LEFT_OUT, NET_SHORT, PDK_NOT_FOUND, STAND_IN, describe_connectivity, outside_include_warnings,
     parts_left_out,
 };
 pub use simulation::corner_part::{NO_MODELS, place_corner_part};
