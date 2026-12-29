@@ -166,6 +166,8 @@ pub struct Session {
     pub known_files: BTreeMap<String, FileStamp>,
     pub library: MemoryLibrary,
     external_symbols: MemoryLibrary,
+    /// Symbols in the project's folders that may not be loaded (`library/folder_symbols.rs`).
+    folder_symbols: BTreeMap<String, lunarschem_core::Symbol>,
     generator_scripts: BTreeMap<String, String>,
     library_provider: Option<Arc<dyn LibraryProvider>>,
     pub selection: SelectionSet,
@@ -277,6 +279,7 @@ impl Default for Session {
             known_files: BTreeMap::new(),
             library: MemoryLibrary::new(),
             external_symbols: MemoryLibrary::new(),
+            folder_symbols: BTreeMap::new(),
             generator_scripts: BTreeMap::new(),
             library_provider: None,
             selection,
@@ -468,6 +471,9 @@ impl Session {
             }
         };
         if held(&self.library) || held(&self.external_symbols) {
+            return true;
+        }
+        if self.load_folder_symbol(sym_ref) {
             return true;
         }
         if let Some(provider) = &self.library_provider

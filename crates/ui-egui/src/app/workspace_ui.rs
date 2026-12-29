@@ -159,6 +159,8 @@ pub struct WorkspaceUi {
     pub files: Vec<String>,
     /// Its subdirectories (including empty ones), relative to `root`.
     pub dirs: Vec<String>,
+    /// Counts up each time a folder of the workspace is listed again.
+    pub files_revision: u64,
     /// Additional folders attached to this window's explorer (multi-root).
     pub extra_folders: Vec<WorkspaceFolderEntry>,
     pub trust_prompt: Option<TrustPrompt>,
@@ -285,6 +287,7 @@ impl LunarSchemUi {
     /// folder) without changing the active view or Home section.
     pub fn refresh_workspace_files(&mut self, root: &str, files: Vec<String>, dirs: Vec<String>) {
         self.prune_missing_workspace_sources(root, &files);
+        self.workspace_ui.files_revision = self.workspace_ui.files_revision.wrapping_add(1);
         if self.workspace_ui.root.as_deref() == Some(root) {
             self.workspace_ui.files = files;
             self.workspace_ui.dirs = dirs;

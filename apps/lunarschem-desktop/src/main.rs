@@ -40,8 +40,8 @@ use lunarschem_ui_egui::{AppView, LunarSchemUi, NativeLibraryProvider, RecoveryA
 use platform_io::deferred_dialogs::DeferredDialogs;
 use platform_io::recovery::RecoveryJournal;
 use platform_io::{
-    NativeFileDialogs, PartsLoaded, autoload_referenced_symbols, load_file_into_ui, open_any_file,
-    open_files, process_platform_requests_with_env,
+    FolderSymbols, NativeFileDialogs, PartsLoaded, autoload_referenced_symbols, load_file_into_ui,
+    open_any_file, open_files, process_platform_requests_with_env,
 };
 use prefs::{DesktopPreferences, default_prefs_path};
 use prefs_saver::PrefsSaver;
@@ -144,6 +144,7 @@ struct DesktopApp {
     quit: Option<QuitAnswer>,
     lib_dirs: Vec<PathBuf>,
     parts_loaded: PartsLoaded,
+    folder_symbols: FolderSymbols,
     prefs_path: Option<PathBuf>,
     prefs_saver: PrefsSaver,
     control_server: Option<ControlServer>,
@@ -256,6 +257,7 @@ impl DesktopApp {
             quit: None,
             lib_dirs: args.lib_dirs.clone(),
             parts_loaded: PartsLoaded::default(),
+            folder_symbols: FolderSymbols::default(),
             prefs_path,
             prefs_saver,
             control_server: None,
@@ -516,6 +518,9 @@ impl eframe::App for DesktopApp {
         self.dialogs.inner().asker().pump(&mut self.ui);
         self.ui.ui(ctx);
         self.parts_loaded.load_new(&mut self.ui, &self.lib_dirs);
+        if self.folder_symbols.update(&mut self.ui, &self.lib_dirs) {
+            ctx.request_repaint();
+        }
         let control_discovery = self
             .control_server
             .as_ref()
