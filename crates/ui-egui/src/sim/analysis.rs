@@ -242,6 +242,9 @@ pub struct SourceDialogState {
     pub is_current_source: bool,
     pub instance_name: String,
     pub spec: SourceSpec,
+    /// The SPICE line as it was opened or typed. It is applied as it stands; `None` once a field
+    /// of the form was changed, and the line is then written from `spec`.
+    pub line: Option<String>,
 }
 
 /// Return `true` when `inst` resolves to a SPICE directive (`type=netlist_commands`).

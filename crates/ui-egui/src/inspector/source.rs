@@ -557,7 +557,9 @@ pub(crate) struct SourceFormOutcome {
 pub(crate) struct SourceFormOptions {
     pub(crate) is_current_source: bool,
     pub(crate) max_width: f32,
-    pub(crate) inline_custom_hint: bool,
+    /// The form is followed by a field for the SPICE line, so it shows neither the line nor an
+    /// editor for a custom expression itself.
+    pub(crate) line_below: bool,
 }
 
 /// Reusable structured SPICE source waveform form (`vsource` or `isource`).
@@ -572,7 +574,7 @@ pub(crate) fn show_source_spec_form(
     let SourceFormOptions {
         is_current_source,
         max_width,
-        inline_custom_hint,
+        line_below,
     } = opts;
     let mut outcome = SourceFormOutcome::default();
     let unit = if is_current_source { "A" } else { "V" };
@@ -632,7 +634,10 @@ pub(crate) fn show_source_spec_form(
                 ),
             ];
         }
-        if kind == SourceKind::Custom && spec.custom_raw.is_empty() {
+        // Start from the settings made so far, but keep an expression that the form cannot show.
+        if kind == SourceKind::Custom
+            && parse_source_value(&spec.custom_raw).kind != SourceKind::Custom
+        {
             spec.custom_raw = format_source_value(spec);
         }
         spec.kind = kind;
@@ -790,26 +795,19 @@ pub(crate) fn show_source_spec_form(
             SourceKind::Custom => {}
         }
         outcome.commit_now |= fields_committed;
-    } else if inline_custom_hint {
+    } else {
         ui.label(muted_caption(
-            "Edit expression directly in Properties below.",
+            if line_below {
+                "Write the expression in the SPICE line below."
+            } else {
+                "Edit expression directly in Properties below."
+            },
             theme,
         ));
-    } else {
-        let margin_x =
-            f32::from(crate::style::INPUT_MARGIN.left + crate::style::INPUT_MARGIN.right) + 4.0;
-        ui.label(muted_caption("Custom SPICE value expression:", theme));
-        ui.add(
-            TextEdit::multiline(&mut spec.custom_raw)
-                .margin(crate::style::INPUT_MARGIN)
-                .desired_rows(2)
-                .desired_width((inner_w - margin_x).max(80.0)),
-        )
-        .accept_set_value(ui, &mut spec.custom_raw);
     }
 
     let formatted = format_source_value(spec);
-    if !formatted.is_empty() {
+    if !line_below && !formatted.is_empty() {
         ui.add(
             egui::Label::new(
                 RichText::new(format!("SPICE: {formatted}"))
@@ -821,6 +819,48 @@ pub(crate) fn show_source_spec_form(
         );
     }
     outcome
+}
+
+/// The SPICE line of a source as an editable field. The form follows a typed line when the field is
+/// left, so a line that is half written does not change the form.
+pub(crate) fn show_source_line(
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    spec: &mut SourceSpec,
+    line: &mut Option<String>,
+) {
+    ui.label(muted_caption("SPICE", theme));
+    let mut text = line.clone().unwrap_or_else(|| format_source_value(spec));
+    let margin_x =
+        f32::from(crate::style::INPUT_MARGIN.left + crate::style::INPUT_MARGIN.right) + 4.0;
+    // Wraps a long line; Enter belongs to the dialog.
+    let field = ui
+        .add(
+            TextEdit::multiline(&mut text)
+                .font(egui::TextStyle::Monospace)
+                .margin(crate::style::INPUT_MARGIN)
+                .return_key(None)
+                .desired_rows(1)
+                .desired_width((ui.available_width() - margin_x).max(80.0)),
+        )
+        .accept_set_value(ui, &mut text);
+    layout.register_rect("modal.source.line", field.rect);
+    if field.changed() {
+        *line = Some(text.clone());
+    }
+    if line.is_some() && field.commits(ui) {
+        *spec = parse_source_value(&text);
+    }
+}
+
+/// The value to apply: the line as it was typed, or the one the form writes.
+#[must_use]
+pub(crate) fn source_line_value(spec: &SourceSpec, line: Option<&str>) -> String {
+    match line.map(str::trim) {
+        Some(typed) if !typed.is_empty() => typed.to_owned(),
+        _ => format_source_value(spec),
+    }
 }
 
 /// Render the structured source configurator inside the Inspector for `vsource` or `isource`.
@@ -864,7 +904,7 @@ pub(crate) fn show_source_editor(
         SourceFormOptions {
             is_current_source,
             max_width: panel_width,
-            inline_custom_hint: true,
+            line_below: false,
         },
         (tab_id, instance_idx),
     );
