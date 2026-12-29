@@ -16,7 +16,9 @@ use lunarschem_ui_egui::{AppView, HomeSection, LunarSchemUi, ScriptLang, Severit
 use serde_json::json;
 
 use super::{open_workspace, refresh_workspace_files, save_setting};
-use crate::platform_io::{design_files, hdl_files, load_file_into_ui, open_any_file};
+use crate::platform_io::{
+    design_files, folder_symbols, hdl_files, load_file_into_ui, open_any_file,
+};
 
 /// Make the workspace `starter` in a new folder of `parent_dir`, or in `parent_dir` itself when it
 /// has no name, and open it.
@@ -203,6 +205,7 @@ pub(crate) fn rename_workspace_entry(
     let old_str = old_path.to_string_lossy().into_owned();
     let new_str = new_path.to_string_lossy().into_owned();
     ui.update_open_paths_after_rename(&old_str, &new_str);
+    folder_symbols::forget(ui, &old_path, new_path.is_dir());
     refresh_workspace_files(ui, Some(root));
     Ok(())
 }
@@ -227,6 +230,7 @@ pub(crate) fn delete_workspace_entry(
     let target = resolve_inside_root(Path::new(root), rel_path)?;
     folder::delete_entry(Path::new(root), rel_path, is_dir)?;
     ui.remove_deleted_workspace_paths(&target.to_string_lossy());
+    folder_symbols::forget(ui, &target, is_dir);
     refresh_workspace_files(ui, Some(root));
     Ok(())
 }

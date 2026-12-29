@@ -149,7 +149,9 @@ pub enum PlatformRequest {
         cosim: Option<Box<CosimPlan>>,
     },
     /// Cancel an in-flight asynchronous simulation run.
-    CancelSimulation { run_id: u64 },
+    /// With `keep`, everything the run had computed is wanted, by
+    /// [`LunarSchemUi::deliver_stopped_results`].
+    CancelSimulation { run_id: u64, keep: bool },
     /// Probe `GET <url>/health` on a local `lunarschem-cli sim-bridge` instance (Web only).
     TestSimBridge { url: String },
     /// Prompt the user to import an external waveform file: SPICE `.raw`, VCD or FST

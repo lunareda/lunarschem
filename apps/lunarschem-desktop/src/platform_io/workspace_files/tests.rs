@@ -344,6 +344,11 @@ fn save_dialog_defaults_to_designs_dir_and_refreshes_workspace_files() -> Result
         crate::platform_io::workspace_default_dir(&ui, true),
         Some(dir.join("designs"))
     );
+    // A layout goes with the other files until there is a folder for layouts.
+    let layouts = || crate::platform_io::layout_save_dir(&ui);
+    assert_eq!(layouts(), Some(dir.join("designs")));
+    fs::create_dir_all(dir.join("layout")).map_err(|e| e.to_string())?;
+    assert_eq!(layouts(), Some(dir.join("layout")));
 
     let saved = dir.join("designs/fresh.lsch");
     fs::write(&saved, "(lunarschem_sch (version 1))\n").map_err(|e| e.to_string())?;

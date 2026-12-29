@@ -6,7 +6,8 @@
 //! results to [`LunarSchemUi::deliver_sim_result`].
 
 use super::command_line::CommandLineHost;
-use std::sync::atomic::AtomicBool;
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
@@ -31,6 +32,8 @@ struct SimWorkerEvent {
 
 enum News {
     SoFar(LiveResults),
+    /// All that a run had computed when it was stopped or reached its time limit.
+    Stopped(LiveResults),
     Done(Result<SimDelivery, String>),
 }
 
@@ -40,6 +43,8 @@ pub(crate) struct DesktopSimHost {
     tx: mpsc::Sender<SimWorkerEvent>,
     rx: mpsc::Receiver<SimWorkerEvent>,
     stops: Stops,
+    /// For each run under way, whether its results stay when it is stopped.
+    keeps: Mutex<BTreeMap<u64, Arc<AtomicBool>>>,
     /// Runs that clients of the control channel wait for, each with its document's tab.
     pub(crate) outside: LongRuns<(u64, ControlRequest)>,
     wake: Arc<Mutex<Box<dyn Fn() + Send + Sync>>>,
@@ -75,6 +80,7 @@ impl DesktopSimHost {
             tx,
             rx,
             stops: Stops::default(),
+            keeps: Mutex::default(),
             outside: LongRuns::default(),
             hdl: DesktopHdlHost::new(Arc::clone(&wake)),
             layout_flow: LayoutFlowHost::new(Arc::clone(&wake)),
@@ -111,6 +117,7 @@ impl DesktopSimHost {
         let tx = self.tx.clone();
         let wake = Arc::clone(&self.wake);
         let stop = self.stops.start(run_id);
+        let keep = self.keep_flag(run_id);
         thread::spawn(move || {
             let built = match plan {
                 Some(plan) => build_blocks(&mut req, &plan, &stop),
@@ -130,14 +137,18 @@ impl DesktopSimHost {
                     let _ = tx.send(SimWorkerEvent {
                         run_id,
                         tab_id,
-                        news: News::SoFar(so_far),
+                        news: if partial.last {
+                            News::Stopped(so_far)
+                        } else {
+                            News::SoFar(so_far)
+                        },
                     });
                     if let Ok(cb) = wake.lock() {
                         cb();
                     }
                 };
                 backend
-                    .run_watched(&req, &stop, &mut watch)
+                    .run_watched(&req, &stop, &keep, &mut watch)
                     .map(|out| SimDelivery {
                         raw_bytes: out.raw_bytes,
                         log: if build_log.is_empty() {
@@ -162,8 +173,19 @@ impl DesktopSimHost {
         });
     }
 
-    /// Stop `run_id`: its simulator is killed and its answer dropped.
-    pub(crate) fn cancel(&self, run_id: u64) {
+    fn keep_flag(&self, run_id: u64) -> Arc<AtomicBool> {
+        self.keeps.lock().map_or_else(
+            |_| Arc::default(),
+            |mut keeps| Arc::clone(keeps.entry(run_id).or_default()),
+        )
+    }
+
+    /// Stop `run_id`: its simulator is killed and its answer dropped. With `keep`, everything it had
+    /// computed is delivered first.
+    pub(crate) fn cancel(&self, run_id: u64, keep: bool) {
+        if keep {
+            self.keep_flag(run_id).store(true, Ordering::SeqCst);
+        }
         if !self.outside.stop(run_id) {
             self.stops.stop(run_id);
         }
@@ -178,8 +200,15 @@ impl DesktopSimHost {
                     ui.deliver_sim_preview(ev.run_id, ev.tab_id, results);
                     continue;
                 }
+                News::Stopped(results) => {
+                    ui.deliver_stopped_results(ev.run_id, ev.tab_id, results);
+                    continue;
+                }
                 News::Done(outcome) => outcome,
             };
+            if let Ok(mut keeps) = self.keeps.lock() {
+                keeps.remove(&ev.run_id);
+            }
             if self.stops.finish(ev.run_id) {
                 continue;
             }

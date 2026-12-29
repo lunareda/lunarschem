@@ -191,6 +191,27 @@ impl LunarSchemUi {
         }
     }
 
+    /// Take everything that run `run_id` had computed when it ended early. After Stop it is shown at
+    /// once, and the view stays as it is. At the time limit it waits for the run's answer.
+    pub fn deliver_stopped_results(&mut self, run_id: u64, tab_id: u64, results: LiveResults) {
+        let Some(tab) = self.sim_tab(tab_id) else {
+            return;
+        };
+        if tab.sim_ui.active_run_id == Some(run_id) {
+            tab.sim_ui.at_limit = Some(results);
+            return;
+        }
+        if tab.sim_ui.complete_stopped(tab.session, run_id, results)
+            && let Some(dataset) = tab.session.sim_dataset()
+        {
+            // As for results that still arrive, which leave the zoom and the cursors alone.
+            let live = std::mem::replace(&mut tab.waveform_ui.extras.live, true);
+            tab.waveform_ui
+                .reconcile_dataset(dataset, tab.session.revision());
+            tab.waveform_ui.extras.live = live;
+        }
+    }
+
     /// Show that another program, such as `lunarschem-cli connect`, started `command_id` in the document in
     /// front, when that is a simulation. Returns the run's id, by which Stop names it.
     pub fn begin_outside_run(&mut self, command_id: &str) -> u64 {
@@ -533,6 +554,7 @@ impl SimTab<'_> {
         }
         self.sim_ui.active_run_id = None;
         self.sim_ui.preview = None;
+        let at_limit = self.sim_ui.at_limit.take();
         let corner = self.sim_ui.active_corner.take();
         if self.sim_ui.document_generation != self.session.document_generation() {
             // The rest is reset when the tab is next shown.
@@ -552,8 +574,15 @@ impl SimTab<'_> {
                     summary = format!("{hint}, or press \"{ADD_CORNER}\" in Setup & Log.");
                 }
                 self.sim_ui.corner_part = corner_part;
+                // A run laid over others does not take their place.
+                let replaces = corner.as_ref().is_none_or(|c| !c.append);
+                let with_layouts = corner.as_ref().is_some_and(|c| c.with_layouts);
+                let kept = at_limit.filter(|_| replaces).is_some_and(|all| {
+                    self.sim_ui
+                        .keep_part(self.session, run_id, all, with_layouts, true)
+                });
                 self.session.record_failed_run_log(msg);
-                return self.fail(match corner {
+                let failed = self.fail(match corner {
                     Some(c) if c.kind == RunKind::Corner => {
                         format!("Corner `{}` failed: {summary}", c.corner)
                     }
@@ -562,6 +591,10 @@ impl SimTab<'_> {
                     }
                     _ => summary,
                 });
+                return match failed {
+                    RunStep::Failed(message) if kept => RunStep::BrokenOff(message),
+                    step => step,
+                };
             }
         };
         let mut params = json!({

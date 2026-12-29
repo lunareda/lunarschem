@@ -5,6 +5,7 @@
 mod catalog;
 mod commands;
 pub mod fetch;
+mod folder_symbols;
 mod fundamentals;
 #[cfg(not(target_arch = "wasm32"))]
 mod native_pdk;

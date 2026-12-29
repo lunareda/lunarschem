@@ -228,10 +228,12 @@ C1 out 0 1u
     assert_eq!(run_res["plots"][0]["corner"], json!("fast_cold"));
     assert_eq!(run_res["plots"][1]["corner"], json!("slow_hot"));
 
+    // The corners run at the same time, so either may reach the simulator first.
     let recorded = seen.lock().map_err(|_| "lock poisoned")?;
     assert_eq!(recorded.len(), 2);
-    assert!(recorded[0].contains(".temp -40"));
-    assert!(recorded[1].contains(".temp 125"));
+    for temp in [".temp -40", ".temp 125"] {
+        assert!(recorded.iter().any(|deck| deck.contains(temp)), "{temp}");
+    }
     Ok(())
 }
 

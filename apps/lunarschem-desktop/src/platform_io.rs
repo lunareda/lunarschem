@@ -381,6 +381,7 @@ const HDL_EXTENSIONS: &[&str] = &["v", "sv", "vh", "svh", "vhd", "vhdl", "py"];
 pub(crate) mod deferred_dialogs;
 mod design_files;
 mod file_dialog;
+mod folder_symbols;
 pub(crate) mod hdl_files;
 pub(crate) mod history_store;
 pub(crate) mod model_files;
@@ -393,6 +394,7 @@ pub(crate) use design_files::{
     PartsLoaded, autoload_referenced_symbols, autoload_subcircuit_sheets, read_bounded_utf8,
 };
 use file_dialog::{Asker, FileDialog};
+pub(crate) use folder_symbols::FolderSymbols;
 use lunarschem_files::AssetSearch;
 use save_name::Endings;
 
@@ -423,6 +425,25 @@ pub(crate) fn workspace_default_dir(ui: &LunarSchemUi, for_save: bool) -> Option
         }
     }
     Some(root.to_path_buf())
+}
+
+/// The folder a new layout is saved in: the workspace's `layout/`, or else that of any file.
+pub(crate) fn layout_save_dir(ui: &LunarSchemUi) -> Option<PathBuf> {
+    let default = workspace_default_dir(ui, true);
+    let Some(root) = ui.workspace_ui.root.as_deref().map(Path::new) else {
+        return default;
+    };
+    // A design from outside the workspace keeps its layout with it.
+    let inside = default.as_deref().is_none_or(|dir| {
+        let dir = lunarschem_files::real_path(dir).unwrap_or_else(|_| dir.to_path_buf());
+        dir.starts_with(root)
+    });
+    let layouts = root.join("layout");
+    if inside && layouts.is_dir() {
+        Some(layouts)
+    } else {
+        default
+    }
 }
 
 /// The tab holding the file at `path`, however either path is spelled.
@@ -875,8 +896,8 @@ pub(crate) fn process_platform_requests_with_env(
                 );
                 Ok(())
             }
-            PlatformRequest::CancelSimulation { run_id } => {
-                sim_host.cancel(run_id);
+            PlatformRequest::CancelSimulation { run_id, keep } => {
+                sim_host.cancel(run_id, keep);
                 Ok(())
             }
             PlatformRequest::RunHdl {
@@ -948,7 +969,7 @@ pub(crate) fn process_platform_requests_with_env(
                 suggested_name,
             } => {
                 let path = path.map(PathBuf::from).or_else(|| {
-                    let dir = workspace_default_dir(ui, true);
+                    let dir = layout_save_dir(ui);
                     dialogs.pick_save_layout_in(&suggested_name, dir.as_deref())
                 });
                 let written = path.map(|path| save_layout(ui, tab_id, save_id, &path));

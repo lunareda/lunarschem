@@ -9,7 +9,7 @@
 //! layout, so that a failed run leaves the last good one alone.
 
 use std::collections::BTreeMap;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -41,6 +41,10 @@ const MAX_TIMING_FILE: u64 = 1024 * 1024 * 1024;
 const MAX_TEXT_FILE: u64 = 64 * 1024 * 1024;
 /// Most problems kept in a report.
 const MAX_PROBLEMS: usize = 20;
+/// The variable that names the container program LibreLane starts, and its older name.
+const ENGINE_VARS: [&str; 2] = ["LIBRELANE_CONTAINER_ENGINE", "OPENLANE_CONTAINER_ENGINE"];
+/// What LibreLane says when it finds no container program, or one that does not answer.
+const NO_ENGINE: &str = "No compatible container engine found";
 
 /// The results that go to the project: their kind in LibreLane, here, and their ending.
 const VIEWS: [(&str, &str, &str); 7] = [
@@ -89,10 +93,99 @@ pub fn find_layout_tools(container: Option<bool>) -> Result<LayoutTools, HdlErro
     )))
 }
 
-/// The folder of the run whose results go to `out_dir`.
+/// The folder of the run whose results go to `out_dir`. The command line names that from the current
+/// folder, and two projects can have a `layout/top` each.
 fn work_dir(out_dir: &str) -> PathBuf {
-    let key: String = sha256_hex(out_dir.as_bytes()).chars().take(16).collect();
+    let full = std::path::absolute(out_dir).unwrap_or_else(|_| PathBuf::from(out_dir));
+    let key = sha256_hex(full.to_string_lossy().as_bytes());
+    let key: String = key.chars().take(16).collect();
     lunarschem_toolpaths::folders::cache_dir("LUNARSCHEM_LAYOUT_CACHE", "layout").join(key)
+}
+
+/// What LibreLane needs to find the programs that LunarSchem found. It looks on `PATH` only, and an
+/// app opened from the Finder or a menu has a short one, without `/usr/local/bin` on a Mac.
+fn tool_environment(tools: &LayoutTools) -> Vec<(OsString, OsString)> {
+    let found = |tool| lunarschem_toolpaths::resolve(tool).map(|r| r.path);
+    let programs: Vec<PathBuf> = match tools {
+        LayoutTools::Container => found(Tool::Docker).into_iter().collect(),
+        LayoutTools::Installed => [
+            Tool::Openroad,
+            Tool::Yosys,
+            Tool::Verilator,
+            Tool::Klayout,
+            Tool::Magic,
+            Tool::Netgen,
+        ]
+        .into_iter()
+        .filter_map(found)
+        .collect(),
+    };
+    let mut env = Vec::new();
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    if let Some(path) = path_with(&path, &programs) {
+        env.push(("PATH".into(), path));
+    }
+    let named = ENGINE_VARS
+        .iter()
+        .any(|name| std::env::var_os(name).is_some());
+    if *tools == LayoutTools::Container
+        && !named
+        && let Some(engine) = programs.into_iter().next()
+    {
+        env.push((ENGINE_VARS[0].into(), engine.into_os_string()));
+    }
+    env
+}
+
+/// `path` with the folders of `programs` that it lacks at its end, so that what it has still comes
+/// first. `None` when it has them all.
+fn path_with(path: &OsStr, programs: &[PathBuf]) -> Option<OsString> {
+    let mut dirs: Vec<PathBuf> = std::env::split_paths(path).collect();
+    let had = dirs.len();
+    for program in programs {
+        let folder = program.parent().filter(|dir| dir.is_absolute());
+        if let Some(folder) = folder
+            && !dirs.iter().any(|dir| dir == folder)
+        {
+            dirs.push(folder.to_path_buf());
+        }
+    }
+    if dirs.len() == had {
+        return None;
+    }
+    std::env::join_paths(dirs).ok()
+}
+
+/// Why a run ended before its flow began, from the end of its log. Of a Python error only the
+/// message is kept: the lines of code before it say nothing to a user.
+fn last_words(log: &str) -> Vec<String> {
+    const TRACEBACK: &str = "Traceback (most recent call last):";
+    if let Some((_, trace)) = log.rsplit_once(TRACEBACK) {
+        // The code is indented, and the message is not.
+        let message: Vec<&str> = trace
+            .lines()
+            .filter(|line| !line.trim().is_empty() && !line.starts_with(char::is_whitespace))
+            .collect();
+        if message.iter().any(|line| line.contains(NO_ENGINE)) {
+            return vec![
+                "LibreLane cannot use Docker or Podman. Start it, then make the layout again"
+                    .into(),
+            ];
+        }
+        if !message.is_empty() {
+            return message.into_iter().take(6).map(str::to_owned).collect();
+        }
+    }
+    let mut last: Vec<String> = log
+        .lines()
+        .rev()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .take(6)
+        .map(str::to_owned)
+        .collect();
+    last.reverse();
+    last
 }
 
 fn failed(what: &str) -> impl FnOnce(std::io::Error) -> HdlError {
@@ -113,6 +206,7 @@ pub fn run_layout(request: &LayoutRequest, cancel: &AtomicBool) -> Result<Layout
     }
     fs::create_dir_all(&work).map_err(failed("make a folder for the run"))?;
     let work = lunarschem_files::real_path(&work).map_err(failed("find the run's folder"))?;
+    let env = tool_environment(&tools);
     let run = Run {
         request,
         tools,
@@ -121,7 +215,7 @@ pub fn run_layout(request: &LayoutRequest, cancel: &AtomicBool) -> Result<Layout
             timeout_ms: request.timeout_ms(),
             cancel,
             dump_cap: None,
-            env: Vec::new(),
+            env,
         },
         files: RunDir::keep(work),
         log: String::new(),
@@ -291,17 +385,7 @@ impl Run<'_> {
         report.problems = lines.map(str::to_owned).collect();
         if report.problems.is_empty() && step.stop.is_none() && step.code != Some(0) {
             // It ended before the flow began: the last words say why.
-            let mut last: Vec<String> = self
-                .log
-                .lines()
-                .rev()
-                .map(str::trim)
-                .filter(|line| !line.is_empty())
-                .take(6)
-                .map(str::to_owned)
-                .collect();
-            last.reverse();
-            report.problems = last;
+            report.problems = last_words(&self.log);
         }
         // The reason comes last.
         let extra = report.problems.len().saturating_sub(MAX_PROBLEMS);

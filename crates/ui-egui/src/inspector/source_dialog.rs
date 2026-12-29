@@ -15,7 +15,9 @@ use crate::style::icons::{IconId, icon_button};
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, panel_title};
 
-use super::source::{format_source_value, parse_source_value, show_source_spec_form};
+use super::source::{
+    parse_source_value, show_source_line, show_source_spec_form, source_line_value,
+};
 
 impl LunarSchemUi {
     /// Open the dedicated Source Setup popup for `instance_idx` if it is a `vsource`/`isource`.
@@ -40,6 +42,7 @@ impl LunarSchemUi {
             is_current_source,
             instance_name,
             spec: parse_source_value(&raw),
+            line: (!raw.trim().is_empty()).then_some(raw),
         });
     }
 }
@@ -102,6 +105,7 @@ pub(crate) fn show_source_dialog(
             .max_height(max_scroll_h)
             .auto_shrink([false, !phone])
             .show(ui, |ui| {
+                let before = dialog.spec.clone();
                 let outcome = show_source_spec_form(
                     ui,
                     theme,
@@ -110,13 +114,16 @@ pub(crate) fn show_source_dialog(
                     super::source::SourceFormOptions {
                         is_current_source: dialog.is_current_source,
                         max_width: max_w,
-                        inline_custom_hint: false,
+                        line_below: true,
                     },
                     ("modal_source", ui_state.active_tab_id, dialog.instance_idx),
                 );
                 if let Some(preset) = outcome.preset_value {
                     // Populate the form from the preset without closing so the user can tweak values first.
                     dialog.spec = parse_source_value(preset);
+                    dialog.line = Some(preset.to_owned());
+                } else if dialog.spec != before {
+                    dialog.line = None;
                 }
                 if phone {
                     let visible = ui.clip_rect();
@@ -128,8 +135,10 @@ pub(crate) fn show_source_dialog(
             action = Some(OutcomeAction::Cancel);
             return;
         }
+        ui.add_space(4.0);
+        show_source_line(ui, theme, layout, &mut dialog.spec, &mut dialog.line);
         ui.add_space(6.0);
-        let formatted = format_source_value(&dialog.spec);
+        let value = source_line_value(&dialog.spec, dialog.line.as_deref());
         let outcome = Dialog::new(
             DialogButton::id("OK", "modal.source.ok"),
             DialogButton::id("Cancel", "modal.source.cancel"),
@@ -138,7 +147,7 @@ pub(crate) fn show_source_dialog(
         .footer(ui, theme, layout);
 
         action = Some(match outcome {
-            Some(DialogOutcome::Primary) => OutcomeAction::Apply(formatted),
+            Some(DialogOutcome::Primary) => OutcomeAction::Apply(value),
             Some(DialogOutcome::Cancel | DialogOutcome::Extra) => OutcomeAction::Cancel,
             None => OutcomeAction::Keep(Box::new(dialog.clone())),
         });
@@ -150,7 +159,7 @@ pub(crate) fn show_source_dialog(
             .backdrop(true)
             .show(ctx, theme, |ui| {
                 let avail_w = ui.available_width();
-                let max_h = (sheet_bounds.height() - 140.0).max(160.0);
+                let max_h = (sheet_bounds.height() - 200.0).max(120.0);
                 render_body(ui, avail_w, max_h, false);
             });
         layout.register_rect("modal.source.panel", shown.rect);
@@ -159,7 +168,7 @@ pub(crate) fn show_source_dialog(
         }
     } else {
         let max_w = (screen.width() - 48.0).clamp(280.0, 500.0);
-        let max_scroll_h = (screen.height() - 180.0).clamp(180.0, 560.0);
+        let max_scroll_h = (screen.height() - 240.0).clamp(140.0, 560.0);
         let shown = Overlay::centred(Id::new("source_dialog_modal"), screen)
             .backdrop(true)
             .show(ctx, theme, |ui| {

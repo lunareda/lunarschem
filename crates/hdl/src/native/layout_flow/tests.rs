@@ -130,3 +130,82 @@ fn a_name_can_hold_what_is_no_number() {
     let want = r#"{"path": "/x/NaN\"/Infinity", "wns": null, "slack": [null, null]}"#;
     assert_eq!(without_special_numbers(text), want);
 }
+
+#[test]
+fn the_folder_of_a_found_program_goes_to_the_end_of_the_path() -> Result<(), HdlError> {
+    let join = |dirs: &[&Path]| {
+        std::env::join_paths(dirs).map_err(|e| HdlError::Run(format!("cannot join: {e}")))
+    };
+    let root = std::env::temp_dir();
+    let (usual, extra) = (root.join("usual"), root.join("extra"));
+    let short = join(&[&usual])?;
+    let docker = [extra.join("docker")];
+    let both = join(&[&usual, &extra])?;
+    assert_eq!(path_with(&short, &docker), Some(both.clone()));
+    // Nothing to add: the folder is there, or the program was named without one.
+    assert_eq!(path_with(&both, &docker), None);
+    assert_eq!(path_with(&short, &[PathBuf::from("docker")]), None);
+    Ok(())
+}
+
+/// LibreLane looks for the container program as this script does. An app opened from the Finder has
+/// a `PATH` without it.
+#[cfg(unix)]
+#[test]
+fn a_container_program_outside_the_path_is_found() -> Result<(), HdlError> {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = scratch("engine")?;
+    let program = |name: &str, text: &str| -> Result<PathBuf, HdlError> {
+        let path = dir.join(name);
+        fs::write(&path, text).map_err(failed("write a script"))?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755))
+            .map_err(failed("make a script a program"))?;
+        Ok(path)
+    };
+    let docker = program("docker", "#!/bin/sh\necho engine\n")?;
+    let librelane = program("librelane", "#!/bin/sh\nexec docker\n")?;
+    let short = OsStr::new("/usr/bin:/bin");
+    let cancel = AtomicBool::new(false);
+    let start = |path: OsString| -> Result<(Option<i32>, String), HdlError> {
+        let limits = Limits {
+            deadline: Instant::now() + Duration::from_secs(20),
+            timeout_ms: 20_000,
+            cancel: &cancel,
+            dump_cap: None,
+            env: vec![("PATH".into(), path)],
+        };
+        let mut log = String::new();
+        let step = run_step("test", &librelane, &[], &dir, &limits, &mut log, 10_000)?;
+        Ok((step.code, log))
+    };
+    let path = path_with(short, &[docker]).unwrap_or_default();
+    let (code, log) = start(path)?;
+    assert_eq!(code, Some(0), "{log}");
+    assert!(log.contains("engine"), "{log}");
+    fs::remove_dir_all(&dir).map_err(failed("remove the test folder"))
+}
+
+#[test]
+fn a_python_error_is_told_without_its_code() {
+    let log = "$ librelane\nTraceback (most recent call last):\n  File \"cli.py\", line 1, in run\n    \
+               start(\n    ^^^^^^\n    )\n    ^\nValueError: no such design\n";
+    assert_eq!(last_words(log), ["ValueError: no such design"]);
+    let engine =
+        format!("Traceback (most recent call last):\n  code\nFileNotFoundError: {NO_ENGINE}.\n");
+    let words = last_words(&engine);
+    assert_eq!(words.len(), 1);
+    assert!(words[0].contains("Docker or Podman"), "{words:?}");
+    // Other programs' last lines stay as they are.
+    assert_eq!(last_words("one\n\n  two\n"), ["one", "two"]);
+}
+
+#[test]
+fn runs_of_two_projects_do_not_share_a_folder() -> Result<(), HdlError> {
+    let here = std::env::current_dir().map_err(failed("find the current folder"))?;
+    let full = here.join("layout/top");
+    assert_eq!(work_dir("./layout/top"), work_dir(&full.to_string_lossy()));
+    let other = here.join("other/layout/top");
+    assert_ne!(work_dir("./layout/top"), work_dir(&other.to_string_lossy()));
+    Ok(())
+}

@@ -99,7 +99,7 @@ fn dispatches_and_pumps_success_error_and_cancelled_runs() {
         ..
     } = &reqs2[0]
     {
-        host.cancel(*run_id);
+        host.cancel(*run_id, false);
         ui.cancel_running_sim();
         host.dispatch_run(
             *run_id,
@@ -203,11 +203,11 @@ fn stop_and_closing_the_app_end_ngspice() {
         },
     );
     assert!(early.is_some_and(|points| points > 1), "no preview arrived");
-    host.cancel(1);
+    host.cancel(1, false);
     let ended = std::iter::from_fn(|| host.rx.recv_timeout(Duration::from_secs(10)).ok()).find_map(
         |event| match event.news {
             News::Done(outcome) => Some((event.run_id, outcome)),
-            News::SoFar(_) => None,
+            _ => None,
         },
     );
     assert!(
@@ -217,6 +217,47 @@ fn stop_and_closing_the_app_end_ngspice() {
     let second = host.stops.start(2);
     drop(host);
     assert_eq!(Arc::strong_count(&second), 1, "closing ends the second run");
+}
+
+/// Stop kept only the preview, which leaves out most points of a long run, and the time limit kept
+/// nothing.
+#[test]
+fn a_run_that_ends_early_gives_every_point() {
+    // The program as it is now: a test of the tool settings changes them for a while.
+    let ngspice = NativeNgspiceBackend::with_binary(NativeNgspiceBackend::default().program());
+    if ngspice.probe_version().is_err() {
+        eprintln!("skipped: ngspice is not installed");
+        return;
+    }
+    let long = "* long\nV1 in 0 SIN(0 1 1Meg)\nR1 in out 1k\nC1 out 0 1n\n.tran 1n 50m 0 1n\n.save v(out)\n.end\n";
+    for at_limit in [false, true] {
+        let host = DesktopSimHost::with_backend(Arc::new(ngspice.clone()), || {});
+        let mut request = SimRequest::new(long);
+        if at_limit {
+            request.timeout_ms = 2000;
+        }
+        host.dispatch_run(1, 1, request);
+        let mut kept = None;
+        let mut ended = None;
+        while let Ok(event) = host.rx.recv_timeout(Duration::from_secs(20)) {
+            match event.news {
+                // Past the size from which a preview leaves points out.
+                News::SoFar(so_far) if so_far.every > 1 && !at_limit => host.cancel(1, true),
+                News::SoFar(_) => {}
+                News::Stopped(all) => kept = Some(all),
+                News::Done(outcome) => {
+                    ended = outcome.err();
+                    break;
+                }
+            }
+        }
+        let counts = kept.map(|all| {
+            let loaded = all.dataset.plots.first().map(|plot| plot.point_count());
+            (all.every, all.points > 1 && loaded == Some(all.points))
+        });
+        assert_eq!(counts, Some((1, true)), "at_limit={at_limit}: {ended:?}");
+        assert!(ended.is_some_and(|why| why.contains("time limit") == at_limit));
+    }
 }
 
 /// A deck with `.meas` writes its file at the end, so its preview comes from a second ngspice and
@@ -235,7 +276,8 @@ fn a_measured_run_previews_and_still_measures_the_whole_run() {
     let mut previews = 0;
     let out = ngspice.run_watched(
         &SimRequest::new(deck),
-        &std::sync::atomic::AtomicBool::new(false),
+        &AtomicBool::new(false),
+        &AtomicBool::new(false),
         &mut |_| previews += 1,
     );
     assert!(previews > 0, "no preview arrived");

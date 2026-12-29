@@ -50,7 +50,7 @@ fn cancelled(h: &mut Harness, run: u64) -> bool {
     h.app
         .drain_platform_requests()
         .iter()
-        .any(|r| matches!(r, PlatformRequest::CancelSimulation { run_id } if *run_id == run))
+        .any(|r| matches!(r, PlatformRequest::CancelSimulation { run_id, .. } if *run_id == run))
 }
 
 fn good() -> Result<SimDelivery, String> {

@@ -13,6 +13,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::app::LunarSchemUi;
+use crate::app::tabs::TabSlot;
 use crate::app::types::{ActiveTool, AppView, ShellLayoutSnapshot};
 use crate::canvas::paint::{paint_item, to_color32};
 use crate::components::overlay::Overlay;
@@ -152,6 +153,26 @@ impl LunarSchemUi {
     pub fn close_component_picker(&mut self) {
         self.component_picker.open = false;
         self.component_picker.focus_search_pending = false;
+    }
+
+    /// Replace the symbols that are in the project's folders and may not be loaded: the text
+    /// of each file, by the name a sheet uses for it. The picker lists them.
+    pub fn set_folder_symbols(&mut self, files: &BTreeMap<String, String>) {
+        self.session.set_folder_symbols(files);
+        self.component_picker.cached_catalog_key = None;
+        self.component_picker.cached_inspect_key = None;
+    }
+
+    /// Forget the loaded symbols that `gone` picks, whose files were renamed or deleted, in
+    /// every tab that has no part of them.
+    pub fn forget_symbols(&mut self, gone: impl Fn(&str) -> bool) {
+        self.edited_symbols.retain(|name, _| !gone(name));
+        self.session.forget_symbols(&gone);
+        for slot in &mut self.tabs {
+            if let TabSlot::Inactive(tab) = slot {
+                tab.session.forget_symbols(&gone);
+            }
+        }
     }
 
     /// Arm [`ActiveTool::Place`] for `symbol_id` with optional pre-placement property overrides.

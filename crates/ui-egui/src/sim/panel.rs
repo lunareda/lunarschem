@@ -44,6 +44,49 @@ pub struct LiveResults {
     pub every: usize,
 }
 
+/// The run whose results stayed when it ended early.
+#[derive(Debug, Clone)]
+pub(crate) struct StoppedRun {
+    run_id: u64,
+    /// Its results, to tell whether they are still the ones on show.
+    results: std::sync::Weak<lunarwave::WaveformDataset>,
+    points: usize,
+    every: usize,
+    /// Its time limit ended it, not the user.
+    at_limit: bool,
+}
+
+impl StoppedRun {
+    /// How far the run got. `x_end` is the last time or frequency it reached.
+    fn summary(&self, x_end: Option<&str>) -> String {
+        let points = self.points;
+        let at = x_end.map_or_else(String::new, |x| format!(" at {x}"));
+        let drawn = if self.every > 1 {
+            format!(" One in {} is drawn.", self.every)
+        } else {
+            String::new()
+        };
+        let by = if self.at_limit {
+            " by the time limit"
+        } else {
+            ""
+        };
+        format!("Stopped early{by}{at}, after {points} points.{drawn}")
+    }
+}
+
+/// The last X value of the results, such as `188.6us`.
+fn x_end(dataset: &lunarwave::WaveformDataset) -> Option<String> {
+    let plot = dataset.plots.last()?;
+    let last = *plot.x_values()?.last()?;
+    let signal = plot.signals.get(plot.x_index)?;
+    let unit = match signal.unit.as_str() {
+        "" => signal.kind.default_unit(),
+        unit => unit,
+    };
+    Some(format_si(last, unit, 4))
+}
+
 /// Per-tab Quick-Sim UI state, parameter draft buffers, and cached DC operating point.
 #[derive(Debug, Clone)]
 pub struct SimUiState {
@@ -101,6 +144,9 @@ pub struct SimUiState {
     pub(crate) corner_queue: VecDeque<PendingCornerRun>,
     /// Why ngspice broke off one of the runs whose results are shown.
     pub(crate) broken_off: Option<String>,
+    pub(crate) stopped: Option<StoppedRun>,
+    /// Everything that the run under way had computed at its time limit, until its answer arrives.
+    pub(crate) at_limit: Option<LiveResults>,
     pub(crate) active_corner: Option<ActiveCornerRun>,
     /// The extractions the run under way waits for.
     pub(crate) extracting: Option<Extracting>,
@@ -154,11 +200,95 @@ impl Default for SimUiState {
             show_corners_section: false,
             corner_queue: VecDeque::new(),
             broken_off: None,
+            stopped: None,
+            at_limit: None,
             active_corner: None,
             extracting: None,
             found_layouts: FoundLayouts::default(),
             which_pdk: Vec::new(),
         }
+    }
+}
+
+impl SimUiState {
+    /// The stopped run that the results of `session` are of.
+    fn stopped_run(&self, session: &lunarschem_engine::Session) -> Option<&StoppedRun> {
+        let results = session.sim_dataset_shared()?;
+        self.stopped
+            .as_ref()
+            .filter(|run| std::ptr::eq(run.results.as_ptr(), std::sync::Arc::as_ptr(&results)))
+    }
+
+    pub(crate) fn stopped_note(&self, session: &lunarschem_engine::Session) -> Option<String> {
+        let run = self.stopped_run(session)?;
+        Some(run.summary(session.sim_dataset().and_then(x_end).as_deref()))
+    }
+
+    /// Make `part`, what run `run_id` had computed when it ended early, the results. False when nothing
+    /// was kept.
+    pub(crate) fn keep_part(
+        &mut self,
+        session: &mut lunarschem_engine::Session,
+        run_id: u64,
+        part: LiveResults,
+        with_layouts: bool,
+        at_limit: bool,
+    ) -> bool {
+        // The run was of a document that has been replaced.
+        if self.document_generation != session.document_generation() {
+            return false;
+        }
+        let dataset = std::sync::Arc::unwrap_or_clone(part.dataset);
+        if dataset.plots.is_empty()
+            || session
+                .keep_stopped_results(dataset, self.run_of.clone(), with_layouts)
+                .is_err()
+        {
+            return false;
+        }
+        self.cached_op_rev = None;
+        self.broken_off = None;
+        self.stopped = session.sim_dataset_shared().map(|results| StoppedRun {
+            run_id,
+            results: std::sync::Arc::downgrade(&results),
+            points: part.points,
+            every: part.every,
+            at_limit,
+        });
+        true
+    }
+
+    /// Put `all`, everything that run `run_id` had computed, in place of the part that stayed when it
+    /// was stopped. False when other results are on show by now.
+    pub(crate) fn complete_stopped(
+        &mut self,
+        session: &mut lunarschem_engine::Session,
+        run_id: u64,
+        all: LiveResults,
+    ) -> bool {
+        if self
+            .stopped_run(session)
+            .is_none_or(|run| run.run_id != run_id)
+        {
+            return false;
+        }
+        let dataset = std::sync::Arc::unwrap_or_clone(all.dataset);
+        if session.complete_stopped_results(dataset).is_err() {
+            return false;
+        }
+        self.stopped = session.sim_dataset_shared().map(|results| StoppedRun {
+            run_id,
+            results: std::sync::Arc::downgrade(&results),
+            points: all.points,
+            every: all.every,
+            at_limit: false,
+        });
+        self.cached_op_rev = None;
+        if matches!(self.status, SimRunStatus::Stopped { .. }) {
+            let summary = self.stopped_note(session).unwrap_or_default();
+            self.status = SimRunStatus::Stopped { summary };
+        }
+        true
     }
 }
 
@@ -600,14 +730,22 @@ impl LunarSchemUi {
     pub fn cancel_running_sim(&mut self) {
         let corner = self.sim_ui.active_corner.take();
         let so_far = self.sim_ui.preview.take();
-        let ends = self.sim_ui.take_running();
+        let stopped = self.sim_ui.active_run_id;
+        let mut ends = self.sim_ui.take_running();
         if ends.is_empty() {
             return;
         }
-        self.platform_requests.extend(ends);
         self.sim_ui.status = SimRunStatus::Idle;
         let with_layouts = corner.is_some_and(|c| c.with_layouts);
-        let kept = so_far.and_then(|results| self.keep_stopped_run(results, with_layouts));
+        let kept = stopped
+            .zip(so_far)
+            .and_then(|(run_id, results)| self.keep_stopped_run(run_id, results, with_layouts));
+        for end in &mut ends {
+            if let PlatformRequest::CancelSimulation { run_id, keep } = end {
+                *keep = kept.is_some() && stopped == Some(*run_id);
+            }
+        }
+        self.platform_requests.extend(ends);
         self.toasts.push(
             Severity::Info,
             kept.unwrap_or_else(|| "Simulation stopped. Nothing new was loaded.".to_owned()),
@@ -616,38 +754,28 @@ impl LunarSchemUi {
 
     /// Make what a stopped run had computed the results. Returns what to tell the user, or `None`
     /// when nothing was kept.
-    fn keep_stopped_run(&mut self, so_far: LiveResults, with_layouts: bool) -> Option<String> {
-        // The run was of a document that has been replaced.
-        if self.sim_ui.document_generation != self.session.document_generation() {
+    fn keep_stopped_run(
+        &mut self,
+        run_id: u64,
+        so_far: LiveResults,
+        with_layouts: bool,
+    ) -> Option<String> {
+        if !self
+            .sim_ui
+            .keep_part(&mut self.session, run_id, so_far, with_layouts, false)
+        {
             return None;
         }
-        let LiveResults {
-            dataset,
-            points,
-            every,
-        } = so_far;
-        let dataset = std::sync::Arc::unwrap_or_clone(dataset);
-        if dataset.plots.is_empty() {
-            return None;
-        }
-        let run_of = self.sim_ui.run_of.clone();
-        self.session
-            .keep_stopped_results(dataset, run_of, with_layouts)
-            .ok()?;
-        self.sim_ui.cached_op_rev = None;
-        self.sim_ui.broken_off = None;
-        let drawn = if every > 1 {
-            format!(" One in {every} is drawn.")
-        } else {
-            String::new()
-        };
-        self.sim_ui.status = SimRunStatus::Stopped {
-            summary: format!("Stopped after {points} points, before the end.{drawn}"),
-        };
+        let summary = self.stopped_note().unwrap_or_default();
+        self.sim_ui.status = SimRunStatus::Stopped { summary };
         self.finish_loaded_dataset();
-        Some(format!(
-            "Simulation stopped after {points} points. They stay in the waveforms.{drawn}"
-        ))
+        Some("Simulation stopped. What it had computed stays in the waveforms.".to_owned())
+    }
+
+    /// How far the run got whose results are on show, when it was stopped before its end.
+    #[must_use]
+    pub fn stopped_note(&self) -> Option<String> {
+        self.sim_ui.stopped_note(&self.session)
     }
 
     pub(crate) fn finish_loaded_dataset(&mut self) {

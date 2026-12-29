@@ -245,7 +245,7 @@ fn simulate_ribbon_drawer_and_f5_run_cancel_flow() -> Result<(), Box<dyn Error>>
     press_key(&mut app, &ctx, Key::F5);
     let reqs = app.drain_platform_requests();
     let [
-        PlatformRequest::CancelSimulation { run_id: ended },
+        PlatformRequest::CancelSimulation { run_id: ended, .. },
         PlatformRequest::RunSimulation { run_id, .. },
     ] = reqs.as_slice()
     else {
@@ -260,7 +260,7 @@ fn simulate_ribbon_drawer_and_f5_run_cancel_flow() -> Result<(), Box<dyn Error>>
     let cancel_reqs = app.drain_platform_requests();
     assert!(matches!(
         cancel_reqs.as_slice(),
-        [PlatformRequest::CancelSimulation { run_id: rid }] if *rid == run_id
+        [PlatformRequest::CancelSimulation { run_id: rid, .. }] if *rid == run_id
     ));
     Ok(())
 }
@@ -300,9 +300,51 @@ fn stop_keeps_what_the_run_had_computed() -> Result<(), Box<dyn Error>> {
     let kept = app.session.sim_dataset().ok_or("nothing kept")?;
     assert_eq!(kept.plots.len(), so_far.dataset.plots.len());
     assert!(!app.session.is_sim_stale());
+    // The simulator is asked for the rest, which takes the place of the part, under the same zoom.
+    assert!(app.drain_platform_requests().iter().any(|r| matches!(
+        r,
+        PlatformRequest::CancelSimulation { run_id: ended, keep: true } if *ended == run_id
+    )));
+    app.waveform_ui.x_range = Some((1e-6, 2e-6));
+    let all = LiveResults {
+        points: 4100,
+        every: 1,
+        ..so_far.clone()
+    };
+    app.deliver_stopped_results(run_id, tab_id, all.clone());
+    let note = app.stopped_note().ok_or("no note")?;
+    assert!(
+        note.contains("4100 points") && !note.contains("One in"),
+        "{note}"
+    );
+    assert_eq!(app.waveform_ui.x_range, Some((1e-6, 2e-6)));
     // A late answer of that run changes nothing.
     app.deliver_sim_result(run_id, tab_id, Err("killed".to_owned()));
     assert!(matches!(app.sim_ui.status, SimRunStatus::Stopped { .. }));
+
+    // Neither does the rest of it once other results are on show, which have no note.
+    app.session.execute(
+        "sim.load_raw",
+        &serde_json::json!({ "raw_base64": lunarschem_engine::base64::encode(&sample_tran_raw()) }),
+    )?;
+    let shown = app.session.sim_dataset_shared();
+    app.deliver_stopped_results(run_id, tab_id, all);
+    assert!(app.stopped_note().is_none());
+    assert_eq!(
+        shown.map(|d| Arc::as_ptr(&d)),
+        app.session.sim_dataset_shared().map(|d| Arc::as_ptr(&d))
+    );
+
+    // A run that reaches its time limit fails, and its points stay all the same.
+    let (run_id, tab_id) = start(&mut app)?;
+    app.deliver_stopped_results(run_id, tab_id, so_far.clone());
+    app.deliver_sim_result(run_id, tab_id, Err("time limit".to_owned()));
+    assert!(matches!(app.sim_ui.status, SimRunStatus::Failed { .. }));
+    let note = app.stopped_note().ok_or("no note at the limit")?;
+    assert!(
+        note.contains("by the time limit") && note.contains("4000 points"),
+        "{note}"
+    );
 
     // Another run gives way to F5, and a new document does not get the results of the old one.
     let (run_id, tab_id) = start(&mut app)?;
@@ -362,9 +404,9 @@ fn a_simulation_for_another_program_shows_in_the_window() -> Result<(), Box<dyn 
     let (id, run) = start(&mut app)?;
     app.cancel_running_sim();
     assert!(
-        app.drain_platform_requests()
-            .iter()
-            .any(|r| matches!(r, PlatformRequest::CancelSimulation { run_id } if *run_id == id))
+        app.drain_platform_requests().iter().any(
+            |r| matches!(r, PlatformRequest::CancelSimulation { run_id, .. } if *run_id == id)
+        )
     );
     let _ = app.finish_outside_run(tab, id, run.run());
     assert!(matches!(app.sim_ui.status, SimRunStatus::Idle));
@@ -1564,6 +1606,127 @@ fn source_popup_edits_vsource_and_commits_single_undo() -> Result<(), Box<dyn Er
         .and_then(|s| s.instances.get(vin_idx))
         .and_then(|i| i.props.get("value"));
     assert_eq!(val, Some("sin(0 1 1k)"));
+    Ok(())
+}
+
+/// The source popup of `Vin` in the inverter sample, with `value` set before it opens.
+fn open_vin_popup(
+    ctx: &egui::Context,
+    value: &str,
+) -> Result<(LunarSchemUi, usize), Box<dyn Error>> {
+    let mut app = LunarSchemUi::new();
+    let cmos = lunarschem_ui_egui::builtin_samples()
+        .iter()
+        .find(|s| s.id == "cmos_inverter")
+        .copied()
+        .ok_or("missing cmos_inverter sample")?;
+    app.load_sample(&cmos);
+    let vin = app
+        .session
+        .document
+        .as_schematic()
+        .and_then(|s| {
+            s.instances
+                .iter()
+                .position(|i| i.instance_name() == Some("Vin"))
+        })
+        .ok_or("missing Vin instance")?;
+    app.session.execute(
+        "sch.prop.set",
+        &serde_json::json!({
+            "target": { "kind": "instance", "index": vin }, "key": "value", "value": value,
+        }),
+    )?;
+    app.sync_from_revision();
+    run_frame(&mut app, ctx, default_input(1280.0, 800.0));
+    app.open_source_dialog(vin);
+    run_frame(&mut app, ctx, default_input(1280.0, 800.0));
+    run_frame(&mut app, ctx, default_input(1280.0, 800.0));
+    Ok((app, vin))
+}
+
+fn source_value(app: &LunarSchemUi, index: usize) -> Option<&str> {
+    let sch = app.session.document.as_schematic()?;
+    sch.instances.get(index)?.props.get("value")
+}
+
+/// Replace the text of the SPICE line, as with a click, Select All and Paste.
+fn paste_source_line(
+    app: &mut LunarSchemUi,
+    ctx: &egui::Context,
+    text: &str,
+) -> Result<(), Box<dyn Error>> {
+    let line = app.last_layout.control_rects.get("modal.source.line");
+    let line = line.copied().ok_or("missing the SPICE line")?;
+    click_at(app, ctx, line.center(), false);
+    let mut input = default_input(1280.0, 800.0);
+    input.events.push(egui::Event::Key {
+        key: Key::A,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::COMMAND,
+    });
+    input.events.push(egui::Event::Paste(text.to_owned()));
+    run_frame(app, ctx, input);
+    Ok(())
+}
+
+#[test]
+fn a_spice_line_pasted_into_the_source_popup_fills_the_form() -> Result<(), Box<dyn Error>> {
+    let ctx = egui::Context::default();
+    let (mut app, vin) = open_vin_popup(&ctx, "1")?;
+    paste_source_line(&mut app, &ctx, "pulse(0 1.8 34n 0.1n)")?;
+    // The form waits until the line is finished.
+    let dialog = app.source_dialog.as_ref().ok_or("the popup closed")?;
+    assert_ne!(dialog.spec.pulse.delay, "34n");
+    press_key(&mut app, &ctx, Key::Tab);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    let dialog = app.source_dialog.as_ref().ok_or("the popup closed")?;
+    assert_eq!(dialog.spec.pulse.delay, "34n");
+
+    // The line is applied as it was typed: no value that was left out is filled in.
+    press_key(&mut app, &ctx, Key::Enter);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(app.source_dialog.is_none());
+    assert_eq!(source_value(&app, vin), Some("pulse(0 1.8 34n 0.1n)"));
+    Ok(())
+}
+
+#[test]
+fn enter_in_the_spice_line_applies_what_the_form_cannot_show() -> Result<(), Box<dyn Error>> {
+    let ctx = egui::Context::default();
+    let (mut app, vin) = open_vin_popup(&ctx, "1")?;
+    paste_source_line(&mut app, &ctx, "trnoise(1m 1u 0 0)")?;
+    press_key(&mut app, &ctx, Key::Enter);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(app.source_dialog.is_none());
+    assert_eq!(source_value(&app, vin), Some("trnoise(1m 1u 0 0)"));
+    Ok(())
+}
+
+#[test]
+fn the_source_popup_changes_a_value_only_when_it_was_edited() -> Result<(), Box<dyn Error>> {
+    let ctx = egui::Context::default();
+    let (mut app, vin) = open_vin_popup(&ctx, "PULSE(0 1.8 34n 0.1n)")?;
+    press_key(&mut app, &ctx, Key::Enter);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(app.source_dialog.is_none());
+    assert_eq!(source_value(&app, vin), Some("PULSE(0 1.8 34n 0.1n)"));
+
+    // A preset after a typed line wins over it.
+    let (mut app, vin) = open_vin_popup(&ctx, "1")?;
+    paste_source_line(&mut app, &ctx, "3")?;
+    let preset = app
+        .last_layout
+        .control_rects
+        .get("inspector.vsource.preset.dc1v8");
+    let preset = preset.copied().ok_or("missing the 1.8 V preset")?;
+    click_at(&mut app, &ctx, preset.center(), false);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    press_key(&mut app, &ctx, Key::Enter);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert_eq!(source_value(&app, vin), Some("1.8"));
     Ok(())
 }
 

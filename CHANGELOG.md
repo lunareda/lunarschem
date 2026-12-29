@@ -2,7 +2,25 @@
 
 All notable changes to **LunarSchem** are documented in this file.
 
-## [0.1.0] - 2026-12-28
+## [0.1.1] - 2026-12-29
+
+Fixes from the first use of 0.1.0, most of them for waveforms and long simulations.
+
+### Changed
+- **Voltage and current sources:** the SPICE line in a source's form can be edited, and what you type is applied as you typed it. Before, **OK** added default times to a short `pulse` line, which changed the signal.
+- **Stop and the time limit:** a run that you stop, or that reaches its time limit, keeps every point up to there. A line above the plot says how far it got. Before, a stopped run kept only part of its points, and a run at its time limit lost them all.
+
+### Fixed
+- **Zoomed waveforms:** a line reaches both sides of the view and keeps its slope. It ended early before, and was missing when the view lay between two points.
+- **X-Y plots:** the curve of a long run keeps its shape. Zoom and pan act on the plot's own axis, the pointer reads the values and the time of the curve, and every corner is drawn.
+- **Plots with corners:** dashed lines with many points no longer slow the window down.
+- **Long runs:** the live preview of a run with over a million points no longer holds up **Stop**.
+- **Component picker:** it lists the symbols in your project's folders, also on a new sheet, and follows a file that you rename or delete in the workspace. A symbol had to be opened and saved once before. A schematic that is already saved keeps the old name of a renamed symbol.
+- **Make Layout:** LibreLane finds Docker when LunarSchem was opened from the Finder, and the message is readable when Docker is missing.
+- **New layouts:** the save dialog opens in the project's `layout` folder.
+- **Command line:** layout runs of two projects no longer share a work folder.
+
+## [0.1.0] - 2026-12-29
 
 The first announced version of LunarSchem. LunarSchem is an open-source app for chip design: draw a circuit, simulate it with ngspice, read the waveforms, and draw and check the layout, all in one app, on macOS, Windows and Linux. You can draw and simulate in your browser too. The [docs](https://docs.lunareda.org) take you from your first schematic to a checked layout.
 

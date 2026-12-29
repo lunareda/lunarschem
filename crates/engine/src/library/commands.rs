@@ -214,48 +214,50 @@ impl Session {
         let mut seen_ids = BTreeSet::new();
 
         // 1. Project library (highest precedence).
-        let proj_names = self.library.symbol_names();
         libraries.push(LibraryInfo {
             name: "project".to_owned(),
             kind: LibraryKind::Project,
             root_path: None,
-            symbol_count: proj_names.len(),
+            symbol_count: self.library.symbol_count(),
             model_dirs: Vec::new(),
         });
-        for key in proj_names {
-            if let Some(sym) = self.library.resolve_symbol(key) {
-                let norm_id = key.to_owned();
-                seen_ids.insert(norm_id.clone());
-                // Imported third-party models live under `downloaded/<library>/`.
-                let downloaded = norm_id.strip_prefix("downloaded/");
-                let (library, kind, category) = match downloaded {
-                    Some(rest) => (
-                        "downloaded",
-                        LibraryKind::Downloaded,
-                        rest.split_once('/')
-                            .map_or("downloaded", |(lib, _)| lib)
-                            .to_owned(),
-                    ),
-                    None => (
-                        "project",
-                        LibraryKind::Project,
-                        norm_id
-                            .split_once('/')
-                            .map_or_else(|| "project".to_owned(), |(dir, _)| dir.to_owned()),
-                    ),
-                };
-                entries.push(CatalogEntry {
-                    id: norm_id.clone(),
-                    name: symbol_display_name(&norm_id),
-                    library: library.to_owned(),
-                    library_kind: kind,
-                    category,
-                    device_type: sym.props.get("type").map(str::to_owned),
-                    description: sym.props.get("description").unwrap_or("").to_owned(),
-                    keywords: vec![library.to_owned()],
-                    pin_count: Some(sym.pins.len()),
-                });
-            }
+        let folder = self
+            .folder_symbols
+            .iter()
+            .filter(|(name, _)| !self.library.contains_symbol_path(name))
+            .map(|(name, sym)| (name.as_str(), sym));
+        for (key, sym) in self.library.symbols().chain(folder) {
+            let norm_id = key.to_owned();
+            seen_ids.insert(norm_id.clone());
+            // Imported third-party models live under `downloaded/<library>/`.
+            let downloaded = norm_id.strip_prefix("downloaded/");
+            let (library, kind, category) = match downloaded {
+                Some(rest) => (
+                    "downloaded",
+                    LibraryKind::Downloaded,
+                    rest.split_once('/')
+                        .map_or("downloaded", |(lib, _)| lib)
+                        .to_owned(),
+                ),
+                None => (
+                    "project",
+                    LibraryKind::Project,
+                    norm_id
+                        .split_once('/')
+                        .map_or_else(|| "project".to_owned(), |(dir, _)| dir.to_owned()),
+                ),
+            };
+            entries.push(CatalogEntry {
+                id: norm_id.clone(),
+                name: symbol_display_name(&norm_id),
+                library: library.to_owned(),
+                library_kind: kind,
+                category,
+                device_type: sym.props.get("type").map(str::to_owned),
+                description: sym.props.get("description").unwrap_or("").to_owned(),
+                keywords: vec![library.to_owned()],
+                pin_count: Some(sym.pins.len()),
+            });
         }
 
         // 2. Attached external providers (PDK + User directories).

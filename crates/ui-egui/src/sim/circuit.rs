@@ -61,7 +61,10 @@ impl SimUiState {
             .drain(..)
             .filter(|run| run.early.is_none())
             .filter_map(|run| run.run_id)
-            .map(|run_id| PlatformRequest::CancelSimulation { run_id })
+            .map(|run_id| PlatformRequest::CancelSimulation {
+                run_id,
+                keep: false,
+            })
             .collect()
     }
 
@@ -71,10 +74,14 @@ impl SimUiState {
         let extraction = self.extracting.take();
         let run_id = self.active_run_id.take();
         self.preview = None;
+        self.at_limit = None;
         if let Some(Extracting { run_id, .. }) = extraction {
             ends.push(PlatformRequest::CancelLayoutCheck { run_id });
         } else if let Some(run_id) = run_id {
-            ends.push(PlatformRequest::CancelSimulation { run_id });
+            ends.push(PlatformRequest::CancelSimulation {
+                run_id,
+                keep: false,
+            });
         }
         ends
     }
