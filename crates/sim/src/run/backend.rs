@@ -110,8 +110,8 @@ pub trait SimBackend: Send + Sync + std::fmt::Debug {
     }
 
     /// As [`SimBackend::run_until`], handing `watch` what the simulator has computed so far while
-    /// it runs. When the run is stopped while `keep` is set, `watch` gets everything it had
-    /// computed as its last. A backend that cannot tell simply runs to the end.
+    /// it runs. When the run reaches its time limit, or is stopped while `keep` is set, `watch` gets
+    /// everything it had computed as its last. A backend that cannot tell simply runs to the end.
     ///
     /// # Errors
     /// As [`SimBackend::run_until`].

@@ -335,6 +335,17 @@ fn stop_keeps_what_the_run_had_computed() -> Result<(), Box<dyn Error>> {
         app.session.sim_dataset_shared().map(|d| Arc::as_ptr(&d))
     );
 
+    // A run that reaches its time limit fails, and its points stay all the same.
+    let (run_id, tab_id) = start(&mut app)?;
+    app.deliver_stopped_results(run_id, tab_id, so_far.clone());
+    app.deliver_sim_result(run_id, tab_id, Err("time limit".to_owned()));
+    assert!(matches!(app.sim_ui.status, SimRunStatus::Failed { .. }));
+    let note = app.stopped_note().ok_or("no note at the limit")?;
+    assert!(
+        note.contains("by the time limit") && note.contains("4000 points"),
+        "{note}"
+    );
+
     // Another run gives way to F5, and a new document does not get the results of the old one.
     let (run_id, tab_id) = start(&mut app)?;
     app.deliver_sim_preview(run_id, tab_id, so_far);

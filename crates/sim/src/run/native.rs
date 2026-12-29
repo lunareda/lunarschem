@@ -456,8 +456,7 @@ impl NativeNgspiceBackend {
                     if stopped || started.elapsed() >= deadline {
                         let _ = child.kill();
                         let _ = child.wait();
-                        if stopped
-                            && keep.load(Ordering::SeqCst)
+                        if (!stopped || keep.load(Ordering::SeqCst))
                             && let Some(watch) = watch.as_mut()
                             && let Some(all) = preview(watched_path, self.max_raw_bytes)
                         {

@@ -74,6 +74,7 @@ impl SimUiState {
         let extraction = self.extracting.take();
         let run_id = self.active_run_id.take();
         self.preview = None;
+        self.at_limit = None;
         if let Some(Extracting { run_id, .. }) = extraction {
             ends.push(PlatformRequest::CancelLayoutCheck { run_id });
         } else if let Some(run_id) = run_id {

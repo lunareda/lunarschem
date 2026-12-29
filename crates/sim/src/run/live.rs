@@ -19,7 +19,7 @@ pub struct LivePreview {
     pub points: usize,
     /// One point in `every` is in `raw`, and always the newest.
     pub every: usize,
-    /// The run was stopped, and this is all it computed.
+    /// The run was stopped or reached its time limit, and this is all it computed.
     pub last: bool,
 }
 

@@ -32,7 +32,7 @@ struct SimWorkerEvent {
 
 enum News {
     SoFar(LiveResults),
-    /// All that a stopped run had computed.
+    /// All that a run had computed when it was stopped or reached its time limit.
     Stopped(LiveResults),
     Done(Result<SimDelivery, String>),
 }
