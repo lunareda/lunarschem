@@ -4,7 +4,7 @@ members = ["crates/*", "apps/*", "xtask"]
 exclude = ["reference"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 license = "GPL-3.0-or-later"
 rust-version = "1.88"
@@ -29,11 +29,11 @@ lunarschem-ui-egui = { path = "crates/ui-egui" }
 lunarschem-update = { path = "crates/update" }
 
 # LunarWave (its own repository), pinned to a release tag
-lunarwave = { git = "https://github.com/lunareda/lunarwave.git", tag = "v0.6.3" }
-lunarwave-raw = { git = "https://github.com/lunareda/lunarwave.git", tag = "v0.6.3" }
-lunarwave-vcd = { git = "https://github.com/lunareda/lunarwave.git", tag = "v0.6.3" }
-lunarwave-fst = { git = "https://github.com/lunareda/lunarwave.git", tag = "v0.6.3" }
-lunarwave-egui = { git = "https://github.com/lunareda/lunarwave.git", tag = "v0.6.3" }
+lunarwave = { git = "https://github.com/lunareda/lunarwave.git", tag = "v0.6.4" }
+lunarwave-raw = { git = "https://github.com/lunareda/lunarwave.git", tag = "v0.6.4" }
+lunarwave-vcd = { git = "https://github.com/lunareda/lunarwave.git", tag = "v0.6.4" }
+lunarwave-fst = { git = "https://github.com/lunareda/lunarwave.git", tag = "v0.6.4" }
+lunarwave-egui = { git = "https://github.com/lunareda/lunarwave.git", tag = "v0.6.4" }
 
 # LunarLayout (its own repository), pinned to a release tag
 lunarlayout = { git = "https://github.com/lunareda/lunarlayout.git", tag = "v0.5.4" }

@@ -7,13 +7,22 @@
 ## Active Focus
 - **"Check GDSII connections" switch (2026-12-27):** on the Extraction and LVS pages, `check_connections` on the
   commands, `--no-connection-check` on the command line; on by default, off in the extraction a simulation makes.
-  Pinned: LunarLayout `v0.5.4`, LunarWave `v0.6.3`. *Checked:* `cargo xtask verify` and the desktop app. *Not checked:*
+  Pinned: LunarLayout `v0.5.4`, LunarWave `v0.6.4`. *Checked:* `cargo xtask verify` and the desktop app. *Not checked:*
   a browser for the switch, Linux, Windows.
 - **Current milestone:** v0.1.0 release preparation (target 2026-12-29), tracked in
   [`plan/release-readiness.md`](./release-readiness.md).
 - **Public start (2026-12-28):** the order of the steps, from the freeze to `v0.1.0`, is in item H of that file.
 
 ## Last Completed Slice
+- **Version 0.1.1 (2026-12-29):** the fixes from the first use of 0.1.0. LunarWave `v0.6.4` brings the zoomed lines and the X-Y panes.
+  - The component picker lists the symbols of the project's folders (`platform_io/folder_symbols.rs` in the desktop app,
+    `library/folder_symbols.rs` in the engine). They are read in a thread: 500 files took 0.6 to 5.9 s on a Windows PC. At most 500 are
+    read. A renamed symbol keeps its old name in saved schematics.
+  - The SPICE line of a source can be edited in its form. A typed or opened line is written as it stands.
+  - LibreLane gets the Docker that LunarSchem found; layout runs of two projects have a work folder each; a new layout is saved in `layout/`.
+  - *Checked:* the tests of the workspace, clippy, the desktop app on macOS; the picker on screen on Ubuntu.
+    *Not checked:* the picker on screen on Windows, a browser.
+  - *Open:* issue 13 (Make Symbol without a `designs/` folder saves in the main folder), Shift + wheel in the waveforms on Linux.
 - **A run that ends early keeps every point (2026-12-29), for 0.1.1:** Stop kept the preview, which has at most 16 MB of rows. After 2 ms of
   a fast pulse one point in seven was left, and its edges looked slanted.
   - `SimBackend::run_watched` takes `keep`. When it is set, a stopped run gives the whole result file as its last `LivePreview` before
