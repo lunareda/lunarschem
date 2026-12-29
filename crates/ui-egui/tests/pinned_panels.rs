@@ -572,7 +572,7 @@ fn closing_a_tab_cancels_its_run() -> Result<(), String> {
         assert!(
             requests.iter().any(|r| matches!(
                 r,
-                PlatformRequest::CancelSimulation { run_id } if *run_id == run
+                PlatformRequest::CancelSimulation { run_id, .. } if *run_id == run
             )),
             "behind={behind}: {requests:?}"
         );

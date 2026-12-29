@@ -191,6 +191,22 @@ impl LunarSchemUi {
         }
     }
 
+    /// Show everything that run `run_id` had computed when the user stopped it. The view stays as it is.
+    pub fn deliver_stopped_results(&mut self, run_id: u64, tab_id: u64, results: LiveResults) {
+        let Some(tab) = self.sim_tab(tab_id) else {
+            return;
+        };
+        if tab.sim_ui.complete_stopped(tab.session, run_id, results)
+            && let Some(dataset) = tab.session.sim_dataset()
+        {
+            // As for results that still arrive, which leave the zoom and the cursors alone.
+            let live = std::mem::replace(&mut tab.waveform_ui.extras.live, true);
+            tab.waveform_ui
+                .reconcile_dataset(dataset, tab.session.revision());
+            tab.waveform_ui.extras.live = live;
+        }
+    }
+
     /// Show that another program, such as `lunarschem-cli connect`, started `command_id` in the document in
     /// front, when that is a simulation. Returns the run's id, by which Stop names it.
     pub fn begin_outside_run(&mut self, command_id: &str) -> u64 {

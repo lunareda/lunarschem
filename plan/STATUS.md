@@ -14,6 +14,14 @@
 - **Public start (2026-12-28):** the order of the steps, from the freeze to `v0.1.0`, is in item H of that file.
 
 ## Last Completed Slice
+- **A stopped run keeps every point (2026-12-29), for 0.1.1:** Stop kept the preview, which has at most 16 MB of rows. After 2 ms of
+  a fast pulse one point in seven was left, and its edges looked slanted.
+  - `SimBackend::run_watched` takes `keep`. When it is set, a stopped run gives the whole result file as its last `LivePreview` before
+    the file is deleted. The part shows at once and the rest takes its place under the same zoom (`deliver_stopped_results`), unless
+    other results are on show by then. Only Stop asks for it, not a new run or closing the app.
+  - A line above the plot says how far the run got (`stopped_note`) for as long as its results are on show.
+  - *Checked:* clippy, the tests of the workspace, a stopped run with ngspice, the desktop app on macOS. *Not checked:* Windows, Linux.
+    *Known:* a run that reaches its time limit still loses its results; a file laid over a stopped run takes the note away.
 - **Version 0.1.0, the first announced version (2026-12-28):** the fixes from the Windows tests of 0.0.4, and a warning for a missing cell.
   - `NotingResolver` (`crates/engine/src/library/catalog.rs`) notes when one of xschem's parts answers for a name without a folder, such
     as `scope.sym`, and the netlist carries it as `ConnectivityDiagnostic::StandIn`. Nothing else changes: 358 example sheets have the

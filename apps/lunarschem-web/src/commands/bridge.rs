@@ -639,7 +639,7 @@ pub fn handle_web_platform_requests(ui: &mut LunarSchemUi, hosts: &mut WebHosts)
                     cosim,
                 );
             }
-            PlatformRequest::CancelSimulation { run_id } => {
+            PlatformRequest::CancelSimulation { run_id, .. } => {
                 hosts.sim.dispatch_cancel(run_id);
             }
             // Checks and digital runs in the browser go to the Local Bridge.

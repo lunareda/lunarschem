@@ -160,6 +160,9 @@ fn show_waveform_contents(
         ui_state.waveform_ui.extras.live = preview.is_some() || ui_state.session.sim_live();
         if let Some(preview) = &preview {
             show_preview_strip(ui_state, ui, theme, preview);
+        } else if let Some(note) = ui_state.stopped_note() {
+            let shown = ui.label(RichText::new(note).small().color(theme.warning));
+            layout.register_rect("waveform.stopped", shown.rect);
         }
         ui_state.waveform_ui.reconcile_dataset(&dataset, rev);
         let active = dataset.plots.get(ui_state.waveform_ui.active_plot_idx);

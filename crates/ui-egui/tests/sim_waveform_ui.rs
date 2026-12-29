@@ -245,7 +245,7 @@ fn simulate_ribbon_drawer_and_f5_run_cancel_flow() -> Result<(), Box<dyn Error>>
     press_key(&mut app, &ctx, Key::F5);
     let reqs = app.drain_platform_requests();
     let [
-        PlatformRequest::CancelSimulation { run_id: ended },
+        PlatformRequest::CancelSimulation { run_id: ended, .. },
         PlatformRequest::RunSimulation { run_id, .. },
     ] = reqs.as_slice()
     else {
@@ -260,7 +260,7 @@ fn simulate_ribbon_drawer_and_f5_run_cancel_flow() -> Result<(), Box<dyn Error>>
     let cancel_reqs = app.drain_platform_requests();
     assert!(matches!(
         cancel_reqs.as_slice(),
-        [PlatformRequest::CancelSimulation { run_id: rid }] if *rid == run_id
+        [PlatformRequest::CancelSimulation { run_id: rid, .. }] if *rid == run_id
     ));
     Ok(())
 }
@@ -300,9 +300,40 @@ fn stop_keeps_what_the_run_had_computed() -> Result<(), Box<dyn Error>> {
     let kept = app.session.sim_dataset().ok_or("nothing kept")?;
     assert_eq!(kept.plots.len(), so_far.dataset.plots.len());
     assert!(!app.session.is_sim_stale());
+    // The simulator is asked for the rest, which takes the place of the part, under the same zoom.
+    assert!(app.drain_platform_requests().iter().any(|r| matches!(
+        r,
+        PlatformRequest::CancelSimulation { run_id: ended, keep: true } if *ended == run_id
+    )));
+    app.waveform_ui.x_range = Some((1e-6, 2e-6));
+    let all = LiveResults {
+        points: 4100,
+        every: 1,
+        ..so_far.clone()
+    };
+    app.deliver_stopped_results(run_id, tab_id, all.clone());
+    let note = app.stopped_note().ok_or("no note")?;
+    assert!(
+        note.contains("4100 points") && !note.contains("One in"),
+        "{note}"
+    );
+    assert_eq!(app.waveform_ui.x_range, Some((1e-6, 2e-6)));
     // A late answer of that run changes nothing.
     app.deliver_sim_result(run_id, tab_id, Err("killed".to_owned()));
     assert!(matches!(app.sim_ui.status, SimRunStatus::Stopped { .. }));
+
+    // Neither does the rest of it once other results are on show, which have no note.
+    app.session.execute(
+        "sim.load_raw",
+        &serde_json::json!({ "raw_base64": lunarschem_engine::base64::encode(&sample_tran_raw()) }),
+    )?;
+    let shown = app.session.sim_dataset_shared();
+    app.deliver_stopped_results(run_id, tab_id, all);
+    assert!(app.stopped_note().is_none());
+    assert_eq!(
+        shown.map(|d| Arc::as_ptr(&d)),
+        app.session.sim_dataset_shared().map(|d| Arc::as_ptr(&d))
+    );
 
     // Another run gives way to F5, and a new document does not get the results of the old one.
     let (run_id, tab_id) = start(&mut app)?;
@@ -362,9 +393,9 @@ fn a_simulation_for_another_program_shows_in_the_window() -> Result<(), Box<dyn 
     let (id, run) = start(&mut app)?;
     app.cancel_running_sim();
     assert!(
-        app.drain_platform_requests()
-            .iter()
-            .any(|r| matches!(r, PlatformRequest::CancelSimulation { run_id } if *run_id == id))
+        app.drain_platform_requests().iter().any(
+            |r| matches!(r, PlatformRequest::CancelSimulation { run_id, .. } if *run_id == id)
+        )
     );
     let _ = app.finish_outside_run(tab, id, run.run());
     assert!(matches!(app.sim_ui.status, SimRunStatus::Idle));

@@ -19,6 +19,8 @@ pub struct LivePreview {
     pub points: usize,
     /// One point in `every` is in `raw`, and always the newest.
     pub every: usize,
+    /// The run was stopped, and this is all it computed.
+    pub last: bool,
 }
 
 /// The newest analysis in the file at `path`, at most about `max_bytes` of its rows. `None` until
@@ -88,7 +90,12 @@ pub fn preview(path: &Path, max_bytes: usize) -> Option<LivePreview> {
                 file.read_exact(&mut raw[start..]).ok()?;
             }
         }
-        return Some(LivePreview { raw, points, every });
+        return Some(LivePreview {
+            raw,
+            points,
+            every,
+            last: false,
+        });
     }
 }
 

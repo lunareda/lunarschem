@@ -60,6 +60,23 @@ impl Session {
         Ok(())
     }
 
+    /// Put `dataset`, everything that a stopped run had computed, in place of the part of it that
+    /// [`Self::keep_stopped_results`] kept.
+    ///
+    /// # Errors
+    /// There is nothing in `dataset`.
+    pub fn complete_stopped_results(
+        &mut self,
+        dataset: WaveformDataset,
+    ) -> Result<(), EngineError> {
+        if dataset.plots.is_empty() {
+            return Err(EngineError::InvalidParams("no results".into()));
+        }
+        self.sim_dataset = Some(std::sync::Arc::new(dataset));
+        self.bump_revision();
+        Ok(())
+    }
+
     /// True while live results are still arriving.
     #[must_use]
     pub const fn sim_live(&self) -> bool {

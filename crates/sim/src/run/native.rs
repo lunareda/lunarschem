@@ -119,16 +119,17 @@ impl SimBackend for NativeNgspiceBackend {
     }
 
     fn run_until(&self, request: &SimRequest, stop: &AtomicBool) -> Result<SimOutput, SimError> {
-        self.execute(request, stop, None)
+        self.execute(request, stop, &AtomicBool::new(false), None)
     }
 
     fn run_watched(
         &self,
         request: &SimRequest,
         stop: &AtomicBool,
+        keep: &AtomicBool,
         watch: &mut dyn FnMut(LivePreview),
     ) -> Result<SimOutput, SimError> {
-        self.execute(request, stop, Some(watch))
+        self.execute(request, stop, keep, Some(watch))
     }
 }
 
@@ -143,12 +144,13 @@ impl NativeNgspiceBackend {
         &self,
         request: &SimRequest,
         stop: &AtomicBool,
+        keep: &AtomicBool,
         mut watch: Option<&mut dyn FnMut(LivePreview)>,
     ) -> Result<SimOutput, SimError> {
         let first = watch
             .as_mut()
             .map(|w| &mut **w as &mut dyn FnMut(LivePreview));
-        let result = self.execute_once(request, stop, first, false);
+        let result = self.execute_once(request, stop, keep, first, false);
         let nothing = match &result {
             Ok(output) => output.log.contains(NOTHING_WRITTEN),
             Err(e) => {
@@ -157,7 +159,7 @@ impl NativeNgspiceBackend {
             }
         };
         if nothing && !stop.load(Ordering::Relaxed) {
-            return self.execute_once(request, stop, watch, true);
+            return self.execute_once(request, stop, keep, watch, true);
         }
         result
     }
@@ -166,6 +168,7 @@ impl NativeNgspiceBackend {
         &self,
         request: &SimRequest,
         stop: &AtomicBool,
+        keep: &AtomicBool,
         mut watch: Option<&mut dyn FnMut(LivePreview)>,
         drop_empty: bool,
     ) -> Result<SimOutput, SimError> {
@@ -453,6 +456,13 @@ impl NativeNgspiceBackend {
                     if stopped || started.elapsed() >= deadline {
                         let _ = child.kill();
                         let _ = child.wait();
+                        if stopped
+                            && keep.load(Ordering::SeqCst)
+                            && let Some(watch) = watch.as_mut()
+                            && let Some(all) = preview(watched_path, self.max_raw_bytes)
+                        {
+                            watch(LivePreview { last: true, ..all });
+                        }
                         join_log_thread(stdout_handle);
                         join_log_thread(stderr_handle);
                         return Err(if stopped {

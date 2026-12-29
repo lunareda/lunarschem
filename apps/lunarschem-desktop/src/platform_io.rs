@@ -875,8 +875,8 @@ pub(crate) fn process_platform_requests_with_env(
                 );
                 Ok(())
             }
-            PlatformRequest::CancelSimulation { run_id } => {
-                sim_host.cancel(run_id);
+            PlatformRequest::CancelSimulation { run_id, keep } => {
+                sim_host.cancel(run_id, keep);
                 Ok(())
             }
             PlatformRequest::RunHdl {
