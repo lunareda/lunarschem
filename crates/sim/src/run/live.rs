@@ -27,6 +27,21 @@ pub struct LivePreview {
 /// there is a complete row, or when the file is not a binary `.raw` file.
 #[must_use]
 pub fn preview(path: &Path, max_bytes: usize) -> Option<LivePreview> {
+    preview_unless(path, max_bytes, &|| false)
+}
+
+/// Bytes read at once when only some of the rows are wanted.
+const BLOCK: usize = 1024 * 1024;
+/// Rows further apart than this are read one by one: finding a row takes about as long as reading
+/// this many bytes.
+const FAR_APART: usize = 4096;
+
+/// As [`preview`], and `None` as soon as `ended` says that nobody waits for it any more.
+pub(crate) fn preview_unless(
+    path: &Path,
+    max_bytes: usize,
+    ended: &dyn Fn() -> bool,
+) -> Option<LivePreview> {
     let mut file = File::open(path).ok()?;
     let length = file.metadata().ok()?.len();
     let mut at = 0u64;
@@ -81,8 +96,33 @@ pub fn preview(path: &Path, max_bytes: usize) -> Option<LivePreview> {
             let start = raw.len();
             raw.resize(start + points * row, 0);
             file.read_exact(&mut raw[start..]).ok()?;
+        } else if every * row <= FAR_APART {
+            // Whole strides, so that the wanted row is always the first of its stride.
+            let stride = every * row;
+            let mut block = vec![0u8; (BLOCK / stride).max(1) * stride];
+            let mut left = points * row;
+            file.seek(SeekFrom::Start(data)).ok()?;
+            while left > 0 {
+                if ended() {
+                    return None;
+                }
+                let size = left.min(block.len());
+                let part = block.get_mut(..size)?;
+                file.read_exact(part).ok()?;
+                left -= part.len();
+                for kept in part.chunks(stride) {
+                    raw.extend_from_slice(kept.get(..row)?);
+                }
+                // The newest row, unless its stride begins with it.
+                if left == 0 && !(points - 1).is_multiple_of(every) {
+                    raw.extend_from_slice(part.get(part.len() - row..)?);
+                }
+            }
         } else {
-            for index in rows {
+            for (done, index) in rows.into_iter().enumerate() {
+                if done % 1024 == 0 && ended() {
+                    return None;
+                }
                 file.seek(SeekFrom::Start(data + (index * row) as u64))
                     .ok()?;
                 let start = raw.len();

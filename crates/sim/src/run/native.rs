@@ -30,7 +30,7 @@ use crate::deck::trim::trim_deck;
 use crate::measure::{EMPTY_VECTOR, NOTHING_WRITTEN, with_measure_capture, without_empty_vectors};
 use crate::raw::MAX_RAW_BYTES;
 use crate::run::launch::retry_busy;
-use crate::run::live::{LivePreview, preview};
+use crate::run::live::{LivePreview, preview, preview_unless};
 use crate::run::{raw_columns, written};
 use crate::safety::{validate_project_file, validate_run_deck, validate_run_file};
 use crate::spiceinit::sanitize_spiceinit;
@@ -440,14 +440,17 @@ impl NativeNgspiceBackend {
             if let Some(watch) = watch.as_mut()
                 && looked.elapsed() >= LOOK_EVERY
             {
-                looked = Instant::now();
                 let size = fs::metadata(watched_path).map_or(0, |m| m.len());
                 if size != written {
                     written = size;
-                    if let Some(partial) = preview(watched_path, PREVIEW_BYTES) {
+                    // Stop and the time limit do not wait for a preview.
+                    let ended = || stop.load(Ordering::SeqCst) || started.elapsed() >= deadline;
+                    if let Some(partial) = preview_unless(watched_path, PREVIEW_BYTES, &ended) {
                         watch(partial);
                     }
                 }
+                // From its end, so that slow looks do not follow each other without a pause.
+                looked = Instant::now();
             }
             match child.try_wait() {
                 Ok(Some(status)) => break status,

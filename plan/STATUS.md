@@ -24,6 +24,9 @@
     *Known:* a file laid over a stopped run takes the note away.
   - A run that reaches its time limit keeps its points the same way. It lost them all. It still counts as failed, and of several
     corners only the first one's part is kept.
+  - The preview of a run with few signals and over a million points took 0.5 s on macOS and 5.5 s on Windows, one read for each row,
+    and Stop waited for it. Rows that are close together are read in blocks of 1 MB (0.01 s on macOS), and Stop and the time limit
+    end a preview under way. *Not checked:* the new time on Windows.
 - **Version 0.1.0, the first announced version (2026-12-28):** the fixes from the Windows tests of 0.0.4, and a warning for a missing cell.
   - `NotingResolver` (`crates/engine/src/library/catalog.rs`) notes when one of xschem's parts answers for a name without a folder, such
     as `scope.sym`, and the netlist carries it as `ConnectivityDiagnostic::StandIn`. Nothing else changes: 358 example sheets have the
