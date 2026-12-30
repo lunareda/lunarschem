@@ -5,10 +5,12 @@
 
 # LunarSchem
 
-**Open-source chip design, from schematic to layout.**
+**An integrated environment for open-source circuit and chip design.**
 
-Draw a circuit, simulate it, read the waveforms, and draw and check the layout, all in one app.<br>
-On your desktop or in your browser, written in Rust.
+Draw schematics, simulate analog and digital circuits together, and check the physical layout.<br>
+Compare waveforms before and after extraction to see how the wiring affects your circuit.
+
+Built in Rust for macOS, Linux and Windows. You can also draw and simulate in your browser.
 
 [![Checks](https://github.com/lunareda/lunarschem/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/lunareda/lunarschem/actions/workflows/check.yml)
 [![PDK checks, nightly](https://github.com/lunareda/lunarschem/actions/workflows/pdk-full.yml/badge.svg?branch=main)](https://github.com/lunareda/lunarschem/actions/workflows/pdk-full.yml)
@@ -28,20 +30,28 @@ On your desktop or in your browser, written in Rust.
 
 </div>
 
-## What you can do with it
+## Design and verify a circuit
 
-- **Draw schematics.** Place parts, wire them, build hierarchies, and catch electrical errors before you simulate.
-  Files are plain text that reads well in a diff, and xschem `.sch` and `.sym` files open and save too.
-- **Simulate analog and digital together.** ngspice comes with the app. Put a Verilog or VHDL block next to transistors
-  and run both on one time axis, with Icarus Verilog, Verilator or GHDL.
-- **Read the waveforms.** [LunarWave](https://github.com/lunareda/lunarwave) is built in: panes, cursors, measurements,
-  Bode plots and expressions.
-- **Draw and check the layout.** [LunarLayout](https://github.com/lunareda/lunarlayout) is built in: pick a transistor in
-  the schematic and it is marked in the layout. DRC, LVS and extraction run with Magic, KLayout and Netgen.
-- **Go from Verilog to a layout.** Write and test the code in the app, then make a standard-cell layout with LibreLane.
-- **Use open PDKs.** SKY130, GF180MCU and IHP SG13G2 are found when they are installed, with corners and temperatures.
-- **Automate it.** Everything the app does is a command, for Lua, Tcl and Python scripts, the command line and AI agents.
-  The AI Assistant's edits wait for your review unless you choose otherwise, and one switch turns all AI features off.
+LunarSchem brings the [LunarEDA](https://github.com/lunareda) tools together in one application.
+Follow the [PWM LED driver tutorial](https://docs.lunareda.org/start/mixed-led-driver/) to simulate
+a Verilog controller with a transistor output stage and check the layout. Then run the circuit
+[with and without the wiring capacitance](https://docs.lunareda.org/guides/layout/#simulate-with-the-layouts-wires)
+and compare the output waveforms.
+
+- **Capture schematics.** Place and wire parts, build hierarchies and check electrical connections.
+  Plain-text design files are easy to review in a diff. Open and save xschem `.sch` and `.sym` files too.
+- **Simulate mixed signals.** Use the included ngspice simulator with Icarus Verilog, Verilator or GHDL
+  to run Verilog or VHDL alongside transistors on one time axis.
+- **Analyze results in [LunarWave](https://github.com/lunareda/lunarwave).** Compare runs, measure delays
+  with cursors, plot expressions and inspect gain and phase on a Bode plot.
+- **Check physical designs in [LunarLayout](https://github.com/lunareda/lunarlayout).** Select a device
+  in the schematic to locate it in the layout. Run design rule checks (DRC), layout versus schematic
+  (LVS) and parasitic extraction with Magic, KLayout and Netgen.
+- **Build digital blocks.** Write and test Verilog, then generate a standard-cell layout with LibreLane.
+- **Compare operating conditions.** Use installed SKY130, GF180MCU or IHP SG13G2 process design kits
+  and simulate across process corners and temperatures.
+- **Automate repeatable work.** Use the command line, Lua, Tcl, Python or AI agents to run editor commands.
+  AI edits wait for your review by default. One switch turns off all AI features.
 
 <table>
   <tr>
@@ -93,6 +103,14 @@ lunarschem-cli render inverter.lsch -o inverter.svg
 
 The [command line reference](https://docs.lunareda.org/reference/cli/) has every command.
 
+## Reproduce a design
+
+The [two-stage op-amp](https://github.com/lunareda/lunarschem-examples/tree/main/two-stage-opamp)
+includes device characterization, testbenches, specifications and results across seven corners.
+Try reducing the compensation capacitor and measure how the output settles.
+The [PDK compatibility report](https://docs.lunareda.org/reference/pdk-compatibility/) records
+the tools and versions tested, discrepancies and known limitations.
+
 ## Build from source
 
 You need [Rust](https://rustup.rs) 1.88 or newer.
@@ -105,6 +123,12 @@ cargo run --release -p lunarschem-desktop
 
 LunarSchem is new and this is one of its first public versions. Expect rough edges, and please
 [report them](https://github.com/lunareda/lunarschem/issues). [`CHANGELOG.md`](CHANGELOG.md) lists what is in it.
+
+## Project direction
+
+Our first priority is reliability on real circuits. The [LunarEDA roadmap](https://github.com/lunareda/.github/blob/main/ROADMAP.md)
+then explores interactive design trade-offs and locally trained models for transistor sizing.
+We plan to compare their suggestions with conventional optimization and verify them in SPICE.
 
 ## Contributing
 

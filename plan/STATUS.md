@@ -5,15 +5,16 @@
 > public repository: [`HISTORY.md`](../HISTORY.md).
 
 ## Active Focus
-- **"Check GDSII connections" switch (2026-12-27):** on the Extraction and LVS pages, `check_connections` on the
-  commands, `--no-connection-check` on the command line; on by default, off in the extraction a simulation makes.
-  Pinned: LunarLayout `v0.5.4`, LunarWave `v0.6.4`. *Checked:* `cargo xtask verify` and the desktop app. *Not checked:*
-  a browser for the switch, Linux, Windows.
-- **Current milestone:** v0.1.0 release preparation (target 2026-12-29), tracked in
-  [`plan/release-readiness.md`](./release-readiness.md).
-- **Public start (2026-12-28):** the order of the steps, from the freeze to `v0.1.0`, is in item H of that file.
+- **M13 · Stability and engineering maturity (Jan–Mar 2027).** Aligned with the
+  [LunarEDA 2027–2028 roadmap](https://github.com/lunareda/.github/blob/main/ROADMAP.md);
+  detailed M13 execution tasks to be planned when work begins.
+  The [launch checklist](./release-readiness.md) covers the earlier 0.1.0 release.
 
 ## Last Completed Slice
+- **README & 2027–2028 roadmap alignment:** linked the README and [execution plan](./execution-plan.md)
+  to the organization [roadmap](https://github.com/lunareda/.github/blob/main/ROADMAP.md).
+  *Open test failure:* `cosim_validation::a_pll_locks_to_eight_times_its_reference_both_ways`
+  (hand reference produced 0 divider edges from 40 to 60 µs; cause open).
 - **Version 0.1.1 (2026-12-29):** the fixes from the first use of 0.1.0. LunarWave `v0.6.4` brings the zoomed lines and the X-Y panes.
   - The component picker lists the symbols of the project's folders (`platform_io/folder_symbols.rs` in the desktop app,
     `library/folder_symbols.rs` in the engine). They are read in a thread: 500 files took 0.6 to 5.9 s on a Windows PC. At most 500 are
@@ -23,6 +24,10 @@
   - *Checked:* the tests of the workspace, clippy, the desktop app on macOS; the picker on screen on Ubuntu.
     *Not checked:* the picker on screen on Windows, a browser.
   - *Open:* issue 13 (Make Symbol without a `designs/` folder saves in the main folder), Shift + wheel in the waveforms on Linux.
+- **"Check GDSII connections" switch (2026-12-27):** on the Extraction and LVS pages, `check_connections` on the
+  commands, `--no-connection-check` on the command line; on by default, off in the extraction a simulation makes.
+  Pinned: LunarLayout `v0.5.4`, LunarWave `v0.6.4`. *Checked:* `cargo xtask verify` and the desktop app. *Not checked:*
+  a browser for the switch, Linux, Windows.
 - **A run that ends early keeps every point (2026-12-29), for 0.1.1:** Stop kept the preview, which has at most 16 MB of rows. After 2 ms of
   a fast pulse one point in seven was left, and its edges looked slanted.
   - `SimBackend::run_watched` takes `keep`. When it is set, a stopped run gives the whole result file as its last `LivePreview` before
@@ -891,6 +896,10 @@
   in a stand-in app.
 
 ## Immediate Next Slices
+- **Before starting M13:** investigate the open PLL reference failure in
+  `cargo test -p lunarschem-engine --test cosim_validation a_pll_locks_to_eight_times_its_reference_both_ways -- --nocapture`,
+  then define the concrete M13 task plan.
+
 0p. **Simulating with the layout's wires** (issue 25): built. Left for later: both circuits at corners.
 0d. **Digital design:** all targets of [`digital-plan.md`](./digital-plan.md) are built. Left: check it on Linux and
    Windows.
